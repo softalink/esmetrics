@@ -254,3 +254,15 @@ fn marshals_target_addresses_unquoted() {
         "targets:\n- 127.0.0.1:80\n- host:80\n- \"1:20\"\n- \"-1_0:59.5\"\n- 1:60\n"
     );
 }
+
+/// Relative paths are anchored at the directory of `-promscrape.config`, also when it is a URL.
+/// They get logged, so the directory must not hold the credentials of that URL.
+#[test]
+fn base_dir_of_a_config_url_has_no_credentials() {
+    let mut c = Config::default();
+    c.parse_data(b"", "http://user:s3cret@h:1/prom.yml?authKey=k3y").unwrap();
+    assert!(!c.base_dir.contains("s3cret") && !c.base_dir.contains("k3y"), "{}", c.base_dir);
+    // A local path is left alone.
+    c.parse_data(b"", "/etc/a@b/prom.yml").unwrap();
+    assert_eq!(c.base_dir, "/etc/a@b");
+}
