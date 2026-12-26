@@ -41,3 +41,6 @@
 - 2026-12-26: Items (14)-(16) and the other review follow-ups merged (not yet reviewed in a fresh context; include them in the final security review).
   Known low item: Prometheus parse errors quote the offending line, so a target that echoes our request headers with status 200 can show
   its token in the log and on /targets.
+- 2026-12-26: First full TSBS run of the Rust binary (`rust-early`, single run, machine not idle, app layer still in review; compare with
+  `bench/compare.py go-1 rust-early`): load CPU 101 s vs 666, query CPU 415 vs 781, peak RSS 920 MB vs 1078, storage 151/105 MB vs 192/130,
+  ingest 9.3 M/s vs 2.05. To tune: average RSS 691 vs 670 MB, cpu-max-all-8 latency 8.7 vs 7.5 ms, short queries only at parity.
