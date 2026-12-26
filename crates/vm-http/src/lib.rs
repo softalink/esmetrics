@@ -2,7 +2,7 @@
 pub mod auth;
 //TODO pub mod awsapi;
 pub mod client;
-//TODO pub mod handshake;
+pub mod handshake;
 pub mod headers;
 //TODO pub mod htmlcomponents;
 pub mod httpserver;
