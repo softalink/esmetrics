@@ -44,7 +44,7 @@ fn lifecycle() {
     vm_app_storage::init(InitOptions {
         vmselect_max_concurrent_requests: 4,
         reset_cache_if_needed: Arc::new(move |timestamp, describe| {
-            assert!(describe().starts_with(r#"cpu_"#), "{}", describe());
+            assert!(describe().starts_with(r#"cpu_system{host="a"} (Timestamp="#), "{}", describe());
             oldest_seen.fetch_min(timestamp, Ordering::Relaxed);
         }),
         start_vmselect_server: Some(Box::new(move |opts: VmselectServerOptions| {
@@ -69,6 +69,8 @@ fn lifecycle() {
     let mut inserter = vms.rows_inserter().unwrap();
     inserter.add(&labels, &[sample(b"cpu_user", now), sample(b"cpu_system", now - 10)]);
     inserter.add(&labels, &[]);
+    // The callback is called once for the whole batch.
+    assert_eq!(oldest.load(Ordering::Relaxed), i64::MAX);
     drop(inserter);
     assert_eq!(oldest.load(Ordering::Relaxed), now - 10);
 

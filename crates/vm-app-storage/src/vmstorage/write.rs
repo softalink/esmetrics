@@ -7,9 +7,9 @@ use vm_storage::storage::{MetricRow, RowsInserter, Sample};
 
 use super::{VMStorage, WgGuard};
 
-/// Resets the response cache if needed before samples are added.
+/// Resets the response cache if needed for added samples. It is called once per batch.
 ///
-/// It gets the smallest timestamp of the samples being added and a function describing that
+/// It gets the smallest timestamp of the samples in the batch and a function describing that
 /// sample like Go's `MetricRow.String`, for the log message.
 pub type ResetCacheFn = Arc<dyn Fn(i64, &dyn Fn() -> String) + Send + Sync>;
 
@@ -32,6 +32,11 @@ pub struct Inserter<'a> {
     // Dropping the inserter flushes its rows, so it must go before the guard.
     ins: RowsInserter<'a>,
     vms: &'a VMStorage,
+    /// The sample with the smallest timestamp added so far; `i64::MAX` if there are none.
+    oldest_timestamp: i64,
+    oldest_value: f64,
+    /// Its raw metric name.
+    oldest_name: Vec<u8>,
     _wg: WgGuard<'a>,
 }
 
@@ -41,13 +46,28 @@ impl Inserter<'_> {
     /// `labels` is the result of [`marshal_metric_name_raw`] without the metric group, which is
     /// a field of every sample.
     pub fn add(&mut self, labels: &[u8], samples: &[Sample<'_>]) {
-        let Some(oldest) = samples.iter().min_by_key(|s| s.timestamp) else { return };
-        (self.vms.reset_cache_if_needed)(oldest.timestamp, &|| {
-            let mut metric_name_raw = labels.to_vec();
-            marshal_metric_name_raw(&mut metric_name_raw, [(&b"__name__"[..], oldest.metric_group)]);
-            MetricRow { metric_name_raw, timestamp: oldest.timestamp, value: oldest.value }.to_string()
-        });
+        for sample in samples {
+            if sample.timestamp < self.oldest_timestamp {
+                self.oldest_timestamp = sample.timestamp;
+                self.oldest_value = sample.value;
+                self.oldest_name.clear();
+                self.oldest_name.extend_from_slice(labels);
+                marshal_metric_name_raw(&mut self.oldest_name, [(&b"__name__"[..], sample.metric_group)]);
+            }
+        }
         self.ins.add(labels, samples);
+    }
+}
+
+impl Drop for Inserter<'_> {
+    fn drop(&mut self) {
+        if self.oldest_timestamp == i64::MAX || std::thread::panicking() {
+            return;
+        }
+        let (timestamp, value) = (self.oldest_timestamp, self.oldest_value);
+        (self.vms.reset_cache_if_needed)(timestamp, &|| {
+            MetricRow { metric_name_raw: self.oldest_name.clone(), timestamp, value }.to_string()
+        });
     }
 }
 
@@ -60,7 +80,14 @@ impl VMStorage {
         if self.s.is_read_only() {
             return Err(ReadOnlyError);
         }
-        Ok(Inserter { ins: self.s.rows_inserter(self.precision_bits), vms: self, _wg: wg })
+        Ok(Inserter {
+            ins: self.s.rows_inserter(self.precision_bits),
+            vms: self,
+            oldest_timestamp: i64::MAX,
+            oldest_value: 0.0,
+            oldest_name: Vec::new(),
+            _wg: wg,
+        })
     }
 
     /// Writes the rows to the storage.

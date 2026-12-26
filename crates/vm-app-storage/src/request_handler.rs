@@ -2,7 +2,7 @@
 use std::io::Write;
 use std::sync::Arc;
 
-use crossbeam_channel::TryRecvError;
+use parking_lot::Mutex;
 use vm_http::httpserver::{Request, ResponseWriter, check_auth_flag, check_csrf};
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::{clock, counter, errorf, infof, panicf};
@@ -149,15 +149,14 @@ impl VMStorage {
         reply(w, format_args!(r#"{{"status":"success","data":{{"logEndTime":{}}}}}"#, Quoted(&end_time)));
     }
 
-    fn create_snapshot(&self, w: &mut ResponseWriter, r: &Request, prometheus_compatible: bool) {
+    fn create_snapshot(&self, w: &mut ResponseWriter, r: &mut Request, prometheus_compatible: bool) {
         SNAPSHOTS_CREATE_TOTAL.inc();
         w.set_header("Content-Type", "application/json");
-        // A request cannot be shared between threads, so only the shutdown of the server cancels
-        // the snapshot, and not the disconnect of the client.
-        let canceled = r.cancel_channel();
-        let check_canceled = move || match canceled.try_recv() {
-            Err(TryRecvError::Disconnected) => Err(anyhow::anyhow!("context canceled")),
-            _ => Ok(()),
+        // The check must be shareable between threads, while the request isn't.
+        let r = Mutex::new(r);
+        let check_canceled = || match r.lock().is_canceled() {
+            true => Err(anyhow::anyhow!("context canceled")),
+            false => Ok(()),
         };
         // The storage logs the error.
         let Ok(name) = self.s.create_snapshot(&check_canceled) else { return };
