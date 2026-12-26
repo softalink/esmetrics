@@ -1,3 +1,4 @@
+use super::ctx::DCTX_CREATED;
 use std::io::{Read, Write};
 
 use super::*;
@@ -143,4 +144,30 @@ fn compression_context_stops_growing() {
     };
     let size = run();
     assert!((0..10).all(|_| run() == size));
+}
+
+/// Frames of streaming compressors lack the content size, and Go's decoders for them are cached.
+#[test]
+fn unknown_size_decompression_reuses_its_context() {
+    let data = b"abcdefgh".repeat(1000);
+    let mut frame = vec![];
+    let mut writer = Writer::new(&mut frame, 1).unwrap();
+    writer.write_all(&data).unwrap();
+    writer.finish().unwrap();
+    let run = |limit| {
+        let mut got = vec![];
+        decompress_limited(&mut got, &frame, limit).unwrap();
+        assert_eq!(got, data);
+    };
+    run(0);
+    let before = DCTX_CREATED.get();
+    for _ in 0..3 {
+        run(0);
+        run(1 << 20);
+        // The window limit of a previous call must not stick.
+        run(0);
+        assert!(decompress_limited(&mut vec![], &frame, 1000).is_err());
+        run(0);
+    }
+    assert_eq!(DCTX_CREATED.get(), before);
 }

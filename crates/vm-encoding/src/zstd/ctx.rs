@@ -102,14 +102,33 @@ impl Drop for Cctx {
     }
 }
 
+#[cfg(test)]
+thread_local! {
+    /// The decompression contexts created on this thread.
+    pub(super) static DCTX_CREATED: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 pub(super) struct Dctx(NonNull<sys::ZSTD_DCtx>);
 
 impl Dctx {
     pub(super) fn new() -> Self {
+        #[cfg(test)]
+        DCTX_CREATED.set(DCTX_CREATED.get() + 1);
         // SAFETY: there are no preconditions.
         match NonNull::new(unsafe { sys::ZSTD_createDCtx() }) {
             Some(ptr) => Self(ptr),
             None => vm_runtime::panicf!("FATAL: cannot allocate zstd decompression context"),
+        }
+    }
+
+    /// Forgets the current frame and sets all the parameters back to their defaults.
+    pub(super) fn reset(&mut self) {
+        // SAFETY: self.0 is a valid context.
+        let code = unsafe {
+            sys::ZSTD_DCtx_reset(self.0.as_ptr(), sys::ZSTD_ResetDirective::ZSTD_reset_session_and_parameters)
+        };
+        if let Err(err) = check(code) {
+            vm_runtime::panicf!("BUG: cannot reset zstd decompression context: {err}");
         }
     }
 

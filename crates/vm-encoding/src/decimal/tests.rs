@@ -378,3 +378,13 @@ fn float_to_decimal_roundtrip() {
         }
     }
 }
+
+/// Go checks `a` for emptiness before `b`, so two empty inputs give `be`.
+#[test]
+fn calibrate_scale_of_two_empty_inputs() {
+    for (ae, be) in [(1, 2), (2, 1), (-3, 7)] {
+        assert_eq!(super::calibrate_scale(&mut [], ae, &mut [], be), be);
+    }
+    assert_eq!(super::calibrate_scale(&mut [1], 1, &mut [], 2), 1);
+    assert_eq!(super::calibrate_scale(&mut [], 1, &mut [1], 2), 2);
+}
