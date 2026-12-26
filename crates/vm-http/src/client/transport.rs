@@ -112,6 +112,8 @@ impl Transport {
     fn proxy_for(&self, url: &Url) -> Result<Option<Url>> {
         match &self.proxy {
             Proxy::None => Ok(None),
+            // Fail before anything is dialed.
+            Proxy::Url(u) if u.host.is_empty() => bail!("invalid proxy URL {:?}: missing host", u.redacted()),
             Proxy::Url(u) => Ok(Some(u.clone())),
             Proxy::Environment => proxy_from_environment(url),
         }

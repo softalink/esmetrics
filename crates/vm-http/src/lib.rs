@@ -8,7 +8,7 @@ pub mod headers;
 pub mod httpserver;
 pub mod httputil;
 pub mod netutil;
-//TODO pub mod promauth;
+pub mod promauth;
 pub mod proxy;
 //TODO pub mod pushmetrics;
 pub mod tls;

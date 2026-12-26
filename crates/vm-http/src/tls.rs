@@ -103,6 +103,7 @@ pub struct TlsConfig {
     /// 0 means the default.
     pub min_version: u16,
     pub get_client_certificate: Option<GetClientCertificate>,
+    /// Private, so that other modules build the struct from `default` and field assignments.
     built: OnceLock<std::result::Result<Arc<ClientConfig>, String>>,
 }
 
