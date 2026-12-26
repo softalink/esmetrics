@@ -399,11 +399,12 @@ name = "vm-fs"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "inventory",
  "libc",
  "memmap2",
  "parking_lot",
+ "tempfile",
  "vm-runtime",
- "vm-util",
 ]
 
 [[package]]

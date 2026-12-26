@@ -184,5 +184,15 @@ macro_rules! counter {
     };
 }
 
+/// Like [`counter!`](crate::counter), for a float64 counter.
+#[macro_export]
+macro_rules! float_counter {
+    ($vis:vis $ident:ident, $name:expr) => {
+        $vis static $ident: std::sync::LazyLock<std::sync::Arc<$crate::metrics::FloatCounter>> =
+            std::sync::LazyLock::new(|| $crate::metrics::get_or_create_float_counter($name));
+        $crate::inventory::submit! { $crate::metrics::Init(|| { std::sync::LazyLock::force(&$ident); }) }
+    };
+}
+
 #[cfg(test)]
 mod tests;
