@@ -17,8 +17,20 @@ pub struct SearchQuery {
     pub max_timestamp: i64,
     /// Series matching any of the filter sets are returned.
     pub tag_filterss: Vec<Vec<TagFilter>>,
-    /// The maximum number of series; 0 means the storage default.
+    /// The maximum number of series.
     pub max_metrics: usize,
+}
+
+/// The limit of a query without one.
+const DEFAULT_MAX_METRICS: usize = 2_000_000_000;
+
+impl SearchQuery {
+    /// `storage.NewSearchQuery`: a negative start is clamped to 0 and a zero `max_metrics`
+    /// means the default.
+    pub fn new(min_timestamp: i64, max_timestamp: i64, tag_filterss: Vec<Vec<TagFilter>>, max_metrics: usize) -> Self {
+        let max_metrics = if max_metrics == 0 { DEFAULT_MAX_METRICS } else { max_metrics };
+        Self { min_timestamp: min_timestamp.max(0), max_timestamp, tag_filterss, max_metrics }
+    }
 }
 
 /// A single series with its raw samples (`netstorage.Result`).
@@ -35,6 +47,9 @@ pub struct Series {
 
 /// Processes a series on the worker with the given id, which is below
 /// [`QueryStorage::max_workers`]. A worker processes one series at a time.
+///
+/// Like Go, give the series `i` to the worker `i % workers`, so that unsorted results and sums
+/// of aggregates come out in the same order.
 pub type SeriesFn<'a> = dyn Fn(&mut Series, usize) -> Result<()> + Sync + 'a;
 
 /// The series found by a search (`netstorage.Results`). Dropping it cancels the search.

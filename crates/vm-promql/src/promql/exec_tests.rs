@@ -84,11 +84,37 @@ fn check_results(result: &[Timeseries], expected: &[Value]) -> Result<(), String
     Ok(())
 }
 
+/// The offset of the local time zone at the given time, which `date` knows independently of
+/// the code under test.
+fn local_offset_secs(unix_secs: i64) -> f64 {
+    let out = std::process::Command::new("date")
+        .args(["-d", &format!("@{unix_secs}"), "+%z"])
+        .output()
+        .expect("cannot run date");
+    let zone = String::from_utf8(out.stdout).unwrap();
+    let hhmm: i64 = zone.trim()[1..].parse().unwrap();
+    let secs = hhmm / 100 * 3600 + hhmm % 100 * 60;
+    (if zone.starts_with('-') { -secs } else { secs }) as f64
+}
+
+/// The expectation of `timezone_offset("Local")` depends on the machine, not on Go.
+fn localize(row: &mut Value) {
+    let offset = format!("{:x}", local_offset_secs(1000).to_bits());
+    for value in row["results"][0]["values"].as_array_mut().unwrap() {
+        *value = Value::String(offset.clone());
+    }
+}
+
 #[test]
 fn exec_success() {
     let qt = Tracer::new(false, format_args!(""));
     let mut failures = Vec::new();
-    for row in rows("success", "TestExecSuccess") {
+    let mut localized = 0;
+    for mut row in rows("success", "TestExecSuccess") {
+        if text(&row, "name") == "TestExecSuccess/timezone_offset(Local)" {
+            localize(&mut row);
+            localized += 1;
+        }
         let q = text(&row, "q");
         let ec = test_config(1_000_000, 2_000_000, 200_000);
         let parsed = parse_promql_with_cache(q).unwrap_or_else(|err| panic!("cannot parse {q}: {err}"));
@@ -104,6 +130,7 @@ fn exec_success() {
         }
         assert_eq!(parsed.to_string(), original, "exec modified the parsed expression of {q}");
     }
+    assert_eq!(localized, 1, "the test depending on the local time zone wasn't found");
     assert!(failures.is_empty(), "{} failures:\n{}", failures.len(), failures.join("\n"));
 }
 

@@ -23,16 +23,16 @@ impl TimeseriesMap {
         shared_timestamps: &Arc<[i64]>,
         mn_src: &MetricName,
     ) -> Option<Self> {
-        let func_name = func_name.to_lowercase();
-        if !matches!(func_name.as_str(), "histogram_over_time" | "quantiles_over_time" | "count_values_over_time") {
-            return None;
-        }
+        // This is called for every series, so it doesn't allocate for the other functions.
+        let func_name = ["histogram_over_time", "quantiles_over_time", "count_values_over_time"]
+            .into_iter()
+            .find(|f| f.eq_ignore_ascii_case(func_name))?;
         let mut origin = Timeseries {
             metric_name: mn_src.clone(),
             values: vec![f64::NAN; shared_timestamps.len()],
             timestamps: shared_timestamps.clone(),
         };
-        if !keep_metric_names && !super::ROLLUP_FUNCS_KEEP_METRIC_NAME.contains(&func_name.as_str()) {
+        if !keep_metric_names && !super::ROLLUP_FUNCS_KEEP_METRIC_NAME.contains(&func_name) {
             origin.metric_name.reset_metric_group();
         }
         Some(Self { origin, h: Histogram::new(), series: Vec::new(), index: HashMap::new() })

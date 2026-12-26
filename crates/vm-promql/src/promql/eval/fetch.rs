@@ -202,7 +202,7 @@ fn fetch_and_rollup(
         min_timestamp = min_timestamp.wrapping_sub(max_silence_interval());
     }
     min_timestamp = min_timestamp.wrapping_sub(window.max(ec.step));
-    let sq = SearchQuery { min_timestamp, max_timestamp: ec.end, tag_filterss, max_metrics: ec.max_series };
+    let sq = SearchQuery::new(min_timestamp, ec.end, tag_filterss, ec.max_series);
     let rss = ec.storage()?.search(qt, &sq, &ec.deadline)?;
     let rss_len = rss.len();
     if rss_len == 0 {

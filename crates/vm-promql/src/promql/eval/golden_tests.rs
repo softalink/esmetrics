@@ -74,6 +74,23 @@ fn difference(result: &[Timeseries], want: &[Value]) -> Option<String> {
 
 #[test]
 fn queries_over_selectors_match_go() {
+    run_sessions(&Tracer::new(false, format_args!("")));
+}
+
+/// Tracing doesn't change the results, and every trace node is closed in order: adding to a
+/// finished node panics.
+#[test]
+fn traced_queries_match_go() {
+    let qt = Tracer::new(true, format_args!("golden"));
+    run_sessions(&qt);
+    qt.done();
+    let json = qt.to_json();
+    for message in ["rollup cache get series", "instant rollup", "incremental aggregation", "subquery"] {
+        assert!(json.contains(message), "no {message:?} in the trace");
+    }
+}
+
+fn run_sessions(qt: &Tracer) {
     let _lock = TEST_LOCK.lock();
     rollup_result_cache::init_rollup_result_cache("");
     let lines = lines();
@@ -87,7 +104,6 @@ fn queries_over_selectors_match_go() {
         })
         .collect();
     let storage = Arc::new(MemStorage::new(series, 3));
-    let qt = Tracer::new(false, format_args!(""));
     let mut failures = Vec::new();
     let mut queries = 0;
     for l in lines.iter().filter(|l| l["kind"] == "query") {
@@ -116,7 +132,7 @@ fn queries_over_selectors_match_go() {
         };
         let context = format!("{q} [{}..{}] may_cache={}", ec.start, ec.end, ec.may_cache);
         let want = l["results"].as_array().unwrap();
-        match exec(&qt, &ec, q, false) {
+        match exec(qt, &ec, q, false) {
             Err(err) if l["failed"].as_bool().unwrap() => drop(err),
             Err(err) => failures.push(format!("{context}: unexpected error: {err:#}")),
             Ok(_) if l["failed"].as_bool().unwrap() => failures.push(format!("{context}: expecting an error")),
@@ -135,4 +151,52 @@ fn queries_over_selectors_match_go() {
     assert!(queries > 400, "{queries}");
     let shown: Vec<String> = failures.iter().take(15).map(|f| f.chars().take(600).collect()).collect();
     assert!(failures.is_empty(), "{} of {queries} failures:\n{}", failures.len(), shown.join("\n"));
+}
+
+/// The instant optimization near the current time reads the last minutes from the storage and
+/// the rest of the window from the cache. The data of the golden test is too old for that.
+#[test]
+fn recent_instant_queries_use_the_cache() {
+    let _lock = TEST_LOCK.lock();
+    rollup_result_cache::init_rollup_result_cache("");
+    let now = vm_runtime::clock::now_secs() as i64 * 1000;
+    let series = (0..3)
+        .map(|i| {
+            let mut metric_name = MetricName { metric_group: b"m".to_vec(), tags: Vec::new() };
+            metric_name.add_tag("i", i.to_string());
+            let timestamps: Vec<i64> = (0..600).rev().map(|k| now - k * 30_000).collect();
+            let values = (0..600).map(|k| f64::from((k * (i + 3)) % 101)).collect();
+            Stored { metric_name, values, timestamps }
+        })
+        .collect();
+    let storage = Arc::new(MemStorage::new(series, 2));
+    let qt = Tracer::new(false, format_args!(""));
+    let run = |q: &str, at: i64, may_cache: bool| {
+        let ec = EvalConfig {
+            start: at,
+            end: at,
+            step: 300_000,
+            max_points_per_series: 10,
+            round_digits: 100,
+            may_cache,
+            storage: Some(storage.clone()),
+            ..Default::default()
+        };
+        exec(&qt, &ec, q, false).unwrap_or_else(|err| panic!("{q}: {err:#}"))
+    };
+    for func in ["count_over_time", "sum_over_time", "max_over_time", "min_over_time", "increase"] {
+        let q = format!("{func}(m[4h])");
+        for at in [now - 60_000, now - 30_000, now] {
+            let cached = run(&q, at, true);
+            let plain = run(&q, at, false);
+            let dump = |tss: &[Timeseries]| -> Vec<String> { tss.iter().map(ToString::to_string).collect() };
+            let (mut cached, mut plain) = (dump(&cached), dump(&plain));
+            cached.sort();
+            plain.sort();
+            assert_eq!(cached, plain, "{q} at now{}", at - now);
+        }
+        // Only the ends of the window are searched once the cache is filled.
+        let last = storage.queries.lock().iter().rev().nth(1).cloned().unwrap();
+        assert!(last.max_timestamp - last.min_timestamp < 3 * 3600 * 1000, "{q}: {last:?}");
+    }
 }
