@@ -34,3 +34,5 @@
 - 2026-12-26: REQUIRED when merging vm-promscrape: (12) relabel_debug/html.rs: the target id is written into an `onclick` JS string (reflected XSS; HTML
   escaping doesn't help there). Use a plain link with a percent-encoded id. (13) Link target URLs only when they are http(s). Check the
   other HTML pages (targets, service discovery, graphite, expand-with-exprs) for values in JS or URL contexts.
+- 2026-12-26: Wave 2b (storage core) and wave 3a (hardening, streamaggr, promscrape, graphite) merged. Verified in code: items (1)-(9) done;
+  (10)-(13) still OPEN after the merge, assigned to a focused fix agent.
