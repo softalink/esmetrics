@@ -253,9 +253,9 @@ impl Table {
         let result = self.create_snapshot_at(dst_dir, check_cancelled);
         let seconds = (clock::monotonic_nanos() - start) as f64 / 1e9;
         match &result {
-            Ok(()) => vm_runtime::infof!(
-                "created legacy IndexDB snapshot of {path:?} at {dst_dir:?} in {seconds:.3} seconds"
-            ),
+            Ok(()) => {
+                vm_runtime::infof!("created legacy IndexDB snapshot of {path:?} at {dst_dir:?} in {seconds:.3} seconds")
+            }
             Err(e) => vm_runtime::errorf!(
                 "creating legacy IndexDB snapshot of {path:?} at {dst_dir:?} failed after {seconds:.3} seconds: {e:#}"
             ),

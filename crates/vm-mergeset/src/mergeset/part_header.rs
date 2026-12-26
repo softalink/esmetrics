@@ -30,7 +30,9 @@ fn from_hex<'de, D: Deserializer<'de>>(d: D) -> Result<Vec<u8>, D::Error> {
     let s = String::deserialize(d)?;
     let digits: Option<Vec<u8>> = s.chars().map(|c| c.to_digit(16).map(|x| x as u8)).collect();
     match digits {
-        Some(digits) if digits.len() % 2 == 0 => Ok(digits.chunks_exact(2).map(|x| x[0] << 4 | x[1]).collect()),
+        Some(digits) if digits.len() % 2 == 0 => {
+            Ok(digits.as_chunks::<2>().0.iter().map(|[hi, lo]| hi << 4 | lo).collect())
+        }
         _ => Err(serde::de::Error::custom(format_args!("cannot hex-decode {s:?}"))),
     }
 }
@@ -72,8 +74,8 @@ impl PartHeader {
 
     /// Writes the metadata without syncing the directory, which the caller must do.
     pub(super) fn must_write_metadata(&self, part_path: &Path) {
-        let metadata = serde_json::to_vec(self)
-            .unwrap_or_else(|e| panicf!("BUG: cannot marshal partHeader metadata: {e}"));
+        let metadata =
+            serde_json::to_vec(self).unwrap_or_else(|e| panicf!("BUG: cannot marshal partHeader metadata: {e}"));
         // There is no need in an atomic write, since the file is created only once, together with the part.
         fs::must_write_sync(part_path.join(METADATA_FILENAME), &metadata);
     }

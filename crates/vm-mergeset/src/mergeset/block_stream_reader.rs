@@ -8,7 +8,7 @@ use vm_runtime::panicf;
 use vm_util::bytesutil;
 use vm_util::chunkedbuffer::Buffer;
 
-use super::block_header::{BlockHeader, IndexBlock};
+use super::block_header::IndexBlock;
 use super::encoding::{InmemoryBlock, StorageBlock, hex_upper};
 use super::filenames::{INDEX_FILENAME, ITEMS_FILENAME, LENS_FILENAME};
 use super::part::{Part, PartData};
@@ -40,7 +40,7 @@ impl Input<'_> {
 enum Source<'a> {
     /// A single raw block, which is already in [`BlockStreamReader::block`]. True until it is returned.
     Block(bool),
-    Part(PartReader<'a>),
+    Part(Box<PartReader<'a>>),
 }
 
 struct PartReader<'a> {
@@ -74,8 +74,8 @@ impl fmt::Display for BlockStreamReader<'_> {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         match &self.source {
             Source::Block(_) => write!(f, "inmemoryBlock with {} items", self.block.items.len()),
-            Source::Part(PartReader { part, .. }) if part.inmemory().is_some() => write!(f, "{}", part.ph),
-            Source::Part(PartReader { part, .. }) => write!(f, "{}", part.path.display()),
+            Source::Part(pr) if pr.part.inmemory().is_some() => write!(f, "{}", pr.part.ph),
+            Source::Part(pr) => write!(f, "{}", pr.part.path.display()),
         }
     }
 }
@@ -95,7 +95,7 @@ impl<'a> BlockStreamReader<'a> {
             PartData::Memory(mp) => {
                 [&mp.index_data, &mp.items_data, &mp.lens_data].map(|buf| Input::Memory { buf, offset: 0 })
             }
-            PartData::File { .. } => {
+            PartData::File(_) => {
                 let mut files = [const { None }; 3];
                 let mut pfo = ParallelFileOpener::new();
                 for (file, name) in files.iter_mut().zip([INDEX_FILENAME, ITEMS_FILENAME, LENS_FILENAME]) {
@@ -123,7 +123,7 @@ impl<'a> BlockStreamReader<'a> {
             items_read: 0,
             blocks_read: 0,
         };
-        Self { block: InmemoryBlock::default(), curr_item_idx: 0, source: Source::Part(pr) }
+        Self { block: InmemoryBlock::default(), curr_item_idx: 0, source: Source::Part(Box::new(pr)) }
     }
 
     #[inline]
@@ -144,7 +144,7 @@ impl<'a> BlockStreamReader<'a> {
 
     /// The header of the current block and the index block which contains it.
     #[cfg(test)]
-    fn curr_header(&self) -> (&IndexBlock, &BlockHeader) {
+    pub(super) fn curr_header(&self) -> (&IndexBlock, &super::block_header::BlockHeader) {
         match &self.source {
             Source::Part(pr) => (&pr.idxb, &pr.idxb.bhs[pr.bh_idx - 1]),
             Source::Block(_) => panic!("raw blocks have no headers"),
@@ -155,7 +155,8 @@ impl<'a> BlockStreamReader<'a> {
 impl PartReader<'_> {
     fn next_block(&mut self, block: &mut InmemoryBlock) -> Result<bool> {
         let ph = &self.part.ph;
-        if self.bh_idx >= self.idxb.bhs.len() && !self.read_next_index_block().context("cannot read the next index block")?
+        if self.bh_idx >= self.idxb.bhs.len()
+            && !self.read_next_index_block().context("cannot read the next index block")?
         {
             if let Some(last) = block.items.last() {
                 let last_item = last.bytes(&block.data);

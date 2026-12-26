@@ -24,21 +24,21 @@ const MIN_MERGE_MULTIPLIER: f64 = 1.7;
 pub(super) struct PartWrapper {
     pub(super) p: Part,
     /// It is declared after `p`, so the files are closed before they are deleted.
-    files: PartFiles,
+    dir: PartDir,
     /// Whether the part is being merged. It is accessed under the lock of the table's parts.
     is_in_merge: AtomicBool,
     /// When an in-memory part must be flushed to disk, on the monotonic clock.
     pub(super) flush_to_disk_deadline: i64,
 }
 
-/// The files of a part, which are deleted on drop if `must_drop` is set.
-struct PartFiles {
+/// The directory of a part, which is deleted on drop if `must_drop` is set.
+struct PartDir {
     path: PathBuf,
     /// It is set after the part is removed from the table.
     must_drop: AtomicBool,
 }
 
-impl Drop for PartFiles {
+impl Drop for PartDir {
     fn drop(&mut self) {
         // In-memory parts have no path.
         let has_files = !self.path.as_os_str().is_empty();
@@ -59,14 +59,14 @@ impl PartWrapper {
         Self::new(Part::must_open_file_part(path), i64::MAX)
     }
 
+    #[cfg(test)]
+    pub(super) fn for_test(p: Part) -> Arc<Self> {
+        Self::new(p, i64::MAX)
+    }
+
     fn new(p: Part, flush_to_disk_deadline: i64) -> Arc<Self> {
-        let files = PartFiles { path: p.path.clone(), must_drop: AtomicBool::new(false) };
-        Arc::new(Self {
-            p,
-            files,
-            is_in_merge: AtomicBool::new(false),
-            flush_to_disk_deadline,
-        })
+        let dir = PartDir { path: p.path.clone(), must_drop: AtomicBool::new(false) };
+        Arc::new(Self { p, dir, is_in_merge: AtomicBool::new(false), flush_to_disk_deadline })
     }
 
     pub(super) fn is_inmemory(&self) -> bool {
@@ -84,7 +84,7 @@ impl PartWrapper {
     }
 
     pub(super) fn mark_for_deletion(&self) {
-        self.files.must_drop.store(true, Ordering::Release);
+        self.dir.must_drop.store(true, Ordering::Release);
     }
 }
 

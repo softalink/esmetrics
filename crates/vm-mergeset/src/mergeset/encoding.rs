@@ -51,10 +51,9 @@ impl Item {
 /// The length of the common prefix of `a` and `b`.
 #[inline]
 pub(super) fn common_prefix_len(a: &[u8], b: &[u8]) -> usize {
-    let word = |x: &[u8]| u64::from_le_bytes(x.try_into().expect("a chunk of 8 bytes"));
     let mut n = 0;
-    for (x, y) in a.chunks_exact(8).zip(b.chunks_exact(8)) {
-        let diff = word(x) ^ word(y);
+    for (x, y) in a.as_chunks::<8>().0.iter().zip(b.as_chunks::<8>().0) {
+        let diff = u64::from_le_bytes(*x) ^ u64::from_le_bytes(*y);
         if diff != 0 {
             return n + (diff.trailing_zeros() / 8) as usize;
         }
@@ -206,15 +205,9 @@ impl InmemoryBlock {
         self.common_prefix.extend_from_slice(cp);
     }
 
-    /// Sorts the items and marshals them to `sb`.
+    /// Updates the common prefix and marshals the sorted items to `sb`.
     ///
     /// The caller stores the first item and the common prefix in the block header.
-    pub(super) fn marshal_unsorted_data(&mut self, sb: &mut StorageBlock, compress_level: i32) -> MarshalType {
-        self.sort_items();
-        self.marshal_data(sb, compress_level)
-    }
-
-    /// Marshals the already sorted items to `sb`. See [`Self::marshal_unsorted_data`].
     pub(super) fn marshal_sorted_data(&mut self, sb: &mut StorageBlock, compress_level: i32) -> MarshalType {
         if cfg!(debug_assertions) && !self.is_sorted() {
             panicf!("BUG: {} items must be sorted; items:\n{}", self.items.len(), self.debug_items_string());
@@ -442,7 +435,7 @@ impl InmemoryBlock {
         self.reserve_decoded(first_item.len() + sb.items_data.len() + self.common_prefix.len() * n, items_count)?;
         self.items.push(Item::append(&mut self.data, first_item));
         let mut b = sb.items_data.as_slice();
-        for len in sb.lens_data.chunks_exact(8) {
+        for len in sb.lens_data.as_chunks::<8>().0 {
             let item_len = encoding::unmarshal_uint64(len);
             if (b.len() as u64) < item_len {
                 bail!(
@@ -470,7 +463,18 @@ impl InmemoryBlock {
             // Fast path - the item is the first.
             return from;
         }
-        from + self.items[from..].partition_point(|it| it.suffix(&self.data, cp_len) < suffix)
+        // Unlike the branchless partition_point, this lets the CPU speculatively load the next items,
+        // which usually aren't in the CPU cache.
+        let (mut i, mut j) = (from + 1, self.items.len());
+        while i < j {
+            let h = i.midpoint(j);
+            if self.items[h].suffix(&self.data, cp_len) < suffix {
+                i = h + 1;
+            } else {
+                j = h;
+            }
+        }
+        i
     }
 }
 

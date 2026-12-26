@@ -121,7 +121,8 @@ impl RawItems {
         items: impl Iterator<Item = &'a [u8]>,
         flush: impl Fn(Vec<InmemoryBlock>),
     ) -> (u64, u64) {
-        let shards = self.shards.get_or_init(|| (0..self.config.shards.max(1)).map(|_| CachePadded::default()).collect());
+        let shards =
+            self.shards.get_or_init(|| (0..self.config.shards.max(1)).map(|_| CachePadded::default()).collect());
         let (mut count, mut size) = (0, 0);
         let mut items = items
             .inspect(|item| {
@@ -189,10 +190,10 @@ fn log_too_long_item(item: &[u8]) {
     let prefix = &item[..item.len().min(128)];
     throttled_errorf!(
         TOO_LONG_ITEM_LOGGER,
-        "skipping adding too long item to indexdb: len(item)={}; it shouldn't exceed {} bytes; item prefix={:?}",
+        "skipping adding too long item to indexdb: len(item)={}; it shouldn't exceed {} bytes; item prefix=\"{}\"",
         item.len(),
         MAX_INMEMORY_BLOCK_SIZE,
-        prefix.escape_ascii().to_string()
+        prefix.escape_ascii()
     );
 }
 

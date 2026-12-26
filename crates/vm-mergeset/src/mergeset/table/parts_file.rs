@@ -63,8 +63,7 @@ fn part_name(pw: &PartWrapper) -> String {
 pub(super) fn must_write_part_names(pws: &[Arc<PartWrapper>], dst_dir: &Path) {
     let mut names: Vec<String> = pws.iter().filter(|pw| !pw.is_inmemory()).map(|pw| part_name(pw)).collect();
     names.sort_unstable();
-    let data = serde_json::to_vec(&names)
-        .unwrap_or_else(|e| panicf!("BUG: cannot marshal partNames to JSON: {e}"));
+    let data = serde_json::to_vec(&names).unwrap_or_else(|e| panicf!("BUG: cannot marshal partNames to JSON: {e}"));
     fs::must_write_atomic(dst_dir.join(PARTS_FILENAME), &data, true);
 }
 
@@ -94,8 +93,7 @@ impl TableInner {
         check_cancelled: &dyn Fn() -> Result<()>,
     ) -> Result<()> {
         let absolute = |path: &Path| {
-            std::path::absolute(path)
-                .unwrap_or_else(|e| panicf!("FATAL: cannot obtain absolute dir for {path:?}: {e}"))
+            std::path::absolute(path).unwrap_or_else(|e| panicf!("FATAL: cannot obtain absolute dir for {path:?}: {e}"))
         };
         let (src_dir, dst_dir) = (absolute(&self.path), absolute(dst_dir));
         if dst_dir.starts_with(&src_dir) {

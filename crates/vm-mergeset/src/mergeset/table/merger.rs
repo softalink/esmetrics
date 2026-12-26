@@ -57,17 +57,10 @@ fn max_items_per_cached_part() -> u64 {
 }
 
 fn compress_level(items_count: u64) -> i32 {
-    match items_count {
-        // -5 is the minimum supported level.
-        ..=0x1_0000 => -5,
-        ..=0x2_0000 => -4,
-        ..=0x4_0000 => -3,
-        ..=0x8_0000 => -2,
-        ..=0x10_0000 => -1,
-        ..=0x40_0000 => 1,
-        ..=0x200_0000 => 2,
-        _ => 3,
-    }
+    /// The maximum number of items for every level. -5 is the minimum supported level.
+    const LEVELS: [(u64, i32); 7] =
+        [(1 << 16, -5), (1 << 17, -4), (1 << 18, -3), (1 << 19, -2), (1 << 20, -1), (1 << 22, 1), (1 << 25, 2)];
+    LEVELS.iter().find(|&&(max_items, _)| items_count <= max_items).map_or(3, |&(_, level)| level)
 }
 
 impl TableInner {
@@ -132,9 +125,7 @@ impl TableInner {
         if pws.iter().any(|pw| !pw.is_in_merge()) {
             panicf!("BUG: partWrapper.isInMerge unexpectedly set to false");
         }
-        let kind = if is_final
-            || parts_size(&pws) > max_inmemory_part_size()
-            || pws.iter().any(|pw| !pw.is_inmemory())
+        let kind = if is_final || parts_size(&pws) > max_inmemory_part_size() || pws.iter().any(|pw| !pw.is_inmemory())
         {
             PartKind::File
         } else {

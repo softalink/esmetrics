@@ -71,7 +71,14 @@ pub fn set_data_blocks_sparse_cache_size(size: usize) {
 
 pub(super) enum PartData {
     Memory(InmemoryPart),
-    File { index: ReaderAt, items: ReaderAt, lens: ReaderAt },
+    File(Box<PartFiles>),
+}
+
+/// The files of a part, which are opened on the first access.
+pub(super) struct PartFiles {
+    index: ReaderAt,
+    items: ReaderAt,
+    lens: ReaderAt,
 }
 
 pub(super) struct Part {
@@ -120,35 +127,35 @@ impl Part {
             panicf!("BUG: ParallelReaderAtOpener didn't open all the files at {path:?}");
         };
         let size = metaindex_data.len() as u64 + sizes.iter().sum::<u64>();
-        Self::new(ph, path, size, &metaindex_data, PartData::File { index, items, lens })
+        Self::new(ph, path, size, &metaindex_data, PartData::File(Box::new(PartFiles { index, items, lens })))
     }
 
     /// Returns the in-memory data of the part, or `None` for file parts.
     pub(super) fn inmemory(&self) -> Option<&InmemoryPart> {
         match &self.data {
             PartData::Memory(mp) => Some(mp),
-            PartData::File { .. } => None,
+            PartData::File(_) => None,
         }
     }
 
     pub(super) fn read_index_at(&self, dst: &mut [u8], offset: u64) {
         match &self.data {
             PartData::Memory(mp) => mp.index_data.must_read_at(dst, offset),
-            PartData::File { index, .. } => index.must_read_at(dst, offset),
+            PartData::File(files) => files.index.must_read_at(dst, offset),
         }
     }
 
     pub(super) fn read_items_at(&self, dst: &mut [u8], offset: u64) {
         match &self.data {
             PartData::Memory(mp) => mp.items_data.must_read_at(dst, offset),
-            PartData::File { items, .. } => items.must_read_at(dst, offset),
+            PartData::File(files) => files.items.must_read_at(dst, offset),
         }
     }
 
     pub(super) fn read_lens_at(&self, dst: &mut [u8], offset: u64) {
         match &self.data {
             PartData::Memory(mp) => mp.lens_data.must_read_at(dst, offset),
-            PartData::File { lens, .. } => lens.must_read_at(dst, offset),
+            PartData::File(files) => files.lens.must_read_at(dst, offset),
         }
     }
 }
@@ -160,4 +167,3 @@ impl Drop for Part {
         DATA_BLOCKS_SPARSE.remove_blocks_for_part(self.id);
     }
 }
-

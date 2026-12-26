@@ -91,9 +91,7 @@ impl TableMetrics {
 /// The size, size in bytes, maximum size in bytes, requests and misses of `cache`.
 fn cache_stats<B: Block>(cache: &PartCache<B>) -> [u64; 5] {
     match cache.get_if_used() {
-        Some(c) => {
-            [c.len() as u64, c.size_bytes() as u64, c.size_max_bytes() as u64, c.requests(), c.misses()]
-        }
+        Some(c) => [c.len() as u64, c.size_bytes() as u64, c.size_max_bytes() as u64, c.requests(), c.misses()],
         None => [0, 0, cache.max_size_bytes() as u64, 0, 0],
     }
 }
