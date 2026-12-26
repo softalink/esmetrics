@@ -1,0 +1,41 @@
+//! `lib/timeutil`.
+mod backoff;
+mod civil;
+mod duration;
+mod time;
+mod timezone;
+
+use std::time::Duration;
+
+pub use backoff::BackoffTimer;
+pub use duration::parse_duration;
+pub use time::{parse_time_at, parse_time_msec, try_parse_unix_timestamp};
+pub use timezone::get_local_timezone_offset_nsecs;
+
+/// Adds up to 10% random jitter to `d`. The jitter is limited by 10 seconds.
+pub fn add_jitter_to_duration(d: Duration) -> Duration {
+    let dv = (d / 10).min(Duration::from_secs(10));
+    let p = f64::from(rand::random::<u32>()) / (1u64 << 32) as f64;
+    d + Duration::from_nanos((p * dv.as_nanos() as f64) as u64)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    #[test]
+    fn add_jitter_to_duration() {
+        let f = |d: Duration| {
+            let result = super::add_jitter_to_duration(d);
+            assert!(result >= d, "unexpected negative jitter");
+            let variance = (result - d).as_secs_f64() / d.as_secs_f64();
+            assert!(variance <= 0.1, "too big variance={variance:.2} for result={result:?}, d={d:?}");
+        };
+        f(Duration::from_nanos(1));
+        f(Duration::from_micros(1));
+        f(Duration::from_millis(1));
+        f(Duration::from_secs(1));
+        f(Duration::from_secs(3600));
+        f(Duration::from_secs(24 * 3600));
+    }
+}
