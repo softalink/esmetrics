@@ -32,7 +32,7 @@ impl Suffix {
 
     /// Applies the `.*`, `.+` and substring fast paths to `s`.
     #[inline]
-    pub(super) fn fast_match(&self, s: &str) -> Option<bool> {
+    pub(super) fn fast_match(&self, s: &[u8]) -> Option<bool> {
         if self.dot_star {
             return Some(true);
         }
@@ -40,20 +40,30 @@ impl Suffix {
             return Some(!s.is_empty());
         }
         if !self.substr_dot_star.is_empty() {
-            return Some(s.contains(&self.substr_dot_star));
+            return Some(contains(s, &self.substr_dot_star));
         }
         let sub = &self.substr_dot_plus;
         if sub.is_empty() {
             return None;
         }
-        // `s` may contain the substring multiple times, so skip the first char and find the first
-        // occurrence followed by at least one more char.
+        // `s` may contain the substring multiple times, so skip the first byte and find the first
+        // occurrence followed by at least one more byte.
         if s.len() < sub.len() + 2 {
             return Some(false);
         }
-        let skip = s.chars().next().map_or(0, char::len_utf8);
-        Some(s[skip..].find(sub).is_some_and(|n| skip + n + sub.len() < s.len()))
+        Some(find(&s[1..], sub.as_bytes()).is_some_and(|n| 1 + n + sub.len() < s.len()))
     }
+}
+
+/// Like Go's `strings.Index`, for strings which may not be valid UTF-8.
+fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    // SAFETY: both pointers are valid for reads of the passed lengths.
+    let p = unsafe { libc::memmem(haystack.as_ptr().cast(), haystack.len(), needle.as_ptr().cast(), needle.len()) };
+    (!p.is_null()).then(|| p as usize - haystack.as_ptr() as usize)
+}
+
+fn contains(haystack: &[u8], needle: &str) -> bool {
+    find(haystack, needle.as_bytes()).is_some()
 }
 
 /// An optimized matcher for Go regexps, which match anywhere in a string.
@@ -81,10 +91,11 @@ impl Regex {
         Ok(Self { expr: expr.to_owned(), prefix, is_only_prefix, suffix, suffix_re })
     }
 
-    /// Returns true if `s` matches the regexp.
-    pub fn match_string(&self, s: &str) -> bool {
+    /// Returns true if `s` matches the regexp. `s` may be any bytes, like a Go string.
+    pub fn match_string(&self, s: impl AsRef<[u8]>) -> bool {
+        let s = s.as_ref();
         if self.is_only_prefix {
-            return s.contains(&self.prefix);
+            return contains(s, &self.prefix);
         }
         if self.prefix.is_empty() {
             return self.match_no_prefix(s);
@@ -109,25 +120,26 @@ impl Regex {
         sre.sub.iter().filter_map(get_literal).collect()
     }
 
-    fn match_no_prefix(&self, s: &str) -> bool {
+    fn match_no_prefix(&self, s: &[u8]) -> bool {
         if let Some(matched) = self.suffix.fast_match(s) {
             return matched;
         }
         if self.suffix.or_values.is_empty() {
             return self.suffix_re.is_match(s);
         }
-        self.suffix.or_values.iter().any(|v| s.contains(v.as_str()))
+        self.suffix.or_values.iter().any(|v| contains(s, v))
     }
 
-    fn match_with_prefix(&self, s: &str) -> bool {
-        let Some(mut n) = s.find(&self.prefix) else {
+    fn match_with_prefix(&self, s: &[u8]) -> bool {
+        let prefix = self.prefix.as_bytes();
+        let Some(mut n) = find(s, prefix) else {
             return false;
         };
         let mut s = s;
         loop {
-            // Where to retry from: the next char after the start of the prefix occurrence.
-            let next = &s[n + s[n..].chars().next().map_or(0, char::len_utf8)..];
-            let tail = &s[n + self.prefix.len()..];
+            // Where to retry from: the next byte after the start of the prefix occurrence.
+            let next = &s[n + 1..];
+            let tail = &s[n + prefix.len()..];
             // If these fail for the first occurrence, they fail for the later ones too.
             if let Some(matched) = self.suffix.fast_match(tail) {
                 return matched;
@@ -135,13 +147,13 @@ impl Regex {
             let matched = if self.suffix.or_values.is_empty() {
                 self.suffix_re.is_match(tail)
             } else {
-                self.suffix.or_values.iter().any(|v| tail.starts_with(v.as_str()))
+                self.suffix.or_values.iter().any(|v| tail.starts_with(v.as_bytes()))
             };
             if matched {
                 return true;
             }
             s = next;
-            let Some(next_n) = s.find(&self.prefix) else {
+            let Some(next_n) = find(s, prefix) else {
                 return false;
             };
             n = next_n;

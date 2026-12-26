@@ -1,6 +1,6 @@
-//! A sharded map of strings which hashes a string once, for both the shard and the slot.
+//! A sharded map of byte strings which hashes a string once, for both the shard and the slot.
 use std::collections::HashMap;
-use std::hash::{BuildHasher, BuildHasherDefault, Hasher, RandomState};
+use std::hash::{BuildHasher, BuildHasherDefault, Hash, Hasher, RandomState};
 
 use parking_lot::RwLock;
 
@@ -36,7 +36,7 @@ impl<V, const N: usize> Shards<V, N> {
     }
 
     /// Returns the hash of `s` and its shard.
-    pub(super) fn shard(&self, s: &str) -> (u64, &Shard<V>) {
+    pub(super) fn shard<K: Hash + ?Sized>(&self, s: &K) -> (u64, &Shard<V>) {
         let h = self.hasher.hash_one(s);
         // The map uses the lowest and the highest bits.
         (h, &self.shards[(h >> 32) as usize % N])

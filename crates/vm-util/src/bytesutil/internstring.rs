@@ -1,5 +1,6 @@
 //! String interning with expiration, <https://en.wikipedia.org/wiki/String_interning>.
 use std::collections::hash_map::Entry;
+use std::hash::Hash;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -16,21 +17,35 @@ vm_runtime::flag!(pub CACHE_EXPIRE_DURATION: Duration, "internStringCacheExpireD
 
 const SHARDS: usize = 16;
 
-struct InternMap {
+struct InternMap<S: ?Sized> {
     /// The interned strings and their deadlines in unix seconds.
-    m: Shards<(Arc<str>, u64), SHARDS>,
+    m: Shards<(Arc<S>, u64), SHARDS>,
     last_cleanup_time: AtomicU64,
 }
 
-static ISM: LazyLock<InternMap> =
-    LazyLock::new(|| InternMap { m: Shards::new(), last_cleanup_time: AtomicU64::new(fasttime::unix_timestamp()) });
+impl<S: ?Sized> InternMap<S> {
+    fn new() -> Self {
+        Self { m: Shards::new(), last_cleanup_time: AtomicU64::new(fasttime::unix_timestamp()) }
+    }
+}
 
-pub(super) fn is_skip_cache(s: &str) -> bool {
+static STRINGS: LazyLock<InternMap<str>> = LazyLock::new(InternMap::new);
+/// Byte strings which may not be valid UTF-8, so they cannot be shared with [`STRINGS`].
+static BYTE_STRINGS: LazyLock<InternMap<[u8]>> = LazyLock::new(InternMap::new);
+
+pub(super) fn is_skip_cache(s: &[u8]) -> bool {
     *DISABLE_CACHE.get() || s.len() > *INTERN_STRING_MAX_LEN.get()
 }
 
-impl InternMap {
-    fn intern(&self, s: &str) -> Arc<str> {
+impl<S> InternMap<S>
+where
+    S: ?Sized + Hash + Eq + AsRef<[u8]>,
+    for<'a> Arc<S>: From<&'a S>,
+{
+    fn intern(&self, s: &S) -> Arc<S> {
+        if is_skip_cache(s.as_ref()) {
+            return Arc::from(s);
+        }
         let (h, shard) = self.m.shard(s);
         if let Some((k, _)) = shard.read().get(&h)
             && **k == *s
@@ -68,15 +83,12 @@ impl InternMap {
 
 /// Returns the interned copy of `s`, which reduces the amount of allocated memory.
 pub fn intern_string(s: &str) -> Arc<str> {
-    if is_skip_cache(s) {
-        return Arc::from(s);
-    }
-    ISM.intern(s)
+    STRINGS.intern(s)
 }
 
-/// Interns `b` as a string. Invalid UTF-8 sequences are replaced with U+FFFD.
-pub fn intern_bytes(b: &[u8]) -> Arc<str> {
-    intern_string(&String::from_utf8_lossy(b))
+/// Like [`intern_string`] for byte strings, which may not be valid UTF-8. The bytes are kept as is.
+pub fn intern_bytes(b: &[u8]) -> Arc<[u8]> {
+    BYTE_STRINGS.intern(b)
 }
 
 /// Returns the string representation of `n` without allocations on repeated calls.
@@ -96,7 +108,7 @@ pub fn itoa(n: i64) -> Arc<str> {
         pos -= 1;
         buf[pos] = b'-';
     }
-    intern_bytes(&buf[pos..])
+    intern_string(std::str::from_utf8(&buf[pos..]).expect("only ASCII digits and a sign are written"))
 }
 
 #[cfg(test)]

@@ -21,9 +21,24 @@ pub struct CompiledRegex {
 
 impl CompiledRegex {
     /// Reports whether `s` contains any match, like `regexp.MatchString`.
-    pub fn is_match(&self, s: &str) -> bool {
-        self.re.is_match(s.as_bytes())
+    pub fn is_match(&self, s: impl AsRef<[u8]>) -> bool {
+        let s = s.as_ref();
+        if std::str::from_utf8(s).is_ok() {
+            return self.re.is_match(s);
+        }
+        self.re.is_match(decode_like_go(s).as_bytes())
     }
+}
+
+/// Replaces every byte of an invalid UTF-8 sequence with U+FFFD, which is how Go's `regexp` reads
+/// it. `String::from_utf8_lossy` emits a single U+FFFD for a truncated sequence instead.
+fn decode_like_go(s: &[u8]) -> String {
+    let mut decoded = String::with_capacity(s.len());
+    for chunk in s.utf8_chunks() {
+        decoded.push_str(chunk.valid());
+        decoded.extend(chunk.invalid().iter().map(|_| char::REPLACEMENT_CHARACTER));
+    }
+    decoded
 }
 
 /// Compiles `expr` like Go's `regexp.Compile`.

@@ -13,10 +13,10 @@ struct Entry<V> {
     value: V,
 }
 
-/// A `string -> V` cache which drops the items not accessed for the expire duration.
+/// A `byte string -> V` cache which drops the items not accessed for the expire duration.
 struct FastCache<V> {
     last_cleanup_time: AtomicU64,
-    m: Shards<(Box<str>, Entry<V>), SHARDS>,
+    m: Shards<(Box<[u8]>, Entry<V>), SHARDS>,
 }
 
 impl<V: Clone> FastCache<V> {
@@ -24,7 +24,7 @@ impl<V: Clone> FastCache<V> {
         Self { last_cleanup_time: AtomicU64::new(fasttime::unix_timestamp()), m: Shards::new() }
     }
 
-    fn get_or_insert(&self, s: &str, f: impl FnOnce() -> V) -> V {
+    fn get_or_insert(&self, s: &[u8], f: impl FnOnce() -> V) -> V {
         let ct = fasttime::unix_timestamp();
         let (h, shard) = self.m.shard(s);
         if let Some((k, e)) = shard.read().get(&h)
@@ -59,47 +59,55 @@ fn need_cleanup(last_cleanup_time: &AtomicU64, current_time: u64) -> bool {
     last_cleanup_time.compare_exchange(lct, current_time, Ordering::Relaxed, Ordering::Relaxed).is_ok()
 }
 
-type MatchFunc = Box<dyn Fn(&str) -> bool + Send + Sync>;
+type MatchFunc<S> = Box<dyn Fn(&S) -> bool + Send + Sync>;
 
 /// Caches the results of a slow string matcher.
-pub struct FastStringMatcher {
+///
+/// `S` is `str`, or `[u8]` for the strings which may not be valid UTF-8.
+pub struct FastStringMatcher<S: ?Sized = str> {
     cache: FastCache<bool>,
-    match_func: MatchFunc,
+    match_func: MatchFunc<S>,
 }
 
-impl FastStringMatcher {
+impl<S: ?Sized + AsRef<[u8]>> FastStringMatcher<S> {
     /// `match_func` must return the same result for the same input.
-    pub fn new(match_func: impl Fn(&str) -> bool + Send + Sync + 'static) -> Self {
+    pub fn new(match_func: impl Fn(&S) -> bool + Send + Sync + 'static) -> Self {
         Self { cache: FastCache::new(), match_func: Box::new(match_func) }
     }
 
-    pub fn matches(&self, s: &str) -> bool {
-        if is_skip_cache(s) {
+    pub fn matches(&self, s: &S) -> bool {
+        if is_skip_cache(s.as_ref()) {
             return (self.match_func)(s);
         }
-        self.cache.get_or_insert(s, || (self.match_func)(s))
+        self.cache.get_or_insert(s.as_ref(), || (self.match_func)(s))
     }
 }
 
-type TransformFunc = Box<dyn Fn(&str) -> String + Send + Sync>;
+type TransformFunc<S> = Box<dyn Fn(&S) -> <S as ToOwned>::Owned + Send + Sync>;
 
 /// Caches the results of a slow string transformation.
-pub struct FastStringTransformer {
-    cache: FastCache<Arc<str>>,
-    transform_func: TransformFunc,
+///
+/// `S` is `str`, or `[u8]` for the strings which may not be valid UTF-8.
+pub struct FastStringTransformer<S: ?Sized + ToOwned = str> {
+    cache: FastCache<Arc<S>>,
+    transform_func: TransformFunc<S>,
 }
 
-impl FastStringTransformer {
+impl<S> FastStringTransformer<S>
+where
+    S: ?Sized + AsRef<[u8]> + ToOwned,
+    Arc<S>: From<S::Owned>,
+{
     /// `transform_func` must return the same result for the same input.
-    pub fn new(transform_func: impl Fn(&str) -> String + Send + Sync + 'static) -> Self {
+    pub fn new(transform_func: impl Fn(&S) -> S::Owned + Send + Sync + 'static) -> Self {
         Self { cache: FastCache::new(), transform_func: Box::new(transform_func) }
     }
 
-    pub fn transform(&self, s: &str) -> Arc<str> {
-        if is_skip_cache(s) {
+    pub fn transform(&self, s: &S) -> Arc<S> {
+        if is_skip_cache(s.as_ref()) {
             return (self.transform_func)(s).into();
         }
-        self.cache.get_or_insert(s, || (self.transform_func)(s).into())
+        self.cache.get_or_insert(s.as_ref(), || (self.transform_func)(s).into())
     }
 }
 
@@ -109,7 +117,7 @@ mod tests {
 
     #[test]
     fn fast_string_matcher() {
-        let fsm = FastStringMatcher::new(|s| s.starts_with("foo"));
+        let fsm = FastStringMatcher::new(|s: &str| s.starts_with("foo"));
         let f = |s: &str, expected: bool| {
             for i in 0..10 {
                 assert_eq!(fsm.matches(s), expected, "matches({s:?}) at iteration {i}");

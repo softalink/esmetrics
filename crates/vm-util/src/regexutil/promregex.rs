@@ -16,7 +16,7 @@ pub struct PromRegex {
     is_only_prefix: bool,
     suffix: Suffix,
     /// Matches `^(?:suffix)$`.
-    suffix_matcher: FastStringMatcher,
+    suffix_matcher: FastStringMatcher<[u8]>,
 }
 
 impl PromRegex {
@@ -28,23 +28,24 @@ impl PromRegex {
         // Anchoring may produce an invalid regexp, e.g. when it exceeds the parser nesting limit.
         let re = compile(&format!("^(?:{suffix_expr})$"))
             .with_context(|| format!("cannot compile regexp {expr:?} after anchoring"))?;
-        let suffix_matcher = FastStringMatcher::new(move |s| re.is_match(s));
+        let suffix_matcher = FastStringMatcher::new(move |s: &[u8]| re.is_match(s));
         Ok(Self { expr: expr.to_owned(), prefix, is_only_prefix, suffix, suffix_matcher })
     }
 
-    /// Returns true if the whole `s` matches the regexp.
-    pub fn match_string(&self, s: &str) -> bool {
+    /// Returns true if the whole `s` matches the regexp. `s` may be any bytes, like a Go string.
+    pub fn match_string(&self, s: impl AsRef<[u8]>) -> bool {
+        let s = s.as_ref();
         if self.is_only_prefix {
-            return s == self.prefix;
+            return s == self.prefix.as_bytes();
         }
-        let Some(s) = s.strip_prefix(self.prefix.as_str()) else {
+        let Some(s) = s.strip_prefix(self.prefix.as_bytes()) else {
             return false;
         };
         if let Some(matched) = self.suffix.fast_match(s) {
             return matched;
         }
         if !self.suffix.or_values.is_empty() {
-            return self.suffix.or_values.iter().any(|v| v == s);
+            return self.suffix.or_values.iter().any(|v| v.as_bytes() == s);
         }
         self.suffix_matcher.matches(s)
     }
