@@ -318,3 +318,74 @@ The QueryStorage and SeriesSet signatures are unchanged; the SeriesSet docs now 
 Evaluation threads: at most 1024 per process. The extra stack-size thread that exec starts for long queries is not counted, and exec returns an error if it cannot start.
 
 crates/vm-promql/src/gocompat/zoneinfo.zip (408467 bytes) is lib/time/zoneinfo.zip from the Go 1.27.5 toolchain (tzdata 2026c), byte-identical to the data in its time/tzdata package. It is embedded with include_bytes!, adds no dependency, and should be updated when the pinned Go version changes. Other crates that need Go time zone behaviour cannot use it yet, because the loader is crate-private.
+
+## vm-storage (index)
+OPENING
+- IndexDbEnv::new(disable_per_day_index, min_timestamp_for_composite_index, is_read_only: Arc<AtomicBool>, metric_id_cache, metric_name_cache) holds everything the index needs from the storage. The storage creates or loads both workingsetcache::Cache values, and must save and stop them itself via the public fields env.metric_id_cache (MetricID->TSID) and env.metric_name_cache. Entries use Go's in-memory layout.
+- Pass the same Arc<AtomicBool> to PartitionEnv.is_read_only and to IndexDbEnv.
+- Partition::must_create / must_open(.., IndexDb::opener(&env)) gives a Partition<IndexDb>. Reach the index via pt.idb(). For PartitionIndex methods (debug_flush, must_close, deleted_metric_ids -> Arc<Set>, update_metrics, create_snapshot_at) import the trait.
+- index_db::set_tag_filters_cache_size(usize), 0 = default. Call it before opening the storage.
+
+INGESTION
+- generate_tsid(&MetricName) -> Tsid; the tags must be sorted.
+- db.create_all_indexes(date, &tsid, metric_name), create_global_indexes(&tsid, metric_name), create_per_day_indexes(date, &tsid, metric_name). metric_name is the output of MetricName::marshal after sort_tags, not the MetricName itself. Each call does nothing if that kind of index is disabled.
+- let mut is = db.index_search(); then get_tsid_by_metric_name(&name, date) -> Option<Tsid>, has_date_metric_id(date, id), has_metric_id(id), search_tsid(date, id), search_metric_name(&mut dst, date, id) -> bool. Keep one IndexSearch per batch. It sees only entries visible when it was created. Drop it before closing the index.
+- db.date_metric_id_cache().has(date, id) / set(date, id) for Go's updatePerDateData. has() is cheap on the fast path (a per-thread-stripe read lock).
+
+SEARCH
+- ctx is partition::CancelCheck = &(dyn Fn() -> Result<()> + Sync). Return Err("context canceled") or a deadline error to stop. It is polled every 4K-64K iterations and while waiting for the concurrency limit.
+- search_tsids(ctx, qt, &[Arc<TagFilters>], tr, max_metrics) -> sorted Vec<Tsid>; search_metric_names -> Vec<Vec<u8>> of marshaled names in any order; search_label_names and search_label_values -> StringSet (HashSet<Vec<u8>>); search_tag_value_suffixes; search_graphite_paths; get_series_count(ctx); get_tsdb_status -> TsdbStatus; delete_series -> Arc<Set>.
+- Label names and values are bytes, since they may be invalid UTF-8. Out-of-range requests return empty results, as in Go. contains_time_range(tr) -> Option<TimeRange> (adjusted).
+- TsdbStatus.series_query_stats_by_metric_name is left empty for the storage to fill.
+- MetricNameSearch::new(env, Vec<I: AsRef<IndexDb>>, use_sparse_cache). Pass the references in this order: partitions, current legacy index, previous legacy index. They must keep the indexes open. search(&mut dst, date, metric_id) -> bool appends the name.
+
+LEGACY
+- LegacyIndexDb::must_open(path, env) -> Arc<Self>; idb(), schedule_to_drop(), must_close(self: Arc) (exits the process if other references exist), update_metrics. The reference count is the Arc: dropping the last one closes the index and deletes it if scheduled. For snapshots use idb().table().legacy_create_snapshot_at. Go's legacyIndexDBs pair and table opening (storage_legacy.go) are not ported.
+
+HELPERS
+- metric_name::MarshaledMetricName::new(&[u8]) gives the escaped group and tags without allocating. MetricName::unmarshal reuses the memory of the previous name.
+- env.was_metric_id_missing_before(id) is Go's wasMetricIDMissingBefore.
+
+METRICS
+- IndexDbMetrics has Go's fields in snake_case, with mergeset metrics in table_metrics.
+
+TESTS
+- For index unit tests see storage::index_db::tests: TestIndexDb, new_test_env, new_tfs, get_or_create_tsid, NO_DEADLINE, no_trace.
+- With FakeClock, call run_due_rotations() on the metric id caches after advancing the time.
+- Tests that call set_dedup_interval need their own test binary, because the interval is process-wide.
+
+## vm-storage (storage, table, search, ingestion)
+All names below are in vm_storage::storage. ctx is partition::CancelCheck = &(dyn Fn() -> Result<()> + Sync). qt is &Tracer. Names and values are bytes.
+
+OPENING
+- Storage::must_open(path, OpenOptions { .. }) -> Arc<Storage>. Zero Duration or usize fields mean defaults (max retention, 2 days of future retention, 1h prefill, no limits).
+- s.must_close() takes &self. Drop every Search, RowsInserter and partition reference first, otherwise it panics about refCount. Dropping the Arc without must_close loses unflushed data.
+- Call these before opening: tsdb::{set_tsid_cache_size, set_metric_name_cache_size, set_metric_names_stats_cache_size, set_metadata_storage_size, set_free_disk_space_limit, legacy_set_retention_timezone_offset(secs)}, table::set_final_dedup_schedule_interval, partition::set_data_flush_interval, dedup::set_dedup_interval, index_db::set_tag_filters_cache_size.
+
+INGESTION
+- let mut ins = s.rows_inserter(precision_bits); ins.add(labels, &[Sample { metric_group, timestamp, value }]); the last block is added on drop. Use one inserter per request or chunk and keep it short-lived, because it caches the time and holds a partition open. Reuse the handler's buffers: nothing passed to add() is kept.
+- labels = metric_name::marshal_metric_name_raw(&mut buf, (name, value) pairs) WITHOUT __name__. metric_group is the plain metric name, for example b"cpu_usage_user". The key equals Go's raw name with the metric group stored last, as in Go's Influx handler. labels may be empty.
+- Protocols without shared labels call add() with one sample. Pass many samples of one series in a single call.
+- Keep the order of metric groups the same for all label sets when possible, since the cache guesses positions.
+- s.add_rows(&[MetricRow { metric_name_raw: Vec<u8>, timestamp, value }], precision_bits) has Go's semantics; it costs about 2x more CPU.
+- s.register_metric_names(qt, &[MetricRow]); s.add_metadata_rows(&[Row]); s.get_metadata_rows(qt, limit, name); s.set_log_new_series_until(ts).
+- The storage doesn't reject rows in read-only mode, as in Go: check s.is_read_only() in the insert API.
+- The number of concurrent inserters should be limited to the number of CPUs. Handlers should stay on the same thread, since every thread has a preferred raw-row shard.
+
+SEARCH
+- let mut sr = Search::new(ctx, qt, &s, &[Arc<TagFilters>], tr, max_metrics)?; sr.series_count(); while sr.next_metric_block(ctx)? { sr.metric_name() /* marshaled: MetricName::unmarshal */; sr.block_ref().unwrap().must_read_block(&mut block) }. Dropping it is Go's MustClose. Errors are permanent and already contain the filters and the time range. A BlockRef may be cloned and used after the search moves on.
+- s.search_metric_names, search_label_names, search_label_values, search_tag_value_suffixes and search_graphite_paths return Vec<Vec<u8>> in arbitrary order; sort in vmselect as Go does. s.search_tsids is sorted.
+- s.delete_series -> usize; s.get_series_count(ctx); s.get_tsdb_status(ctx, qt, tfss, date, focus_label, top_n, max_metrics) -> TsdbStatus including query stats; s.get_metric_names_stats(limit, le: Option<u64>, match_pattern); s.reset_metric_names_stats().
+- SearchQuery and SearchTagFilter (Go's search.go TagFilter), TenantToken and MetricBlock are ported. SearchQuery::new(start, end, filters, 0) means no limit.
+
+MAINTENANCE
+- s.create_snapshot(ctx) -> Result<String>, must_list_snapshots, delete_snapshot(name), must_delete_stale_snapshots(max_age), force_merge_partitions(prefix), debug_flush.
+
+METRICS
+- s.update_metrics(&mut Metrics). Fields have Go's names in snake_case, except: tsid_cache, metric_id_cache and metric_name_cache are CacheMetrics structs. table_metrics.total is Go's embedded partitionMetrics, table_metrics.last_partition is LastPartition, and the index metrics are in .index_db_metrics.
+
+TESTS
+- crates/vm-storage/tests/testutil/mod.rs has the shared helpers (generate_metric_rows, check_search_result, convert_to_legacy, tag_filters, date and others). Unit tests use it as crate::testutil.
+- With FakeClock: advance the clock in steps and call s.run_due_tasks() after each step; see Clock::sleep in tests/storage_synctest.rs. Flushing of parts to files is not covered by it, so poll for that.
+- Hidden hooks (#[doc(hidden)]): curr_hour_metric_ids, next_day_metric_ids, pending_next_day_metric_ids_len, update_curr_hour_metric_ids, reset_and_save_tsid_cache, legacy_index_dbs, legacy_must_rotate_index_db, search_index_dbs. s.table() is a regular public method.
+- Compatibility and benchmarks: crates/vm-storage/gocompat/run.sh check | bench | bench-index | bench-ingest (GOCOMPAT_STEPS sets the samples per series, 1000 by default).
