@@ -31,7 +31,9 @@ mod lazy;
 mod linode;
 mod marathon;
 mod nomad;
+mod openstack;
 mod puppetdb;
+mod raw;
 #[cfg(test)]
 mod testutil;
 mod vultr;
