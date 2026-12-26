@@ -23,7 +23,7 @@ use super::types::{Kind, ListMeta, Object, ObjectsByKey, parse_list, parse_objec
 use super::watcher::{GroupWatcher, Transport};
 #[cfg(test)]
 use crate::discovery::common::from_json;
-use crate::discovery::common::from_value;
+use crate::discovery::common::{JsonError, from_value};
 use crate::redact::redact_url;
 
 #[derive(Default, Deserialize)]
@@ -49,7 +49,7 @@ struct ErrorStatus {
 }
 
 #[cfg(test)]
-pub(super) fn parse_bookmark(data: &[u8]) -> serde_json::Result<Bookmark> {
+pub(super) fn parse_bookmark(data: &[u8]) -> Result<Bookmark, JsonError> {
     from_json(data)
 }
 
@@ -73,11 +73,11 @@ fn parsers(role: &str) -> (ParseObject, ParseList) {
     }
 }
 
-/// The body of an error response, for the logs.
-fn read_body(body: impl Read) -> String {
+/// What the logs say about the body of an error response: its length, up to 64 KiB.
+pub(super) fn read_body(body: impl Read) -> String {
     let mut data = Vec::new();
     let _ = body.take(64 * 1024).read_to_end(&mut data);
-    String::from_utf8_lossy(&data).into_owned()
+    format!("{} bytes", data.len())
 }
 
 pub(super) struct UrlWatcher {
@@ -142,7 +142,7 @@ impl UrlWatcher {
         if resp.status != 200 {
             let status = resp.status;
             errorf!(
-                "unexpected status code for request to {:?}: {}; want 200; response: {:?}",
+                "unexpected status code for request to {:?}: {}; want 200; response: {}",
                 shown,
                 status,
                 read_body(resp.body)
@@ -273,7 +273,7 @@ impl UrlWatcher {
             if resp.status != 200 {
                 let status = resp.status;
                 errorf!(
-                    "unexpected status code for request to {:?}: {}; want 200; response: {:?}",
+                    "unexpected status code for request to {:?}: {}; want 200; response: {}",
                     shown,
                     status,
                     read_body(resp.body)
@@ -283,7 +283,7 @@ impl UrlWatcher {
             }
             backoff.reset();
             if let Err(e) = self.read_object_update_stream(BufReader::new(resp.body)) {
-                let eof = e.downcast_ref::<serde_json::Error>().is_some_and(serde_json::Error::is_eof)
+                let eof = e.downcast_ref::<JsonError>().is_some_and(JsonError::is_eof)
                     || e.downcast_ref::<io::Error>().is_some_and(|e| e.kind() == io::ErrorKind::UnexpectedEof);
                 if !eof && !ctx.is_canceled() {
                     errorf!("error when reading WatchEvent stream from {:?}: {:#}", shown, e);
@@ -302,7 +302,7 @@ impl UrlWatcher {
         let mut events = serde_json::Deserializer::from_reader(r).into_iter::<WatchEvent>();
         loop {
             let we = match events.next() {
-                Some(we) => we?,
+                Some(we) => we.map_err(JsonError::from)?,
                 None => return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into()),
             };
             let WatchEvent { r#type, mut object } = we;
@@ -327,9 +327,13 @@ impl UrlWatcher {
                         self.resource_version.clear();
                         return Ok(());
                     }
-                    bail!("unexpected error message: {object}");
+                    bail!("unexpected error message of {} bytes", object.to_string().len());
                 }
-                other => bail!("unexpected WatchEvent type {other:?}: {object}"),
+                other => bail!(
+                    "unexpected WatchEvent type of {} bytes: object of {} bytes",
+                    other.len(),
+                    object.to_string().len()
+                ),
             }
         }
     }

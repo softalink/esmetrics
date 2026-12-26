@@ -1,6 +1,6 @@
 //! The only source of time for production code, so tests can control it.
 use std::sync::LazyLock;
-use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -8,6 +8,9 @@ static FAKE: AtomicBool = AtomicBool::new(false);
 static FAKE_NANOS: AtomicI64 = AtomicI64::new(0);
 /// How far the fake wall clock is from the fake monotonic clock.
 static FAKE_WALL_STEP: AtomicI64 = AtomicI64::new(0);
+/// Counts the installed fake clocks, so that a sleeper notices a replaced one. It and `FAKE`
+/// change under the lock of `TICK`.
+static FAKE_GENERATION: AtomicU64 = AtomicU64::new(0);
 static TICK: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
 static FAKE_OWNER: Mutex<()> = Mutex::new(());
 
@@ -67,9 +70,13 @@ pub fn sleep(d: Duration) {
         std::thread::sleep(d);
         return;
     }
-    let deadline = monotonic_nanos().saturating_add(i64::try_from(d.as_nanos()).unwrap_or(i64::MAX));
     let mut guard = TICK.0.lock().unwrap_or_else(PoisonError::into_inner);
-    while FAKE.load(Ordering::Relaxed) && monotonic_nanos() < deadline {
+    let generation = FAKE_GENERATION.load(Ordering::Relaxed);
+    let deadline = monotonic_nanos().saturating_add(i64::try_from(d.as_nanos()).unwrap_or(i64::MAX));
+    while FAKE.load(Ordering::Relaxed)
+        && FAKE_GENERATION.load(Ordering::Relaxed) == generation
+        && monotonic_nanos() < deadline
+    {
         guard = TICK.1.wait(guard).unwrap_or_else(PoisonError::into_inner);
     }
 }
@@ -83,9 +90,13 @@ impl FakeClock {
     /// Freezes time at `start_nanos` since the Unix epoch.
     pub fn install(start_nanos: i64) -> Self {
         let owner = FAKE_OWNER.lock().unwrap_or_else(PoisonError::into_inner);
+        let tick = TICK.0.lock().unwrap_or_else(PoisonError::into_inner);
+        FAKE_GENERATION.fetch_add(1, Ordering::Relaxed);
         FAKE_NANOS.store(start_nanos, Ordering::Release);
         FAKE_WALL_STEP.store(0, Ordering::Release);
         FAKE.store(true, Ordering::SeqCst);
+        TICK.1.notify_all();
+        drop(tick);
         Self { _owner: owner }
     }
 

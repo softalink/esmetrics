@@ -300,9 +300,9 @@ impl Client {
         }
         if resp.status != 200 {
             bail!(
-                "unexpected status code returned from {shown}: {}; expecting 200; response body: {}",
+                "unexpected status code returned from {shown}: {}; expecting 200; response body: {} bytes",
                 resp.status,
-                Quoted(&String::from_utf8_lossy(&data))
+                data.len()
             );
         }
         Ok(data)

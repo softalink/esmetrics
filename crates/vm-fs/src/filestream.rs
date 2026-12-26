@@ -138,10 +138,10 @@ pub struct Reader {
 }
 
 fn read_real(mut file: &File, p: &mut [u8]) -> io::Result<usize> {
-    let start = clock::now_nanos();
+    let start = clock::monotonic_nanos();
     READ_CALLS_REAL.inc();
     let result = file.read(p);
-    READ_DURATION.add((clock::now_nanos() - start) as f64 / 1e9);
+    READ_DURATION.add((clock::monotonic_nanos() - start) as f64 / 1e9);
     if let Ok(n) = result {
         READ_BYTES_REAL.add(n as u64);
     }
@@ -229,10 +229,10 @@ pub struct Writer {
 
 /// Writes `data` to `file`, recording a failure in `error`.
 fn write_real(mut file: &File, data: &[u8], error: &mut Option<(io::ErrorKind, String)>) -> io::Result<()> {
-    let start = clock::now_nanos();
+    let start = clock::monotonic_nanos();
     WRITE_CALLS_REAL.inc();
     let result = file.write_all(data);
-    WRITE_DURATION.add((clock::now_nanos() - start) as f64 / 1e9);
+    WRITE_DURATION.add((clock::monotonic_nanos() - start) as f64 / 1e9);
     match &result {
         Ok(()) => WRITTEN_BYTES_REAL.add(data.len() as u64),
         Err(e) => *error = Some((e.kind(), e.to_string())),
@@ -298,11 +298,11 @@ impl Writer {
         if fsutil::is_fsync_disabled() {
             return;
         }
-        let start = clock::now_nanos();
+        let start = clock::monotonic_nanos();
         if let Err(e) = file.sync_all() {
             panicf!("FATAL: cannot sync file {:?}: {e}", self.path);
         }
-        FSYNC_DURATION.add((clock::now_nanos() - start) as f64 / 1e9);
+        FSYNC_DURATION.add((clock::monotonic_nanos() - start) as f64 / 1e9);
         FSYNC_CALLS.inc();
     }
 }

@@ -10,9 +10,17 @@ use crate::ScrapeWork;
 use crate::scrapework::ScrapeWorker;
 
 fn worker(address: &str) -> Arc<ScrapeWorker> {
+    worker_with(address, format!("http://{address}/metrics"))
+}
+
+fn worker_of_url(scrape_url: &str) -> Arc<ScrapeWorker> {
+    worker_with("url:1", scrape_url.to_owned())
+}
+
+fn worker_with(address: &str, scrape_url: String) -> Arc<ScrapeWorker> {
     let mut original = Labels::from_map([("__address__", address), ("job", "pages")]);
     let cfg = ScrapeWork {
-        scrape_url: format!("http://{address}/metrics"),
+        scrape_url,
         job_name_original: "pages".into(),
         original_labels: Some(Arc::new(CompressedLabels::new(&mut original))),
         labels: Labels::from_map([("instance", address), ("job", "pages")]),
@@ -110,4 +118,55 @@ fn api_target_object() {
     let (time, tail) = tail.split_once('"').unwrap();
     assert!(time.starts_with("19"), "{time}");
     assert_eq!(tail, ",\"lastScrapeDuration\":1.5,\"lastSamplesScraped\":4,\"health\":\"down\"}]");
+}
+
+const HOSTILE: [&str; 3] = ["');alert(1)//", "\"><script>alert(1)</script>", "\\';alert(1)//&x=<"];
+
+/// The values of all the `onclick` attributes.
+fn onclicks(page: &str) -> Vec<&str> {
+    page.split("onclick=\"").skip(1).map(|s| s.split('"').next().unwrap()).collect()
+}
+
+#[test]
+fn hostile_filters_and_texts_stay_inert() {
+    for value in HOSTILE {
+        let filter =
+            RequestFilter { endpoint_search: value.into(), label_search: value.into(), ..RequestFilter::default() };
+        let mut tsr = state(true);
+        tsr.jobs[0].job_name = value.into();
+        tsr.jobs[0].targets[0].err = Some(value.into());
+        tsr.empty_jobs = vec![value.into()];
+        tsr.err = Some(anyhow::anyhow!(value));
+        for page in [html::targets_response(&tsr, &filter), html::service_discovery_response(&tsr, &filter)] {
+            assert!(!page.contains("');alert") && !page.contains("<script>alert"), "{page}");
+            // The browser decodes the entities of an attribute before it runs the script.
+            for script in onclicks(&page) {
+                assert!(!script.contains("alert(1)") || !script.contains("&#39;);"), "{script}");
+                assert!(!script.contains("&#39;);") && !script.contains('<'), "{script}");
+            }
+            assert!(page.contains("endpoint_search=%27%29%3Balert") || !value.starts_with('\''), "{page}");
+        }
+    }
+}
+
+#[test]
+fn only_http_endpoints_are_links() {
+    let endpoint_cell = |scrape_url: &str| {
+        let mut tsr = state(true);
+        tsr.jobs[0].targets = vec![TargetStatus::new(worker_of_url(scrape_url))];
+        html::targets_response(&tsr, &RequestFilter::default())
+    };
+    for url in ["http://h:1/metrics", "https://h:1/metrics"] {
+        let page = endpoint_cell(url);
+        let link = format!("<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">{url}</a>");
+        assert!(page.contains(&link), "{page}");
+    }
+    for url in ["javascript://%0aalert(1)", "data:text/html,<x>"] {
+        let page = endpoint_cell(url);
+        assert!(!page.contains("href=\"javascript") && !page.contains("href=\"data:"), "{page}");
+        assert!(page.contains(&format!("<td class=\"endpoint\">{}", html::esc(url))), "{page}");
+    }
+    let mut cell = String::new();
+    html::exists_at(&mut cell, &[1], "javascript:alert(%d)");
+    assert!(!cell.contains("href="), "{cell}");
 }

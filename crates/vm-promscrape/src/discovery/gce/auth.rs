@@ -68,7 +68,8 @@ impl Endpoints {
         match data.split('/').collect::<Vec<_>>()[..] {
             [_, _, _, zone] => Ok(zone.to_owned()),
             _ => bail!(
-                "unexpected data returned from GCE; it must contain something like `projects/projectnum/zones/zone`; data: {data:?}"
+                "unexpected data returned from GCE; it must contain something like `projects/projectnum/zones/zone`; data: {} bytes",
+                data.len()
             ),
         }
     }

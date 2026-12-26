@@ -86,10 +86,7 @@ fn get_instances(client: &Client, list_query_params: &str) -> Result<Vec<Instanc
         let data =
             client.get_api_response(&path).map_err(|e| anyhow!("cannot get Vultr response from {path:?}: {e:#}"))?;
         let resp: ListInstanceResponse = from_json(&data).map_err(|e| {
-            anyhow!(
-                "cannot unmarshal ListInstanceResponse obtained from {path:?}: {e}; response={:?}",
-                String::from_utf8_lossy(&data)
-            )
+            anyhow!("cannot unmarshal ListInstanceResponse obtained from {path:?}: {e}; response={} bytes", data.len())
         })?;
         instances.extend(resp.instances);
         if resp.meta.links.next.is_empty() {

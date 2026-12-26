@@ -64,7 +64,7 @@ pub(super) struct ContainerNetwork {
 }
 
 pub(super) fn parse_containers(data: &[u8]) -> Result<Vec<Container>> {
-    from_json(data).map_err(|e| anyhow!("cannot parse containers: {e}"))
+    from_json(data).map_err(|e| anyhow!("cannot parse containers from {} bytes: {e}", data.len()))
 }
 
 pub(super) fn add_containers_labels(

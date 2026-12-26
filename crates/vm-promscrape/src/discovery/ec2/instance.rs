@@ -115,7 +115,7 @@ fn network_interface(e: &Element) -> Result<NetworkInterface> {
     let device_index = if index.is_empty() {
         0
     } else {
-        index.parse().map_err(|_| anyhow!("strconv.ParseInt: parsing {index:?}: invalid syntax"))?
+        index.parse().map_err(|_| anyhow!("strconv.ParseInt: parsing {} bytes: invalid syntax", index.len()))?
     };
     let address = |a: &Element| InstanceIpv6Address {
         ipv6_address: text(a, &["ipv6Address"]),
@@ -156,9 +156,7 @@ fn instance(e: &Element) -> Result<Instance> {
 }
 
 pub(super) fn parse_instances_response(data: &[u8]) -> Result<InstancesResponse> {
-    let fail = |e: anyhow::Error| {
-        anyhow!("cannot unmarshal InstancesResponse from {:?}: {e:#}", String::from_utf8_lossy(data))
-    };
+    let fail = |e: anyhow::Error| anyhow!("cannot unmarshal InstancesResponse from {} bytes: {e:#}", data.len());
     let root = parse(data).map_err(fail)?;
     let reservation = |r: &Element| {
         let instances = items(r, "instancesSet").map(instance).collect::<Result<_>>()?;

@@ -527,3 +527,21 @@ fn instance_append_target_labels_address() {
         "10.0.0.1:80",
     );
 }
+
+#[test]
+fn errors_do_not_echo_the_response_body() {
+    let index = "<r><reservationSet><item><instancesSet><item><networkInterfaceSet><item><attachment>\
+                 <deviceIndex>S3CRET_BODY</deviceIndex></attachment></item></networkInterfaceSet></item>\
+                 </instancesSet></item></reservationSet></r>";
+    for body in ["<a>&S3CRET_BODY;</a>", "<a></S3CRET_BODY>", "S3CRET_BODY", index] {
+        let size = format!("{} bytes", body.len());
+        let zones = parse_availability_zones_response(body.as_bytes()).map(drop);
+        let instances = super::parse_instances_response(body.as_bytes()).map(drop);
+        for result in [instances, zones] {
+            let Err(e) = result else { continue };
+            let err = format!("{e:#}");
+            assert!(!err.contains("S3CRET_BODY") && err.contains(&size), "{err}");
+        }
+        assert!(super::parse_instances_response(body.as_bytes()).is_err(), "{body}");
+    }
+}

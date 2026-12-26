@@ -4,7 +4,7 @@ use std::fmt::Write;
 use anyhow::Result;
 use hmac::{Hmac, Mac};
 use sha2::{Digest, Sha256};
-use vm_runtime::panicf;
+use vm_runtime::{panicf, redact};
 
 use super::config::Credentials;
 use crate::client::Request;
@@ -35,7 +35,7 @@ pub(super) fn new_signed_get_request_with_time(
     unix_secs: u64,
 ) -> Result<Request> {
     let mut request = Request::get(api_url)
-        .map_err(|e| e.context(format!("cannot create http request with given apiURL: {api_url}")))?;
+        .map_err(|e| e.context(format!("cannot create http request with given apiURL: {}", redact::url(api_url))))?;
     sign_request_with_time(&mut request, service, region, &hash_hex(b""), creds, unix_secs);
     Ok(request)
 }

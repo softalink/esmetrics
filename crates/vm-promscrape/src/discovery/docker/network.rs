@@ -26,7 +26,7 @@ pub(super) struct Network {
 }
 
 pub(super) fn parse_networks(data: &[u8]) -> Result<Vec<Network>> {
-    from_json(data).map_err(|e| anyhow!("cannot parse networks: {e}"))
+    from_json(data).map_err(|e| anyhow!("cannot parse networks from {} bytes: {e}", data.len()))
 }
 
 pub(super) fn network_labels_by_id(networks: &[Network]) -> HashMap<String, Labels<'static>> {

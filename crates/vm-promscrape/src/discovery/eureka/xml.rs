@@ -95,7 +95,7 @@ fn integer(text: &str) -> Result<i64> {
     if text.is_empty() {
         return Ok(0);
     }
-    text.parse().map_err(|_| anyhow!("strconv.ParseInt: parsing {text:?}: invalid syntax"))
+    text.parse().map_err(|_| anyhow!("strconv.ParseInt: parsing {} bytes: invalid syntax", text.len()))
 }
 
 fn port(e: &Element, name: &str) -> Result<Port> {
@@ -134,8 +134,7 @@ fn instance(e: &Element) -> Result<Instance> {
 }
 
 pub(super) fn parse_api_response(data: &[u8]) -> Result<Applications> {
-    let fail =
-        |e: anyhow::Error| anyhow!("failed parse eureka api response: {:?}, err: {e:#}", String::from_utf8_lossy(data));
+    let fail = |e: anyhow::Error| anyhow!("failed parse eureka api response: {} bytes, err: {e:#}", data.len());
     let root = parse(attributes_to_children(&String::from_utf8_lossy(data)).as_bytes()).map_err(fail)?;
     let application = |a: &Element| {
         let instances = a.children_named("instance").map(instance).collect::<Result<_>>()?;

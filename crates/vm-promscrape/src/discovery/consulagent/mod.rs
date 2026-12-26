@@ -69,9 +69,8 @@ impl Source for ConsulAgent {
             .client
             .get_api_response(&path)
             .map_err(|e| anyhow!("cannot perform Consul Agent API request at {path:?}: {e:#}"))?;
-        let m: BTreeMap<String, Service> = from_json(&data).map_err(|e| {
-            anyhow!("cannot parse response from {path:?}: {e}; data={:?}", String::from_utf8_lossy(&data))
-        })?;
+        let m: BTreeMap<String, Service> = from_json(&data)
+            .map_err(|e| anyhow!("cannot parse response from {path:?}: {e}; data={} bytes", data.len()))?;
         let wanted = |s: &Service| {
             s.datacenter == self.watch_datacenter
                 && consul::should_collect_service_by_name(&self.watch_services, &s.service)

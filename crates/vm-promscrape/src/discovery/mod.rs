@@ -29,6 +29,8 @@ mod http;
 mod kubernetes;
 mod kuma;
 mod lazy;
+#[cfg(test)]
+mod leak_tests;
 mod linode;
 mod marathon;
 mod nomad;

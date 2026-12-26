@@ -121,9 +121,8 @@ fn list_all_pages<T: DeserializeOwned>(api: &ApiConfig, api_path: &str, what: &s
                 }
             })
             .map_err(|e| anyhow!("cannot query linode api {path:?}: {e:#}"))?;
-        let mut resp: ListResponse = from_json(&data).map_err(|e| {
-            anyhow!("cannot parse linode api response from {path:?}: {e}; data={:?}", String::from_utf8_lossy(&data))
-        })?;
+        let mut resp: ListResponse = from_json(&data)
+            .map_err(|e| anyhow!("cannot parse linode api response from {path:?}: {e}; data={} bytes", data.len()))?;
         if !resp.data.is_null() {
             let items: Vec<T> = from_value(&mut resp.data).map_err(|e| anyhow!("cannot parse linode {what}: {e}"))?;
             all.extend(items);

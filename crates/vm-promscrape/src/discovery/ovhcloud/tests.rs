@@ -192,3 +192,12 @@ fn requests_are_signed_and_secrets_stay_out() {
         assert!(!s.contains("SEKRET"), "{s}");
     }
 }
+
+#[test]
+fn ip_parse_errors_do_not_quote_the_response() {
+    for ips in [vec!["S3CRET_BODY"], vec![], vec!["S3CRET_BODY/32"], vec!["0.0.0.0"]] {
+        let ips: Vec<String> = ips.into_iter().map(str::to_owned).collect();
+        let err = super::common::parse_ip_list(&ips).unwrap_err().to_string();
+        assert!(!err.contains("S3CRET_BODY") && !err.contains("0.0.0.0"), "{err}");
+    }
+}

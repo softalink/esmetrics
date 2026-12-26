@@ -36,7 +36,7 @@ pub(super) struct Hypervisor {
 }
 
 pub(super) fn parse_hypervisor_detail(data: &[u8]) -> Result<HypervisorDetail> {
-    from_json(data).map_err(|e| anyhow!("cannot parse hypervisorDetail: {e}"))
+    from_json(data).map_err(|e| anyhow!("cannot parse hypervisorDetail from {} bytes: {e}", data.len()))
 }
 
 pub(super) fn get_hypervisors(api: &ApiConfig) -> Result<Vec<Hypervisor>> {

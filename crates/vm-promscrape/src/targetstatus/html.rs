@@ -30,6 +30,23 @@ pub(crate) fn esc(s: &str) -> String {
     out
 }
 
+/// Whether `url` may be an `href`: `javascript:` and the like run scripts when clicked, and
+/// the scheme of a target comes from its labels.
+pub(crate) fn is_web_url(url: &str) -> bool {
+    let has_prefix = |p: &str| url.get(..p.len()).is_some_and(|s| s.eq_ignore_ascii_case(p));
+    has_prefix("http://") || has_prefix("https://")
+}
+
+/// Writes `url` as a link which opens in a new tab, or as text if it isn't a web URL.
+pub(crate) fn target_link(o: &mut String, url: &str) {
+    let shown = esc(url);
+    if is_web_url(url) {
+        let _ = write!(o, r#"<a href="{shown}" target="_blank" rel="noopener noreferrer">{shown}</a>"#);
+    } else {
+        o.push_str(&shown);
+    }
+}
+
 pub(crate) fn targets_response_plain(tsr: &TargetsStatus, filter: &RequestFilter) -> String {
     let mut o = String::new();
     if let Some(err) = &tsr.err {
@@ -182,14 +199,14 @@ fn scrape_job_targets(o: &mut String, num: usize, job: &JobTargets, has_original
     o.push_str(r#"<table class="table table-striped table-hover table-bordered table-sm"><thead><tr><th scope="col">Endpoint</th><th scope="col">State</th><th scope="col" title="target labels">Labels</th><th scope="col" title="debug relabeling">Debug relabeling</th><th scope="col" title="total scrapes">Scrapes</th><th scope="col" title="total scrape errors">Errors</th><th scope="col" title="the time of the last scrape">Last Scrape</th><th scope="col" title="the duration of the last scrape">Duration</th><th scope="col" title="the size of the last scrape">Last Scrape Size</th><th scope="col" title="the number of metrics scraped during the last scrape">Samples</th><th scope="col" title="error from the last scrape (if any)">Last error</th></tr></thead><tbody>"#);
     for ts in &job.targets {
         let cfg = ts.sw.config();
-        let endpoint = esc(&cfg.shown_url());
         let original = cfg.original_labels.as_deref();
         let id = original.map_or("", |l| &l.target_id);
         o.push_str("<tr");
         if !ts.up {
             o.push_str(r#" class="alert alert-danger" role="alert""#);
         }
-        let _ = write!(o, r#"><td class="endpoint"><a href="{endpoint}" target="_blank">{endpoint}</a>"#);
+        o.push_str(r#"><td class="endpoint">"#);
+        target_link(o, &cfg.shown_url());
         if has_original_labels {
             let _ = write!(
                 o,
@@ -356,11 +373,12 @@ pub(super) fn exists_at(o: &mut String, member_nums: &[i64], template: &str) {
     }
     o.push_str(r#"<br/><span title="The target exists at vmagent instances with the given -promscrape.cluster.memberNum values">exists at "#);
     for (i, n) in member_nums.iter().enumerate() {
-        if template.is_empty() {
+        let url = template.replace("%d", &n.to_string());
+        let url = crate::redact::redact_url(&url);
+        // A path keeps the link on this server.
+        if !(is_web_url(&url) || url.starts_with('/')) {
             let _ = write!(o, "shard-{n}");
         } else {
-            let url = template.replace("%d", &n.to_string());
-            let url = crate::redact::redact_url(&url);
             let _ = write!(o, r#"<a href="{}" target="_blank">shard-{n}</a>"#, esc(&url));
         }
         if i + 1 < member_nums.len() {

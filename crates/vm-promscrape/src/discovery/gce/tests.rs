@@ -219,3 +219,12 @@ fn discovers_with_a_service_account_and_hides_secrets() {
         assert!(!s.contains("SEKRET"), "{s}");
     }
 }
+
+#[test]
+fn errors_do_not_echo_the_response_body() {
+    let server = Server::new(|_| ok("S3CRET_BODY"));
+    let endpoints = Endpoints { metadata: server.url.clone(), compute: server.url.clone(), credentials_file: None };
+    let client = crate::discovery::raw::RawClient::new("test_gce", None, None, std::time::Duration::from_secs(5));
+    let err = format!("{:#}", endpoints.current_zone(&client).unwrap_err());
+    assert!(!err.contains("S3CRET_BODY") && err.contains("11 bytes"), "{err}");
+}

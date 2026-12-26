@@ -161,7 +161,7 @@ impl ApiConfig {
 }
 
 fn parse_api_response(data: &[u8], path: &str) -> Result<Vec<HttpGroupTarget>> {
-    from_json(data).map_err(|e| anyhow!("cannot parse http_sd api response path={path:?}: {e}"))
+    from_json(data).map_err(|e| anyhow!("cannot parse http_sd api response path={path:?} of {} bytes: {e}", data.len()))
 }
 
 fn add_http_target_labels(src: &[HttpGroupTarget], source_url: &str) -> Vec<Labels<'static>> {

@@ -257,11 +257,10 @@ pub fn read_file_or_http(path: &str) -> Result<Vec<u8>> {
         return std::fs::read(path).with_context(|| format!("cannot read {path:?}"));
     }
     let shown = redact::url(path);
-    let (status, mut body) = fetch_url(path).with_context(|| format!("cannot fetch {shown:?}"))?;
+    let (status, body) = fetch_url(path).with_context(|| format!("cannot fetch {shown:?}"))?;
     if status != 200 {
-        body.truncate(4 * 1024);
-        let body = String::from_utf8_lossy(&body);
-        bail!("unexpected status code when fetching {shown:?}: {status}, expecting 200; response: {body:?}");
+        let len = body.len();
+        bail!("unexpected status code when fetching {shown:?}: {status}, expecting 200; response: {len} bytes");
     }
     Ok(body)
 }

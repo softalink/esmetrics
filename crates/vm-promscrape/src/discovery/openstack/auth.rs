@@ -6,7 +6,6 @@ use vm_http::url::Url;
 
 use super::SdConfig;
 use crate::discovery::common::from_json;
-use crate::redact::redact_url;
 
 #[derive(Default, Deserialize)]
 #[serde(default)]
@@ -61,7 +60,7 @@ pub(super) fn get_compute_endpoint_url(catalog: &[CatalogItem], availability: &s
         ep.interface == availability && (region.is_empty() || region == ep.region_id || region == ep.region_name)
     });
     match found {
-        Some(ep) => Url::parse(&ep.url).map_err(|_| anyhow!("cannot parse compute url {:?}", redact_url(&ep.url))),
+        Some(ep) => Url::parse(&ep.url).map_err(|_| anyhow!("cannot parse compute url of {} bytes", ep.url.len())),
         None => bail!("cannot find compute url for the given availability: {availability:?}, region: {region:?}"),
     }
 }

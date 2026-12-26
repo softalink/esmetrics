@@ -81,7 +81,7 @@ pub(super) struct TaskContainerSpec {
 }
 
 pub(super) fn parse_tasks(data: &[u8]) -> Result<Vec<Task>> {
-    from_json(data).map_err(|e| anyhow!("cannot parse tasks: {e}"))
+    from_json(data).map_err(|e| anyhow!("cannot parse tasks from {} bytes: {e}", data.len()))
 }
 
 pub(super) fn add_services_labels_for_task(services: &[Service]) -> Vec<Labels<'static>> {
@@ -143,7 +143,7 @@ pub(super) fn add_tasks_labels(
             };
             for address in &na.addresses {
                 let Some(ip) = parse_cidr_ip(address) else {
-                    errorf!("cannot parse task network attachments address: {} as net CIDR", address);
+                    errorf!("cannot parse task network attachments address: {} bytes as net CIDR", address.len());
                     continue;
                 };
                 let ip = ip.to_string();

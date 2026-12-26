@@ -194,9 +194,8 @@ impl Source for Consul {
         if prev == *index {
             return Ok(None);
         }
-        let m: BTreeMap<String, Vec<String>> = super::common::from_json(&data).map_err(|e| {
-            anyhow!("cannot parse response from {path:?}: {e}; data={:?}", String::from_utf8_lossy(&data))
-        })?;
+        let m: BTreeMap<String, Vec<String>> = super::common::from_json(&data)
+            .map_err(|e| anyhow!("cannot parse response from {path:?}: {e}; data={} bytes", data.len()))?;
         let wanted = |(name, tags): &(String, Vec<String>)| {
             should_collect_service_by_name(&self.watch_services, name)
                 && self.watch_tags.iter().all(|t| tags.contains(t))

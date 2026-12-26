@@ -133,3 +133,12 @@ fn is_ipv6_host() {
 fn escape_ipv6_host() {
     assert_eq!(super::escape_ipv6_host("1:32::43"), "[1:32::43]");
 }
+
+#[test]
+fn errors_do_not_echo_the_response_body() {
+    let url = test_server(|_| ("500 Internal Server Error", "S3CRET_BODY"));
+    let client = Client::new(&url, None, None, None, &HttpClientConfig::default()).unwrap();
+    let err = format!("{:#}", client.get_api_response("/x").unwrap_err());
+    assert!(err.contains("500") && !err.contains("S3CRET_BODY"), "{err}");
+    assert!(err.contains("response body: 11 bytes"), "{err}");
+}

@@ -422,3 +422,31 @@ fn secrets_stay_out_of_errors_and_yaml() {
         assert!(!s.contains("SEKRET"), "{s}");
     }
 }
+
+#[test]
+fn token_expiry_errors_do_not_echo_the_response() {
+    for body in [r#"{"expires_in":"S3CRET_BODY"}"#, r#"{"expires_on":"S3CRET_BODY"}"#] {
+        let tr: TokenResponse = serde_json::from_str(body).unwrap();
+        let err = parse_token_expiry(&tr).unwrap_err().to_string();
+        assert!(!err.contains("S3CRET_BODY"), "{err}");
+    }
+}
+
+#[test]
+fn next_link_errors_do_not_quote_the_response() {
+    let srv = Server::new(|_| ok(r#"{"value":[],"nextLink":"http://s3cret-host/x"}"#));
+    let client = std::sync::Arc::new(HttpSettings::default().new_client(".", &srv.url).unwrap());
+    let api = ApiConfig {
+        client,
+        auth_client: None,
+        port: 80,
+        resource_group: String::new(),
+        subscription_id: "some-id".into(),
+        refresh_token: Box::new(|| Ok(("auth-token".to_owned(), std::time::Duration::ZERO))),
+        token: parking_lot::Mutex::new((String::new(), 0)),
+        api_server_host: "127.0.0.1".into(),
+    };
+    let err = format!("{:#}", get_virtual_machines(&api).unwrap_err());
+    api.stop();
+    assert!(err.contains("unexpected nextLink host") && !err.contains("s3cret"), "{err}");
+}

@@ -56,7 +56,7 @@ pub(super) struct ServerFlavor {
 }
 
 pub(super) fn parse_servers_detail(data: &[u8]) -> Result<ServersDetail> {
-    from_json(data).map_err(|e| anyhow!("cannot parse serversDetail: {e}"))
+    from_json(data).map_err(|e| anyhow!("cannot parse serversDetail from {} bytes: {e}", data.len()))
 }
 
 pub(super) fn add_instance_labels(servers: &[Server], port: i64) -> Vec<Labels<'static>> {

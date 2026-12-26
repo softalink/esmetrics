@@ -193,6 +193,20 @@ mod tests {
         }
     }
 
+    /// Go's page with the markup which differs for security: the reset button is a plain
+    /// link, and the link to the target URL has `rel`.
+    fn hardened(go: &str, target_url: Option<&str>) -> String {
+        let button = r#"<button type="button" onclick="location.href='?id=00ff'" class="btn btn-secondary m-1">Reset All</button>"#;
+        assert!(go.contains(button));
+        let mut want = go.replace(button, r#"<a href="?id=00ff" class="btn btn-secondary m-1">Reset All</a>"#);
+        if let Some(url) = target_url {
+            let link = format!(r#"<a href="{url}" target="_blank">"#);
+            assert!(want.contains(&link));
+            want = want.replace(&link, &format!(r#"<a href="{url}" target="_blank" rel="noopener noreferrer">"#));
+        }
+        want
+    }
+
     /// The expected pages are the output of Go's `lib/promrelabel`.
     #[test]
     fn html_pages_match_go() {
@@ -200,15 +214,71 @@ mod tests {
         let metric = r#"{__address__="h:1",__scheme__="http",__metrics_path__="/metrics",job="a",drop_me="x"}"#;
         let url = target_url(metric, rules);
         let got = debug_html(html::Page { target_url: &url, ..page(true, "00ff", metric, rules) }, None);
-        assert_eq!(got, include_str!("../testdata/relabel_debug/target.html"));
+        assert_eq!(got, hardened(include_str!("../testdata/relabel_debug/target.html"), Some(&url)));
 
         let metric = r#"up{job="a\"b",__tmp="1"}"#;
         let rules = "- target_label: __name__\n  replacement: down\n";
         let got = debug_html(html::Page { url_count: 2, url_index: 1, ..page(false, "00ff", metric, rules) }, None);
-        assert_eq!(got, include_str!("../testdata/relabel_debug/metric.html"));
+        assert_eq!(got, hardened(include_str!("../testdata/relabel_debug/metric.html"), None));
 
         let got = debug_html(page(true, "", "", ""), Some("cannot find target for id=<x>"));
         assert_eq!(got, include_str!("../testdata/relabel_debug/error.html"));
+    }
+
+    const HOSTILE: [&str; 3] = ["');alert(1)//", "\"><script>alert(1)</script>", "x&y=#\\';alert(1)//"];
+
+    #[test]
+    fn hostile_target_ids_stay_out_of_scripts_and_markup() {
+        for id in HOSTILE {
+            let got = debug_html(page(true, id, "up", ""), None);
+            assert!(!got.contains("location.href"), "{got}");
+            assert!(!got.contains("');alert") && !got.contains("\"><script>alert"), "{got}");
+            let encoded = vm_http::url::query_escape(id);
+            assert!(got.contains(&format!("href=\"target-relabel-debug?id={encoded}\"")), "{got}");
+            assert!(got.contains(&format!("<a href=\"?id={encoded}\"")), "{got}");
+            let url = "http://h/metrics";
+            let got = debug_html(html::Page { target_url: url, ..page(true, id, "up", "") }, None);
+            assert!(got.contains(&format!("href=\"target_response?id={encoded}\"")), "{got}");
+        }
+    }
+
+    #[test]
+    fn hostile_labels_and_errors_are_escaped() {
+        for value in HOSTILE {
+            let metric = format!("up{{a={}}}", vm_util::stringsutil::json_string(value));
+            let rules = "- target_label: b\n  replacement: c\n";
+            for target in [false, true] {
+                let got = debug_html(page(target, "", &metric, rules), None);
+                assert!(!got.contains("<script>alert") && !got.contains("');alert"), "{got}");
+                let got = debug_html(page(target, "", value, value), Some(value));
+                assert!(!got.contains("<script>alert") && !got.contains("');alert"), "{got}");
+            }
+        }
+    }
+
+    #[test]
+    fn only_http_target_urls_are_links() {
+        for url in ["http://h/metrics", "HTTPS://h/metrics"] {
+            let got = debug_html(
+                html::Page { target_url: url, ..page(true, "", "up", "- target_label: a\n  replacement: b\n") },
+                None,
+            );
+            assert!(
+                got.contains(&format!("<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">")),
+                "{got}"
+            );
+        }
+        for url in ["javascript://%0aalert(1)", "data:text/html,x", "vbscript://x"] {
+            let got = debug_html(
+                html::Page { target_url: url, ..page(true, "", "up", "- target_label: a\n  replacement: b\n") },
+                None,
+            );
+            assert!(
+                !got.contains("href=\"javascript") && !got.contains("href=\"data:") && !got.contains("href=\"vbscript"),
+                "{got}"
+            );
+            assert!(got.contains(&format!("<b>Target URL:</b> {url}")), "{got}");
+        }
     }
 
     #[test]

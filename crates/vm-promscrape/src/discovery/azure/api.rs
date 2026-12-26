@@ -72,10 +72,10 @@ pub(super) fn parse_token_expiry(tr: &TokenResponse) -> Result<i64> {
         let on: i64 = tr
             .expires_on
             .parse()
-            .map_err(|_| anyhow!("cannot parse expiresOn={:?} in auth token response", tr.expires_on))?;
+            .map_err(|_| anyhow!("cannot parse expiresOn of {} bytes in auth token response", tr.expires_on.len()))?;
         return Ok(on - (clock::now_nanos() / 1_000_000_000));
     }
-    text.parse().map_err(|_| anyhow!("cannot parse expiresIn={text:?} auth token response"))
+    text.parse().map_err(|_| anyhow!("cannot parse expiresIn of {} bytes auth token response", text.len()))
 }
 
 pub(super) type RefreshToken = Box<dyn Fn() -> Result<(String, Duration)> + Send + Sync>;

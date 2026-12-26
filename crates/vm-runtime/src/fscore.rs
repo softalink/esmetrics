@@ -34,11 +34,10 @@ pub fn read_file_or_http(path: &str) -> Result<Vec<u8>> {
         return std::fs::read(path).with_context(|| format!("cannot read {path:?}"));
     }
     let shown = redact::url(path);
-    let (status, mut body) = http_get(path).with_context(|| format!("cannot fetch {shown:?}"))?;
+    let (status, body) = http_get(path).with_context(|| format!("cannot fetch {shown:?}"))?;
     if status != 200 {
-        body.truncate(4 * 1024);
-        let body = String::from_utf8_lossy(&body);
-        bail!("unexpected status code when fetching {shown:?}: {status}, expecting 200; response: {body:?}");
+        let len = body.len();
+        bail!("unexpected status code when fetching {shown:?}: {status}, expecting 200; response: {len} bytes");
     }
     Ok(body)
 }
@@ -341,5 +340,14 @@ mod tests {
         let err = read_file_or_http(&format!("http://{address}/")).unwrap_err();
         assert!(format!("{err:#}").contains("stopped after 10 redirects"), "{err:#}");
         assert_eq!(server.join().unwrap().len(), 10);
+    }
+
+    #[test]
+    fn error_statuses_report_the_length_of_the_body() {
+        let (address, server) = serve(&["HTTP/1.0 403 Forbidden\r\n\r\nS3CRET_BODY"]);
+        let err = format!("{:#}", read_file_or_http(&format!("http://{address}/")).unwrap_err());
+        server.join().unwrap();
+        assert!(err.contains("403") && !err.contains("S3CRET_BODY"), "{err}");
+        assert!(err.contains("response: 11 bytes"), "{err}");
     }
 }

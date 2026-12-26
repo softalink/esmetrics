@@ -124,3 +124,21 @@ fn uses_an_http_proxy() {
     assert!(requests[0].1.starts_with("GET http://target.invalid/x HTTP/1.1\r\n"), "{requests:?}");
     assert!(requests[0].1.contains("Proxy-Authorization: Basic dTpw\r\n"), "{requests:?}");
 }
+
+#[test]
+fn read_file_or_http_errors_report_the_length_of_the_body() {
+    use std::io::{Read as _, Write as _};
+
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    let server = std::thread::spawn(move || {
+        let (mut conn, _) = listener.accept().unwrap();
+        assert!(conn.read(&mut [0; 4096]).unwrap() > 0);
+        let response = "HTTP/1.1 403 Forbidden\r\nContent-Length: 11\r\nConnection: close\r\n\r\nS3CRET_BODY";
+        conn.write_all(response.as_bytes()).unwrap();
+    });
+    let err = format!("{:#}", read_file_or_http(&url).unwrap_err());
+    server.join().unwrap();
+    assert!(err.contains("403") && !err.contains("S3CRET_BODY"), "{err}");
+    assert!(err.contains("response: 11 bytes"), "{err}");
+}
