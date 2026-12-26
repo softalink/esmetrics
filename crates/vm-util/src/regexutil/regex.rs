@@ -1,3 +1,4 @@
+use crate::bytesutil::index;
 use anyhow::{Context, Result};
 
 use super::compile::{CompiledRegex, compile};
@@ -51,19 +52,12 @@ impl Suffix {
         if s.len() < sub.len() + 2 {
             return Some(false);
         }
-        Some(find(&s[1..], sub.as_bytes()).is_some_and(|n| 1 + n + sub.len() < s.len()))
+        Some(index(&s[1..], sub.as_bytes()).is_some_and(|n| 1 + n + sub.len() < s.len()))
     }
 }
 
-/// Like Go's `strings.Index`, for strings which may not be valid UTF-8.
-fn find(haystack: &[u8], needle: &[u8]) -> Option<usize> {
-    // SAFETY: both pointers are valid for reads of the passed lengths.
-    let p = unsafe { libc::memmem(haystack.as_ptr().cast(), haystack.len(), needle.as_ptr().cast(), needle.len()) };
-    (!p.is_null()).then(|| p as usize - haystack.as_ptr() as usize)
-}
-
 fn contains(haystack: &[u8], needle: &str) -> bool {
-    find(haystack, needle.as_bytes()).is_some()
+    index(haystack, needle.as_bytes()).is_some()
 }
 
 /// An optimized matcher for Go regexps, which match anywhere in a string.
@@ -132,7 +126,7 @@ impl Regex {
 
     fn match_with_prefix(&self, s: &[u8]) -> bool {
         let prefix = self.prefix.as_bytes();
-        let Some(mut n) = find(s, prefix) else {
+        let Some(mut n) = index(s, prefix) else {
             return false;
         };
         let mut s = s;
@@ -153,7 +147,7 @@ impl Regex {
                 return true;
             }
             s = next;
-            let Some(next_n) = find(s, prefix) else {
+            let Some(next_n) = index(s, prefix) else {
                 return false;
             };
             n = next_n;
