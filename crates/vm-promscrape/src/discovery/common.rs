@@ -1,11 +1,12 @@
 //! What the SD configs of this crate have in common: the inline HTTP and proxy
 //! settings, the JSON decoding and the registration.
 use std::any::Any;
+use std::collections::BTreeMap;
 
 use anyhow::{Result, anyhow};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use vm_http::promauth::{Config as AuthConfig, HttpClientConfig, ProxyClientConfig, yaml};
+use vm_http::promauth::{Config as AuthConfig, HttpClientConfig, ProxyClientConfig, Secret, yaml};
 use vm_http::proxy::ProxyUrl;
 use yaml_rust2::Yaml;
 use yaml_rust2::yaml::Hash;
@@ -145,6 +146,30 @@ pub(crate) fn int(v: &Yaml, key: &str) -> Result<i64> {
     }
     let s = yaml::string(v, key)?;
     s.replace('_', "").parse().map_err(|_| anyhow!("cannot unmarshal field {key} into int"))
+}
+
+pub(crate) fn opt_bool(v: &Yaml, key: &str) -> Result<Option<bool>> {
+    if v.is_null() { Ok(None) } else { yaml::boolean(v, key).map(Some) }
+}
+
+/// A `promauth.Secret`; errors don't echo the value.
+pub(crate) fn opt_secret(v: &Yaml, key: &str) -> Result<Option<Secret>> {
+    if v.is_null() {
+        return Ok(None);
+    }
+    yaml::string(v, key).map(|s| Some(Secret(s))).map_err(|_| anyhow!("cannot parse secret {key}"))
+}
+
+pub(crate) fn string_map(v: &Yaml, key: &str) -> Result<BTreeMap<String, String>> {
+    if v.is_null() {
+        return Ok(BTreeMap::new());
+    }
+    yaml::mapping(v, key)?.into_iter().map(|(k, v)| Ok((k, yaml::string(v, key)?))).collect()
+}
+
+/// A secret field without `omitempty`.
+pub(crate) fn secret_or_null(s: &Option<Secret>) -> Yaml {
+    if s.is_some() { text(crate::yamlconv::SECRET) } else { Yaml::Null }
 }
 
 /// Whether `other` is a `T` equal to `this`, secrets included.

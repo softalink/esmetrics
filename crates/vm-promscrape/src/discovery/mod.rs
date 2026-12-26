@@ -14,10 +14,14 @@
 //! groups come from [`SD_KEYS`]; a key without a provider is accepted, kept for `/config`
 //! and yields no targets.
 pub(crate) mod common;
+mod consul;
+mod consulagent;
 mod http;
 mod kubernetes;
+mod nomad;
 #[cfg(test)]
 mod testutil;
+mod watch;
 
 use std::any::Any;
 use std::sync::Arc;
