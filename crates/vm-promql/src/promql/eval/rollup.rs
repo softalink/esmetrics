@@ -12,7 +12,7 @@ use vm_runtime::querytracer::Tracer;
 use vm_runtime::{flag, gofmt, panicf};
 use vm_util::atomicutil::CachePadded;
 
-use super::{eval_expr, fetch, join_eval, spawn_eval};
+use super::{eval_expr, fetch, spawn_eval};
 use crate::gocompat::strconv::format_g;
 use crate::promql::aggr_incremental::IncrementalAggrFuncContext;
 use crate::promql::errors::user_readable;
@@ -371,7 +371,7 @@ fn eval_subquery(
         thread::scope(|scope| {
             let process = &process;
             let handles: Vec<_> = (0..workers).map(|i| spawn_eval(scope, move || process(i))).collect();
-            handles.into_iter().for_each(join_eval);
+            handles.into_iter().for_each(|handle| handle.join());
         });
     }
     if ec.deadline.exceeded() {

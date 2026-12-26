@@ -4,9 +4,12 @@ mod binary;
 mod fetch;
 mod instant;
 mod rollup;
+mod threads;
 
 #[cfg(test)]
 mod golden_tests;
+#[cfg(test)]
+mod no_threads_tests;
 #[cfg(test)]
 mod tests;
 
@@ -28,27 +31,10 @@ use crate::promql::transform::{TransformFuncArg, get_transform_func};
 
 pub(crate) use instant::has_duplicate_series;
 pub(crate) use rollup::align_start_end;
+pub(crate) use threads::{EVAL_STACK_SIZE, spawn_eval};
 
 flag!(pub DISABLE_CACHE: bool, "search.disableCache", false,
     "Whether to disable response caching. This may be useful when ingesting historical data. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#backfilling . See also -search.resetRollupResultCacheOnStartup");
-
-/// The stack of a thread evaluating a part of a query. Only the used pages are committed.
-const EVAL_STACK_SIZE: usize = 16 << 20;
-
-/// Starts an evaluation thread of the given scope.
-pub(crate) fn spawn_eval<'scope, T: Send + 'scope>(
-    scope: &'scope thread::Scope<'scope, '_>,
-    f: impl FnOnce() -> T + Send + 'scope,
-) -> thread::ScopedJoinHandle<'scope, T> {
-    match thread::Builder::new().stack_size(EVAL_STACK_SIZE).spawn_scoped(scope, f) {
-        Ok(handle) => handle,
-        Err(err) => panicf!("FATAL: cannot start a query evaluation thread: {}", err),
-    }
-}
-
-pub(crate) fn join_eval<T>(handle: thread::ScopedJoinHandle<'_, T>) -> T {
-    handle.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
-}
 
 pub(crate) fn eval_expr(qt: &Tracer, ec: &EvalConfig, e: &Expr) -> Result<Vec<Timeseries>> {
     let qt = if qt.enabled() {
@@ -198,7 +184,7 @@ fn eval_exprs_in_parallel(qt: &Tracer, ec: &EvalConfig, es: &[Expr]) -> Result<V
             .into_iter()
             .zip(local.drain(..))
             .map(|(handle, rv)| match handle {
-                Some(handle) => join_eval(handle),
+                Some(handle) => handle.join(),
                 None => rv.unwrap_or_else(|| panicf!("BUG: an argument wasn't evaluated")),
             })
             .collect()

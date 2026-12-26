@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use std::sync::Arc;
 use std::thread;
 
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 use metricsql::{Expr, is_likely_invalid};
 use vm_encoding::decimal::round_to_decimal_digits;
 use vm_runtime::querytracer::Tracer;
@@ -12,7 +12,7 @@ use vm_runtime::{clock, flag, warnf};
 
 use crate::promql::active_queries;
 use crate::promql::errors::InvalidParamError;
-use crate::promql::eval::{eval_expr, join_eval, spawn_eval};
+use crate::promql::eval::{EVAL_STACK_SIZE, eval_expr};
 use crate::promql::eval_config::EvalConfig;
 use crate::promql::parser::parse_promql_with_cache;
 use crate::promql::timeseries::{
@@ -109,7 +109,15 @@ fn eval_with_enough_stack(qt: &Tracer, ec: &EvalConfig, q: &str, e: &Expr) -> Re
     if q.len() <= MAX_QUERY_LEN_ON_CALLER_STACK {
         return eval_expr(qt, ec, e);
     }
-    thread::scope(|scope| join_eval(spawn_eval(scope, || eval_expr(qt, ec, e))))
+    // This thread isn't subject to the limit on evaluation threads, since the stack of the
+    // caller may be too small for the query.
+    thread::scope(|scope| {
+        let handle = thread::Builder::new()
+            .stack_size(EVAL_STACK_SIZE)
+            .spawn_scoped(scope, || eval_expr(qt, ec, e))
+            .context("cannot start a query evaluation thread")?;
+        handle.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
+    })
 }
 
 fn may_sort_results(e: &Expr) -> bool {

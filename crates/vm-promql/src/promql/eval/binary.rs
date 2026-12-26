@@ -10,7 +10,7 @@ use metricsql::{
 use vm_runtime::querytracer::Tracer;
 use vm_runtime::{flag, gofmt};
 
-use super::{cannot_evaluate, eval_expr, is_constant, join_eval, rollup, spawn_eval};
+use super::{cannot_evaluate, eval_expr, is_constant, rollup, spawn_eval};
 use crate::promql::aggr_incremental::get_incremental_aggr_func_callbacks;
 use crate::promql::binary_op::{BinaryOpFuncArg, get_binary_op_func};
 use crate::promql::eval_config::EvalConfig;
@@ -105,7 +105,7 @@ fn exec_binary_op_args(qt: &Tracer, ec: &EvalConfig, be: &BinaryOpExpr) -> Resul
         thread::scope(|scope| {
             let handle = spawn_eval(scope, || eval_side(first, &qt_first));
             let tss_second = eval_side(second, &qt_second);
-            (join_eval(handle), tss_second)
+            (handle.join(), tss_second)
         })
     };
     qt.done();
