@@ -25,6 +25,12 @@ impl<V: Clone> FastCache<V> {
     }
 
     fn get_or_insert(&self, s: &[u8], f: impl FnOnce() -> V) -> V {
+        self.with(s, f, V::clone)
+    }
+
+    /// Calls `read` on the cached value of `s`, computing it with `f` if it is missing. On a hit
+    /// `read` runs under the shard lock, so it must be short and must not use this cache.
+    fn with<R>(&self, s: &[u8], f: impl FnOnce() -> V, read: impl FnOnce(&V) -> R) -> R {
         let ct = fasttime::unix_timestamp();
         let (h, shard) = self.m.shard(s);
         if let Some((k, e)) = shard.read().get(&h)
@@ -34,7 +40,7 @@ impl<V: Clone> FastCache<V> {
             if e.last_access_time.load(Ordering::Relaxed) + 10 < ct {
                 e.last_access_time.store(ct, Ordering::Relaxed);
             }
-            return e.value.clone();
+            return read(&e.value);
         }
         let value = f();
         let entry = Entry { last_access_time: AtomicU64::new(ct), value: value.clone() };
@@ -46,7 +52,7 @@ impl<V: Clone> FastCache<V> {
                 shard.write().retain(|_, (_, e)| e.last_access_time.load(Ordering::Relaxed) >= deadline);
             }
         }
-        value
+        read(&value)
     }
 }
 
@@ -109,6 +115,17 @@ where
         }
         self.cache.get_or_insert(s.as_ref(), || (self.transform_func)(s).into())
     }
+
+    /// Calls `read` on the transformation of `s`. Unlike [`FastStringTransformer::transform`] it
+    /// doesn't touch the reference count of the result. `read` must be short and must not use
+    /// this transformer.
+    pub fn transform_with<R>(&self, s: &S, read: impl FnOnce(&S) -> R) -> R {
+        if is_skip_cache(s.as_ref()) {
+            let value: Arc<S> = (self.transform_func)(s).into();
+            return read(&value);
+        }
+        self.cache.with(s.as_ref(), || (self.transform_func)(s).into(), |v| read(v))
+    }
 }
 
 #[cfg(test)]
@@ -150,6 +167,7 @@ mod tests {
         let f = |s: &str, expected: &str| {
             for i in 0..10 {
                 assert_eq!(&*fst.transform(s), expected, "transform({s:?}) at iteration {i}");
+                fst.transform_with(s, |got| assert_eq!(got, expected, "transform_with({s:?}) at iteration {i}"));
             }
         };
         f("", "");

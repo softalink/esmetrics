@@ -57,17 +57,16 @@ fn mask_pair<'a>(pair: &'a str, is_secret: &dyn Fn(&[u8]) -> bool) -> Cow<'a, st
 
 /// Whether the value of a query parameter or of a form field with this name is a secret.
 pub fn is_secret_name(name: &[u8]) -> bool {
-    is_credential_name(&String::from_utf8_lossy(name), &["code"])
+    is_credential_name(&String::from_utf8_lossy(name))
 }
 
 /// Whether the value of the HTTP header `name` is a secret.
 pub fn is_secret_header(name: &str) -> bool {
-    is_credential_name(name, &["authorization", "cookie"])
+    is_credential_name(name)
 }
 
 /// Whether `name` names a credential. Case and the punctuation between words don't matter.
-/// `extra` lists further last words.
-fn is_credential_name(name: &str, extra: &[&str]) -> bool {
+fn is_credential_name(name: &str) -> bool {
     let name = name.to_ascii_lowercase();
     let words = name.split(|c: char| !c.is_ascii_alphanumeric()).filter(|w| !w.is_empty());
     let last = words.clone().next_back().unwrap_or("");
@@ -87,9 +86,8 @@ fn is_credential_name(name: &str, extra: &[&str]) -> bool {
         "credential",
     ];
     parts.iter().any(|p| joined.contains(p))
-        || matches!(last, "pass" | "pwd" | "auth" | "authentication" | "sig")
-        || extra.contains(&last)
-        || joined == "key"
+        || matches!(last, "pass" | "pwd" | "auth" | "authentication" | "authorization" | "cookie" | "sig")
+        || matches!(joined.as_str(), "key" | "code")
 }
 
 /// Query unescaping; invalid escapes are left as they are.

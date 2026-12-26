@@ -149,7 +149,7 @@ enum Replaced<'r> {
     /// The input from this position.
     Suffix(usize),
     Literal(&'r str),
-    Expanded(Arc<str>),
+    Expanded(&'r str),
 }
 
 impl Replaced<'_> {
@@ -185,6 +185,10 @@ struct SuffixTemplate {
 impl SuffixTemplate {
     fn new(source: &str, replacement: &str) -> Option<Self> {
         let (literal, group) = source.split_at(source.find('(')?);
+        // `replace_full_string` already borrows the suffix for the common `(.+)` with `$1`.
+        if replacement == "$1" && matches!(group, "(.+)" | "(.*)") {
+            return None;
+        }
         let body = group.strip_prefix('(')?.strip_suffix(')')?;
         // Without brackets and escapes inside, the last parenthesis closes the first one.
         if !literal.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b':')
@@ -270,33 +274,34 @@ impl ParsedRule {
         expand_anchored(anchored, template, source).unwrap_or_default()
     }
 
-    /// Replaces the whole of `s` if it matches, as `labelmap` does. `matched` tells that the
-    /// regex is already known to match.
-    fn replace_full_string(&self, s: &str, matched: bool) -> Replaced<'_> {
+    /// Replaces the whole of `s` if it matches, as `labelmap` does, and passes the result to
+    /// `read`, which must not apply this rule. `matched` tells that the regex is already known
+    /// to match.
+    fn replace_full_string<R>(&self, s: &str, matched: bool, read: impl FnOnce(Replaced) -> R) -> R {
         if let Some(c) = &self.custom {
             let CustomRegex { literal_prefix, literal_complete, original_source, .. } = c;
             if *literal_complete && !self.has_capture_group_in_replacement {
                 let matches = s == literal_prefix;
-                return if matches { Replaced::Literal(&self.replacement) } else { Replaced::Unchanged };
+                return read(if matches { Replaced::Literal(&self.replacement) } else { Replaced::Unchanged });
             }
             let Some(rest) = s.strip_prefix(literal_prefix.as_str()) else {
-                return Replaced::Unchanged;
+                return read(Replaced::Unchanged);
             };
             if self.replacement == "$1"
                 && let Some(re_suffix) = original_source.strip_prefix(literal_prefix.as_str())
             {
                 match re_suffix {
-                    "(.*)" => return Replaced::Suffix(literal_prefix.len()),
-                    "(.+)" if rest.is_empty() => return Replaced::Unchanged,
-                    "(.+)" => return Replaced::Suffix(literal_prefix.len()),
+                    "(.*)" => return read(Replaced::Suffix(literal_prefix.len())),
+                    "(.+)" if rest.is_empty() => return read(Replaced::Unchanged),
+                    "(.+)" => return read(Replaced::Suffix(literal_prefix.len())),
                     _ => {}
                 }
             }
             if !matched && !self.regex.match_string(s) {
-                return Replaced::Unchanged;
+                return read(Replaced::Unchanged);
             }
         }
-        Replaced::Expanded(self.replacers.full.transform(s))
+        self.replacers.full.transform_with(s, |expanded| read(Replaced::Expanded(expanded)))
     }
 
     /// Replaces every match in `s`, as `replace_all` does. `None` if there is surely no match.
@@ -350,11 +355,18 @@ impl ParsedRule {
             false => Cow::Borrowed(self.target_label.as_str()),
         };
         let value = if replacement == self.replacement.as_str() {
-            match self.replace_full_string(&text, true) {
-                // The source bytes are the text unless they were invalid UTF-8.
-                Replaced::Unchanged if matches!(text, Cow::Borrowed(_)) => source,
-                Replaced::Suffix(start) if matches!(text, Cow::Borrowed(_)) => suffix(source, start),
-                replaced => Cow::Owned(replaced.as_str(&text).as_bytes().to_vec()),
+            // The source bytes are the text unless they were invalid UTF-8.
+            let valid = matches!(text, Cow::Borrowed(_));
+            // The new bytes, or where the value starts in the source.
+            let replaced = self.replace_full_string(&text, true, |replaced| match replaced {
+                Replaced::Unchanged if valid => Err(0),
+                Replaced::Suffix(start) if valid => Err(start),
+                replaced => Ok(replaced.as_str(&text).as_bytes().to_vec()),
+            });
+            drop(text);
+            match replaced {
+                Ok(value) => Cow::Owned(value),
+                Err(start) => suffix(source, start),
             }
         } else {
             Cow::Owned(self.expand_capture_groups(&replacement, &text).into_bytes())
@@ -384,15 +396,16 @@ impl ParsedRule {
             }
         }
         let text = text(name);
-        let replaced = self.replace_full_string(&text, false);
-        if replaced.as_str(&text) == text {
-            return None;
-        }
-        Some(match (replaced, name) {
-            (Replaced::Suffix(start), Cow::Borrowed(b)) if matches!(text, Cow::Borrowed(_)) => {
-                Cow::Borrowed(&b[start..])
+        self.replace_full_string(&text, false, |replaced| {
+            if replaced.as_str(&text) == text {
+                return None;
             }
-            (replaced, _) => Cow::Owned(replaced.as_str(&text).as_bytes().to_vec()),
+            Some(match (replaced, name) {
+                (Replaced::Suffix(start), Cow::Borrowed(b)) if matches!(text, Cow::Borrowed(_)) => {
+                    Cow::Borrowed(&b[start..])
+                }
+                (replaced, _) => Cow::Owned(replaced.as_str(&text).as_bytes().to_vec()),
+            })
         })
     }
 

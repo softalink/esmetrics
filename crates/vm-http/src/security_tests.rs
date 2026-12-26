@@ -159,7 +159,8 @@ fn marshaled_config_and_debug_mask_url_credentials_in_file_fields() {
 #[test]
 fn common_credential_names_are_masked() {
     let headers = ["X-Access-Key", "Private-Key", "X-Auth", "Authentication", "X-Signature", "Api_Key"];
-    let params = ["access_key", "api-key", "pass", "private_key", "pwd", "auth", "client-secret"];
+    let params =
+        ["access_key", "api-key", "pass", "private_key", "pwd", "auth", "client-secret", "authorization", "cookie"];
     let headers_text: Vec<String> = headers.iter().map(|h| format!("'{h}: hunter2'")).collect();
     let params_text: Vec<String> = params.iter().map(|p| format!("{p}: hunter2")).collect();
     let config = client_config(&format!(
