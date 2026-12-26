@@ -24,6 +24,17 @@ static CACHE: Mutex<(i64, String)> = Mutex::new((i64::MIN, String::new()));
 /// The start time on the wall clock and on the monotonic one.
 static START_NANOS: LazyLock<(i64, i64)> = LazyLock::new(|| (clock::now_nanos(), clock::monotonic_nanos()));
 
+/// Takes [`START_NANOS`] before `main`, as Go does with a package variable.
+extern "C" fn take_start_time() {
+    LazyLock::force(&START_NANOS);
+}
+
+// SAFETY: the loader calls the functions of `.init_array` before `main`; this one only reads the
+// clocks, which needs nothing initialized by the program.
+#[used]
+#[unsafe(link_section = ".init_array")]
+static TAKE_START_TIME: extern "C" fn() = take_start_time;
+
 /// Appends all the registered metrics to `out` in Prometheus exposition format.
 pub fn write_prometheus_metrics(out: &mut String) {
     static INIT: std::sync::Once = std::sync::Once::new();

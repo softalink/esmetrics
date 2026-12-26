@@ -61,15 +61,20 @@ fn log_throttler_ignores_wall_clock_steps() {
 
 #[test]
 fn metrics_page_ignores_wall_clock_steps() {
-    let clock = FakeClock::install(START);
-    let page = || {
+    // The start time was taken on the real clock, so the fake one continues from now.
+    // Read from the system: the clock of vm-runtime may be the fake one of another test here.
+    let now = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).unwrap();
+    let clock = FakeClock::install(i64::try_from(now.as_nanos()).unwrap());
+    let uptime = || {
         let mut out = String::new();
         vm_runtime::appmetrics::write_prometheus_metrics(&mut out);
-        out
+        let value = out.lines().find_map(|l| l.strip_prefix("vm_app_uptime_seconds ")).unwrap();
+        value.parse::<u64>().unwrap()
     };
-    page();
+    // Past the cache of a page written before.
+    clock.advance(Duration::from_secs(2));
+    let before = uptime();
     clock.step_wall(-HOUR);
     clock.advance(Duration::from_secs(2));
-    let out = page();
-    assert!(out.contains("\nvm_app_uptime_seconds 2\n"), "stale page or wrong uptime:\n{out}");
+    assert_eq!(uptime() - before, 2, "stale page or wrong uptime");
 }

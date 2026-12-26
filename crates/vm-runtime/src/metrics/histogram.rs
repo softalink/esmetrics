@@ -92,9 +92,10 @@ impl Histogram {
         }
     }
 
-    /// Adds the seconds elapsed since `start_nanos`, as returned by [`crate::clock::now_nanos`].
+    /// Adds the seconds elapsed since `start_nanos`, a [`crate::clock::monotonic_nanos`] reading,
+    /// so that steps of the wall clock don't count, as with Go's `time.Since`.
     pub fn update_duration(&self, start_nanos: i64) {
-        self.update((crate::clock::now_nanos() - start_nanos) as f64 / 1e9);
+        self.update((crate::clock::monotonic_nanos() - start_nanos) as f64 / 1e9);
     }
 
     /// Adds the contents of `src` to `self`.

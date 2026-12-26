@@ -175,7 +175,7 @@ impl Pusher {
         if !self.disable_compression {
             request.headers.set("Content-Encoding", "gzip");
         }
-        let start = clock::now_nanos();
+        let start = clock::monotonic_nanos();
         let result = self.client.send(request);
         set.get_or_create_histogram(&self.metric("metrics_push_duration_seconds")).update_duration(start);
         let response = match result {

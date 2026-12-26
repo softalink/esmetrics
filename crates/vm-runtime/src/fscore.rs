@@ -12,7 +12,10 @@ use crate::redact;
 ///
 /// This crate has no TLS, so the crate which has it registers one with
 /// `inventory::submit!`, as vm-http does.
-pub struct HttpsFetcher(pub fn(&str) -> Result<(u16, Vec<u8>)>);
+pub struct HttpsFetcher(pub FetchFn);
+
+/// The signature of an [`HttpsFetcher`].
+pub type FetchFn = fn(&str) -> Result<(u16, Vec<u8>)>;
 inventory::collect!(HttpsFetcher);
 
 fn is_https_url(url: &str) -> bool {

@@ -39,8 +39,16 @@ fn detect() -> Cpus {
     let effective = if quota < 0.0 { host.map_or(-1.0, |n| n as f64) } else { quota };
 
     let env = std::env::var("GOMAXPROCS").ok().and_then(|v| v.parse::<usize>().ok()).filter(|&n| n > 0);
-    let max_procs =
-        env.unwrap_or_else(|| if effective > 0.0 { (effective as usize).clamp(1, num_cpu) } else { num_cpu });
+    let max_procs = env.unwrap_or_else(|| {
+        if effective <= 0.0 {
+            return num_cpu;
+        }
+        let (procs, warning) = procs_from_quota(effective);
+        if let Some(warning) = warning {
+            crate::warnf!("{warning}");
+        }
+        procs.min(num_cpu)
+    });
     let available = if effective > 0.0 { (num_cpu as f64).min(effective) } else { num_cpu as f64 };
     Cpus { host: host.map_or(num_cpu as f64, |n| n as f64), quota, available, max_procs }
 }
@@ -51,6 +59,18 @@ inventory::submit! {
         metrics::register_gauge("process_cpu_cores_cgroup_quota", || CPUS.quota);
         metrics::register_gauge("process_cpu_cores_available", || CPUS.available);
     })
+}
+
+/// The CPUs to use under `quota`, and the warning to log if it was rounded down.
+fn procs_from_quota(quota: f64) -> (usize, Option<String>) {
+    let procs = (quota as usize).max(1);
+    let warning = (quota > procs as f64).then(|| {
+        format!(
+            "rounding CPU quota {quota:.1} to {procs} CPUs for performance reasons - see \
+             https://docs.victoriametrics.com/victoriametrics/bestpractices/#kubernetes"
+        )
+    });
+    (procs, warning)
 }
 
 /// The cgroup CPU quota in cores; -1 if unreadable, invalid or unset.
@@ -150,6 +170,19 @@ mod tests {
         ] {
             assert_eq!(super::count_cpus(s), want, "{s:?}");
         }
+    }
+
+    #[test]
+    fn warns_when_rounding_the_quota_down() {
+        for (quota, want_procs, warns) in [(0.5, 1, false), (1.0, 1, false), (1.5, 1, true), (3.99, 3, true)] {
+            let (procs, warning) = procs_from_quota(quota);
+            assert_eq!((procs, warning.is_some()), (want_procs, warns), "{quota}");
+        }
+        assert_eq!(
+            procs_from_quota(2.25).1.unwrap(),
+            "rounding CPU quota 2.2 to 2 CPUs for performance reasons - see \
+             https://docs.victoriametrics.com/victoriametrics/bestpractices/#kubernetes"
+        );
     }
 
     #[test]
