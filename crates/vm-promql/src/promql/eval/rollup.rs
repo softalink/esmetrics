@@ -356,7 +356,7 @@ fn eval_subquery(
         let mut values = Vec::new();
         let mut timestamps = Vec::new();
         for ts_sq in tss_sq.iter().skip(worker_id).step_by(workers) {
-            if ec.deadline.exceeded() {
+            if ec.deadline.is_done() {
                 return;
             }
             remove_nan_values(&mut values, &mut timestamps, &ts_sq.values, &ts_sq.timestamps);
@@ -374,8 +374,8 @@ fn eval_subquery(
             handles.into_iter().for_each(|handle| handle.join());
         });
     }
-    if ec.deadline.exceeded() {
-        return Err(ec.deadline.exceeded_error());
+    if let Some(err) = ec.deadline.err() {
+        return Err(err);
     }
     let tss = series_by_worker.into_series(tss_sq.len() * rcs.len());
 

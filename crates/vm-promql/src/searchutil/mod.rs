@@ -1,6 +1,8 @@
 //! Port of `app/vmselect/searchutil`: query deadlines and tag filters of requests.
 
 use std::fmt;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
@@ -75,7 +77,9 @@ pub fn get_max_query_duration(r: &dyn RequestArgs) -> Duration {
     Duration::from_millis(timeout_msecs(r, *MAX_QUERY_DURATION.get()).max(0) as u64)
 }
 
-/// The deadline of a query with the timeout which produced it.
+/// The deadline of a query with the timeout which produced it. It also carries the
+/// cancellation of the query, so it stands in for Go's request context: all the clones are
+/// canceled together.
 #[derive(Clone, Debug)]
 pub struct Deadline {
     /// Unix timestamp in seconds.
@@ -83,12 +87,13 @@ pub struct Deadline {
     timeout: Duration,
     /// The flag which increases the timeout.
     flag_hint: &'static str,
+    canceled: Arc<AtomicBool>,
 }
 
 /// The default deadline never expires.
 impl Default for Deadline {
     fn default() -> Self {
-        Self { deadline: u64::MAX, timeout: Duration::ZERO, flag_hint: "" }
+        Self { deadline: u64::MAX, timeout: Duration::ZERO, flag_hint: "", canceled: Arc::default() }
     }
 }
 
@@ -96,7 +101,7 @@ impl Deadline {
     /// `start_nanos` is the unix time of the start of the request.
     pub fn new(start_nanos: i64, timeout: Duration, flag_hint: &'static str) -> Self {
         let end = i128::from(start_nanos) + timeout.as_nanos() as i128;
-        Self { deadline: end.div_euclid(1_000_000_000) as u64, timeout, flag_hint }
+        Self { deadline: end.div_euclid(1_000_000_000) as u64, timeout, flag_hint, canceled: Arc::default() }
     }
 
     /// The deadline as a unix timestamp in seconds.
@@ -104,8 +109,30 @@ impl Deadline {
         self.deadline
     }
 
+    /// Whether the time of the query is up. See [`Deadline::is_done`].
     pub fn exceeded(&self) -> bool {
         clock::now_secs() >= self.deadline
+    }
+
+    /// Stops the query, for instance because its client has disconnected. It has no effect
+    /// after the deadline, since the first error of a context stays.
+    pub fn cancel(&self) {
+        if !self.exceeded() {
+            self.canceled.store(true, Ordering::Relaxed);
+        }
+    }
+
+    /// Whether the query must stop, because it was canceled or its time is up.
+    pub fn is_done(&self) -> bool {
+        self.canceled.load(Ordering::Relaxed) || self.exceeded()
+    }
+
+    /// The error of a query which must stop (`AnnotateContextError(ctx)`).
+    pub fn err(&self) -> Option<anyhow::Error> {
+        if self.canceled.load(Ordering::Relaxed) {
+            return Some(anyhow!("context canceled"));
+        }
+        self.exceeded().then(|| self.exceeded_error())
     }
 
     /// The error of a request which has exceeded this deadline (`AnnotateContextError`).

@@ -53,6 +53,10 @@ pub struct Series {
 pub type SeriesFn<'a> = dyn Fn(&mut Series, usize) -> Result<()> + Sync + 'a;
 
 /// The series found by a search (`netstorage.Results`). Dropping it cancels the search.
+///
+/// The implementation must check [`Deadline::err`] of the search while it reads and unpacks the
+/// data, and return that error if it stops early. It must never return partial results as
+/// successful ones, since they may get cached.
 pub trait SeriesSet {
     /// The number of series.
     fn len(&self) -> usize;

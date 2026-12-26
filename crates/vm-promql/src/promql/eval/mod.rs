@@ -49,9 +49,10 @@ pub(crate) fn eval_expr(qt: &Tracer, ec: &EvalConfig, e: &Expr) -> Result<Vec<Ti
         qt.clone()
     };
     let rv = eval_expr_internal(&qt, ec, e);
-    // The query execution is recursive, so the deadline is checked after the function returns.
-    if ec.deadline.exceeded() {
-        return Err(ec.deadline.exceeded_error());
+    // The query execution is recursive, so the deadline and the cancellation are checked after
+    // the function returns.
+    if let Some(err) = ec.deadline.err() {
+        return Err(err);
     }
     let rv = rv?;
     if qt.enabled() {
