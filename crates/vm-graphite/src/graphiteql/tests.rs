@@ -99,3 +99,13 @@ fn deep_expressions_are_rejected() {
     let chained = format!("a{}", "|f".repeat(10_000));
     assert!(parse(&chained).is_err());
 }
+
+#[test]
+fn chains_on_nested_calls_count_to_the_depth() {
+    // The tree of these is as deep as all their chains together.
+    let chain = "|f".repeat(300);
+    let query = format!("f(f(a{chain}){chain}){chain}");
+    let err = parse(&query).expect_err("too deep");
+    assert!(err.to_string().contains("too deeply nested expression"), "{err}");
+    assert!(parse(&format!("f(a{chain}){}", "|f".repeat(100))).is_ok());
+}

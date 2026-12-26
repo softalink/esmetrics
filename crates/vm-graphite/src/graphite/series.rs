@@ -54,6 +54,9 @@ pub(crate) struct EvalConfig {
     pub etfs: Arc<Vec<Vec<TagFilter>>>,
     /// The original query, for logging.
     pub original_query: Arc<str>,
+    /// The number of function calls around the expression being evaluated, across the queries
+    /// which functions build and evaluate.
+    pub depth: usize,
 }
 
 impl EvalConfig {

@@ -1,6 +1,7 @@
 //! The functions which combine, shift and substitute series lists.
 
 use std::cell::RefCell;
+use std::cmp::Ordering;
 use std::collections::HashSet;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -258,7 +259,8 @@ pub(super) fn use_series_above(ec: &EvalConfig, fe: &Arc<FuncExpr>) -> Result<Ne
     let next = eval_series_list(ec, &fe.args, "seriesList", 0)?;
     let mut names = Vec::new();
     for_each_series(next, |s| {
-        if s.values.iter().any(|&v| v > value) {
+        // Go skips a value only if `v <= value`, so NaN on either side selects the series.
+        if s.values.iter().any(|v| !matches!(v.partial_cmp(&value), Some(Ordering::Less | Ordering::Equal))) {
             names.push(replace_all(&search, &s.name, &replace));
         }
         Ok(())

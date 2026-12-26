@@ -2,11 +2,17 @@
 //!
 //! Dropping a stream releases its resources, so Go's `drainAllSeries` calls on errors aren't
 //! needed. Go calls some transforms concurrently; here they all run on the request thread.
+//!
+//! The storage pushes the series while the evaluation pulls them. Go connects the two with a
+//! goroutine per search. A query may have thousands of searches, so only a few of them, counted
+//! over the whole process, get a thread. The others collect their series on the request thread.
 
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::Duration;
 
 use anyhow::{Result, anyhow};
 use crossbeam_channel::{Receiver, SendTimeoutError, Sender, bounded};
+use parking_lot::Mutex;
 use vm_promql::promql::{SearchQuery, Series as RawSeries};
 use vm_runtime::errorf;
 use vm_runtime::querytracer::Tracer;
@@ -134,8 +140,38 @@ pub(crate) fn search_query_string(sq: &SearchQuery) -> String {
     )
 }
 
-/// Streams the series found by `sq`. The search runs on a thread of its own, since the
-/// storage pushes the series, while the evaluation pulls them.
+/// The number of search threads of all the queries together.
+static SEARCH_THREADS: AtomicUsize = AtomicUsize::new(0);
+
+/// The right to run one search thread.
+struct Permit;
+
+impl Permit {
+    /// Never waits: a thread lives until its series are consumed, which may need the caller.
+    fn try_acquire() -> Option<Permit> {
+        let max = vm_runtime::cgroup::available_cpus().max(1);
+        SEARCH_THREADS
+            .try_update(Ordering::Relaxed, Ordering::Relaxed, |n| (n < max).then_some(n + 1))
+            .ok()
+            .map(|_| Permit)
+    }
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        SEARCH_THREADS.fetch_sub(1, Ordering::Relaxed);
+    }
+}
+
+/// What a search needs besides the config.
+struct Search {
+    sq: SearchQuery,
+    expr: Expr,
+    path_expression: String,
+}
+
+/// Streams the series found by `sq`. Search errors are returned right away, and no data is
+/// unpacked until the first series is needed.
 pub(crate) fn search_series(
     ec: &EvalConfig,
     sq: SearchQuery,
@@ -143,16 +179,46 @@ pub(crate) fn search_series(
     path_expression: String,
 ) -> Result<NextSeries> {
     let query = search_query_string(&sq);
-    let context = move || format!("cannot fetch data for {}", vm_runtime::gofmt::quote(&query));
+    let ec = ec.clone();
+    let search = Search { sq, expr, path_expression };
+    match Permit::try_acquire() {
+        Some(permit) => search_on_thread(ec, search, permit),
+        None => search_on_caller(ec, search),
+    }
+    .map_err(|e| e.context(format!("cannot fetch data for {}", vm_runtime::gofmt::quote(&query))))
+}
+
+/// Holds all the series of the search in memory once the first one is needed.
+fn search_on_caller(ec: EvalConfig, search: Search) -> Result<NextSeries> {
+    let qt = Tracer::new(false, format_args!(""));
+    let mut series_set = Some(ec.storage.search(&qt, &search.sq, &ec.deadline)?);
+    let mut found = Vec::new().into_iter();
+    Ok(Box::new(move || {
+        if let Some(series_set) = series_set.take() {
+            let series = Mutex::new(Vec::new());
+            series_set.run_parallel(&qt, &|rs, _| {
+                let s = new_series(&ec, rs, &search.expr, &search.path_expression)?;
+                series.lock().push(s);
+                Ok(())
+            })?;
+            found = series.into_inner().into_iter();
+        }
+        Ok(found.next())
+    }))
+}
+
+/// Streams the series through a channel, since the storage's series set can't leave the thread
+/// which has searched.
+fn search_on_thread(ec: EvalConfig, search: Search, permit: Permit) -> Result<NextSeries> {
     let (found_tx, found_rx) = bounded::<Result<()>>(1);
     let (start_tx, start_rx) = bounded::<()>(1);
     let (tx, rx) = bounded::<Message>(vm_runtime::cgroup::available_cpus().max(1));
-    let ec = ec.clone();
     std::thread::Builder::new()
         .name("graphite-search".to_owned())
         .spawn(move || {
+            let _permit = permit;
             let qt = Tracer::new(false, format_args!(""));
-            let series_set = match ec.storage.search(&qt, &sq, &ec.deadline) {
+            let series_set = match ec.storage.search(&qt, &search.sq, &ec.deadline) {
                 Ok(series_set) => series_set,
                 Err(e) => {
                     let _ = found_tx.send(Err(e));
@@ -164,14 +230,13 @@ pub(crate) fn search_series(
                 return;
             }
             let result = series_set.run_parallel(&qt, &|rs, _| {
-                let s = new_series(&ec, rs, &expr, &path_expression)?;
-                send_series(&ec, &tx, s, &expr)
+                let s = new_series(&ec, rs, &search.expr, &search.path_expression)?;
+                send_series(&ec, &tx, s, &search.expr)
             });
             let _ = tx.send(Message::Done(result));
         })
-        .map_err(|e| anyhow!("cannot start a search thread: {e}"))
-        .and_then(|_| found_rx.recv().map_err(|_| anyhow!("BUG: the search thread has failed"))?)
-        .map_err(|e| e.context(context()))?;
+        .map_err(|e| anyhow!("cannot start a search thread: {e}"))?;
+    found_rx.recv().map_err(|_| anyhow!("BUG: the search thread has failed"))??;
     Ok(receive_series(start_tx, rx))
 }
 

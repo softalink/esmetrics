@@ -12,7 +12,7 @@ use crate::graphite::series::Series;
 use crate::graphite::source::{fetch_all_series, for_each_series};
 use crate::graphite::test_storage::TestStorage;
 use crate::graphite::time::Location;
-use crate::graphiteql::{ArgExpr, Expr, FuncExpr, parse};
+use crate::graphiteql::{ArgExpr, Expr, FuncExpr, parse, quote_string};
 use crate::testdata::{rows, str, strings};
 
 pub(crate) fn config(storage: Arc<TestStorage>, start_time: i64, end_time: i64, storage_step: i64) -> EvalConfig {
@@ -27,6 +27,7 @@ pub(crate) fn config(storage: Arc<TestStorage>, start_time: i64, end_time: i64, 
         x_files_factor: 0.0,
         etfs: Arc::default(),
         original_query: "".into(),
+        depth: 0,
     }
 }
 
@@ -203,4 +204,82 @@ fn the_deepest_expressions_fit_the_stack() {
         let got = exec_expr(&ec, &query).and_then(fetch_all_series);
         assert_eq!(got.unwrap_or_else(|e| panic!("{e:#}")).len(), 1);
     }
+}
+
+#[test]
+fn use_series_above_selects_series_with_gaps() {
+    // Go skips a value only if `v <= value`, so the NaN of a gap selects the series.
+    let storage = TestStorage::with_series(&[
+        ("gap", &[(120_000, 1.0)]),
+        ("low", &[(120_000, 1.0), (150_000, 2.0), (180_000, 3.0)]),
+    ]);
+    let ec = config(storage, 120_000, 210_000, 30_000);
+    // The replacement turns the selected names into queries which show what was selected.
+    let query = "useSeriesAbove(exclude(a,'low'),1000,'^(.*)$','alias(constantLine(1),\"$1\")')";
+    let names = |query: &str| -> Vec<String> {
+        let got = exec_expr(&ec, query).and_then(fetch_all_series).unwrap_or_else(|e| panic!("{e:#}"));
+        got.into_iter().map(|s| s.name).collect()
+    };
+    assert_eq!(names(query), ["gap"]);
+    let query = "useSeriesAbove(exclude(a,'gap'),3,'^(.*)$','alias(constantLine(1),\"$1\")')";
+    assert_eq!(names(query), Vec::<String>::new());
+}
+
+/// `applyByNode` calls nested through their templates, each one followed by `chain` calls.
+fn nested_templates(levels: usize, chain: usize, wrap: fn(&str) -> String) -> String {
+    let chain = "|max".repeat(chain);
+    let mut query = format!("constantLine(1){chain}");
+    for _ in 0..levels {
+        query = format!("{}{chain}", wrap(&quote_string(&query)));
+    }
+    query
+}
+
+/// Evaluates on a thread with the stack size of the HTTP connection threads.
+fn eval_on_http_stack(query: String) -> Result<usize, String> {
+    std::thread::Builder::new()
+        .stack_size(2 << 20)
+        .spawn(move || {
+            let ec = config(Arc::new(TestStorage::default()), 120_000, 210_000, 30_000);
+            let got = exec_expr(&ec, &query).and_then(fetch_all_series);
+            got.map(|series| series.len()).map_err(|e| format!("{e:#}"))
+        })
+        .expect("spawn")
+        .join()
+        .expect("join")
+}
+
+#[test]
+fn the_depth_limit_applies_across_nested_queries() {
+    let apply = |q: &str| format!("applyByNode(constantLine(1),0,{q})");
+    let alias = |q: &str| format!("aliasQuery(constantLine(1),'^.*$',{q},'%g')");
+    let above = |q: &str| format!("useSeriesAbove(constantLine(2),1,'^.*$',{q})");
+    for wrap in [apply as fn(&str) -> String, alias, above] {
+        let query = nested_templates(5, 490, wrap);
+        assert!(query.len() < 16 * 1024);
+        let err = eval_on_http_stack(query).expect_err("too deep");
+        assert!(err.contains("too deeply nested expression; the maximum depth is 500"), "{}", &err[err.len() - 200..]);
+        // Nested queries within the limit work.
+        assert_eq!(eval_on_http_stack(nested_templates(4, 90, wrap)), Ok(1));
+    }
+}
+
+#[test]
+fn the_deepest_group_by_node_fits_the_stack() {
+    let query = format!("{}constantLine(1){}", "groupByNode(".repeat(498), ",0)".repeat(498));
+    assert_eq!(eval_on_http_stack(query), Ok(1));
+}
+
+#[test]
+fn search_threads_are_bounded() {
+    let storage = TestStorage::with_series(&[("a", &[(120_000, 1.0)])]);
+    let ec = config(Arc::clone(&storage), 120_000, 210_000, 30_000);
+    // All the searches of `group` are started before the first of its series is consumed.
+    let query = format!("group({}a)", "a,".repeat(299));
+    let got = exec_expr(&ec, &query).and_then(fetch_all_series).unwrap_or_else(|e| panic!("{e:#}"));
+    assert_eq!(got.len(), 300);
+    assert!(got.iter().all(|s| s.name == "a" && equal_floats(&s.values, &[1.0, f64::NAN, f64::NAN])));
+    // At most one thread per CPU, and the caller for the other searches.
+    let threads = storage.search_threads.lock().expect("lock").len();
+    assert!(threads <= vm_runtime::cgroup::available_cpus() + 1, "{threads} threads");
 }

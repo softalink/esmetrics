@@ -1,6 +1,8 @@
 //! An in-memory [`GraphiteStorage`] for tests.
 
+use std::collections::HashSet;
 use std::sync::{Arc, Mutex};
+use std::thread::ThreadId;
 
 use anyhow::Result;
 use vm_promql::promql::{QueryStorage, SearchQuery, Series, SeriesFn, SeriesSet};
@@ -16,6 +18,8 @@ use super::storage::{GraphiteStorage, MetricNameRow};
 pub(crate) struct TestStorage {
     pub series: Vec<(MetricName, Vec<i64>, Vec<f64>)>,
     pub calls: Mutex<Vec<String>>,
+    /// The threads which have searched.
+    pub search_threads: Mutex<HashSet<ThreadId>>,
 }
 
 impl TestStorage {
@@ -33,7 +37,7 @@ impl TestStorage {
                 (mn, ts, values)
             })
             .collect();
-        Arc::new(Self { series, calls: Mutex::default() })
+        Arc::new(Self { series, ..Self::default() })
     }
 
     fn record(&self, call: String) {
@@ -71,6 +75,7 @@ impl SeriesSet for Found {
 impl QueryStorage for TestStorage {
     fn search(&self, _: &Tracer, sq: &SearchQuery, _: &Deadline) -> Result<Box<dyn SeriesSet>> {
         let filters: Vec<String> = sq.tag_filterss.iter().flatten().map(ToString::to_string).collect();
+        self.search_threads.lock().expect("lock").insert(std::thread::current().id());
         self.record(format!("search {}", filters.join(",")));
         Ok(Box::new(Found(self.series.clone())))
     }

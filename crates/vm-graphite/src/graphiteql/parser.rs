@@ -12,8 +12,9 @@ use super::lexer::{
     scan_special_integer_prefix, unescape_ident,
 };
 
-/// The maximum depth of nested and chained calls. Go's stacks grow, but the parser and the
-/// evaluation here are recursive, so deeper expressions could overflow the thread stack.
+/// The maximum depth of nested and chained calls, including the calls which evaluate the
+/// queries they are built from. Go's stacks grow, but the parser and the evaluation here are
+/// recursive, so deeper expressions could overflow the thread stack.
 const MAX_DEPTH: usize = 500;
 
 /// A Graphite expression of the render API. Cloning is cheap.
@@ -139,7 +140,12 @@ pub fn quote_string(s: &str) -> String {
 
 /// Parses a Graphite render API target expression.
 pub fn parse(s: &str) -> Result<Expr> {
-    let mut p = Parser { lex: Lexer::new(s.as_bytes()), depth: 0 };
+    parse_nested(s, 0)
+}
+
+/// [`parse`] for a query evaluated by a function which is `depth` calls deep.
+pub(crate) fn parse_nested(s: &str, depth: usize) -> Result<Expr> {
+    let mut p = Parser { lex: Lexer::new(s.as_bytes()), depth, deepest: depth };
     let expr = p.lex.next_token().and_then(|()| p.parse_expr());
     let expr = expr
         .map_err(|e| anyhow!("cannot parse target expression: {e:#}; context: {}", gofmt::quote(&p.lex.context())))?;
@@ -156,6 +162,8 @@ pub fn parse(s: &str) -> Result<Expr> {
 struct Parser<'a> {
     lex: Lexer<'a>,
     depth: usize,
+    /// The depth of the deepest node of the expression being parsed.
+    deepest: usize,
 }
 
 fn text(token: &[u8]) -> std::borrow::Cow<'_, str> {
@@ -165,7 +173,12 @@ fn text(token: &[u8]) -> std::borrow::Cow<'_, str> {
 impl<'a> Parser<'a> {
     fn descend(&mut self) -> Result<()> {
         self.depth += 1;
-        if self.depth > MAX_DEPTH {
+        self.reach(self.depth)
+    }
+
+    fn reach(&mut self, depth: usize) -> Result<()> {
+        self.deepest = self.deepest.max(depth);
+        if depth > MAX_DEPTH {
             bail!("too deeply nested expression; the maximum depth is {MAX_DEPTH}");
         }
         Ok(())
@@ -173,6 +186,7 @@ impl<'a> Parser<'a> {
 
     fn parse_expr(&mut self) -> Result<Expr> {
         let depth = self.depth;
+        let deepest = std::mem::replace(&mut self.deepest, depth);
         self.descend()?;
         let token = self.lex.token;
         let mut expr = if is_positive_number_prefix(token) || token == b"+" || token == b"-" {
@@ -189,6 +203,7 @@ impl<'a> Parser<'a> {
             expr = self.parse_chained_func(ArgExpr { name: String::new(), expr })?;
         }
         self.depth = depth;
+        self.deepest = self.deepest.max(deepest);
         Ok(expr)
     }
 
@@ -249,6 +264,8 @@ impl<'a> Parser<'a> {
 
     fn parse_chained_func(&mut self, mut first_arg: ArgExpr) -> Result<Expr> {
         loop {
+            // The new call moves all of `first_arg` one level down.
+            self.reach(self.deepest + 1)?;
             self.descend()?;
             let first = || {
                 let mut s = String::new();

@@ -135,6 +135,7 @@ pub fn render_handler(
             x_files_factor,
             etfs: Arc::clone(&etfs),
             original_query: target.as_str().into(),
+            depth: 0,
         };
         let mut next =
             exec_expr(&ec, &target).with_context(|| format!("cannot eval target={}", gofmt::quote(&target)))?;

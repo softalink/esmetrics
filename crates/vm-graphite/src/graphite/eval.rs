@@ -9,7 +9,7 @@ use vm_runtime::gofmt;
 use super::series::{EvalConfig, MAX_GRAPHITE_PATH_EXPRESSION_LEN, max_graphite_series};
 use super::source::{NextSeries, search_series};
 use super::transform::get_transform_func;
-use crate::graphiteql::{Expr, parse};
+use crate::graphiteql::{Expr, parse_nested};
 
 /// Truncates the path expression to `max_len` bytes, unless it is zero or less. This prevents
 /// memory exhaustion by deeply nested queries.
@@ -41,7 +41,7 @@ pub(crate) fn exec_expr(ec: &EvalConfig, query: &str) -> Result<NextSeries> {
     if query.len() > max_len {
         bail!("too long query; got {} bytes; mustn't exceed `-search.maxQueryLen={max_len}` bytes", query.len());
     }
-    let expr = parse(query).with_context(|| format!("cannot parse {}", gofmt::quote(query)))?;
+    let expr = parse_nested(query, ec.depth).with_context(|| format!("cannot parse {}", gofmt::quote(query)))?;
     eval_expr(ec, &expr)
 }
 
@@ -62,7 +62,9 @@ pub(crate) fn eval_expr(ec: &EvalConfig, expr: &Expr) -> Result<NextSeries> {
             let Some(tf) = get_transform_func(&fe.func_name) else {
                 bail!("unknown function {}", gofmt::quote(&fe.func_name));
             };
-            tf(ec, fe).map_err(|e| e.context(format!("cannot evaluate {expr}")))
+            let mut ec = ec.clone();
+            ec.depth += 1;
+            tf(&ec, fe).map_err(|e| e.context(format!("cannot evaluate {expr}")))
         }
         _ => Err(anyhow!(
             "unexpected expression type {}; want graphiteql.MetricExpr or graphiteql.FuncExpr; expr: {}",

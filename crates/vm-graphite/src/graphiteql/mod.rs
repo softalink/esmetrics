@@ -5,4 +5,5 @@ mod parser;
 #[cfg(test)]
 mod tests;
 
+pub(crate) use parser::parse_nested;
 pub use parser::{ArgExpr, Expr, FuncExpr, parse, quote_string};
