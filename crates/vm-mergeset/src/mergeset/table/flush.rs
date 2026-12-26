@@ -40,7 +40,9 @@ impl PeriodicTask {
             next = now.saturating_add(self.interval);
         }
         self.next.store(next, Ordering::Relaxed);
-        if left <= 0 && has_work() && !self.is_running.swap(true, Ordering::AcqRel) {
+        // Only this function sets is_running. It is checked first, since has_work may reset the request for work.
+        if left <= 0 && !self.is_running.load(Ordering::Acquire) && has_work() {
+            self.is_running.store(true, Ordering::Relaxed);
             start();
         }
         next

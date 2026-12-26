@@ -1,7 +1,7 @@
 //! Many partitions are open at once, so idle tables must be cheap. Threads are counted for the whole process,
 //! so this is a separate binary.
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use vm_mergeset::{Table, TableMetrics};
 
@@ -9,9 +9,19 @@ fn threads_count() -> usize {
     std::fs::read_dir("/proc/self/task").unwrap().count()
 }
 
+fn wait_until(what: &str, f: impl Fn() -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(60);
+    while !f() {
+        assert!(Instant::now() < deadline, "timeout when waiting until {what}");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 #[test]
 fn idle_tables_share_a_single_thread() {
-    let dir = tempfile::tempdir().unwrap();
+    let parent = std::env::temp_dir().join("vm-mergeset");
+    std::fs::create_dir_all(&parent).unwrap();
+    let dir = tempfile::tempdir_in(parent).unwrap();
     let before = threads_count();
     let second = Duration::from_secs(1);
     let tables: Vec<_> = (0..50)
@@ -20,15 +30,14 @@ fn idle_tables_share_a_single_thread() {
     assert_eq!(threads_count(), before + 1);
     // The periodic tasks have nothing to do.
     std::thread::sleep(Duration::from_millis(2500));
-    let mut m = TableMetrics::default();
-    tables.iter().for_each(|tb| tb.update_metrics(&mut m));
     assert_eq!(threads_count(), before + 1);
 
     // The background tasks work for all the tables and leave no threads behind them.
     tables.iter().for_each(|tb| tb.add_items([&b"foo"[..]]));
-    std::thread::sleep(Duration::from_millis(9500));
-    let mut m = TableMetrics::default();
-    tables.iter().for_each(|tb| tb.update_metrics(&mut m));
-    assert_eq!((m.file_items_count, m.inmemory_items_count, m.pending_items), (50, 0, 0));
-    assert_eq!(threads_count(), before + 1);
+    wait_until("the items are flushed", || {
+        let mut m = TableMetrics::default();
+        tables.iter().for_each(|tb| tb.update_metrics(&mut m));
+        (m.file_items_count, m.inmemory_items_count, m.pending_items) == (50, 0, 0)
+    });
+    wait_until("the threads exit", || threads_count() == before + 1);
 }

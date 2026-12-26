@@ -33,7 +33,9 @@ static ALLOCATOR: CountingAllocator = CountingAllocator;
 fn warm_search_does_not_allocate() {
     const PARTS: usize = 3;
     const ITEMS_PER_PART: usize = 30_000;
-    let dir = tempfile::tempdir().unwrap();
+    let parent = std::env::temp_dir().join("vm-mergeset");
+    std::fs::create_dir_all(&parent).unwrap();
+    let dir = tempfile::tempdir_in(parent).unwrap();
     let hour = Duration::from_secs(3600);
     let tb = Table::must_open(dir.path().join("table"), hour, None, hour, None, Arc::default());
     for part in 0..PARTS {
