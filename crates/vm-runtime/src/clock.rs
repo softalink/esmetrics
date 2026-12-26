@@ -47,6 +47,20 @@ pub fn now_secs() -> u64 {
     (now_nanos() / 1_000_000_000).unsigned_abs()
 }
 
+/// [`now_secs`] from the kernel's tick, which may be some milliseconds late but costs a few
+/// nanoseconds. For cache bookkeeping on hot paths, as Go's `fasttime`.
+pub fn coarse_secs() -> u64 {
+    if FAKE.load(Ordering::Relaxed) {
+        return now_secs();
+    }
+    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
+    // SAFETY: `ts` is valid for the write.
+    if unsafe { libc::clock_gettime(libc::CLOCK_REALTIME_COARSE, &raw mut ts) } != 0 {
+        return now_secs();
+    }
+    u64::try_from(ts.tv_sec).unwrap_or_default()
+}
+
 /// Sleeps for `d` on the current clock.
 pub fn sleep(d: Duration) {
     if !FAKE.load(Ordering::Relaxed) {
