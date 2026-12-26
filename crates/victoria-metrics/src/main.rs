@@ -1,4 +1,8 @@
 //! Port of `app/victoria-metrics`: the single-node VictoriaMetrics binary.
+//!
+//! It uses the system allocator. On TSBS cpu-only with 100 hosts (medians of 3 runs, load CPU /
+//! query CPU / peak anonymous memory) glibc needs 2.3 s / 17.4 s / 240 MB, jemalloc 2.3 s /
+//! 17.3 s / 244 MB, and mimalloc 2.1 s / 17.4 s / 492 MB. `MALLOC_ARENA_MAX=2` doesn't help: 269 MB.
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -72,6 +76,8 @@ fn check_configs() {
 
 /// Opens the storage and starts the layers on top of it.
 fn start_layers() {
+    vm_promql::promql::parse_cache::register_metrics();
+    metricsql::register_regexp_cache_metrics();
     let max_concurrent_requests = *MAX_CONCURRENT_REQUESTS.get();
     // Go panics on a negative limit when it creates the channel of this size.
     let concurrency = usize::try_from(max_concurrent_requests).unwrap_or_else(|_| {

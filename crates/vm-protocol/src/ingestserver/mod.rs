@@ -45,6 +45,17 @@ impl Counters {
     }
 }
 
+inventory::submit! {
+    // Shown at `/metrics` also when the servers are disabled.
+    vm_runtime::metrics::Init(|| {
+        for protocol in ["graphite", "influx", "opentsdb"] {
+            Counters::new(protocol, "tcp");
+            Counters::new(protocol, "udp");
+        }
+        Counters::new("opentsdbhttp", "tcp");
+    })
+}
+
 /// The local address of the socket, for error messages.
 fn local_addr_of(fd: RawFd) -> String {
     // SAFETY: the caller owns the open connection with this descriptor.

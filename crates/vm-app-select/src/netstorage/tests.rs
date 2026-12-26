@@ -149,7 +149,9 @@ fn small_results_keep_the_order_of_workers() {
     };
     Box::new(rss).run_parallel(&Tracer::default(), &f).unwrap();
     let workers = max_workers().min(50);
-    let want: Vec<usize> = (0..workers).flat_map(|id| (id..50).step_by(workers).map(move |_| id)).collect();
+    // The queue of the last worker goes first, as in Go. The series stay with their workers.
+    let order = std::iter::once(workers - 1).chain(0..workers - 1);
+    let want: Vec<usize> = order.flat_map(|id| (id..50).step_by(workers).map(move |_| id)).collect();
     assert_eq!(calls.into_inner(), want);
 }
 

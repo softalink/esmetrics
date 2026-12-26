@@ -1,0 +1,137 @@
+//! The binary as a process: its flags, startup, HTTP routes, and what it leaves behind on exit.
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpStream;
+use std::path::Path;
+use std::process::{Child, ChildStderr, Command, Output, Stdio};
+
+fn command(args: &[&str]) -> Command {
+    let mut c = Command::new(env!("CARGO_BIN_EXE_victoria-metrics"));
+    c.args(args);
+    c
+}
+
+fn run(args: &[&str]) -> (i32, String, String) {
+    let Output { status, stdout, stderr } = command(args).output().unwrap();
+    let text = |b| String::from_utf8(b).unwrap();
+    (status.code().unwrap(), text(stdout), text(stderr))
+}
+
+struct Server {
+    process: Child,
+    addr: String,
+    log: BufReader<ChildStderr>,
+}
+
+impl Drop for Server {
+    fn drop(&mut self) {
+        // Fails if the process has exited already.
+        let _ = self.process.kill();
+        let _ = self.process.wait();
+    }
+}
+
+impl Server {
+    fn start(data: &Path, args: &[&str]) -> Self {
+        let mut process = command(args)
+            .arg(format!("-storageDataPath={}", data.display()))
+            .args(["-httpListenAddr=127.0.0.1:0", "-retentionPeriod=100y"])
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap();
+        let log = BufReader::new(process.stderr.take().unwrap());
+        let mut server = Self { process, addr: String::new(), log };
+        while server.addr.is_empty() {
+            let mut line = String::new();
+            assert!(server.log.read_line(&mut line).unwrap() > 0, "the server exited");
+            if let Some((_, addr)) = line.split_once("started server at http://") {
+                server.addr = addr.trim_end().trim_end_matches('/').to_owned();
+            }
+        }
+        server
+    }
+
+    fn request(&self, method: &str, uri: &str, body: &str) -> String {
+        let mut c = TcpStream::connect(&self.addr).unwrap();
+        let len = body.len();
+        write!(c, "{method} {uri} HTTP/1.1\r\nHost: h\r\nConnection: close\r\nContent-Length: {len}\r\n\r\n{body}")
+            .unwrap();
+        let mut response = String::new();
+        c.read_to_string(&mut response).unwrap();
+        response
+    }
+
+    /// Sends the signal. Returns the exit code and the rest of the log.
+    fn stop(mut self, signal: &str) -> (Option<i32>, String) {
+        assert!(Command::new("kill").args([signal, &self.process.id().to_string()]).status().unwrap().success());
+        let mut log = String::new();
+        self.log.read_to_string(&mut log).unwrap();
+        (self.process.wait().unwrap().code(), log)
+    }
+}
+
+#[test]
+fn informational_flags() {
+    let (code, stdout, stderr) = run(&["-version"]);
+    assert!(code == 0 && stdout.contains("v1.159.0") && stderr.is_empty(), "{code} {stdout} {stderr}");
+
+    let (code, stdout, stderr) = run(&["-help"]);
+    assert!(code == 0 && stderr.is_empty(), "{code} {stderr}");
+    assert!(stdout.starts_with("\nvictoria-metrics is a time series database and monitoring solution.\n"), "{stdout}");
+    assert!(stdout.contains("\n  -httpListenAddr array\n"), "{stdout}");
+
+    let (code, stdout, _) = run(&["-nosuch=1"]);
+    assert!(code == 2 && stdout.starts_with("flag provided but not defined: -nosuch\n"), "{code} {stdout}");
+    assert!(stdout.contains("-help\" in order to see the description for all the available flags"), "{stdout}");
+}
+
+#[test]
+fn dry_run_checks_configs() {
+    let (code, _, stderr) = run(&["-dryRun"]);
+    assert!(code == 0 && stderr.contains("exiting with 0 status code"), "{code} {stderr}");
+    for flag in ["-relabelConfig", "-streamAggr.config"] {
+        let (code, _, stderr) = run(&["-dryRun", &format!("{flag}=/nonexistent")]);
+        assert!(code != 0 && stderr.contains(&format!("error when checking {flag}: ")), "{code} {stderr}");
+    }
+}
+
+#[test]
+fn data_survives_restart() {
+    let dir = tempfile::tempdir().unwrap();
+    let marker = dir.path().join(".vm_app_running");
+    let export = "/api/v1/export?match[]=foo";
+    for (i, signal) in ["-INT", "-TERM"].into_iter().enumerate() {
+        let s = Server::start(dir.path(), &["-graphiteListenAddr=127.0.0.1:0", "-vmselectAddr=127.0.0.1:0"]);
+        assert!(marker.exists());
+        if i == 0 {
+            let response = s.request("POST", "/api/v1/import/prometheus", "foo{a=\"b\"} 42 1700000000000\n");
+            assert!(response.starts_with("HTTP/1.1 204"), "{response}");
+            s.request("POST", "/internal/force_flush", "");
+        }
+        let response = s.request("GET", export, "");
+        let line = r#"{"metric":{"__name__":"foo","a":"b"},"values":[42],"timestamps":[1700000000000]}"#;
+        assert!(response.contains(line), "{response}");
+        let (code, log) = s.stop(signal);
+        assert_eq!(code, Some(0), "{log}");
+        assert!(log.contains("the VictoriaMetrics has been stopped in "), "{log}");
+        assert!(!marker.exists());
+    }
+}
+
+#[test]
+fn stores_own_metrics() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = Server::start(dir.path(), &["-selfScrapeInterval=100ms", "-selfScrapeJob=me"]);
+    let mut response = String::new();
+    for _ in 0..100 {
+        std::thread::sleep(std::time::Duration::from_millis(100));
+        s.request("POST", "/internal/force_flush", "");
+        response = s.request("GET", "/api/v1/export?match[]=vm_app_uptime_seconds", "");
+        if response.contains("values") {
+            break;
+        }
+    }
+    let series = r#"{"__name__":"vm_app_uptime_seconds","job":"me","instance":"self"}"#;
+    assert!(response.contains(series), "{response}");
+    let (code, log) = s.stop("-INT");
+    assert!(code == Some(0) && log.contains("stopped self-scraping `/metrics` page"), "{log}");
+}

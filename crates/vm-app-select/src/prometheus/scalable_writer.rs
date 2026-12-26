@@ -1,5 +1,5 @@
 //! `scalableWriter`: per-worker buffers in front of the response writer.
-use std::io;
+use std::io::{self, Write};
 
 use parking_lot::Mutex;
 use vm_http::httpserver::ResponseWriter;
@@ -11,7 +11,26 @@ use crate::netstorage::NetStorage;
 /// A worker sends its buffer when it reaches this size.
 const FLUSH_SIZE: usize = 256 * 1024;
 
-pub(super) type Writer<'a> = bufferedwriter::Writer<&'a mut ResponseWriter>;
+/// Passes data to the response without sending it on `flush`, like the `Flush` of Go's `bufio`.
+/// The server then sends small responses at once, with their length.
+pub(super) struct ResponseSink<'a>(&'a mut ResponseWriter);
+
+impl Write for ResponseSink<'_> {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        self.0.write(buf)
+    }
+
+    fn flush(&mut self) -> io::Result<()> {
+        Ok(())
+    }
+}
+
+pub(super) type Writer<'a> = bufferedwriter::Writer<ResponseSink<'a>>;
+
+/// Returns a buffered writer of the response.
+pub(super) fn buffered(w: &mut ResponseWriter) -> Writer<'_> {
+    bufferedwriter::get(ResponseSink(w))
+}
 
 /// An item per worker of [`NetStorage::export_blocks`] or of a parallel processing of results.
 pub(super) struct PerWorker<T>(Vec<CachePadded<Mutex<T>>>);
@@ -35,7 +54,7 @@ pub(super) struct ScalableWriter<'a> {
 
 impl<'a> ScalableWriter<'a> {
     pub(super) fn new(w: &'a mut ResponseWriter) -> Self {
-        Self { bw: bufferedwriter::get(w), buffers: PerWorker::new() }
+        Self { bw: buffered(w), buffers: PerWorker::new() }
     }
 
     /// Appends a part of the response, which `append` generates. Parts of different workers are

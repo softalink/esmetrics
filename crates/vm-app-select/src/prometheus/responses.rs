@@ -14,12 +14,12 @@ use vm_runtime::querytracer::Tracer;
 use vm_storage::storage::index_db::{TopHeapEntry, TsdbStatus};
 use vm_storage::storage::metricnamestats::StatRecord;
 use vm_storage::storage::metricsmetadata;
-use vm_util::bufferedwriter;
 
 use super::json::{
     append_int, append_json_string, append_metric_name_object, append_metric_row, append_query_trace, append_uint,
     append_values_with_timestamps,
 };
+use super::scalable_writer::{Writer, buffered};
 use crate::netstorage::unmarshal_metric_name;
 
 /// Writers send the buffer when it reaches this size.
@@ -28,14 +28,14 @@ const FLUSH_SIZE: usize = 48 * 1024;
 /// The generated part of a response, which is sent in chunks.
 pub(super) struct Response<'a> {
     pub(super) dst: Vec<u8>,
-    bw: bufferedwriter::Writer<&'a mut ResponseWriter>,
+    bw: Writer<'a>,
 }
 
 impl<'a> Response<'a> {
     /// Starts a JSON response.
     pub(super) fn json(w: &'a mut ResponseWriter) -> Self {
         w.set_header("Content-Type", "application/json");
-        Self { dst: Vec::new(), bw: bufferedwriter::get(w) }
+        Self { dst: Vec::new(), bw: buffered(w) }
     }
 
     /// Sends the buffer if it is big. The writer keeps the error, so [`Self::finish`] returns it.

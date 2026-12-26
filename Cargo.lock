@@ -753,18 +753,17 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
- "parking_lot",
+ "metricsql",
+ "tempfile",
  "vm-app-insert",
  "vm-app-select",
  "vm-app-storage",
  "vm-encoding",
- "vm-fs",
  "vm-http",
  "vm-promql",
  "vm-protocol",
  "vm-runtime",
  "vm-storage",
- "vm-util",
 ]
 
 [[package]]

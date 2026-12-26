@@ -9,16 +9,17 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+metricsql = { workspace = true }
 crossbeam-channel = { workspace = true }
-parking_lot = { workspace = true }
 vm-encoding = { workspace = true }
-vm-fs = { workspace = true }
 vm-http = { workspace = true }
 vm-protocol = { workspace = true }
 vm-runtime = { workspace = true }
 vm-storage = { workspace = true }
-vm-util = { workspace = true }
 vm-app-insert = { workspace = true }
 vm-app-select = { workspace = true }
 vm-app-storage = { workspace = true }
 vm-promql = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
