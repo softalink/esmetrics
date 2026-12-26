@@ -50,9 +50,9 @@ fn marshal_metadata(dst: &mut Vec<u8>, m: &MetricMetadata) {
     varint(dst, 12, m.project_id);
     varint(dst, 11, m.account_id);
     varint(dst, 1, m.metric_type.0);
-    bytes(dst, 2, m.metric_family_name);
-    bytes(dst, 4, m.help);
-    bytes(dst, 5, m.unit);
+    bytes(dst, 2, &m.metric_family_name);
+    bytes(dst, 4, &m.help);
+    bytes(dst, 5, &m.unit);
 }
 
 impl WriteRequest<'_> {

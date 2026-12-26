@@ -12,9 +12,9 @@ fn md(
 ) -> MetricMetadata<'static> {
     MetricMetadata {
         metric_type: MetricType(t),
-        metric_family_name: name.as_bytes(),
-        help: help.as_bytes(),
-        unit: unit.as_bytes(),
+        metric_family_name: name.as_bytes().into(),
+        help: help.as_bytes().into(),
+        unit: unit.as_bytes().into(),
         account_id: account,
         project_id: project,
     }

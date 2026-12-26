@@ -100,9 +100,9 @@ fn unmarshal_metadata(mut src: &[u8]) -> Result<MetricMetadata<'_>> {
         let f = next_field(&mut src).context(NEXT_FIELD)?;
         match f.num {
             1 => md.metric_type = MetricType(get(f.uint32(), "metric type")?),
-            2 => md.metric_family_name = data(&f, "metric family name")?,
-            4 => md.help = data(&f, "help")?,
-            5 => md.unit = data(&f, "unit")?,
+            2 => md.metric_family_name = data(&f, "metric family name")?.into(),
+            4 => md.help = data(&f, "help")?.into(),
+            5 => md.unit = data(&f, "unit")?.into(),
             11 => md.account_id = get(f.uint32(), "AccountID")?,
             12 => md.project_id = get(f.uint32(), "ProjectID")?,
             _ => {}

@@ -11,6 +11,11 @@ pub mod newrelic;
 pub mod native {
     pub mod stream;
 }
+pub mod opentelemetry {
+    pub mod firehose;
+    pub mod pb;
+    pub mod stream;
+}
 pub mod opentsdb;
 pub mod opentsdbhttp;
 pub mod prometheus;

@@ -87,6 +87,30 @@ impl<'a> Field<'a> {
         self.uint64().and_then(|v| u32::try_from(v).ok())
     }
 
+    pub fn bool_(&self) -> Option<bool> {
+        self.uint64().filter(|&v| v <= 1).map(|v| v == 1)
+    }
+
+    pub fn sfixed64(&self) -> Option<i64> {
+        self.fixed64().map(|v| v as i64)
+    }
+
+    /// Appends a packed or single `fixed64` field to `dst`.
+    pub fn unpack_fixed64s(&self, dst: &mut Vec<u64>) -> Option<()> {
+        match self.value {
+            Value::Fixed64(v) => dst.push(v),
+            Value::Len(b) => {
+                let (chunks, rest) = b.as_chunks::<8>();
+                if !rest.is_empty() {
+                    return None;
+                }
+                dst.extend(chunks.iter().map(|&c| u64::from_le_bytes(c)));
+            }
+            _ => return None,
+        }
+        Some(())
+    }
+
     pub fn sint64(&self) -> Option<i64> {
         self.uint64().map(zigzag)
     }

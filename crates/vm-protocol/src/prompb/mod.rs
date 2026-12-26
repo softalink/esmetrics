@@ -79,9 +79,9 @@ impl fmt::Display for MetricType {
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct MetricMetadata<'a> {
     pub metric_type: MetricType,
-    pub metric_family_name: &'a [u8],
-    pub help: &'a [u8],
-    pub unit: &'a [u8],
+    pub metric_family_name: Cow<'a, [u8]>,
+    pub help: Cow<'a, [u8]>,
+    pub unit: Cow<'a, [u8]>,
     pub account_id: u32,
     pub project_id: u32,
 }

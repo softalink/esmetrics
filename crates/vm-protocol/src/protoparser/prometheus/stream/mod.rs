@@ -95,7 +95,7 @@ mod tests {
     }
 
     #[test]
-    fn parse_test() {
+    fn test_parse() {
         let f = |data: &str, want: &[OwnedRow]| {
             assert_eq!(parse_rows(data.as_bytes(), "", true), want, "{data:?}");
             // Parse compressed stream.
