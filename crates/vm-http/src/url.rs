@@ -601,6 +601,14 @@ mod tests {
     }
 
     #[test]
+    fn path_bytes_keeps_bytes_which_are_not_utf8() {
+        let u = Url::parse_request_uri("/a%ff/b").unwrap();
+        assert_eq!(&*u.path_bytes(), b"/a\xff/b");
+        assert_eq!(u.path, "/a\u{fffd}/b");
+        assert_eq!(u.to_string(), "/a%ff/b");
+    }
+
+    #[test]
     fn query_values() {
         let v = Values::parse("b=2&a=x+y&a=%26&bad=%zz&s;=1");
         assert_eq!(v.get_all("a").collect::<Vec<_>>(), ["x y", "&"]);

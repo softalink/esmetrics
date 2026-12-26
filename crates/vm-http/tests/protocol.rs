@@ -113,6 +113,7 @@ fn keeps_bytes_which_are_not_utf8() {
     assert_eq!(get(b"GET /info?a=\xff&b=%fe HTTP/1.1\r\nHost: x\r\n\r\n"), b"a=%FF&b=%FE");
     assert_eq!(get(b"GET /header HTTP/1.1\r\nHost: x\r\nX-T: a\xffb\r\n\r\n"), b"a\xffb");
     assert_eq!(get(b"GET /path?x=\xc3\xa9 HTTP/1.1\r\nHost: x\r\n\r\n"), b"/path");
+    assert_eq!(get(b"GET /path HTTP/1.1\r\nHost: x\r\n\r\n"), b"/path");
     let body = get(
         b"POST /form?q=%fd HTTP/1.1\r\nHost: x\r\nContent-Type: application/x-www-form-urlencoded\r\nContent-Length: 6\r\n\r\na=%ff\xfe",
     );

@@ -2,6 +2,7 @@
 mod dial;
 
 use std::sync::Arc;
+use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
@@ -10,7 +11,7 @@ use base64::engine::general_purpose::STANDARD;
 pub(crate) use dial::{http_connect, proxy_from_environment, socks5_handshake};
 
 use crate::client::Request;
-use crate::netutil::{self, BoxStream, DialError, DialFunc, split_host_port};
+use crate::netutil::{self, BoxStream, DialError, DialFunc, Stream, split_host_port};
 use crate::promauth::Config;
 use crate::url::Url;
 
@@ -115,7 +116,12 @@ impl ProxyUrl {
             conn.set_read_timeout(Some(timeout)).map_err(|e| error(e.to_string()))?;
             conn.set_write_timeout(Some(timeout)).map_err(|e| error(e.to_string()))?;
             if let Some(tls) = &tls {
-                conn = Box::new(tls.connect(conn, &server_name).map_err(|e| error(e.to_string()))?);
+                let mut secured = tls.connect(conn, &server_name).map_err(|e| error(e.to_string()))?;
+                // The dial timeout bounds the handshake as a whole.
+                secured.handshake(Instant::now() + timeout).map_err(|e| error(e.to_string()))?;
+                secured.set_read_timeout(Some(timeout)).map_err(|e| error(e.to_string()))?;
+                secured.set_write_timeout(Some(timeout)).map_err(|e| error(e.to_string()))?;
+                conn = Box::new(secured);
             }
             if url.scheme.ends_with("socks5") {
                 socks5_handshake(&mut conn, url.user.as_ref(), addr)

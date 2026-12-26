@@ -222,7 +222,7 @@ impl Wire {
                 return Err(unexpected_eof());
             }
         };
-        check_trailers(&self.buffered()[..len])?;
+        let len = check_trailers(&self.buffered()[..len])?;
         self.pos += len;
         Ok(())
     }
@@ -289,10 +289,14 @@ impl Wire {
     }
 }
 
-/// The checks of Go's `textproto.ReadMIMEHeader` on a block ending with an empty line.
-fn check_trailers(block: &[u8]) -> io::Result<()> {
+/// The checks of Go's `textproto.ReadMIMEHeader` on a block holding an empty line. Returns the
+/// length up to the first one, which may end with a bare LF; what follows isn't a trailer.
+fn check_trailers(block: &[u8]) -> io::Result<usize> {
     let bad = || malformed("malformed MIME header line");
-    for (i, line) in block.split(|&b| b == b'\n').enumerate() {
+    let mut len = 0;
+    for (i, line) in block.split_inclusive(|&b| b == b'\n').enumerate() {
+        len += line.len();
+        let line = line.strip_suffix(b"\n").unwrap_or(line);
         let line = line.strip_suffix(b"\r").unwrap_or(line);
         if line.is_empty() {
             break;
@@ -315,7 +319,7 @@ fn check_trailers(block: &[u8]) -> io::Result<()> {
             return Err(bad());
         }
     }
-    Ok(())
+    Ok(len)
 }
 
 #[cfg(test)]

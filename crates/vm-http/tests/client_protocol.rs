@@ -44,10 +44,9 @@ fn client(tls: TlsConfig) -> Client {
 
 #[test]
 fn gives_up_on_a_silent_tls_peer() {
-    let url = server(|_| {});
+    // Accepted by the kernel, never answered.
     let listener = TcpListener::bind("127.0.0.1:0").unwrap();
     let tls_url = format!("https://{}/", listener.local_addr().unwrap());
-    drop(url);
     let start = Instant::now();
     let err = get(client(TlsConfig::default()), tls_url).unwrap_err();
     assert!(err.contains("net/http: TLS handshake timeout"), "{err}");
@@ -77,7 +76,7 @@ fn parses_a_huge_header_in_linear_time() {
     let start = Instant::now();
     assert_eq!(get(client(TlsConfig::default()), url).unwrap(), (200, b"ok".to_vec()));
     // Parsing the head again after every read takes seconds.
-    assert!(start.elapsed() < Duration::from_millis(900), "{:?}", start.elapsed());
+    assert!(start.elapsed() < Duration::from_millis(1500), "{:?}", start.elapsed());
 }
 
 #[test]

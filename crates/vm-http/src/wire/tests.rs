@@ -56,6 +56,20 @@ fn rejects_what_go_rejects() {
     }
 }
 
+/// The trailers end at their first empty line, even a bare LF one, as in Go. What follows is
+/// the next message.
+#[test]
+fn leaves_what_follows_the_trailers() {
+    for (end, next) in [("\r\n", "GET / "), ("T: 1\r\n\r\n", "GET / "), ("T: 1\n\n", "GET /\r\n\r\n")] {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        theirs.write_all(format!("0\r\n{end}{next}").as_bytes()).unwrap();
+        let mut wire = Wire::new(Box::new(ours));
+        wire.framing = Framing::ChunkSize;
+        assert_eq!(wire.read_body(&mut [0; 16]).unwrap(), 0, "{end:?}");
+        assert_eq!(wire.buffered(), next.as_bytes(), "{end:?}");
+    }
+}
+
 #[test]
 fn bounds_trailers_and_chunk_overhead() {
     let trailers = format!("0\r\n{}\r\n", "T: 0123456789\r\n".repeat(1000));
