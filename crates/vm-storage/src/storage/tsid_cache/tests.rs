@@ -136,6 +136,86 @@ fn size_is_limited() {
     assert_eq!(found.count() as u64, s.entries_count);
 }
 
+/// A set of labels may take much more than an even share of the cache.
+#[test]
+fn many_series_with_the_same_labels() {
+    const GROUPS: u64 = 20_000;
+    let c = TsidCache::new(222_000_000);
+    let group = |i: u64| format!("some_metric_name_total_{i}").into_bytes();
+    // Hashes of all the labels belong to the same shard.
+    let neighbours = [(1, b"host1"), (2, b"host2"), (3, b"host3")];
+    neighbours.iter().for_each(|&(h, labels)| c.set(h, labels, b"g", tsid(h)));
+    for i in 0..GROUPS {
+        c.set(0, b"labels", &group(i), tsid(i));
+    }
+    let misses = (0..GROUPS).filter(|&i| c.get(0, b"labels", &group(i), |s| s.tsid.metric_id) != Some(i)).count();
+    assert_eq!(misses, 0);
+    for (h, labels) in neighbours {
+        assert_eq!(c.get(h, labels, b"g", |s| s.tsid.metric_id), Some(h));
+    }
+    assert_eq!(stats(&c).entries_count, GROUPS + 3);
+}
+
+/// Only a part of series is evicted if a single set of labels doesn't fit the cache.
+#[test]
+fn size_is_limited_for_series_with_the_same_labels() {
+    const GROUPS: u64 = 100_000;
+    let c = TsidCache::new(MB);
+    let mut max_size = 0;
+    for i in 0..GROUPS {
+        set(&c, "labels", &format!("group{i}"), i);
+        // The just added series mustn't be evicted.
+        assert_eq!(get(&c, "labels", &format!("group{i}")), Some(i));
+        if i % 100 == 0 {
+            let s = stats(&c);
+            max_size = max_size.max(s.bytes_size);
+            assert!(i < 20_000 || s.bytes_size > MB as u64 / 2, "{i}: {}", s.bytes_size);
+        }
+    }
+    // The cache is shrunk on the next insert after exceeding the limit.
+    assert!(max_size <= MB as u64 / 4 * 5, "{max_size}");
+    let found: Vec<_> = (0..GROUPS).filter(|i| get(&c, "labels", &format!("group{i}")) == Some(*i)).collect();
+    assert_eq!(found.len() as u64, stats(&c).entries_count);
+    assert!(found.len() > 8_000, "{}", found.len());
+}
+
+/// The tracked size must match the contents after all the kinds of changes.
+#[test]
+fn total_size_is_tracked() {
+    let c = TsidCache::new(MB);
+    let check = || assert_eq!(c.size_bytes.load(Relaxed) as u64, stats(&c).bytes_size);
+    for i in 0..30_000 {
+        set(&c, &format!("host{}", i % 1000), &format!("group{i}"), i);
+    }
+    check();
+    c.rotate();
+    assert!(get(&c, "host999", "group29999").is_some());
+    check();
+    c.rotate();
+    check();
+    assert_eq!(stats(&c).entries_count, 1);
+    c.reset();
+    check();
+    assert_eq!(stats(&c).bytes_size, 0);
+}
+
+/// Eviction of some series mustn't slow down the remaining ones.
+#[test]
+fn registrations_survive_eviction_of_other_series() {
+    let c = TsidCache::new(MB);
+    let h = hash(b"labels");
+    (0..20).for_each(|i| set(&c, "labels", &format!("group{i}"), i));
+    c.set_registered(h, b"labels", b"group15", 15, (Some(100), Some(2400)));
+    c.rotate();
+    (10..20).for_each(|i| assert_eq!(get(&c, "labels", &format!("group{i}")), Some(i)));
+    c.rotate();
+    assert_eq!(stats(&c).entries_count, 10);
+    (10..20).for_each(|i| assert_eq!(get(&c, "labels", &format!("group{i}")), Some(i)));
+    let is_registered = |series: &Series| series.is_registered_for_date(100) && series.is_registered_for_hour(2400);
+    assert_eq!(c.get(h, b"labels", b"group15", is_registered), Some(true));
+    assert_eq!(c.get(h, b"labels", b"group16", is_registered), Some(false));
+}
+
 #[test]
 fn save_load() {
     let dir = tempfile::tempdir().unwrap();

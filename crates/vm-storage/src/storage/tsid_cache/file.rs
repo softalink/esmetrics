@@ -5,6 +5,7 @@
 //! It must be a directory, since Go crashes when trying to remove a regular file.
 use std::fs::File;
 use std::io::{BufReader, Read, Write};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, ensure};
@@ -24,13 +25,16 @@ const MAGIC: &[u8; 16] = b"esmetrics-tsids1";
 const COMPRESS_LEVEL: i32 = 1;
 /// Entries are compressed in blocks of approximately this size.
 const BLOCK_SIZE: usize = 256 * 1024;
+/// Entries with more series are split, so the size of a block is limited.
+const MAX_SERIES_PER_PART: usize = 1024;
 /// Protects from allocating too much memory when reading a corrupted file.
 const MAX_BLOCK_SIZE: usize = 64 * 1024 * 1024;
 
-fn marshal_entry(dst: &mut Vec<u8>, e: &Entry) {
+/// Marshals the series at the given positions. Parts of an entry are joined when loading them.
+fn marshal_entry(dst: &mut Vec<u8>, e: &Entry, positions: Range<usize>) {
     marshal_bytes(dst, e.labels());
-    marshal_var_uint64(dst, e.len() as u64);
-    for (i, series) in e.series().enumerate() {
+    marshal_var_uint64(dst, positions.len() as u64);
+    for (i, series) in e.series().enumerate().skip(positions.start).take(positions.len()) {
         marshal_bytes(dst, e.name(i));
         series.tsid.marshal(dst);
     }
@@ -157,10 +161,12 @@ impl TsidCache {
         for shard in &self.shards {
             let shard = shard.read();
             for e in shard.entries.values() {
-                marshal_entry(&mut block, e);
-                if block.len() >= BLOCK_SIZE {
-                    write_block(&mut w, &block, &mut compressed)?;
-                    block.clear();
+                for start in (0..e.len()).step_by(MAX_SERIES_PER_PART) {
+                    marshal_entry(&mut block, e, start..e.len().min(start + MAX_SERIES_PER_PART));
+                    if block.len() >= BLOCK_SIZE {
+                        write_block(&mut w, &block, &mut compressed)?;
+                        block.clear();
+                    }
                 }
             }
         }
@@ -179,5 +185,39 @@ fn remove_dir(path: &Path) -> Result<()> {
             Err(e).with_context(|| format!("cannot remove old contents at {path:?}"))
         }
         _ => Ok(()),
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Blocks bigger than [`MAX_BLOCK_SIZE`] cannot be loaded.
+    #[test]
+    fn big_entry_is_saved_in_multiple_blocks() {
+        const GROUPS: u64 = 50_000;
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("metricName_tsid");
+        let c = TsidCache::new(100 << 20);
+        let group = |i: u64| format!("some_metric_name_total_{i}").into_bytes();
+        for metric_id in 0..GROUPS {
+            c.set(1, b"labels", &group(metric_id), Tsid { metric_id, ..Tsid::default() });
+        }
+        c.must_save(&path);
+
+        let mut r = BufReader::new(File::open(path.join(FILENAME)).unwrap());
+        r.read_exact(&mut [0; MAGIC.len()]).unwrap();
+        let (mut block, mut compressed, mut blocks_count) = (Vec::new(), Vec::new(), 0);
+        while read_block(&mut r, &mut block, &mut compressed).unwrap() {
+            assert!(block.len() < 2 * BLOCK_SIZE, "{}", block.len());
+            blocks_count += 1;
+        }
+        assert!(blocks_count > 1);
+
+        let loaded = TsidCache::load(&path, 100 << 20);
+        for i in 0..GROUPS {
+            let metric_id = loaded.get(hash(b"labels"), b"labels", &group(i), |series| series.tsid.metric_id);
+            assert_eq!(metric_id, Some(i));
+        }
     }
 }

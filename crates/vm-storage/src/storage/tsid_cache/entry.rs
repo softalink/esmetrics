@@ -81,10 +81,16 @@ pub(in crate::storage) struct Entry {
     index: Vec<u32>,
 }
 
+/// Buffers bigger than this grow slower.
+const BIG_BUFFER_BYTES: usize = 64 * 1024;
+
 /// Growing by half instead of doubling saves memory, since most of the entries are never changed.
+///
+/// Big buffers grow by 1/8, so a single entry cannot exceed the limit on the size of the cache too much.
 fn reserve<T>(v: &mut Vec<T>, additional: usize) {
     if v.capacity() - v.len() < additional {
-        v.reserve_exact(additional.max(v.len() / 2));
+        let share = if v.len() * size_of::<T>() < BIG_BUFFER_BYTES { 2 } else { 8 };
+        v.reserve_exact(additional.max(v.len() / share));
     }
 }
 
@@ -160,14 +166,19 @@ impl Entry {
             self.series[i] = Series::new(tsid, name_end, epoch);
             return;
         }
+        if self.names.len() + metric_group.len() > u32::MAX as usize {
+            // `name_end` cannot address more names. The entry is filled again on demand.
+            *self = Self::new(&self.labels);
+        }
         reserve(&mut self.names, metric_group.len());
         self.names.extend_from_slice(metric_group);
         reserve(&mut self.series, 1);
         self.series.push(Series::new(tsid, self.names.len(), epoch));
-        self.add_last_to_index();
+        self.update_index();
     }
 
-    fn add_last_to_index(&mut self) {
+    /// Adds the last series to the index. The index is created from scratch if it is empty or too small.
+    fn update_index(&mut self) {
         let len = self.series.len();
         if len <= MAX_SERIES_WITHOUT_INDEX {
             return;
@@ -187,16 +198,40 @@ impl Entry {
 
     /// Drops the series, which were requested the last time before `min_epoch`. Returns false if nothing is left.
     pub(super) fn retain_since(&mut self, min_epoch: u32) -> bool {
-        let is_used = |series: &Series| series.epoch.load(Relaxed) >= min_epoch;
-        if self.series.iter().all(is_used) {
-            return true;
+        self.retain(|_, series| series.epoch.load(Relaxed) >= min_epoch)
+    }
+
+    /// Drops the oldest series, which take at least `bytes`. Returns false if nothing is left.
+    pub(super) fn drop_oldest(&mut self, bytes: usize) -> bool {
+        let count = (self.len() as u128 * bytes as u128).div_ceil(self.size_bytes() as u128) as usize;
+        self.retain(|i, _| i >= count)
+    }
+
+    /// Drops the series for which `is_kept` returns false. Returns false if nothing is left.
+    fn retain(&mut self, is_kept: impl Fn(usize, &Series) -> bool) -> bool {
+        if self.series.iter().enumerate().all(|(i, series)| is_kept(i, series)) {
+            return !self.series.is_empty();
         }
-        let mut used = Self::new(&[]);
-        for (i, series) in self.series.iter().enumerate().filter(|(_, series)| is_used(series)) {
-            used.set(self.name(i), series.tsid, series.epoch.load(Relaxed));
-        }
-        used.labels = std::mem::take(&mut self.labels);
-        *self = used;
+        let names = &mut self.names;
+        let (mut i, mut start, mut names_len) = (0, 0, 0);
+        self.series.retain_mut(|series| {
+            let name = start..series.name_end as usize;
+            start = name.end;
+            let is_kept = is_kept(i, series);
+            i += 1;
+            if is_kept {
+                let len = name.len();
+                names.copy_within(name, names_len);
+                names_len += len;
+                series.name_end = names_len as u32;
+            }
+            is_kept
+        });
+        names.truncate(names_len);
+        names.shrink_to_fit();
+        self.series.shrink_to_fit();
+        self.index = Vec::new();
+        self.update_index();
         !self.series.is_empty()
     }
 }

@@ -4,7 +4,7 @@
 //! the labels, so the cache stores, hashes and compares the labels once for all the metric groups.
 use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
-use std::sync::atomic::{AtomicU32, AtomicU64, Ordering::Relaxed};
+use std::sync::atomic::{AtomicU32, AtomicU64, AtomicUsize, Ordering::Relaxed};
 
 use parking_lot::{RwLock, RwLockReadGuard};
 use vm_cache::fastcache;
@@ -85,15 +85,29 @@ impl Shard {
         self.update_sizes();
     }
 
-    /// Drops arbitrary entries until the shard fits `max_bytes`.
+    /// Frees at least a quarter of the shard. Series, which weren't requested since `min_epoch`, are dropped first.
+    fn evict(&mut self, min_epoch: u32) {
+        let max_bytes = self.size_bytes / 4 * 3;
+        self.drop_unused(min_epoch);
+        if self.size_bytes > max_bytes {
+            self.shrink_to(max_bytes);
+        }
+    }
+
+    /// Drops arbitrary entries until the shard fits `max_bytes`. The last of them may be dropped partially,
+    /// since an entry may contain most of the series in the cache.
     fn shrink_to(&mut self, max_bytes: usize) {
-        let mut size = self.size_bytes;
+        let mut excess = self.size_bytes.saturating_sub(max_bytes);
         self.entries.retain(|_, e| {
-            let is_fit = size <= max_bytes;
-            if !is_fit {
-                size -= e.size_bytes() + ENTRY_OVERHEAD;
+            if excess == 0 {
+                return true;
             }
-            is_fit
+            let size = e.size_bytes() + ENTRY_OVERHEAD;
+            if size <= excess {
+                excess -= size;
+                return false;
+            }
+            e.drop_oldest(std::mem::take(&mut excess))
         });
         self.update_sizes();
     }
@@ -111,6 +125,10 @@ impl Shard {
 pub(super) struct TsidCache {
     shards: Box<[CachePadded<RwLock<Shard>>]>,
     max_bytes: usize,
+    /// The total size of all the shards. There is no limit per shard, since the sizes of entries are very different.
+    size_bytes: AtomicUsize,
+    /// The number of the shard to evict from when the cache is full.
+    next_evicted: AtomicUsize,
     epoch: AtomicU32,
     requests: AtomicU64,
     misses: AtomicU64,
@@ -139,6 +157,8 @@ impl TsidCache {
         Self {
             shards: (0..SHARDS_COUNT).map(|_| CachePadded::default()).collect(),
             max_bytes,
+            size_bytes: AtomicUsize::new(0),
+            next_evicted: AtomicUsize::new(0),
             epoch: AtomicU32::new(1),
             requests: AtomicU64::new(0),
             misses: AtomicU64::new(0),
@@ -213,25 +233,39 @@ impl TsidCache {
 
     pub(super) fn set(&self, h: u64, labels: &[u8], metric_group: &[u8], tsid: Tsid) {
         let epoch = self.epoch();
-        let mut shard = self.shards[(h >> 40) as usize % SHARDS_COUNT].write();
         // Make space before adding the series, so it isn't evicted immediately.
-        let max_bytes = self.max_bytes / SHARDS_COUNT;
-        if shard.size_bytes > max_bytes {
-            shard.drop_unused(epoch);
-            // Leave some space, so this isn't repeated for every new entry.
-            let max_bytes = max_bytes / 4 * 3;
-            if shard.size_bytes > max_bytes {
-                shard.shrink_to(max_bytes);
+        self.evict_excess(epoch);
+        self.change(&self.shards[(h >> 40) as usize % SHARDS_COUNT], |shard| {
+            shard.set(h, labels, metric_group, tsid, epoch);
+        });
+    }
+
+    /// Evicts series from the shards in turn until the cache fits its limit.
+    fn evict_excess(&self, epoch: u32) {
+        for _ in 0..SHARDS_COUNT {
+            if self.size_bytes.load(Relaxed) <= self.max_bytes {
+                return;
             }
+            let i = self.next_evicted.fetch_add(1, Relaxed) % SHARDS_COUNT;
+            self.change(&self.shards[i], |shard| shard.evict(epoch));
         }
-        shard.set(h, labels, metric_group, tsid, epoch);
+    }
+
+    /// Changes a shard and updates the total size.
+    fn change<R>(&self, shard: &RwLock<Shard>, f: impl FnOnce(&mut Shard) -> R) -> R {
+        let mut shard = shard.write();
+        let old_size = shard.size_bytes;
+        let result = f(&mut shard);
+        // The difference may be negative, while atomic operations wrap around.
+        self.size_bytes.fetch_add(shard.size_bytes.wrapping_sub(old_size), Relaxed);
+        result
     }
 
     /// Drops all the entries. The counters of requests are preserved.
     pub(super) fn reset(&self) {
         for shard in &self.shards {
             // Free the memory outside the lock.
-            let _old = std::mem::take(&mut *shard.write());
+            let _old = self.change(shard, std::mem::take);
         }
     }
 
@@ -254,7 +288,7 @@ impl TsidCache {
 
     fn drop_unused(&self, min_epoch: u32) {
         for shard in &self.shards {
-            shard.write().drop_unused(min_epoch);
+            self.change(shard, |shard| shard.drop_unused(min_epoch));
         }
     }
 
