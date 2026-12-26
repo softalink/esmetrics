@@ -24,6 +24,8 @@ Go sources: `~/esmetrics-ref/VictoriaMetrics` (tag v1.159.0), `~/esmetrics-ref/e
 - Blocking std threads, no async runtime. goroutine -> thread or a bounded worker pool; `sync.Pool` -> thread-local or
   `vm_util::pool`; channel -> `crossbeam-channel`; Go `defer` -> RAII.
 - Errors: `anyhow::Result` with `.context()`. `logger.Panicf` -> `panicf!`, for broken invariants only.
+- Secrets (passwords, tokens, authKey, TLS keys, URL userinfo, credential headers) never reach logs, error texts, HTTP responses or
+  marshaled configs, even where Go leaks them. This is the one allowed deviation from Go's texts.
 - Hot paths: no per-item allocation, no hashing or comparing the same bytes twice, no trait objects in inner loops.
   `unsafe` needs a `// SAFETY:` comment.
 - Files under 800 lines, split by responsibility. No speculative features. Dependencies come from

@@ -21,3 +21,4 @@
   secret-bearing `headers` / `proxy_headers` / `endpoint_params` values, unless a ported Go test pins the raw output (then record that);
   config-reload comparison must use the unmasked value, so a changed key is still noticed. (4) promauth errors must not print
   `bearer_token` / `credentials` values; auth digests must not carry plaintext secrets.
+- 2026-12-26: (5) proxy.rs: proxy_url errors must not echo userinfo; use the redacted URL.
