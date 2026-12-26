@@ -5,7 +5,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use crossbeam_channel::{Receiver, TryRecvError};
 
-use super::conn::SharedConn;
+use crate::wire::SharedWire;
 use crate::headers::Headers;
 use crate::url::{Url, Values};
 
@@ -23,7 +23,7 @@ pub enum Body {
 }
 
 /// A handle to the body still on the wire.
-pub struct ConnBody(pub(super) SharedConn);
+pub struct ConnBody(pub(super) SharedWire);
 
 impl Read for Body {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {

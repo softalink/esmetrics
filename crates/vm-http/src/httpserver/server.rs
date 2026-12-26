@@ -12,7 +12,7 @@ use crossbeam_channel::{Receiver, Sender};
 use parking_lot::{Condvar, Mutex};
 use vm_runtime::{clock, counter, errorf, fatalf, infof, panicf, warnf};
 
-use super::conn::{ConnIo, Framing, SharedConn};
+use crate::wire::{Framing, SharedWire, Wire};
 use super::request::{Body, ConnBody, Request};
 use super::response::{ResponseWriter, status_text};
 use super::routes::{builtin_routes_handler, handler_wrapper};
@@ -222,7 +222,7 @@ fn serve_conn(state: &Arc<ServerState>, connect: Connect) {
         }
     };
     let fd = stream.raw_fd();
-    let conn: SharedConn = Arc::new(Mutex::new(ConnIo::new(stream)));
+    let conn: SharedWire = Arc::new(Mutex::new(Wire::new(stream)));
     let id = state.next_id.fetch_add(1, Ordering::Relaxed);
     state.conns.lock().insert(id, ConnEntry { fd, idle: true });
     // Dropped before `conn`, so shutdown never sees a closed descriptor.
@@ -272,7 +272,7 @@ fn log_tls_error(remote_addr: &str, err: &io::Error) {
 }
 
 /// Waits for the first byte of the next request, holding no buffer meanwhile.
-fn wait_for_request(conn: &SharedConn, first: bool) -> bool {
+fn wait_for_request(conn: &SharedWire, first: bool) -> bool {
     let mut c = conn.lock();
     if !c.buffered().is_empty() {
         return true;
@@ -301,7 +301,7 @@ enum ReadError {
     Io(io::Error),
 }
 
-fn read_request(conn: &SharedConn, headers: Headers) -> Result<Request, ReadError> {
+fn read_request(conn: &SharedWire, headers: Headers) -> Result<Request, ReadError> {
     let mut c = conn.lock();
     let deadline = Instant::now() + READ_HEADER_TIMEOUT;
     let mut headers = headers;
@@ -413,7 +413,7 @@ fn parse_request(buf: &[u8], headers: &mut Headers) -> Result<Option<Parsed>, Re
 }
 
 /// Answers a request which can't be processed, and closes the connection.
-fn reject(conn: &SharedConn, status: u16) {
+fn reject(conn: &SharedWire, status: u16) {
     let text = status_text(status);
     let response = format!(
         "HTTP/1.1 {status} {text}\r\nContent-Type: text/plain; charset=utf-8\r\nConnection: close\r\n\r\n{status} {text}"
@@ -442,7 +442,7 @@ fn accepts_gzip(headers: &Headers) -> bool {
 }
 
 /// Serves one request; returns the header storage if the connection can be reused.
-fn handle(state: &Arc<ServerState>, conn: &SharedConn, mut req: Request, conn_deadline: Option<u64>) -> Option<Headers> {
+fn handle(state: &Arc<ServerState>, conn: &SharedWire, mut req: Request, conn_deadline: Option<u64>) -> Option<Headers> {
     req.body = Body::Conn(ConnBody(Arc::clone(conn)));
     let compress = !*flags::DISABLE_RESPONSE_COMPRESSION.get();
     let accept_gzip = compress && req.method != "HEAD" && accepts_gzip(&req.headers);
@@ -484,7 +484,7 @@ fn handle(state: &Arc<ServerState>, conn: &SharedConn, mut req: Request, conn_de
 }
 
 /// Skips what the handler left of the body; false if the connection can't be reused.
-fn drain_body(conn: &SharedConn) -> bool {
+fn drain_body(conn: &SharedWire) -> bool {
     let mut c = conn.lock();
     if c.framing == Framing::Done {
         return true;

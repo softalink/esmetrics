@@ -1,6 +1,8 @@
-//! The state of one server connection, shared by the request body and the response writer.
+//! An HTTP/1.1 connection: its read buffer and the framing of the current message body.
+//! Used by the server, where the request body and the response writer share it, and by the client.
 use std::io::{self, Read, Write};
 use std::sync::Arc;
+use std::time::Instant;
 
 use parking_lot::Mutex;
 
@@ -12,7 +14,7 @@ const READ_CHUNK: usize = 4 * 1024;
 const MAX_CHUNK_LINE: usize = 4 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-pub(super) enum Framing {
+pub(crate) enum Framing {
     /// No body, or the whole body has been read.
     Done,
     /// The remaining bytes of a `Content-Length` body.
@@ -22,9 +24,11 @@ pub(super) enum Framing {
     /// Inside a chunk with the remaining bytes.
     ChunkData(u64),
     Failed,
+    /// The body ends when the peer closes the connection.
+    UntilClose,
 }
 
-pub(super) struct ConnIo {
+pub(crate) struct Wire {
     pub stream: BoxStream,
     /// Bytes read from the stream; `buf[pos..]` aren't consumed yet.
     pub buf: Vec<u8>,
@@ -32,9 +36,11 @@ pub(super) struct ConnIo {
     pub framing: Framing,
     /// The client waits for `100 Continue` before sending the body.
     pub expect_continue: bool,
+    /// When set, reads and writes fail after it.
+    pub deadline: Option<Instant>,
 }
 
-pub(super) type SharedConn = Arc<Mutex<ConnIo>>;
+pub(crate) type SharedWire = Arc<Mutex<Wire>>;
 
 fn unexpected_eof() -> io::Error {
     io::Error::new(io::ErrorKind::UnexpectedEof, "unexpected EOF")
@@ -44,9 +50,20 @@ fn malformed(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what.to_owned())
 }
 
-impl ConnIo {
+impl Wire {
     pub fn new(stream: BoxStream) -> Self {
-        Self { stream, buf: Vec::new(), pos: 0, framing: Framing::Done, expect_continue: false }
+        Self { stream, buf: Vec::new(), pos: 0, framing: Framing::Done, expect_continue: false, deadline: None }
+    }
+
+    /// Limits the next socket operation to the time left until `deadline`.
+    fn apply_deadline(&self) -> io::Result<()> {
+        let Some(deadline) = self.deadline else { return Ok(()) };
+        let left = deadline.saturating_duration_since(Instant::now());
+        if left.is_zero() {
+            return Err(io::Error::new(io::ErrorKind::TimedOut, "context deadline exceeded"));
+        }
+        self.stream.set_read_timeout(Some(left))?;
+        self.stream.set_write_timeout(Some(left))
     }
 
     pub fn buffered(&self) -> &[u8] {
@@ -61,7 +78,7 @@ impl ConnIo {
         }
         let len = self.buf.len();
         self.buf.resize(len + READ_CHUNK, 0);
-        let result = self.stream.read(&mut self.buf[len..]);
+        let result = self.apply_deadline().and_then(|()| self.stream.read(&mut self.buf[len..]));
         self.buf.truncate(len + result.as_ref().copied().unwrap_or(0));
         result
     }
@@ -81,6 +98,7 @@ impl ConnIo {
     fn read_raw(&mut self, out: &mut [u8]) -> io::Result<usize> {
         let buffered = self.buffered();
         if buffered.is_empty() {
+            self.apply_deadline()?;
             return self.stream.read(out);
         }
         let n = buffered.len().min(out.len());
@@ -131,6 +149,13 @@ impl ConnIo {
         loop {
             let (left, chunked) = match self.framing {
                 Framing::Done => return Ok(0),
+                Framing::UntilClose => {
+                    let n = self.read_raw(out)?;
+                    if n == 0 {
+                        self.framing = Framing::Done;
+                    }
+                    return Ok(n);
+                }
                 Framing::Failed => return Err(unexpected_eof()),
                 Framing::Length(left) => (left, false),
                 Framing::ChunkData(left) => (left, true),
@@ -178,6 +203,7 @@ impl ConnIo {
     }
 
     pub fn write_all(&mut self, data: &[u8]) -> io::Result<()> {
+        self.apply_deadline()?;
         self.stream.write_all(data)?;
         self.stream.flush()
     }

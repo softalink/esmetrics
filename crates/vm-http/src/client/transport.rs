@@ -1,0 +1,456 @@
+//! The HTTP/1.1 exchange with its connection pool.
+use std::collections::HashMap;
+use std::io::{self, Read};
+use std::sync::Arc;
+use std::time::{Duration, Instant};
+
+use anyhow::{Context, Result, anyhow, bail};
+use parking_lot::Mutex;
+
+use super::{Request, Response, RoundTripper};
+use crate::headers::Headers;
+use crate::netutil::{self, BoxStream, DialFunc};
+use crate::proxy::{http_connect, proxy_from_environment, socks5_handshake};
+use crate::tls::TlsConfig;
+use crate::url::Url;
+use crate::wire::{Framing, Wire};
+
+const MAX_RESPONSE_HEADER_BYTES: usize = 10 << 20;
+const DIAL_TIMEOUT: Duration = Duration::from_secs(30);
+
+/// Which proxy a [`Transport`] uses.
+#[derive(Clone, Debug, Default)]
+pub enum Proxy {
+    /// `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`.
+    #[default]
+    Environment,
+    None,
+    /// An `http`, `https`, `socks5` or `tls+socks5` proxy.
+    Url(Url),
+}
+
+#[derive(Clone)]
+struct Idle {
+    since: Instant,
+    wire: Arc<Mutex<Option<Wire>>>,
+}
+
+type Pool = Arc<Mutex<HashMap<String, Vec<Idle>>>>;
+
+/// Connections to HTTP servers, like Go's `http.Transport`. Cloning copies the settings and
+/// shares nothing but them.
+pub struct Transport {
+    pub dial: DialFunc,
+    pub tls: Arc<TlsConfig>,
+    pub proxy: Proxy,
+    /// Extra headers of the `CONNECT` request to an HTTP proxy.
+    pub proxy_connect_headers: Headers,
+    pub disable_keep_alives: bool,
+    pub max_idle_conns_per_host: usize,
+    pub idle_conn_timeout: Duration,
+    pub response_header_timeout: Option<Duration>,
+    /// Don't ask for gzip on the caller's behalf.
+    pub disable_compression: bool,
+    pool: Pool,
+}
+
+impl Default for Transport {
+    fn default() -> Self {
+        Self {
+            dial: Arc::new(netutil::dial_maybe_srv),
+            tls: Arc::default(),
+            proxy: Proxy::default(),
+            proxy_connect_headers: Headers::new(),
+            disable_keep_alives: false,
+            max_idle_conns_per_host: 2,
+            idle_conn_timeout: Duration::from_secs(90),
+            response_header_timeout: None,
+            disable_compression: false,
+            pool: Pool::default(),
+        }
+    }
+}
+
+impl Clone for Transport {
+    fn clone(&self) -> Self {
+        Self {
+            dial: Arc::clone(&self.dial),
+            tls: Arc::clone(&self.tls),
+            proxy: self.proxy.clone(),
+            proxy_connect_headers: self.proxy_connect_headers.clone(),
+            disable_keep_alives: self.disable_keep_alives,
+            max_idle_conns_per_host: self.max_idle_conns_per_host,
+            idle_conn_timeout: self.idle_conn_timeout,
+            response_header_timeout: self.response_header_timeout,
+            disable_compression: self.disable_compression,
+            pool: Pool::default(),
+        }
+    }
+}
+
+/// The address to dial for `url`, with the default port added.
+fn dial_address(url: &Url) -> String {
+    let host = url.host.as_str();
+    let default_port = match url.scheme.as_str() {
+        "https" | "tls+socks5" => "443",
+        "socks5" => "1080",
+        _ => "80",
+    };
+    if url.port().is_empty() && !host.starts_with("srv+") {
+        format!("{}:{default_port}", host.strip_suffix(':').unwrap_or(host))
+    } else {
+        host.to_owned()
+    }
+}
+
+impl Transport {
+    /// Closes the connections waiting for reuse.
+    pub fn close_idle_connections(&self) {
+        self.pool.lock().clear();
+    }
+
+    fn proxy_for(&self, url: &Url) -> Result<Option<Url>> {
+        match &self.proxy {
+            Proxy::None => Ok(None),
+            Proxy::Url(u) => Ok(Some(u.clone())),
+            Proxy::Environment => proxy_from_environment(url),
+        }
+    }
+
+    fn take_idle(&self, key: &str) -> Option<Wire> {
+        let mut pool = self.pool.lock();
+        let conns = pool.get_mut(key)?;
+        while let Some(idle) = conns.pop() {
+            let Some(wire) = idle.wire.lock().take() else { continue };
+            // Anything readable on an idle connection means that the server closed it.
+            if idle.since.elapsed() < self.idle_conn_timeout && !is_readable(&wire) {
+                return Some(wire);
+            }
+        }
+        None
+    }
+
+    fn connect(&self, url: &Url, proxy: Option<&Url>, deadline: Option<Instant>) -> Result<Wire> {
+        let timeout = deadline.map_or(DIAL_TIMEOUT, |d| {
+            d.saturating_duration_since(Instant::now()).clamp(Duration::from_millis(1), DIAL_TIMEOUT)
+        });
+        let target = dial_address(url);
+        let address = proxy.map_or_else(|| target.clone(), dial_address);
+        let mut stream = (self.dial)(&address, timeout)?;
+        stream.set_read_timeout(Some(timeout))?;
+        stream.set_write_timeout(Some(timeout))?;
+        if let Some(proxy) = proxy {
+            stream = self.through_proxy(stream, proxy, url, &target)?;
+        }
+        if url.scheme == "https" {
+            stream = Box::new(self.tls.connect(stream, url.hostname())?);
+        }
+        let mut wire = Wire::new(stream);
+        wire.deadline = deadline;
+        Ok(wire)
+    }
+
+    fn through_proxy(&self, mut stream: BoxStream, proxy: &Url, url: &Url, target: &str) -> Result<BoxStream> {
+        match proxy.scheme.as_str() {
+            "socks5" | "tls+socks5" => {
+                if proxy.scheme == "tls+socks5" {
+                    stream = Box::new(self.tls.connect(stream, proxy.hostname())?);
+                }
+                socks5_handshake(&mut stream, proxy.user.as_ref(), target)
+                    .with_context(|| format!("cannot connect through proxy {:?}", proxy.redacted()))?;
+            }
+            "http" | "https" | "" => {
+                if proxy.scheme == "https" {
+                    stream = Box::new(self.tls.connect(stream, proxy.hostname())?);
+                }
+                // Plain http requests are sent to the proxy as they are.
+                if url.scheme == "https" {
+                    let mut headers = self.proxy_connect_headers.clone();
+                    if let Some(auth) = proxy_authorization(proxy) {
+                        headers.set("Proxy-Authorization", &auth);
+                    }
+                    http_connect(&mut stream, target, &headers)
+                        .with_context(|| format!("cannot connect through proxy {:?}", proxy.redacted()))?;
+                }
+            }
+            scheme => bail!("unsupported proxy scheme {scheme:?}"),
+        }
+        Ok(stream)
+    }
+
+    /// Writes the request head and body. `absolute` requests the full URL, for plain HTTP proxies.
+    fn write_request(&self, wire: &mut Wire, request: &Request, absolute: Option<&Url>, gzip: bool) -> io::Result<()> {
+        let url = &request.url;
+        let target = match absolute {
+            Some(_) => format!("{}://{}{}", url.scheme, request.effective_host(), url.request_uri()),
+            None => url.request_uri(),
+        };
+        let mut head = format!("{} {target} HTTP/1.1\r\n", request.method);
+        let mut push = |name: &str, value: &str| {
+            head.push_str(name);
+            head.push_str(": ");
+            // Line breaks would split the header.
+            head.extend(value.chars().map(|c| if c == '\r' || c == '\n' { ' ' } else { c }));
+            head.push_str("\r\n");
+        };
+        push("Host", request.effective_host());
+        let h = &request.headers;
+        if !h.contains("User-Agent") {
+            push("User-Agent", "Go-http-client/1.1");
+        }
+        for (name, value) in h.iter() {
+            if !["Host", "Content-Length", "Transfer-Encoding"].iter().any(|n| n.eq_ignore_ascii_case(name))
+                && !(name.eq_ignore_ascii_case("User-Agent") && value.is_empty())
+            {
+                push(name, value);
+            }
+        }
+        if !h.contains("Authorization")
+            && let Some(user) = &url.user
+        {
+            use base64::Engine;
+            let creds = format!("{}:{}", user.username, user.password.as_deref().unwrap_or(""));
+            push("Authorization", &format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(creds)));
+        }
+        if let Some(auth) = absolute.and_then(proxy_authorization)
+            && !h.contains("Proxy-Authorization")
+        {
+            push("Proxy-Authorization", &auth);
+        }
+        match &request.body {
+            Some(body) => push("Content-Length", &body.len().to_string()),
+            None if matches!(request.method.as_str(), "POST" | "PUT" | "PATCH") => push("Content-Length", "0"),
+            None => {}
+        }
+        if gzip {
+            push("Accept-Encoding", "gzip");
+        }
+        if self.disable_keep_alives {
+            push("Connection", "close");
+        }
+        head.push_str("\r\n");
+        let mut data = head.into_bytes();
+        match &request.body {
+            Some(body) if body.len() <= 16 << 10 => {
+                data.extend_from_slice(body);
+                wire.write_all(&data)
+            }
+            Some(body) => {
+                wire.write_all(&data)?;
+                wire.write_all(body)
+            }
+            None => wire.write_all(&data),
+        }
+    }
+}
+
+fn proxy_authorization(proxy: &Url) -> Option<String> {
+    use base64::Engine;
+    let user = proxy.user.as_ref()?;
+    let creds = format!("{}:{}", user.username, user.password.as_deref().unwrap_or(""));
+    Some(format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(creds)))
+}
+
+fn is_readable(wire: &Wire) -> bool {
+    let mut p = libc::pollfd { fd: wire.stream.raw_fd(), events: libc::POLLIN, revents: 0 };
+    // SAFETY: `p` is one valid pollfd and the call doesn't block.
+    unsafe { libc::poll(&mut p, 1, 0) != 0 }
+}
+
+struct Head {
+    status: u16,
+    headers: Headers,
+    http11: bool,
+}
+
+fn parse_head(buf: &[u8]) -> Result<Option<(Head, usize)>> {
+    let mut slots = [httparse::EMPTY_HEADER; 128];
+    let mut many;
+    let mut response = httparse::Response::new(&mut slots);
+    let mut config = httparse::ParserConfig::default();
+    config.allow_spaces_after_header_name_in_responses(true);
+    let result = match config.parse_response(&mut response, buf) {
+        Err(httparse::Error::TooManyHeaders) => {
+            many = vec![httparse::EMPTY_HEADER; 8192];
+            response = httparse::Response::new(&mut many);
+            config.parse_response(&mut response, buf)
+        }
+        other => other,
+    };
+    let httparse::Status::Complete(len) = result.map_err(|e| anyhow!("malformed HTTP response: {e}"))? else {
+        return Ok(None);
+    };
+    let mut headers = Headers::new();
+    for h in response.headers.iter() {
+        headers.add(h.name, String::from_utf8_lossy(h.value).trim());
+    }
+    let status = response.code.context("malformed HTTP status line")?;
+    Ok(Some((Head { status, headers, http11: response.version == Some(1) }, len)))
+}
+
+fn read_head(wire: &mut Wire) -> Result<Head> {
+    loop {
+        if let Some((head, len)) = parse_head(wire.buffered())? {
+            wire.pos += len;
+            // Skip interim responses such as `100 Continue`.
+            if head.status < 200 && head.status != 101 {
+                continue;
+            }
+            return Ok(head);
+        }
+        if wire.buffered().len() > MAX_RESPONSE_HEADER_BYTES {
+            bail!("net/http: server response headers exceeded {MAX_RESPONSE_HEADER_BYTES} bytes; aborted");
+        }
+        if wire.fill()? == 0 {
+            bail!("unexpected EOF");
+        }
+    }
+}
+
+fn framing_of(method: &str, head: &Head) -> Result<Framing> {
+    if method == "HEAD" || head.status == 204 || head.status == 304 {
+        return Ok(Framing::Done);
+    }
+    if head.headers.has_token("Transfer-Encoding", "chunked") {
+        return Ok(Framing::ChunkSize);
+    }
+    let Some(length) = head.headers.get("Content-Length") else { return Ok(Framing::UntilClose) };
+    let n: u64 = length.parse().map_err(|_| anyhow!("bad Content-Length {length:?}"))?;
+    Ok(if n == 0 { Framing::Done } else { Framing::Length(n) })
+}
+
+/// The response body, which gives the connection back once read to the end.
+struct Body {
+    wire: Option<Wire>,
+    reuse: Option<(Pool, String, usize)>,
+}
+
+impl Body {
+    fn release(&mut self) {
+        if let Some(mut wire) = self.wire.take()
+            && let Some((pool, key, max)) = self.reuse.take()
+            && wire.framing == Framing::Done
+            && wire.buffered().is_empty()
+        {
+            wire.deadline = None;
+            wire.release_buffer();
+            let mut pool = pool.lock();
+            let conns = pool.entry(key).or_default();
+            if conns.len() < max {
+                conns.push(Idle { since: Instant::now(), wire: Arc::new(Mutex::new(Some(wire))) });
+            }
+        }
+    }
+}
+
+impl Read for Body {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let Some(wire) = &mut self.wire else { return Ok(0) };
+        let n = wire.read_body(buf)?;
+        if wire.framing == Framing::Done {
+            self.release();
+        }
+        Ok(n)
+    }
+}
+
+impl Drop for Body {
+    fn drop(&mut self) {
+        // A body with nothing left, e.g. of a 204 response, is complete without any read.
+        self.release();
+    }
+}
+
+/// Decompresses a gzip body, consuming the framing behind it so the connection is reused.
+struct GzipBody(flate2::read::MultiGzDecoder<Body>);
+
+impl Read for GzipBody {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        let n = self.0.read(buf)?;
+        if n == 0 && !buf.is_empty() {
+            io::copy(self.0.get_mut(), &mut io::sink())?;
+        }
+        Ok(n)
+    }
+}
+
+impl RoundTripper for Transport {
+    fn round_trip(&self, request: &Request) -> Result<Response> {
+        let url = &request.url;
+        if url.scheme != "http" && url.scheme != "https" {
+            bail!("unsupported protocol scheme {:?}", url.scheme);
+        }
+        if url.host.is_empty() {
+            bail!("http: no Host in request URL");
+        }
+        let proxy = self.proxy_for(url)?;
+        let via = proxy.as_ref().map(ToString::to_string).unwrap_or_default();
+        let key = format!("{}://{}|{via}", url.scheme, url.host);
+        let absolute = proxy.as_ref().filter(|p| url.scheme == "http" && !p.scheme.ends_with("socks5"));
+        let gzip = !self.disable_compression
+            && request.method != "HEAD"
+            && !request.headers.contains("Accept-Encoding")
+            && !request.headers.contains("Range");
+        loop {
+            let (mut wire, reused) = match self.take_idle(&key) {
+                Some(mut wire) => {
+                    wire.deadline = request.deadline;
+                    (wire, true)
+                }
+                None => (self.connect(url, proxy.as_ref(), request.deadline)?, false),
+            };
+            // Without a deadline the socket must not keep the previous one.
+            wire.stream.set_read_timeout(None)?;
+            wire.stream.set_write_timeout(None)?;
+            let written = self.write_request(&mut wire, request, absolute, gzip);
+            let written_ok = written.is_ok();
+            let head_deadline = self.response_header_timeout.map(|t| Instant::now() + t);
+            wire.deadline = match (request.deadline, head_deadline) {
+                (Some(a), Some(b)) => Some(a.min(b)),
+                (a, b) => a.or(b),
+            };
+            let head = match written.map_err(anyhow::Error::from).and_then(|()| read_head(&mut wire)) {
+                Ok(head) => head,
+                // A reused connection may have been closed by the server just now.
+                Err(_) if reused && (!written_ok || matches!(request.method.as_str(), "GET" | "HEAD" | "OPTIONS")) => {
+                    continue;
+                }
+                Err(e) => return Err(e),
+            };
+            wire.deadline = request.deadline;
+            if request.deadline.is_none() {
+                wire.stream.set_read_timeout(None)?;
+            }
+            wire.framing = framing_of(&request.method, &head)?;
+            let close = self.disable_keep_alives
+                || head.headers.has_token("Connection", "close")
+                || !head.http11 && !head.headers.has_token("Connection", "keep-alive")
+                || wire.framing == Framing::UntilClose;
+            let content_length = match wire.framing {
+                Framing::Done => Some(0),
+                Framing::Length(n) => Some(n),
+                _ => None,
+            };
+            let reuse = (!close).then(|| (Arc::clone(&self.pool), key.clone(), self.max_idle_conns_per_host));
+            let mut body = Body { wire: Some(wire), reuse };
+            if content_length == Some(0) {
+                body.release();
+            }
+            let mut headers = head.headers;
+            let compressed = gzip && headers.value("Content-Encoding").eq_ignore_ascii_case("gzip");
+            let response = if compressed && content_length != Some(0) {
+                headers.remove("Content-Encoding");
+                headers.remove("Content-Length");
+                Response {
+                    status: head.status,
+                    headers,
+                    content_length: None,
+                    body: Box::new(GzipBody(flate2::read::MultiGzDecoder::new(body))),
+                }
+            } else {
+                Response { status: head.status, headers, content_length, body: Box::new(body) }
+            };
+            return Ok(response);
+        }
+    }
+}

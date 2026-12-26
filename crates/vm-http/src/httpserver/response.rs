@@ -4,7 +4,7 @@ use std::io::{self, Write};
 use flate2::{Compress, Compression, FlushCompress};
 use parking_lot::Mutex;
 
-use super::conn::SharedConn;
+use crate::wire::SharedWire;
 use crate::headers::Headers;
 
 /// A response up to this size is sent with `Content-Length` in one write.
@@ -63,7 +63,7 @@ fn deflate(c: &mut Compress, mut data: &[u8], out: &mut Vec<u8>, flush: FlushCom
 }
 
 enum Sink {
-    Conn(SharedConn),
+    Conn(SharedWire),
     /// Collects the response in memory, like `httptest.ResponseRecorder`.
     Recorder,
 }
@@ -120,7 +120,7 @@ impl ResponseWriter {
         Self::with_sink(Sink::Recorder)
     }
 
-    pub(super) fn to_conn(conn: SharedConn, http11: bool, head_only: bool, accept_gzip: bool) -> Self {
+    pub(super) fn to_conn(conn: SharedWire, http11: bool, head_only: bool, accept_gzip: bool) -> Self {
         Self { http11, head_only, accept_gzip, ..Self::with_sink(Sink::Conn(conn)) }
     }
 

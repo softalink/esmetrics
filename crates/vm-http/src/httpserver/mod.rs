@@ -2,7 +2,6 @@
 //!
 //! Every connection has a blocking thread. A handler gets a [`ResponseWriter`] and a
 //! [`Request`] whose body is read from the socket as the handler consumes it.
-mod conn;
 mod errors;
 mod flags;
 mod healthcheck;
