@@ -1,9 +1,11 @@
 //! The mechanisms whose API client is created by the first discovery and lives until the
 //! config is stopped, as most of them do.
-use std::any::Any;
+use std::any::{Any, TypeId};
+use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
 use anyhow::{Result, anyhow};
+use parking_lot::Mutex;
 use vm_protocol::promutil::Labels;
 use yaml_rust2::Yaml;
 
@@ -30,12 +32,17 @@ pub(crate) trait Lazy: PartialEq + Any + Send + Sync {
 
 type Api = Box<dyn Any + Send + Sync>;
 
-static CONFIGS: LazyLock<ConfigMap<Api>> = LazyLock::new(ConfigMap::new);
+/// A map per mechanism, as in Go: creating a client may talk to the server, and a slow one
+/// must not block the other mechanisms.
+fn configs<T: 'static>() -> Arc<ConfigMap<Api>> {
+    static MAPS: LazyLock<Mutex<HashMap<TypeId, Arc<ConfigMap<Api>>>>> = LazyLock::new(Mutex::default);
+    Arc::clone(MAPS.lock().entry(TypeId::of::<T>()).or_default())
+}
 
 impl<T: Lazy> SdConfig for T {
     fn get_labels(&self, base_dir: &str) -> Result<Vec<Labels<'static>>> {
         let api: Arc<Api> =
-            CONFIGS.get(address(self), || Ok(Box::new(self.new_api(base_dir)?) as Api)).map_err(|e| {
+            configs::<T>().get(address(self), || Ok(Box::new(self.new_api(base_dir)?) as Api)).map_err(|e| {
                 self.failed();
                 anyhow!("cannot get API config: {e:#}")
             })?;
@@ -44,7 +51,7 @@ impl<T: Lazy> SdConfig for T {
     }
 
     fn must_stop(&self) {
-        if let Some(api) = CONFIGS.delete(address(self))
+        if let Some(api) = configs::<T>().delete(address(self))
             && let Some(api) = api.downcast_ref::<T::Api>()
         {
             T::stop(api);

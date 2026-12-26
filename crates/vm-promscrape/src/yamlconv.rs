@@ -277,7 +277,15 @@ pub(crate) fn mask_secrets(v: &mut Yaml, parent: &str) {
             if parent.ends_with("_url")
                 || matches!(
                     parent,
-                    "url" | "server" | "api_server" | "endpoint" | "sts_endpoint" | "identity_endpoint" | "host"
+                    "url"
+                        | "server"
+                        | "api_server"
+                        | "endpoint"
+                        | "sts_endpoint"
+                        | "api_endpoint"
+                        | "identity_endpoint"
+                        | "kubeconfig_file"
+                        | "host"
                 ) =>
         {
             *s = redact_url(s).into_owned();

@@ -585,7 +585,7 @@ fn changed_secrets_change_the_config() {
 fn every_sd_key_is_accepted() {
     for kind in 0..SD_KEYS.len() {
         let v = vm_http::promauth::yaml::parse("{}").unwrap();
-        assert!(parse_sd(kind, &v).is_ok());
+        assert!(parse_sd(kind, &v, true).is_ok());
     }
     let keys: BTreeMap<_, _> = SD_KEYS.iter().enumerate().map(|(i, k)| (k, i)).collect();
     assert_eq!(keys.len(), SD_KEYS.len());

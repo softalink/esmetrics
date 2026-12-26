@@ -94,7 +94,7 @@ fn parse_service_nodes_success() {
     let got = [target_labels(&sns[0], "redis", ",", &agent)];
     test_equal_labelss(
         &got,
-        &vec![labels(&[
+        &[labels(&[
             ("__address__", "10.1.10.12:8000"),
             ("__meta_consulagent_address", "10.1.10.12"),
             ("__meta_consulagent_dc", "dc1"),

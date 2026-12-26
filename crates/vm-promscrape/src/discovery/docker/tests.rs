@@ -1,3 +1,4 @@
+#![allow(clippy::needless_update)] // Struct literals converted from Go.
 use super::*;
 use crate::discovery::filter::Filter;
 

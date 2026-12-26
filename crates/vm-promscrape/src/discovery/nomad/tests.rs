@@ -36,7 +36,7 @@ fn parse_service_nodes_success() {
     assert_eq!(sns.len(), 1);
     test_equal_labelss(
         &[sns[0].target_labels(",")],
-        &vec![labels(&[
+        &[labels(&[
             ("__address__", "192.168.29.76:23761"),
             ("__meta_nomad_dc", "dc1"),
             ("__meta_nomad_node_id", "9e02c85b-db59-45f1-ddee-40d0317bd33d"),

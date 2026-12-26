@@ -126,7 +126,10 @@ fn parse_hcloud_server_list(data: &[u8]) -> Result<(Vec<HCloudServer>, i64)> {
     Ok((resp.servers, resp.meta.pagination.next_page))
 }
 
-fn all_pages<T>(client: &Client, what: &str, parse: fn(&[u8]) -> Result<(Vec<T>, i64)>) -> Result<Vec<T>> {
+/// Parses a page into its items and the number of the next page.
+type ParsePage<T> = fn(&[u8]) -> Result<(Vec<T>, i64)>;
+
+fn all_pages<T>(client: &Client, what: &str, parse: ParsePage<T>) -> Result<Vec<T>> {
     let mut all = Vec::new();
     let mut page = 1;
     loop {

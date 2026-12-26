@@ -21,7 +21,9 @@ use super::pod::Pod;
 use super::service::Service;
 use super::types::{Kind, ListMeta, Object, ObjectsByKey, parse_list, parse_object};
 use super::watcher::{GroupWatcher, Transport};
-use crate::discovery::common::{from_json, from_value};
+#[cfg(test)]
+use crate::discovery::common::from_json;
+use crate::discovery::common::from_value;
 use crate::redact::redact_url;
 
 #[derive(Default, Deserialize)]
@@ -46,6 +48,7 @@ struct ErrorStatus {
     code: i64,
 }
 
+#[cfg(test)]
 pub(super) fn parse_bookmark(data: &[u8]) -> serde_json::Result<Bookmark> {
     from_json(data)
 }

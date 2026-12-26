@@ -256,6 +256,9 @@ impl GroupState {
     }
 }
 
+/// A thread of a URL watcher and what interrupts its requests.
+type WatcherThread = (Arc<Mutex<Sockets>>, JoinHandle<()>);
+
 /// The watchers of one API server with the same auth and filters.
 pub(crate) struct GroupWatcher {
     pub api_server: String,
@@ -270,7 +273,7 @@ pub(crate) struct GroupWatcher {
     no_api_watchers: AtomicBool,
     pub(super) context: Context,
     /// The threads of the URL watchers with what interrupts their requests.
-    threads: Mutex<Vec<(Arc<Mutex<Sockets>>, JoinHandle<()>)>>,
+    threads: Mutex<Vec<WatcherThread>>,
 }
 
 /// The HTTP client of one URL watcher, whose requests [`Sockets::stop`] interrupts.
@@ -348,7 +351,8 @@ pub(crate) fn get_group_watcher(
         proxy_url.as_ref().map_or_else(|| "<nil>".to_owned(), ToString::to_string),
     );
     start_cleaner();
-    let gw = Arc::clone(GROUP_WATCHERS.lock().entry(key).or_insert_with(|| {
+    let mut groups = GROUP_WATCHERS.lock();
+    let gw = groups.entry(key).or_insert_with(|| {
         Arc::new(GroupWatcher {
             api_server: api_server.to_owned(),
             namespaces,
@@ -363,10 +367,10 @@ pub(crate) fn get_group_watcher(
             context: Context::new(),
             threads: Mutex::new(Vec::new()),
         })
-    }));
-    // Reused before the cleaner saw it idle.
+    });
+    // Reused before the cleaner saw it idle; under the lock, so that it cannot drop it now.
     gw.no_api_watchers.store(false, Ordering::SeqCst);
-    gw
+    Arc::clone(gw)
 }
 
 impl GroupWatcher {

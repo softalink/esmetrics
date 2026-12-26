@@ -1,3 +1,4 @@
+#![allow(clippy::needless_update)] // Struct literals converted from Go.
 use crate::discovery::kubernetes::testutil::{are_equal_labelss, sorted_labelss};
 use crate::discovery::kubernetes::types::parse_list;
 use crate::discovery::testutil::labels;

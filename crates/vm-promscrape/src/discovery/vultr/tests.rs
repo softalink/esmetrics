@@ -1,3 +1,4 @@
+#![allow(clippy::needless_update)] // Struct literals converted from Go.
 use super::*;
 use crate::discovery::testutil::{Server, labels, ok};
 use crate::discoveryutil::test_equal_labelss;
@@ -267,7 +268,7 @@ fn get_instance_labels() {
     let got = super::get_instance_labels(&input, 8080);
     test_equal_labelss(
         &got,
-        &vec![
+        &[
             labels(&[
                 ("__address__", "64.176.84.27:8080"),
                 ("__meta_vultr_instance_id", "fake-id-07f7-4b68-88ac-fake-id"),

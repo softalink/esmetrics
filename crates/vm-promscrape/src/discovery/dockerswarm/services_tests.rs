@@ -1,3 +1,4 @@
+#![allow(clippy::needless_update)] // Struct literals converted from Go.
 use std::collections::BTreeMap;
 
 use super::*;

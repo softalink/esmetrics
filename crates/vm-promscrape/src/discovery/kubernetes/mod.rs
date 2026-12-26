@@ -350,3 +350,6 @@ register!("kubernetes_sd_configs", SdConfig, SD_CHECK_INTERVAL);
 #[cfg(test)]
 #[path = "api_watcher_tests.rs"]
 mod api_watcher;
+#[cfg(test)]
+#[path = "scrape_work_tests.rs"]
+mod scrape_work;

@@ -1,3 +1,4 @@
+#![allow(clippy::needless_update)] // Struct literals converted from Go.
 use super::*;
 use crate::discovery::testutil::labels;
 use crate::discoveryutil::test_equal_labelss;
@@ -302,7 +303,7 @@ fn add_droplet_labels() {
     let got = super::add_droplet_labels(&droplets, 9100);
     test_equal_labelss(
         &got,
-        &vec![labels(&[
+        &[labels(&[
             ("__address__", "100.100.100.100:9100"),
             ("__meta_digitalocean_droplet_id", "15"),
             ("__meta_digitalocean_droplet_name", "ubuntu-1"),

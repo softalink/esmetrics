@@ -1,4 +1,4 @@
-//! `lib/promscrape/discovery`: the registry of the service discovery mechanisms.
+//! `lib/promscrape/discovery`: the service discovery mechanisms and their registry.
 //!
 //! A mechanism lives in its own submodule (`discovery::ec2` for Go's
 //! `lib/promscrape/discovery/ec2`) and registers itself:
@@ -11,8 +11,7 @@
 //! ```
 //!
 //! The `*_sd_configs` keys, their order in the marshaled config and the names of the scraper
-//! groups come from [`SD_KEYS`]; a key without a provider is accepted, kept for `/config`
-//! and yields no targets.
+//! groups come from [`SD_KEYS`].
 mod azure;
 pub(crate) mod common;
 mod consul;
@@ -52,7 +51,6 @@ use vm_protocol::promutil::Labels;
 use yaml_rust2::Yaml;
 
 use crate::scrapework::ScrapeWork;
-use crate::yamlconv::mask_secrets;
 
 /// The `*_sd_configs` keys handled by the registry, in the order of Go's `ScrapeConfig`.
 /// `file_sd_configs` and `static_configs` are part of the core.
@@ -124,38 +122,55 @@ pub(crate) fn provider(key: &str) -> Option<&'static SdProvider> {
     inventory::iter::<SdProvider>.into_iter().find(|p| p.key == key)
 }
 
-/// An entry of a mechanism which isn't ported.
-struct Unsupported {
-    key: &'static str,
-    raw: Yaml,
-}
-
-impl SdConfig for Unsupported {
-    fn get_labels(&self, _base_dir: &str) -> Result<Vec<Labels<'static>>> {
-        bail!("`{}` isn't supported yet", self.key)
-    }
-
-    fn to_yaml(&self) -> Yaml {
-        let mut v = self.raw.clone();
-        mask_secrets(&mut v, "");
-        v
-    }
-
-    fn eq_config(&self, other: &dyn SdConfig) -> bool {
-        (other as &dyn Any).downcast_ref::<Unsupported>().is_some_and(|o| o.raw == self.raw)
-    }
-}
-
-/// Parses an entry of the list `SD_KEYS[kind]`.
-pub(crate) fn parse(kind: usize, v: &Yaml) -> Result<Arc<dyn SdConfig>> {
+/// Parses an entry of the list `SD_KEYS[kind]`. Unless `strict`, its unknown fields are
+/// ignored.
+pub(crate) fn parse(kind: usize, v: &Yaml, strict: bool) -> Result<Arc<dyn SdConfig>> {
     let key = SD_KEYS[kind];
-    match provider(key) {
-        Some(p) => (p.parse)(v),
-        None => Ok(Arc::new(Unsupported { key, raw: v.clone() })),
+    let Some(p) = provider(key) else { bail!("BUG: there is no provider of `{key}`") };
+    let mut v = v.clone();
+    loop {
+        let e = match (p.parse)(&v) {
+            Ok(c) => return Ok(c),
+            Err(e) => e,
+        };
+        // The parsers are strict: drop the field they reject and try again.
+        let dropped = !strict && drop_unknown_field(&mut v, &format!("{e:#}"));
+        if !dropped {
+            return Err(e);
+        }
     }
+}
+
+/// Removes the field of `v` which `error` reports as unknown; false if there is none.
+fn drop_unknown_field(v: &mut Yaml, error: &str) -> bool {
+    let name = error.split_once("yaml: field ").and_then(|(_, rest)| rest.split_once(" not found in type "));
+    let (Some((name, _)), Yaml::Hash(h)) = (name, v) else { return false };
+    let key = h.keys().find(|k| k.as_str() == Some(name) || matches!(k, Yaml::Real(s) if s == name)).cloned();
+    key.and_then(|k| h.remove(&k)).is_some()
 }
 
 /// Stops what outlives the configs, at shutdown.
 pub(crate) fn stop_all() {
     kubernetes::stop_all();
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn every_sd_key_has_a_provider() {
+        for key in SD_KEYS {
+            assert!(provider(key).is_some(), "no provider of {key}");
+        }
+        assert_eq!(inventory::iter::<SdProvider>.into_iter().count(), SD_KEYS.len());
+    }
+
+    #[test]
+    fn non_strict_parsing_ignores_unknown_fields() {
+        let kind = SD_KEYS.iter().position(|k| *k == "http_sd_configs").unwrap();
+        let v = vm_http::promauth::yaml::parse("url: http://a\nfoo: 1\nbar: 2\n").unwrap();
+        assert!(parse(kind, &v, true).is_err());
+        assert!(parse(kind, &v, false).is_ok());
+    }
 }

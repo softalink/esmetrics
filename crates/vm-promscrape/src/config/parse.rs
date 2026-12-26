@@ -184,7 +184,7 @@ fn scrape_config(v: &Yaml, strict: bool) -> Result<Option<ScrapeConfig>> {
             "no_stale_markers" => c.no_stale_markers = optional(v, |v| yaml::boolean(v, k))?,
             _ => {
                 if let Some(kind) = SD_KEYS.iter().position(|x| *x == k) {
-                    let entries = list(v, k, |v| discovery::parse(kind, v))?;
+                    let entries = list(v, k, |v| discovery::parse(kind, v, strict))?;
                     if !entries.is_empty() {
                         c.sd_configs.insert(kind, entries);
                     }

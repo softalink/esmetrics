@@ -1,3 +1,4 @@
+#![allow(clippy::needless_update)] // Struct literals converted from Go.
 use super::*;
 use crate::discovery::testutil::labels;
 use crate::discoveryutil::test_equal_labelss;
@@ -81,7 +82,7 @@ fn parse_robot_server_list_response() {
     let got = [robot_target_labels(&rsl[0], 123)];
     test_equal_labelss(
         &got,
-        &vec![labels(&[
+        &[labels(&[
             ("__address__", "123.123.123.123:123"),
             ("__meta_hetzner_role", "robot"),
             ("__meta_hetzner_server_id", "321"),

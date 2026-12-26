@@ -120,12 +120,6 @@ pub(crate) fn put_str(h: &mut Hash, key: &str, value: &str) {
     }
 }
 
-pub(crate) fn put_opt_str(h: &mut Hash, key: &str, value: &Option<String>) {
-    if let Some(value) = value {
-        put(h, key, text(value.as_str()));
-    }
-}
-
 pub(crate) fn put_list(h: &mut Hash, key: &str, values: &[String]) {
     if !values.is_empty() {
         put(h, key, Yaml::Array(values.iter().map(|v| text(v.as_str())).collect()));

@@ -1,3 +1,4 @@
+#![allow(clippy::needless_update)] // Struct literals converted from Go.
 use super::*;
 use crate::discovery::testutil::labels;
 use crate::discoveryutil::test_equal_labelss;
@@ -66,7 +67,7 @@ fn add_node_labels() {
     let got = super::add_node_labels(&nodes, 9100);
     test_equal_labelss(
         &got,
-        &vec![labels(&[
+        &[labels(&[
             ("__address__", "172.31.40.97:9100"),
             ("__meta_dockerswarm_node_address", "172.31.40.97"),
             ("__meta_dockerswarm_node_availability", "active"),

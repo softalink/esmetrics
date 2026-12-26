@@ -1,3 +1,4 @@
+#![allow(clippy::needless_update)] // Struct literals converted from Go.
 use super::xml::{Application, Applications, DataCenterInfo, Instance, MetaData, Port, Tag, parse_api_response};
 use crate::discovery::testutil::labels;
 use crate::discoveryutil::test_equal_labelss;
@@ -98,7 +99,7 @@ fn add_instance_labels() {
     let got = super::add_instance_labels(&applications);
     test_equal_labelss(
         &got,
-        &vec![labels(&[
+        &[labels(&[
             ("__address__", "host-1:9100"),
             ("instance", "some-id"),
             ("__meta_eureka_app_instance_hostname", "host-1"),

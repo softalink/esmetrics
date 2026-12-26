@@ -1,3 +1,4 @@
+#![allow(clippy::needless_update)] // Struct literals converted from Go.
 use super::*;
 use crate::discovery::testutil::labels;
 use crate::discoveryutil::test_equal_labelss;
@@ -80,7 +81,7 @@ fn add_hypervisor_labels() {
     let got = super::add_hypervisor_labels(&hvs, 9100);
     test_equal_labelss(
         &got,
-        &vec![labels(&[
+        &[labels(&[
             ("__address__", "1.2.2.2:9100"),
             ("__meta_openstack_hypervisor_host_ip", "1.2.2.2"),
             ("__meta_openstack_hypervisor_hostname", "fakehost"),

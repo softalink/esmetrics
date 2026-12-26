@@ -1,3 +1,4 @@
+#![allow(clippy::needless_update)] // Struct literals converted from Go.
 use std::collections::BTreeMap;
 
 use super::*;
@@ -239,7 +240,7 @@ fn get_app_labels() {
     let apps: AppList = from_json(response.as_bytes()).unwrap();
     test_equal_labelss(
         &apps_labels(&apps),
-        &vec![
+        &[
             labels(&[
                 ("__address__", "pre2:20651"),
                 ("__meta_marathon_app", "/app-test"),

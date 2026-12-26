@@ -1,3 +1,4 @@
+#![allow(clippy::needless_update)] // Struct literals converted from Go.
 use super::*;
 use crate::discovery::testutil::labels;
 use crate::discoveryutil::test_equal_labelss;
@@ -224,7 +225,7 @@ fn add_instance_labels() {
     let got = super::add_instance_labels(&instances, &ips, &ranges, 80, ",");
     test_equal_labelss(
         &got,
-        &vec![
+        &[
             labels(&[
                 ("__address__", "45.33.82.151:80"),
                 ("__meta_linode_instance_id", "26838044"),
@@ -360,7 +361,7 @@ fn add_instance_labels_private_only_fallback() {
     let got = super::add_instance_labels(&instances, &ips, &[], 80, ",");
     test_equal_labelss(
         &got,
-        &vec![labels(&[
+        &[labels(&[
             ("__address__", "10.0.0.5:80"),
             ("__meta_linode_instance_id", "2"),
             ("__meta_linode_instance_label", "vpc-only"),
@@ -406,7 +407,7 @@ fn add_instance_labels_custom_port_and_tag_separator() {
     let got = super::add_instance_labels(&instances, &ips, &[], 9100, ";");
     test_equal_labelss(
         &got,
-        &vec![labels(&[
+        &[labels(&[
             ("__address__", "1.2.3.4:9100"),
             ("__meta_linode_instance_id", "1"),
             ("__meta_linode_instance_label", "node"),

@@ -139,7 +139,7 @@ fn parse_instance_list_success() {
     il.items[0].append_target_labels(&mut got, "proj-1", ",", 80);
     test_equal_labelss(
         &got,
-        &vec![labels(&[
+        &[labels(&[
             ("__address__", "10.11.2.7:80"),
             ("__meta_gce_instance_id", "7897352091592122"),
             ("__meta_gce_instance_name", "play-1m-1-vmagent"),

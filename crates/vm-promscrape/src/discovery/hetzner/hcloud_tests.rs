@@ -1,3 +1,4 @@
+#![allow(clippy::needless_update)] // Struct literals converted from Go.
 use super::*;
 use crate::discovery::testutil::labels;
 use crate::discoveryutil::test_equal_labelss;
@@ -275,7 +276,7 @@ fn parse_hcloud_server_list_response() {
     let got = [hcloud_target_labels(&sl[0], &networks, 123)];
     test_equal_labelss(
         &got,
-        &vec![labels(&[
+        &[labels(&[
             ("__address__", "1.2.3.4:123"),
             ("__meta_hetzner_role", "hcloud"),
             ("__meta_hetzner_server_id", "42"),

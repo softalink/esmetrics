@@ -1,3 +1,4 @@
+#![allow(clippy::needless_update)] // Struct literals converted from Go.
 use super::instance::*;
 use super::*;
 use crate::discovery::SdConfig as _;

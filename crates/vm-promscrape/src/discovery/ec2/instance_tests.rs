@@ -1,3 +1,4 @@
+#![allow(clippy::needless_update)] // Struct literals converted from Go.
 use std::collections::HashMap;
 
 use super::super::az::{
@@ -315,7 +316,7 @@ fn parse_instances_response() {
     rs.instance_set.items[0].append_target_labels(&mut got, &rs.owner_id, "region-a", 423, &az_map);
     test_equal_labelss(
         &got,
-        &vec![labels(&[
+        &[labels(&[
             ("__address__", "172.31.11.152:423"),
             ("__meta_ec2_architecture", "x86_64"),
             ("__meta_ec2_availability_zone", "eu-west-2c"),
@@ -400,7 +401,7 @@ fn parse_instances_response_ipv6_only() {
     rs.instance_set.items[0].append_target_labels(&mut got, &rs.owner_id, "region-a", 9100, &HashMap::new());
     test_equal_labelss(
         &got,
-        &vec![labels(&[
+        &[labels(&[
             ("__address__", "[2001:db8:1:2::10]:9100"),
             ("__meta_ec2_ami", ""),
             ("__meta_ec2_architecture", ""),
@@ -449,33 +450,33 @@ fn instance_get_ipv6_addresses() {
     };
     let primary = |a: &str| InstanceIpv6Address { ipv6_address: a.into(), is_primary_ipv6: true };
     let secondary = |a: &str| InstanceIpv6Address { ipv6_address: a.into(), is_primary_ipv6: false };
-    f(vec![], "", &vec![], &vec![]);
-    f(vec![ni("subnet-1", 0, vec![])], "", &vec![], &vec![]);
+    f(vec![], "", &[], &[]);
+    f(vec![ni("subnet-1", 0, vec![])], "", &[], &[]);
     f(
         vec![ni("subnet-1", 0, vec![secondary("2001:db8::1"), secondary("2001:db8::2")])],
         "2001:db8::1",
-        &vec![],
-        &vec!["2001:db8::1", "2001:db8::2"],
+        &[],
+        &["2001:db8::1", "2001:db8::2"],
     );
     f(
         vec![ni("subnet-1", 0, vec![secondary("2001:db8::1"), primary("2001:db8::2")])],
         "2001:db8::2",
-        &vec!["2001:db8::2"],
-        &vec!["2001:db8::1", "2001:db8::2"],
+        &["2001:db8::2"],
+        &["2001:db8::1", "2001:db8::2"],
     );
     f(
         vec![ni("subnet-1", 2, vec![primary("2001:db8::2")]), ni("subnet-1", 1, vec![primary("2001:db8::1")])],
         "2001:db8::1",
-        &vec!["", "2001:db8::1", "2001:db8::2"],
-        &vec!["2001:db8::2", "2001:db8::1"],
+        &["", "2001:db8::1", "2001:db8::2"],
+        &["2001:db8::2", "2001:db8::1"],
     );
     f(
         vec![ni("subnet-1", -1, vec![primary("2001:db8::1")]), ni("subnet-1", -1, vec![primary("2001:db8::2")])],
         "2001:db8::1",
-        &vec![],
-        &vec!["2001:db8::1", "2001:db8::2"],
+        &[],
+        &["2001:db8::1", "2001:db8::2"],
     );
-    f(vec![ni("", 0, vec![primary("2001:db8::1")]), ni("subnet-1", 1, vec![primary("")])], "", &vec![], &vec![]);
+    f(vec![ni("", 0, vec![primary("2001:db8::1")]), ni("subnet-1", 1, vec![primary("")])], "", &[], &[]);
 }
 
 #[test]

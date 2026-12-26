@@ -1,3 +1,4 @@
+#![allow(clippy::needless_update)] // Struct literals converted from Go.
 use vm_http::promauth::{BasicAuthConfig, Secret, TlsConfig};
 
 use super::{KubeConfig, new_kube_config};

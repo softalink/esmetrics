@@ -77,7 +77,7 @@ fn parse_targets_labels() {
     let (got, version_info, nonce) = super::parse_targets_labels(data.as_bytes()).unwrap();
     test_equal_labelss(
         &got,
-        &vec![
+        &[
             labels(&[
                 ("__address__", "127.0.0.1:5670"),
                 ("__meta_kuma_dataplane", "redis"),

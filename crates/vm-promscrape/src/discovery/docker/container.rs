@@ -143,3 +143,7 @@ fn add_common_labels(m: &mut Labels<'static>, c: &Container, network: Option<&La
 #[cfg(test)]
 #[path = "container_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[path = "container_link_tests.rs"]
+mod link_tests;
