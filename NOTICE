@@ -1,0 +1,17 @@
+esmetrics
+=========
+
+This is an unofficial derivative work of VictoriaMetrics v1.159.0 (https://github.com/VictoriaMetrics/VictoriaMetrics),
+licensed under the Apache License, Version 2.0, see LICENSE. It isn't affiliated with or endorsed by the authors of
+VictoriaMetrics.
+
+The files of the original work were changed: its Go sources, including the tests, were translated to Rust and modified.
+The prebuilt web interface (crates/vm-app-select/vmui) and other static files are copied from it.
+
+Parts of the code are translated from the following works. Their license texts are in THIRD_PARTY_LICENSES.txt, together with
+those of the web interface's dependencies, Bootstrap and the Rust crates linked into the binary:
+
+- metricsql (https://github.com/VictoriaMetrics/metricsql), Apache License 2.0
+- metrics (https://github.com/VictoriaMetrics/metrics), MIT License
+- fastcache (https://github.com/VictoriaMetrics/fastcache), MIT License
+- the Go standard library (https://go.dev), BSD 3-Clause License

@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::*;
 use crate::go_rand::Rand;
 use crate::storage::block::MAX_ROWS_PER_BLOCK;

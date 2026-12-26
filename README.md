@@ -1,0 +1,73 @@
+# esmetrics
+
+An unofficial port of single-node [VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics) v1.159.0 to Rust: a
+time series database with the same flags, HTTP API, ingestion protocols, scraping, web interface and on-disk format.
+It isn't affiliated with or endorsed by the VictoriaMetrics authors.
+
+The project isn't ready for production use: see the open items in [docs/STATUS.md](docs/STATUS.md), some of which are
+security-related.
+
+## Build, test, run
+
+Only Linux on x86-64 is tested. A Rust toolchain with edition 2024 (1.101 is used for development) and a C compiler are needed.
+
+```bash
+cargo build --release --locked          # target/release/victoria-metrics
+cargo test --workspace
+target/release/victoria-metrics -storageDataPath=victoria-metrics-data -retentionPeriod=1y
+curl -d 'foo{a="b"} 42' http://localhost:8428/api/v1/import/prometheus
+curl 'http://localhost:8428/api/v1/query?query=foo'
+```
+
+Run with `-help` for all the flags. The [VictoriaMetrics docs](https://docs.victoriametrics.com/victoriametrics/) apply, except
+for the differences below.
+
+## Compatibility
+
+Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open directories written by this port. Make a backup first.
+
+## Differences from Go
+
+- **TLS:** the minimum version is TLS 1.2, for the server as well as for outgoing connections. `TLS10` and `TLS11` are accepted
+  as the minimum version, but TLS 1.2 is used, and a warning is logged. The ECDHE CBC cipher suites aren't available;
+  `-tlsCipherSuites` ignores them with a warning.
+- **HTTP/2:** outgoing connections use HTTP/1.1 only; `-promscrape.kubernetes.useHTTP2Client` doesn't enable HTTP/2.
+- **Response compression:** gzip only. Go also sends zstd to clients which don't accept gzip.
+- **Profiling:** `/debug/pprof/` has only `cmdline`; the other profiles return 404. Use `perf` instead: the release build
+  contains line tables.
+- **Metrics:** `/metrics` has no `go_*` metrics, as there is no Go runtime. Panels of the official dashboard which use them stay
+  empty, and **the official alert `TooHighGoroutineSchedulingLatency` never fires**. Alert on CPU usage or CPU pressure of
+  the process instead.
+- **Secrets:** they are masked in logs, errors and the shown configs, also where Go prints them.
+- **Binary:** it is linked dynamically with glibc (2.34 or newer), while the official binary is static.
+
+## Performance
+
+[bench/README.md](bench/README.md) defines the comparison with the official binary and lists the results so far. They are
+provisional, and they depend on the workload; in particular, the storage size is about the same as Go's for most kinds of data.
+
+## Development
+
+- [docs/DESIGN.md](docs/DESIGN.md): goals, porting rules and design; [docs/STATUS.md](docs/STATUS.md): progress and open items.
+- Some tools compare with the original. They expect this layout, where `VM_REF` overrides the first path for some of them:
+
+  ```bash
+  mkdir -p ~/esmetrics-ref/ext ~/esmetrics-ref/release
+  git clone -b v1.159.0 --depth 1 https://github.com/VictoriaMetrics/VictoriaMetrics ~/esmetrics-ref/VictoriaMetrics
+  git clone https://github.com/VictoriaMetrics/metricsql ~/esmetrics-ref/ext/metricsql   # the version from go.mod
+  # the official release binary, victoria-metrics-prod, goes to ~/esmetrics-ref/release
+  ```
+
+  | Tool | Purpose |
+  |---|---|
+  | `tools/test_manifest.py check` | every Go test has a port or a written exclusion |
+  | `tools/apptest.sh <binary>` | Go's integration tests against the binary; needs Go |
+  | `tools/compare_responses.py` | responses of the Go and Rust binaries to the same requests |
+  | `tools/zstd_cross_check/run.sh` | zstd frames are readable by both Go decoders; needs Go |
+  | `tools/third_party_licenses.py` | regenerates `THIRD_PARTY_LICENSES.txt` |
+  | `bench/orphan_samples.py`, `bench/crash_loss.py` | what `kill -9` loses |
+
+## License
+
+Apache License 2.0, see [LICENSE](LICENSE), [NOTICE](NOTICE) and [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
+Ship these files with the binary.

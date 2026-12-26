@@ -7,6 +7,7 @@ set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
 REF=${VM_REF:-$HOME/esmetrics-ref/VictoriaMetrics}
 DIR=$ROOT/crates/vm-encoding/testdata/zstd
+mkdir -p "$DIR"
 (cd "$ROOT" && UPDATE_ZSTD_FRAMES=1 cargo test -p vm-encoding --lib zstd::tests::frames_are_the_ones_checked_with_go)
 OVERLAY=$(mktemp)
 trap 'rm -f "$OVERLAY"' EXIT
