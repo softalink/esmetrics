@@ -38,3 +38,6 @@
   (10)-(13) still OPEN after the merge, assigned to a focused fix agent.
 - 2026-12-26: Items (10)-(13) done, reviewed independently and merged. New items from that review: (14) scrape errors (vm-promscrape client.rs) and
   (15) pushmetrics errors echo response bodies, which can reflect our own credentials; (16) validate `jsonp` callbacks in vm-graphite, add nosniff.
+- 2026-12-26: Items (14)-(16) and the other review follow-ups merged (not yet reviewed in a fresh context; include them in the final security review).
+  Known low item: Prometheus parse errors quote the offending line, so a target that echoes our request headers with status 200 can show
+  its token in the log and on /targets.
