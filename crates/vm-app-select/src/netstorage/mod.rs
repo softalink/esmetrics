@@ -234,21 +234,22 @@ impl NetStorage {
         })
     }
 
-    /// Returns usage statistics of metric names. `le` of `None` means no filtering.
+    /// Returns usage statistics of metric names. A negative `le` means no filtering.
     pub fn metric_names_stats(
         &self,
         qt: &Tracer,
         limit: usize,
-        le: Option<u64>,
+        le: i64,
         match_pattern: &str,
         deadline: &Deadline,
     ) -> Result<StatsResult> {
-        let le_arg = le.map_or(-1, i128::from);
         let message = format_args!(
-            "get metric names usage statistics with limit: {limit}, less or equal to: {le_arg}, match pattern={}",
+            "get metric names usage statistics with limit: {limit}, less or equal to: {le}, match pattern={}",
             Quoted(match_pattern)
         );
-        Self::traced(qt, deadline, message, |_, _| Ok(self.vms.metric_names_usage_stats(limit, le, match_pattern)))
+        Self::traced(qt, deadline, message, |_, _| {
+            Ok(self.vms.metric_names_usage_stats(limit, u64::try_from(le).ok(), match_pattern))
+        })
     }
 
     /// Resets the usage statistics of metric names.

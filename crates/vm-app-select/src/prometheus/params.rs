@@ -24,7 +24,7 @@ flag!(IGNORE_EXTRA_FILTERS_AT_LABELS_API: bool, "search.ignoreExtraFiltersAtLabe
     "Whether to ignore match[], extra_filters and extra_label query args at /api/v1/labels and /api/v1/label/.../values . This may be useful for decreasing load on VictoriaMetrics when extra filters match too many time series. The downside is that superfluous labels or series could be returned, which do not match the extra filters. See also -search.maxLabelsAPISeries and -search.maxLabelsAPIDuration");
 
 /// The URL query and the form of a request.
-struct Args {
+pub(crate) struct Args {
     query: Values,
     form: Values,
 }
@@ -34,7 +34,7 @@ fn all<'a>(values: &'a Values, key: &str) -> Vec<&'a str> {
 }
 
 impl Args {
-    fn new(r: &mut Request) -> Self {
+    pub(crate) fn new(r: &mut Request) -> Self {
         // This parses the body, including a multipart form.
         r.form_value("");
         Self { query: r.query(), form: r.form().clone() }
@@ -62,7 +62,7 @@ pub(super) fn get_etfs(r: &mut Request) -> Result<Vec<Vec<TagFilter>>> {
 }
 
 /// `strconv.Atoi`
-pub(super) fn atoi(s: &str) -> Result<i64> {
+pub(crate) fn atoi(s: &str) -> Result<i64> {
     s.parse().map_err(|e: std::num::ParseIntError| {
         use std::num::IntErrorKind::{NegOverflow, PosOverflow};
         let why = if matches!(e.kind(), PosOverflow | NegOverflow) { "value out of range" } else { "invalid syntax" };

@@ -79,7 +79,7 @@ fn append_timestamp(dst: &mut Vec<u8>, timestamp: i64) {
 }
 
 /// `{%qz= s %}`: a JSON string. Invalid UTF-8 is passed as is, like in Go.
-pub(super) fn append_json_string(dst: &mut Vec<u8>, s: &[u8]) {
+pub(crate) fn append_json_string(dst: &mut Vec<u8>, s: &[u8]) {
     dst.push(b'"');
     let mut rest = s;
     while let Some(i) = rest.iter().position(|&c| c < 0x20 || matches!(c, b'"' | b'\\' | b'<' | b'\'')) {
@@ -159,7 +159,7 @@ pub(super) fn append_values_with_timestamps(dst: &mut Vec<u8>, values: &[f64], t
 }
 
 /// `dumpQueryTrace`
-pub(super) fn append_query_trace(dst: &mut Vec<u8>, qt: &Tracer) {
+pub(crate) fn append_query_trace(dst: &mut Vec<u8>, qt: &Tracer) {
     let trace = qt.to_json();
     if !trace.is_empty() {
         dst.extend_from_slice(br#","trace":"#);

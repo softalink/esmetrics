@@ -26,10 +26,12 @@ pub use errors::is_canceled;
 pub use expand_with_exprs::{expand_with_exprs, prettify_query};
 pub use export::{export_csv_handler, export_handler, export_native_handler};
 pub use federate::federate_handler;
+pub(crate) use json::{append_json_string, append_query_trace};
 pub use metadata::{
     delete_handler, label_values_handler, labels_handler, metadata_handler, query_stats_handler, series_count_handler,
     series_handler, tsdb_status_handler,
 };
+pub(crate) use params::{Args, atoi};
 pub use query::{query_handler, query_range_handler};
 
 /// The time when the processing of a request has started.
