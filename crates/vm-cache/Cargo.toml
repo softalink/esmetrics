@@ -9,8 +9,10 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+crossbeam-channel = { workspace = true }
 parking_lot = { workspace = true }
-vm-fs = { workspace = true }
+snap = { workspace = true }
+tempfile = { workspace = true }
 vm-runtime = { workspace = true }
 vm-util = { workspace = true }
 xxhash-rust = { workspace = true }
