@@ -1,6 +1,7 @@
 //! Ingestion protocols, prompb and relabeling.
 mod arena;
 pub mod fastfloat;
+mod fastjson;
 mod goyaml;
 pub mod prommetadata;
 pub mod prompb;

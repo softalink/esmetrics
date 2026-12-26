@@ -1,0 +1,322 @@
+//! The parts of `github.com/valyala/fastjson` the parsers depend on: object keys keep their
+//! order and duplicates, numbers stay unparsed, and `nan` and `inf` are numbers.
+use std::borrow::Cow;
+use std::fmt::Write;
+
+use anyhow::{Result, anyhow, bail};
+
+use crate::{fastfloat, quote_bytes};
+
+const MAX_DEPTH: usize = 300;
+
+#[derive(Debug, PartialEq)]
+pub(crate) enum Value<'a> {
+    Null,
+    Bool(bool),
+    Number(&'a [u8]),
+    String(Cow<'a, [u8]>),
+    Array(Vec<Value<'a>>),
+    Object(Vec<(Cow<'a, [u8]>, Value<'a>)>),
+}
+
+impl<'a> Value<'a> {
+    pub fn parse(s: &'a [u8]) -> Result<Self> {
+        let mut p = Parser { s, depth: 0 };
+        let v = p.value().map_err(|e| anyhow!("cannot parse JSON: {e}; unparsed tail: {}", p.tail()))?;
+        p.skip_ws();
+        if !p.s.is_empty() {
+            bail!("unexpected tail: {}", p.tail());
+        }
+        Ok(v)
+    }
+
+    pub fn type_name(&self) -> &'static str {
+        match self {
+            Value::Null => "null",
+            Value::Bool(true) => "true",
+            Value::Bool(false) => "false",
+            Value::Number(_) => "number",
+            Value::String(_) => "string",
+            Value::Array(_) => "array",
+            Value::Object(_) => "object",
+        }
+    }
+
+    /// The first member named `key` of an object.
+    pub fn get(&self, key: &str) -> Option<&Value<'a>> {
+        match self {
+            Value::Object(m) => m.iter().find(|(k, _)| **k == *key.as_bytes()).map(|(_, v)| v),
+            _ => None,
+        }
+    }
+
+    pub fn object(&self) -> Result<&[(Cow<'a, [u8]>, Value<'a>)]> {
+        match self {
+            Value::Object(m) => Ok(m),
+            _ => bail!("value doesn't contain object; it contains {}", self.type_name()),
+        }
+    }
+
+    pub fn array(&self) -> Result<&[Value<'a>]> {
+        match self {
+            Value::Array(a) => Ok(a),
+            _ => bail!("value doesn't contain array; it contains {}", self.type_name()),
+        }
+    }
+
+    pub fn string_bytes(&self) -> Result<&[u8]> {
+        match self {
+            Value::String(s) => Ok(s),
+            _ => bail!("value doesn't contain string; it contains {}", self.type_name()),
+        }
+    }
+
+    /// `GetStringBytes(key)`: empty if missing or not a string.
+    pub fn get_string_bytes(&self, key: &str) -> &[u8] {
+        self.get(key).and_then(|v| v.string_bytes().ok()).unwrap_or_default()
+    }
+
+    pub fn float64(&self) -> Result<f64> {
+        match self {
+            Value::Number(n) => fastfloat::parse(n),
+            _ => bail!("value doesn't contain number; it contains {}", self.type_name()),
+        }
+    }
+
+    pub fn int64(&self) -> Result<i64> {
+        match self {
+            Value::Number(n) => fastfloat::parse_int64(n),
+            _ => bail!("value doesn't contain number; it contains {}", self.type_name()),
+        }
+    }
+
+    fn write(&self, out: &mut String) {
+        match self {
+            Value::Null => out.push_str("null"),
+            Value::Bool(b) => out.push_str(if *b { "true" } else { "false" }),
+            Value::Number(n) => out.push_str(&String::from_utf8_lossy(n)),
+            Value::String(s) => out.push_str(&quote_bytes(s)),
+            Value::Array(a) => {
+                out.push('[');
+                for (i, v) in a.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    v.write(out);
+                }
+                out.push(']');
+            }
+            Value::Object(m) => {
+                out.push('{');
+                for (i, (k, v)) in m.iter().enumerate() {
+                    if i > 0 {
+                        out.push(',');
+                    }
+                    let _ = write!(out, "{}:", quote_bytes(k));
+                    v.write(out);
+                }
+                out.push('}');
+            }
+        }
+    }
+}
+
+impl std::fmt::Display for Value<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let mut out = String::new();
+        self.write(&mut out);
+        f.write_str(&out)
+    }
+}
+
+struct Parser<'a> {
+    s: &'a [u8],
+    depth: usize,
+}
+
+impl<'a> Parser<'a> {
+    fn tail(&self) -> String {
+        quote_bytes(&self.s[..self.s.len().min(100)])
+    }
+
+    fn skip_ws(&mut self) {
+        let n = self.s.iter().take_while(|&&c| matches!(c, b' ' | b'\t' | b'\n' | b'\r')).count();
+        self.s = &self.s[n..];
+    }
+
+    fn eat(&mut self, c: u8) -> bool {
+        self.skip_ws();
+        let found = self.s.first() == Some(&c);
+        if found {
+            self.s = &self.s[1..];
+        }
+        found
+    }
+
+    fn literal(&mut self, word: &[u8]) -> bool {
+        let found = self.s.starts_with(word);
+        if found {
+            self.s = &self.s[word.len()..];
+        }
+        found
+    }
+
+    fn value(&mut self) -> Result<Value<'a>> {
+        self.skip_ws();
+        let Some(&c) = self.s.first() else {
+            bail!("cannot parse empty string");
+        };
+        match c {
+            b'{' | b'[' => {
+                self.depth += 1;
+                if self.depth > MAX_DEPTH {
+                    bail!("too big depth for the nested JSON; it exceeds {MAX_DEPTH}");
+                }
+                self.s = &self.s[1..];
+                let v = if c == b'{' { self.object() } else { self.array() };
+                self.depth -= 1;
+                v
+            }
+            b'"' => Ok(Value::String(self.string()?)),
+            b't' if self.literal(b"true") => Ok(Value::Bool(true)),
+            b'f' if self.literal(b"false") => Ok(Value::Bool(false)),
+            b'n' if self.literal(b"null") => Ok(Value::Null),
+            _ => self.number(),
+        }
+    }
+
+    fn object(&mut self) -> Result<Value<'a>> {
+        let mut m = Vec::new();
+        if self.eat(b'}') {
+            return Ok(Value::Object(m));
+        }
+        loop {
+            self.skip_ws();
+            if self.s.first() != Some(&b'"') {
+                bail!("cannot find opening '\"' for object key");
+            }
+            let key = self.string()?;
+            if !self.eat(b':') {
+                bail!("missing ':' after object key");
+            }
+            m.push((key, self.value()?));
+            if self.eat(b'}') {
+                return Ok(Value::Object(m));
+            }
+            if !self.eat(b',') {
+                bail!("missing ',' after object value");
+            }
+        }
+    }
+
+    fn array(&mut self) -> Result<Value<'a>> {
+        let mut a = Vec::new();
+        if self.eat(b']') {
+            return Ok(Value::Array(a));
+        }
+        loop {
+            a.push(self.value()?);
+            if self.eat(b']') {
+                return Ok(Value::Array(a));
+            }
+            if !self.eat(b',') {
+                bail!("missing ',' after array value");
+            }
+        }
+    }
+
+    fn number(&mut self) -> Result<Value<'a>> {
+        let mut n = 0;
+        for (i, &c) in self.s.iter().enumerate() {
+            if c.is_ascii_digit() || matches!(c, b'.' | b'-' | b'e' | b'E' | b'+') {
+                n = i + 1;
+                continue;
+            }
+            // A special value such as `inf`, `-Inf` or `NaN`.
+            if i == 0 || (i == 1 && (self.s[0] == b'-' || self.s[0] == b'+')) {
+                let rest = &self.s[i..];
+                if rest.len() >= 3 && (rest[..3].eq_ignore_ascii_case(b"inf") || rest[..3].eq_ignore_ascii_case(b"nan"))
+                {
+                    n = i + 3;
+                }
+            }
+            break;
+        }
+        if n == 0 {
+            bail!("unexpected char: {}", quote_bytes(&self.s[..1]));
+        }
+        let (raw, rest) = self.s.split_at(n);
+        self.s = rest;
+        Ok(Value::Number(raw))
+    }
+
+    fn hex4(&mut self) -> Option<u32> {
+        let h = std::str::from_utf8(self.s.get(..4)?).ok()?;
+        let v = u32::from_str_radix(h, 16).ok()?;
+        self.s = &self.s[4..];
+        Some(v)
+    }
+
+    fn string(&mut self) -> Result<Cow<'a, [u8]>> {
+        self.s = &self.s[1..];
+        let s = self.s;
+        let Some(n) = s.iter().position(|&c| c == b'"' || c == b'\\') else {
+            bail!("missing closing '\"'");
+        };
+        if s[n] == b'"' {
+            self.s = &s[n + 1..];
+            return Ok(Cow::Borrowed(&s[..n]));
+        }
+        let mut out = s[..n].to_vec();
+        self.s = &s[n..];
+        loop {
+            let Some((&c, rest)) = self.s.split_first() else {
+                bail!("missing closing '\"'");
+            };
+            self.s = rest;
+            match c {
+                b'"' => return Ok(Cow::Owned(out)),
+                b'\\' => {
+                    let Some((&e, rest)) = self.s.split_first() else {
+                        bail!("missing closing '\"'");
+                    };
+                    self.s = rest;
+                    match e {
+                        b'"' | b'\\' | b'/' => out.push(e),
+                        b'b' => out.push(8),
+                        b'f' => out.push(12),
+                        b'n' => out.push(b'\n'),
+                        b'r' => out.push(b'\r'),
+                        b't' => out.push(b'\t'),
+                        b'u' => self.unicode_escape(&mut out),
+                        // Unknown escapes are kept as is.
+                        _ => out.extend_from_slice(&[b'\\', e]),
+                    }
+                }
+                c => out.push(c),
+            }
+        }
+    }
+
+    fn unicode_escape(&mut self, out: &mut Vec<u8>) {
+        let Some(mut x) = self.hex4() else {
+            out.extend_from_slice(b"\\u");
+            return;
+        };
+        if (0xD800..0xE000).contains(&x) {
+            let rest = self.s;
+            let low = self.literal(b"\\u").then(|| self.hex4()).flatten();
+            match low {
+                Some(low) if x < 0xDC00 && (0xDC00..0xE000).contains(&low) => {
+                    x = 0x10000 + ((x - 0xD800) << 10) + (low - 0xDC00);
+                }
+                _ => {
+                    self.s = rest;
+                    x = 0xFFFD;
+                }
+            }
+        }
+        let c = char::from_u32(x).unwrap_or('\u{FFFD}');
+        out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+    }
+}
