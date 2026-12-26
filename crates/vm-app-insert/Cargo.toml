@@ -20,3 +20,6 @@ vm-storage = { workspace = true }
 vm-util = { workspace = true }
 vm-app-storage = { workspace = true }
 vm-streamaggr = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

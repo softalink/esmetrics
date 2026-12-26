@@ -773,6 +773,7 @@ dependencies = [
  "anyhow",
  "crossbeam-channel",
  "parking_lot",
+ "tempfile",
  "vm-app-storage",
  "vm-encoding",
  "vm-fs",
@@ -789,12 +790,12 @@ name = "vm-app-select"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "crossbeam-channel",
+ "libc",
  "metricsql",
  "parking_lot",
  "serde_json",
+ "tempfile",
  "vm-app-storage",
- "vm-cache",
  "vm-encoding",
  "vm-fs",
  "vm-graphite",
@@ -804,6 +805,7 @@ dependencies = [
  "vm-runtime",
  "vm-storage",
  "vm-util",
+ "xxhash-rust",
 ]
 
 [[package]]
