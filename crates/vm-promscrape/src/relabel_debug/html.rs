@@ -4,8 +4,9 @@ use std::fmt::Write;
 
 use serde::Deserialize;
 use vm_http::htmlcomponents::{common_header, error_notification, navbar};
+use vm_http::url::query_escape;
 
-use crate::targetstatus::html::esc;
+use crate::targetstatus::html::{esc, target_link};
 
 const SCRIPT: &str = r##"<script>function setRelabelDebugFormMethod(form) {form.method = (form.elements["relabel_configs"].value.length + form.elements["metric"].value.length > 1000) ? "POST" : "GET";}function reloadRelabelConfigs(select) {if (!confirm('Reload will discard all modifications to the current configuration. Continue?')) {select.value = select.prevValue;return;}document.getElementById('reload_url_relabel_configs').value = '1';setRelabelDebugFormMethod(select.form);select.form.submit();}function initRelabelConfigsHighlight() {var ta = document.getElementById('relabel-configs-input');var bd = document.getElementById('relabel-configs-backdrop');if (!ta || !bd) return;function escapeHtml(s) {return s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;');}function highlight(text) {return text.split('\n').map(function(line) {var e = escapeHtml(line);return /^\s*#/.test(line)? '<span style="color:#999">'+e+'</span>': '<span style="color:#212529">'+e+'</span>';}).join('\n');}function update() { bd.innerHTML = highlight(ta.value)+'\n'; }ta.addEventListener('input', update);ta.addEventListener('scroll', function() { bd.scrollTop = ta.scrollTop; });update();}document.addEventListener('DOMContentLoaded', initRelabelConfigsHighlight);</script>"##;
 
@@ -52,7 +53,8 @@ pub(super) struct Page<'a> {
 }
 
 pub(super) fn render(out: &mut String, page: &Page, debug: &Debug) {
-    let id = esc(page.target_id);
+    // In links the id is percent-encoded: it comes from the request.
+    let link_id = query_escape(page.target_id);
     out.push_str(r#"<!DOCTYPE html><html lang="en"><head>"#);
     common_header(out);
     out.push_str("<title>Metric relabel debug</title>");
@@ -69,7 +71,7 @@ pub(super) fn render(out: &mut String, page: &Page, debug: &Debug) {
             false => ("metric", "Metric"),
             true => ("target", "Target"),
         };
-        let _ = write!(out, r#" | <a href="{path}-relabel-debug?id={id}">{title} relabel debug</a>"#);
+        let _ = write!(out, r#" | <a href="{path}-relabel-debug?id={link_id}">{title} relabel debug</a>"#);
     }
     out.push_str("<br>");
     if let Some(e) = &debug.error {
@@ -78,14 +80,12 @@ pub(super) fn render(out: &mut String, page: &Page, debug: &Debug) {
     out.push_str(r#"<div class="m-3"><form method="POST" onsubmit="setRelabelDebugFormMethod(this)">"#);
     form_inputs(out, page);
     if !page.target_id.is_empty() {
-        let _ = write!(out, r#"<input type="hidden" name="id" value="{id}" />"#);
+        let _ = write!(out, r#"<input type="hidden" name="id" value="{}" />"#, esc(page.target_id));
     }
     out.push_str(r#"<input type="submit" value="Submit" class="btn btn-primary m-1" />"#);
     if !page.target_id.is_empty() {
-        let _ = write!(
-            out,
-            r#"<button type="button" onclick="location.href='?id={id}'" class="btn btn-secondary m-1">Reset All</button>"#
-        );
+        // Go has a button with the id inside a script, where HTML escaping doesn't help.
+        let _ = write!(out, r#"<a href="?id={link_id}" class="btn btn-secondary m-1">Reset All</a>"#);
     }
     out.push_str(r#"</form></div><div class="row"><main class="col-12">"#);
     steps(out, page, debug);
@@ -128,6 +128,7 @@ fn form_inputs(out: &mut String, page: &Page) {
 }
 
 fn steps(out: &mut String, page: &Page, debug: &Debug) {
+    let link_id = query_escape(page.target_id);
     if let Some(labels) = &debug.original_labels {
         let _ = write!(out, r#"<div class="m-3"><b>Original labels:</b> <samp>{labels}</samp></div>"#);
     }
@@ -171,13 +172,12 @@ fn steps(out: &mut String, page: &Page, debug: &Debug) {
     if let Some(labels) = &debug.resulting_labels {
         let _ = write!(out, r#"<div class="m-3"><b>Resulting labels:</b> <samp>{labels}</samp>"#);
         if !page.target_url.is_empty() {
-            let url = esc(page.target_url);
-            let _ = write!(out, r#"<div><b>Target URL:</b> <a href="{url}" target="_blank">{url}</a>"#);
+            out.push_str("<div><b>Target URL:</b> ");
+            target_link(out, page.target_url);
             if !page.target_id.is_empty() {
-                let id = esc(page.target_id);
                 let _ = write!(
                     out,
-                    r#" (<a href="target_response?id={id}" target="_blank" title="click to fetch target response on behalf of the scraper">response</a>)"#
+                    r#" (<a href="target_response?id={link_id}" target="_blank" title="click to fetch target response on behalf of the scraper">response</a>)"#
                 );
             }
             out.push_str("</div>");
