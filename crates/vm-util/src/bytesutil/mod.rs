@@ -1,6 +1,7 @@
 //! `lib/bytesutil`.
 mod bytebuffer;
 mod fast_cache;
+mod find;
 mod internstring;
 mod prehashed;
 
@@ -8,6 +9,7 @@ use std::borrow::Cow;
 
 pub use bytebuffer::{ByteBuffer, ByteBufferPool, Reader};
 pub use fast_cache::{FastStringMatcher, FastStringTransformer};
+pub use find::index;
 pub use internstring::{
     CACHE_EXPIRE_DURATION, DISABLE_CACHE, INTERN_STRING_MAX_LEN, intern_bytes, intern_string, itoa,
 };

@@ -38,11 +38,15 @@ static DECIMAL_MULTIPLIERS: [i64; 19] = {
 
 /// Calibrates `a` and `b` with the corresponding exponents `ae` and `be` and returns the resulting exponent.
 pub fn calibrate_scale(a: &mut [i64], ae: i16, b: &mut [i64], be: i16) -> i16 {
-    if ae == be || b.is_empty() {
+    if ae == be {
         return ae;
     }
+    // In Go's order: two empty inputs give `be`.
     if a.is_empty() {
         return be;
+    }
+    if b.is_empty() {
+        return ae;
     }
     let (a, ae, b, be) = if ae < be { (b, be, a, ae) } else { (a, ae, b, be) };
 

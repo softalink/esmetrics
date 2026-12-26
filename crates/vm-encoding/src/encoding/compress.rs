@@ -1,5 +1,5 @@
 //! Zstd compression with `vm_zstd_block_*` metrics.
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use vm_runtime::counter;
 
 use super::varint::Hex;
@@ -28,8 +28,8 @@ pub(super) fn count_compressed_block(original_size: usize, compressed_size: usiz
 /// This function must be called only for the trusted `src`. Use [`decompress_zstd_limited`] otherwise.
 pub fn decompress_zstd(dst: &mut Vec<u8>, src: &[u8]) -> Result<()> {
     DECOMPRESS_CALLS.inc();
-    zstd::decompress(dst, src).with_context(|| {
-        format!("cannot decompress zstd block with len={}; block data (hex): {:X}", src.len(), Hex(src))
+    zstd::decompress(dst, src).map_err(|err| {
+        anyhow!("cannot decompress zstd block with len={}: {err:#}; block data (hex): {:X}", src.len(), Hex(src))
     })
 }
 

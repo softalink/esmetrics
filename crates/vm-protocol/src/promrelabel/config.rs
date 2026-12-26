@@ -86,42 +86,56 @@ impl RelabelConfig {
         let Node::Map(entries) = node else {
             bail!("yaml: unmarshal errors: cannot unmarshal {} into promrelabel.RelabelConfig", node.kind());
         };
+        rc.apply(entries)?;
+        Ok(rc)
+    }
+
+    /// Sets the fields of one mapping. Merge keys apply where they are, so later keys win.
+    fn apply(&mut self, entries: &[(Node, Node)]) -> Result<()> {
         let mut seen = Vec::new();
         for (k, v) in entries {
+            if k.is_merge_key() {
+                for merged in v.merged_maps()? {
+                    self.apply(merged)?;
+                }
+                continue;
+            }
             let key = k.as_string()?;
             if seen.contains(&key) {
                 bail!("yaml: unmarshal errors: field {key} already set in type promrelabel.RelabelConfig");
             }
             seen.push(key.clone());
-            if v.is_null() && key != "regex" {
-                continue;
-            }
+            // A null value unsets the field.
+            let null = v.is_null();
+            let string = || if null { Ok(String::new()) } else { v.as_string() };
             match key.as_str() {
-                "if" => rc.if_expr = Some(IfExpression::from_yaml_node(v)?),
-                "action" => rc.action = v.as_string()?,
+                "if" => self.if_expr = if null { None } else { Some(IfExpression::from_yaml_node(v)?) },
+                "action" => self.action = string()?,
                 "source_labels" => {
-                    let Node::Seq(items) = v else {
-                        bail!("yaml: unmarshal errors: cannot unmarshal {} into []string", v.kind());
-                    };
-                    rc.source_labels = items.iter().map(Node::as_string).collect::<Result<_>>()?;
+                    self.source_labels = match v {
+                        _ if null => Vec::new(),
+                        Node::Seq(items) => items.iter().map(Node::as_string).collect::<Result<_>>()?,
+                        _ => bail!("yaml: unmarshal errors: cannot unmarshal {} into []string", v.kind()),
+                    }
                 }
-                "separator" => rc.separator = Some(v.as_string()?),
-                "target_label" => rc.target_label = v.as_string()?,
-                "regex" if v.is_null() => {}
-                "regex" => rc.regex = Some(MultiLineRegex::new(string_value(v)?)),
+                "separator" => self.separator = if null { None } else { Some(v.as_string()?) },
+                "target_label" => self.target_label = string()?,
+                "regex" => self.regex = if null { None } else { Some(MultiLineRegex::new(string_value(v)?)) },
                 "modulus" => {
-                    rc.modulus = match v.resolve() {
+                    self.modulus = match v.resolve() {
+                        _ if null => 0,
                         Some(Resolved::Int(i)) if i >= 0 => i as u64,
                         _ => bail!("yaml: unmarshal errors: cannot unmarshal `modulus` into uint64"),
                     }
                 }
-                "replacement" => rc.replacement = Some(v.as_string()?),
-                "match" => rc.match_ = v.as_string()?,
-                "labels" => rc.labels = v.as_string_map()?.into_iter().collect(),
+                "replacement" => self.replacement = if null { None } else { Some(v.as_string()?) },
+                "match" => self.match_ = string()?,
+                "labels" if null => self.labels.clear(),
+                "labels" => v.merge_string_map(&mut self.labels)?,
                 _ => bail!("yaml: unmarshal errors: field {key} not found in type promrelabel.RelabelConfig"),
             }
         }
-        Ok(rc)
+        Ok(())
     }
 
     /// The YAML map entries, unindented.

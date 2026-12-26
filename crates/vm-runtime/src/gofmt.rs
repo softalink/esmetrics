@@ -22,6 +22,9 @@ pub fn format_g(v: f64) -> String {
 
 /// `%.3e`, with Go's two-digit signed exponent.
 pub fn format_e3(v: f64) -> String {
+    if v.is_infinite() {
+        return if v > 0.0 { "+Inf" } else { "-Inf" }.to_owned();
+    }
     let s = format!("{v:.3e}");
     let Some((mantissa, exp)) = s.split_once('e') else { return s };
     let exp: i32 = exp.parse().unwrap_or(0);

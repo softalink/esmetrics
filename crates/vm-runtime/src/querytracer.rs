@@ -44,7 +44,7 @@ pub struct Tracer(Option<Arc<Node>>);
 
 fn new_node(message: String) -> Arc<Node> {
     let state = Mutex::new(State { message, ..State::default() });
-    Arc::new(Node { is_done: AtomicBool::new(false), start_nanos: clock::now_nanos(), state, span: None })
+    Arc::new(Node { is_done: AtomicBool::new(false), start_nanos: clock::monotonic_nanos(), state, span: None })
 }
 
 impl Node {
@@ -63,7 +63,7 @@ impl Node {
             // Writing to a String cannot fail.
             let _ = write!(s.message, ": {suffix}");
         }
-        s.done_nanos = clock::now_nanos();
+        s.done_nanos = clock::monotonic_nanos();
         self.is_done.store(true, Ordering::Release);
     }
 
@@ -181,7 +181,7 @@ impl Tracer {
     pub fn to_json(&self) -> String {
         let mut out = String::new();
         if let Some(node) = &self.0 {
-            node.to_span(clock::now_nanos()).0.write_json(&mut out);
+            node.to_span(clock::monotonic_nanos()).0.write_json(&mut out);
         }
         out
     }
@@ -191,7 +191,7 @@ impl Tracer {
 impl std::fmt::Display for Tracer {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match &self.0 {
-            Some(node) => node.to_span(clock::now_nanos()).0.write_plaintext(f, 0),
+            Some(node) => node.to_span(clock::monotonic_nanos()).0.write_plaintext(f, 0),
             None => Ok(()),
         }
     }

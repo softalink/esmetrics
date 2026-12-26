@@ -12,6 +12,7 @@ pub use transport::{Proxy, Transport};
 
 use crate::headers::Headers;
 use crate::url::Url;
+use vm_runtime::redact;
 
 /// Like Go, at most this many requests are made while following redirects.
 const MAX_REQUESTS: usize = 10;
@@ -189,7 +190,8 @@ impl Client {
 
 /// Resolves a `Location` header against the request URL (RFC 3986).
 fn resolve_reference(base: &Url, location: &str) -> Result<Url> {
-    let reference = Url::parse(location).map_err(|e| anyhow!("failed to parse Location header {location:?}: {e}"))?;
+    let reference = Url::parse(location)
+        .map_err(|e| anyhow!("failed to parse Location header {:?}: {e}", redact::url(location)))?;
     if !reference.scheme.is_empty() {
         return Ok(reference);
     }
@@ -238,9 +240,10 @@ fn remove_dot_segments(path: &str) -> String {
     format!("/{}", out.join("/"))
 }
 
-/// Fetches `url` over http or https, returning the status and the body.
-///
-/// This is the hook `vm_runtime::fscore` needs for `https://` password files.
+vm_runtime::inventory::submit! { vm_runtime::fscore::HttpsFetcher(fetch_url) }
+
+/// Fetches `url` over http or https, returning the status and the body. It is the
+/// [`HttpsFetcher`](vm_runtime::fscore::HttpsFetcher) of `https://` password files.
 pub fn fetch_url(url: &str) -> Result<(u16, Vec<u8>)> {
     let client = Client { timeout: Some(Duration::from_secs(30)), ..Client::default() };
     let response = client.get(url)?;
@@ -253,11 +256,12 @@ pub fn read_file_or_http(path: &str) -> Result<Vec<u8>> {
     if !vm_runtime::fscore::is_http_url(path) {
         return std::fs::read(path).with_context(|| format!("cannot read {path:?}"));
     }
-    let (status, mut body) = fetch_url(path).with_context(|| format!("cannot fetch {path:?}"))?;
+    let shown = redact::url(path);
+    let (status, mut body) = fetch_url(path).with_context(|| format!("cannot fetch {shown:?}"))?;
     if status != 200 {
         body.truncate(4 * 1024);
         let body = String::from_utf8_lossy(&body);
-        bail!("unexpected status code when fetching {path:?}: {status}, expecting 200; response: {body:?}");
+        bail!("unexpected status code when fetching {shown:?}: {status}, expecting 200; response: {body:?}");
     }
     Ok(body)
 }

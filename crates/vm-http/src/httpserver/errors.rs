@@ -1,29 +1,17 @@
 //! Error responses and their log messages.
+use std::borrow::Cow;
 use std::io::Write;
-use std::panic::Location;
 
 use vm_runtime::gofmt::Quoted;
-use vm_runtime::logger::{self, Level};
+use vm_runtime::logger;
+use vm_runtime::redact;
 
 use super::prometheus::UserReadableError;
 use super::request::Request;
 use super::response::ResponseWriter;
 use crate::url::query_escape_bytes;
 
-/// An error sent with its own HTTP status code instead of 400.
-#[derive(Debug)]
-pub struct ErrorWithStatusCode {
-    pub err: anyhow::Error,
-    pub status_code: u16,
-}
-
-impl std::fmt::Display for ErrorWithStatusCode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:#}", self.err)
-    }
-}
-
-impl std::error::Error for ErrorWithStatusCode {}
+pub use vm_util::httperror::ErrorWithStatusCode;
 
 /// Makes `err` be sent with `status_code`.
 pub fn with_status_code(err: anyhow::Error, status_code: u16) -> anyhow::Error {
@@ -64,10 +52,27 @@ pub fn get_quoted_remote_addr(r: &Request) -> String {
     vm_util::stringsutil::json_string(&addr)
 }
 
-/// The request URI, with the body parameters of a `POST` appended. `authKey` is masked.
+/// Whether the request parameter `name` holds a credential: `authKey`, the `api_key` of DataDog
+/// agents, the password `p` of InfluxDB v1 clients, a token and the like.
+fn is_secret_param(name: &[u8]) -> bool {
+    name.eq_ignore_ascii_case(b"p") || redact::is_secret_name(name)
+}
+
+/// `uri` with URL credentials and the secrets of its query hidden.
+fn mask_request_uri(uri: &str) -> String {
+    // A request for a proxy has an absolute URI, which may carry userinfo.
+    let uri = if uri.starts_with('/') { Cow::Borrowed(uri) } else { redact::url(uri) };
+    match uri.split_once('?') {
+        Some((path, query)) => format!("{path}?{}", redact::query_values(query, is_secret_param)),
+        None => uri.into_owned(),
+    }
+}
+
+/// The request URI, with the body parameters of a `POST` appended. Secrets are masked in both,
+/// for every method; Go only masks `authKey` in the body.
 /// Consumes a form body which wasn't parsed yet.
 pub fn get_request_uri(r: &mut Request) -> String {
-    let mut uri = r.request_uri.clone();
+    let mut uri = mask_request_uri(&r.request_uri);
     if r.method != "POST" {
         return uri;
     }
@@ -76,7 +81,7 @@ pub fn get_request_uri(r: &mut Request) -> String {
         if !args.is_empty() {
             args.push('&');
         }
-        let v = if k == b"authKey" { &b"secret"[..] } else { v };
+        let v = if is_secret_param(k) { &b"secret"[..] } else { v };
         args.push_str(&query_escape_bytes(k));
         args.push('=');
         args.push_str(&query_escape_bytes(v));
@@ -88,18 +93,15 @@ pub fn get_request_uri(r: &mut Request) -> String {
     uri + &args
 }
 
-#[track_caller]
-fn log_at_caller(level: Level, message: &str) {
-    let at = Location::caller();
-    logger::log(level, at.file(), at.line(), "{}", format_args!("{message}"));
-}
-
 /// Logs `message` with the client address and the request URI.
 #[track_caller]
 pub fn log_http_error(r: &mut Request, message: &str) {
     let addr = get_quoted_remote_addr(r);
     let uri = get_request_uri(r);
-    log_at_caller(Level::Warn, &format!("remoteAddr: {addr}; requestURI: {uri}; {message}"));
+    logger::warnf_skipframes(
+        "remoteAddr: {}; requestURI: {}; {}",
+        format_args!("remoteAddr: {addr}; requestURI: {uri}; {message}"),
+    );
 }
 
 /// `LogError`
@@ -107,7 +109,10 @@ pub fn log_http_error(r: &mut Request, message: &str) {
 pub fn log_error(r: &mut Request, message: &str) {
     let uri = get_request_uri(r);
     let addr = get_quoted_remote_addr(r);
-    log_at_caller(Level::Error, &format!("uri: {uri}, remote address: {}: {message}", Quoted(&addr)));
+    logger::errorf_skipframes(
+        "uri: {}, remote address: {}: {}",
+        format_args!("uri: {uri}, remote address: {}: {message}", Quoted(&addr)),
+    );
 }
 
 /// Logs `err` and sends it to the client, like Go's `httpserver.Errorf`.

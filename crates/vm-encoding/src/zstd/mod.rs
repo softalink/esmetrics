@@ -17,6 +17,8 @@ pub use stream::{Reader, Writer};
 thread_local! {
     static CCTX: RefCell<Cctx> = RefCell::new(Cctx::new());
     static DCTX: RefCell<Dctx> = RefCell::new(Dctx::new());
+    /// For frames without the content size. Its window limit is sticky, so [`DCTX`] isn't used.
+    static STREAM_DCTX: RefCell<Dctx> = RefCell::new(Dctx::new());
 }
 
 /// Appends compressed `src` to `dst`. Nothing is appended for empty `src`.
@@ -66,13 +68,15 @@ fn decompression_error(err: ZstdError) -> anyhow::Error {
 /// Decompresses frames without the content size in the header, which are written by streaming compressors.
 #[cold]
 fn decompress_unknown_size(dst: &mut Vec<u8>, src: &[u8], limit: usize) -> Result<()> {
-    // The window size limit is sticky, so do not touch the shared context.
-    let mut dctx = Dctx::new();
-    if limit > 0 {
-        dctx.set_max_window_size(limit).map_err(|err| anyhow!("cannot set window size limit={limit}: {err}"))?;
-    }
     let start = dst.len();
-    let result = decompress_all_frames(&mut dctx, dst, src, limit);
+    let result = STREAM_DCTX.with_borrow_mut(|dctx| {
+        // Drops the limit and any unfinished frame of the previous call.
+        dctx.reset();
+        if limit > 0 {
+            dctx.set_max_window_size(limit).map_err(|err| anyhow!("cannot set window size limit={limit}: {err}"))?;
+        }
+        decompress_all_frames(dctx, dst, src, limit)
+    });
     if result.is_err() {
         dst.truncate(start);
     }

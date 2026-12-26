@@ -1,3 +1,5 @@
+mod errors;
+
 use super::*;
 use crate::go_rand::{Rand, unhex};
 

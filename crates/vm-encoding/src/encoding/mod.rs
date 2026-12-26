@@ -187,13 +187,19 @@ fn marshal_int64_array(dst: &mut Vec<u8>, a: &[i64], precision_bits: u8) -> (Mar
 fn unmarshal_int64_array(dst: &mut [i64], src: &[u8], mt: MarshalType, first_value: i64) -> Result<()> {
     match mt {
         MarshalType::ZSTD_NEAREST_DELTA => with_decompressed(src, dst.len(), |varints| {
-            unmarshal_int64_nearest_delta(dst, varints, first_value).with_context(|| {
-                format!("cannot unmarshal nearest delta data after zstd decompression; src_zstd={:X}", Hex(src))
+            unmarshal_int64_nearest_delta(dst, varints, first_value).map_err(|err| {
+                anyhow!(
+                    "cannot unmarshal nearest delta data after zstd decompression: {err:#}; src_zstd={:X}",
+                    Hex(src)
+                )
             })
         }),
         MarshalType::ZSTD_NEAREST_DELTA2 => with_decompressed(src, dst.len(), |varints| {
-            unmarshal_int64_nearest_delta2(dst, varints, first_value).with_context(|| {
-                format!("cannot unmarshal nearest delta2 data after zstd decompression; src_zstd={:X}", Hex(src))
+            unmarshal_int64_nearest_delta2(dst, varints, first_value).map_err(|err| {
+                anyhow!(
+                    "cannot unmarshal nearest delta2 data after zstd decompression: {err:#}; src_zstd={:X}",
+                    Hex(src)
+                )
             })
         }),
         MarshalType::NEAREST_DELTA => {

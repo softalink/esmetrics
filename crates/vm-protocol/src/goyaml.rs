@@ -1,5 +1,6 @@
 //! The parts of `gopkg.in/yaml.v2` behaviour the configs depend on: YAML 1.1 scalar resolution
 //! when parsing and its scalar styles when marshaling.
+use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use anyhow::{Result, anyhow, bail};
@@ -75,6 +76,26 @@ impl Node {
         }
     }
 
+    /// Whether the node is a merge key, an unquoted or `!!merge` `<<`.
+    pub fn is_merge_key(&self) -> bool {
+        matches!(self, Node::Scalar { value, plain: true } if value == "<<")
+    }
+
+    /// The maps a merge key with this value merges, in the order yaml.v2 applies them.
+    pub fn merged_maps(&self) -> Result<Vec<&[(Node, Node)]>> {
+        fn map(n: &Node) -> Result<&[(Node, Node)]> {
+            match n {
+                Node::Map(m) => Ok(m.as_slice()),
+                _ => bail!("yaml: map merge requires map or sequence of maps as the value"),
+            }
+        }
+        match self {
+            // The earlier maps of a list take precedence, so they go last.
+            Node::Seq(items) => items.iter().rev().map(map).collect(),
+            _ => Ok(vec![map(self)?]),
+        }
+    }
+
     pub fn is_null(&self) -> bool {
         self.resolve() == Some(Resolved::Null)
     }
@@ -96,15 +117,36 @@ impl Node {
         }
     }
 
-    /// A map with string keys and values, rejecting duplicate keys.
+    /// A map with string keys and values, rejecting duplicate keys; in key order.
     pub fn as_string_map(&self) -> Result<Vec<(String, String)>> {
-        if self.is_null() {
-            return Ok(Vec::new());
+        let mut map = BTreeMap::new();
+        if !self.is_null() {
+            self.merge_string_map(&mut map)?;
         }
-        let Node::Map(m) = self else {
+        Ok(map.into_iter().collect())
+    }
+
+    /// Adds the entries of a map to `dst`. yaml.v2 decodes into the map which is there, and in
+    /// strict mode a key set twice, also by a merge key, is an error.
+    pub fn merge_string_map(&self, dst: &mut BTreeMap<String, String>) -> Result<()> {
+        let Node::Map(entries) = self else {
             bail!("yaml: unmarshal errors: cannot unmarshal {} into map[string]string", self.kind());
         };
-        m.iter().map(|(k, v)| Ok((k.as_string()?, v.as_string()?))).collect()
+        let mut pairs: Vec<&(Node, Node)> = Vec::new();
+        for pair in entries {
+            if pair.0.is_merge_key() {
+                pairs.extend(pair.1.merged_maps()?.into_iter().flatten());
+            } else {
+                pairs.push(pair);
+            }
+        }
+        for (k, v) in pairs {
+            let key = k.as_string()?;
+            if dst.insert(key.clone(), v.as_string()?).is_some() {
+                bail!("yaml: unmarshal errors: key {key:?} already set in map");
+            }
+        }
+        Ok(())
     }
 }
 
@@ -145,7 +187,8 @@ impl MarkedEventReceiver for Builder {
     fn on_event(&mut self, ev: Event, _: Marker) {
         match ev {
             Event::Scalar(value, style, anchor, tag) => {
-                let plain = style == TScalarStyle::Plain && tag.is_none();
+                let plain = style == TScalarStyle::Plain
+                    && tag.is_none_or(|t| t.handle == "tag:yaml.org,2002:" && t.suffix == "merge");
                 self.push(Node::Scalar { value, plain }, anchor);
             }
             Event::SequenceStart(anchor, _) => self.stack.push((anchor, false, Vec::new())),

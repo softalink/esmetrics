@@ -1,6 +1,7 @@
 //! The HTTP `CONNECT` and SOCKS5 handshakes, and the proxy environment variables.
 use std::io::{Read, Write};
 use std::net::IpAddr;
+use vm_runtime::redact;
 
 use anyhow::{Context, Result, anyhow, bail};
 
@@ -142,7 +143,8 @@ pub(crate) fn proxy_from_environment(url: &Url) -> Result<Option<Url>> {
     let parsed = Url::parse(&proxy).ok().filter(|u| !u.host.is_empty());
     let parsed = match parsed {
         Some(u) => u,
-        None => Url::parse(&format!("http://{proxy}")).map_err(|e| anyhow!("invalid proxy address {proxy:?}: {e}"))?,
+        None => Url::parse(&format!("http://{proxy}"))
+            .map_err(|e| anyhow!("invalid proxy address {:?}: {e}", redact::url(&proxy)))?,
     };
     Ok(Some(parsed))
 }

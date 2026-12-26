@@ -14,6 +14,7 @@ pub mod metrics;
 pub mod procutil;
 pub mod querytracer;
 pub mod ratelimiter;
+pub mod redact;
 pub mod syncwg;
 
 #[doc(hidden)]

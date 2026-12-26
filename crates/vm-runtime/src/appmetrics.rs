@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 
-use crate::flagutil::{all_flags, is_secret_flag};
+use crate::flagutil::{all_flags, shown_flag_value};
 use crate::gofmt::quote;
 use crate::{buildinfo, cgroup, clock, flag, memory, metrics};
 
@@ -23,6 +23,17 @@ static CACHE: Mutex<(i64, String)> = Mutex::new((i64::MIN, String::new()));
 
 /// The start time on the wall clock and on the monotonic one.
 static START_NANOS: LazyLock<(i64, i64)> = LazyLock::new(|| (clock::now_nanos(), clock::monotonic_nanos()));
+
+/// Takes [`START_NANOS`] before `main`, as Go does with a package variable.
+extern "C" fn take_start_time() {
+    LazyLock::force(&START_NANOS);
+}
+
+// SAFETY: the loader calls the functions of `.init_array` before `main`; this one only reads the
+// clocks, which needs nothing initialized by the program.
+#[used]
+#[unsafe(link_section = ".init_array")]
+static TAKE_START_TIME: extern "C" fn() = take_start_time;
 
 /// Appends all the registered metrics to `out` in Prometheus exposition format.
 pub fn write_prometheus_metrics(out: &mut String) {
@@ -73,8 +84,8 @@ fn write_all_metrics(out: &mut String) {
     // Flags as metrics.
     metrics::write_metadata_if_needed(out, "flag", "gauge");
     for (name, flag) in all_flags() {
-        let secret = is_secret_flag(&name.to_lowercase());
-        let value = if secret { "secret".to_owned() } else { flag.value_string() };
+        let value = flag.value_string();
+        let value = shown_flag_value(name, &value);
         let is_set = flag.is_set();
         out.push_str(&format!("flag{{name={}, value={}, is_set=\"{is_set}\"}} 1\n", quote(name), quote(&value)));
     }

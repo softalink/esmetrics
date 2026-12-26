@@ -1,13 +1,15 @@
 //! Turning the settings into a [`Config`] which yields headers and TLS settings.
+use std::fmt::Write;
 use std::sync::{Arc, LazyLock};
 
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use parking_lot::Mutex;
+use sha2::{Digest, Sha256};
 use vm_runtime::fscore::get_filepath;
 use vm_runtime::gofmt::Quoted;
-use vm_runtime::{clock, warnf};
+use vm_runtime::{clock, redact, warnf};
 use xxhash_rust::xxh64::{Xxh64, xxh64};
 
 use super::config::{Authorization, BasicAuthConfig, OAuth2Config, Secret, TlsConfig};
@@ -80,9 +82,11 @@ impl std::fmt::Debug for Config {
 pub(super) fn parse_headers(headers: &[String]) -> Result<Vec<(String, String)>> {
     headers
         .iter()
-        .map(|h| {
+        .enumerate()
+        .map(|(i, h)| {
             let Some((k, v)) = h.split_once(':') else {
-                bail!("missing ':' in header {h:?}; expecting \"key: value\" format");
+                // The header itself isn't printed, as it may hold a credential.
+                bail!("missing ':' in header number {}; expecting \"key: value\" format", i + 1);
             };
             Ok((canonical_header_key(k.trim()), v.trim().to_owned()))
         })
@@ -152,6 +156,15 @@ pub struct Options {
     pub headers: Vec<String>,
 }
 
+/// A file path or url inside a digest: quoted, and with any credentials replaced by their digest.
+pub(super) fn secret_path(path: &str) -> String {
+    let shown = redact::url(path);
+    if shown == path {
+        return Quoted(path).to_string();
+    }
+    format!("{} {}", Quoted(&shown), secret_digest(path))
+}
+
 /// The `Authorization` source and a digest which changes whenever its settings do.
 #[derive(Default)]
 struct Auth {
@@ -163,30 +176,43 @@ fn fixed_auth(header: String, digest: String) -> Auth {
     Auth { get: Some(Arc::new(move || Ok(header.clone()))), digest }
 }
 
-fn quoted_secret(s: &Option<Secret>) -> String {
-    Quoted(s.as_ref().map_or("", |s| &s.0)).to_string()
+/// Stands for a secret in a digest: it changes with the secret without revealing it.
+pub(super) fn secret_digest(secret: &str) -> String {
+    if secret.is_empty() {
+        return "\"\"".to_owned();
+    }
+    let hash = Sha256::digest(secret.as_bytes());
+    hash[..16].iter().fold("sha256:".to_owned(), |mut out, b| {
+        let _ = write!(out, "{b:02x}");
+        out
+    })
+}
+
+fn optional_secret_digest(s: &Option<Secret>) -> String {
+    secret_digest(s.as_ref().map_or("", |s| &s.0))
 }
 
 fn auth_from_authorization(base_dir: &str, az: &Authorization) -> Result<Auth> {
     let auth_type = if az.auth_type.is_empty() { "Bearer".to_owned() } else { az.auth_type.clone() };
     if az.credentials_file.is_empty() {
         let credentials = az.credentials.as_ref().map_or("", |s| &s.0);
-        let digest = format!("custom(type={}, creds={})", Quoted(&az.auth_type), quoted_secret(&az.credentials));
+        let digest =
+            format!("custom(type={}, creds={})", Quoted(&az.auth_type), optional_secret_digest(&az.credentials));
         return Ok(fixed_auth(format!("{auth_type} {credentials}"), digest));
     }
     if az.credentials.is_some() {
         bail!(
-            "both `credentials`={} and `credentials_file`={} are set",
-            quoted_secret(&az.credentials),
-            Quoted(&az.credentials_file)
+            "both `credentials`=\"<secret>\" and `credentials_file`={} are set",
+            Quoted(&redact::url(&az.credentials_file))
         );
     }
     let path = get_filepath(base_dir, &az.credentials_file);
-    let digest = format!("custom(type={}, credsFile={})", Quoted(&az.auth_type), Quoted(&path));
+    let digest = format!("custom(type={}, credsFile={})", Quoted(&az.auth_type), secret_path(&path));
     let name = az.credentials_file.clone();
     let get = move || {
-        let token = read_password_from_file_or_http(&path)
-            .with_context(|| format!("cannot read credentials from `credentials_file`={}", Quoted(&name)))?;
+        let token = read_password_from_file_or_http(&path).with_context(|| {
+            format!("cannot read credentials from `credentials_file`={}", Quoted(&redact::url(&name)))
+        })?;
         Ok(format!("{auth_type} {token}"))
     };
     Ok(Auth { get: Some(Arc::new(get)), digest })
@@ -236,9 +262,9 @@ fn auth_from_basic_auth(base_dir: &str, ba: &BasicAuthConfig) -> Result<Auth> {
     let digest = format!(
         "basic(username={}, usernameFile={}, password={}, passwordFile={})",
         Quoted(&username),
-        Quoted(&username_file),
-        Quoted(&password),
-        Quoted(&password_file)
+        secret_path(&username_file),
+        secret_digest(&password),
+        secret_path(&password_file)
     );
     let get = move || {
         let read = |file: &str, value: &str, what: &str| -> Result<String> {
@@ -246,7 +272,7 @@ fn auth_from_basic_auth(base_dir: &str, ba: &BasicAuthConfig) -> Result<Auth> {
                 return Ok(value.to_owned());
             }
             read_password_from_file_or_http(file)
-                .with_context(|| format!("cannot read {what} from `{what}_file`={}", Quoted(file)))
+                .with_context(|| format!("cannot read {what} from `{what}_file`={}", Quoted(&redact::url(file))))
         };
         let user = read(&username_file, &username, "username")?;
         let pass = read(&password_file, &password, "password")?;
@@ -257,11 +283,12 @@ fn auth_from_basic_auth(base_dir: &str, ba: &BasicAuthConfig) -> Result<Auth> {
 
 fn auth_from_bearer_token_file(base_dir: &str, file: &str) -> Auth {
     let path = get_filepath(base_dir, file);
-    let digest = format!("bearer(tokenFile={})", Quoted(&path));
+    let digest = format!("bearer(tokenFile={})", secret_path(&path));
     let file = file.to_owned();
     let get = move || {
-        let token = read_password_from_file_or_http(&path)
-            .with_context(|| format!("cannot read bearer token from `bearer_token_file`={}", Quoted(&file)))?;
+        let token = read_password_from_file_or_http(&path).with_context(|| {
+            format!("cannot read bearer token from `bearer_token_file`={}", Quoted(&redact::url(&file)))
+        })?;
         Ok(format!("Bearer {token}"))
     };
     Auth { get: Some(Arc::new(get)), digest }
@@ -299,18 +326,18 @@ fn tls_from_config(base_dir: &str, tc: &TlsConfig) -> Result<Tls> {
         let cert_path = get_filepath(base_dir, &tc.cert_file);
         let key_path = get_filepath(base_dir, &tc.key_file);
         let (cert_name, key_name) = (tc.cert_file.clone(), tc.key_file.clone());
-        tls.cert_digest = format!("certFile={}, keyFile={}", Quoted(&cert_name), Quoted(&key_name));
+        tls.cert_digest = format!("certFile={}, keyFile={}", secret_path(&cert_name), secret_path(&key_name));
         // Re-read from disk, so that rotated certificates are picked up.
         tls.get_cert = Some(Arc::new(move || {
             let cert = read_file_or_http(&cert_path)
-                .with_context(|| format!("cannot read TLS certificate from {}", Quoted(&cert_path)))?;
+                .with_context(|| format!("cannot read TLS certificate from {}", Quoted(&redact::url(&cert_path))))?;
             let key = read_file_or_http(&key_path)
-                .with_context(|| format!("cannot read TLS key from {}", Quoted(&key_path)))?;
+                .with_context(|| format!("cannot read TLS key from {}", Quoted(&redact::url(&key_path))))?;
             let pair = x509_key_pair(&cert, &key).with_context(|| {
                 format!(
                     "cannot load TLS certificate from `cert_file`={}, `key_file`={}",
-                    Quoted(&cert_name),
-                    Quoted(&key_name)
+                    Quoted(&redact::url(&cert_name)),
+                    Quoted(&redact::url(&key_name))
                 )
             })?;
             Ok(Arc::new(pair))
@@ -323,11 +350,11 @@ fn tls_from_config(base_dir: &str, tc: &TlsConfig) -> Result<Tls> {
     } else if !tc.ca_file.is_empty() {
         let path = get_filepath(base_dir, &tc.ca_file);
         let name = tc.ca_file.clone();
-        tls.root_ca_digest = format!("caFile={}", Quoted(&name));
+        tls.root_ca_digest = format!("caFile={}", secret_path(&name));
         tls.get_root_ca = Some(Arc::new(move || {
             let data = read_file_or_http(&path).context("cannot read `ca_file`")?;
             let pool = CertPool::from_pem(&data)
-                .with_context(|| format!("cannot parse data read from `ca_file` {}", Quoted(&name)))?;
+                .with_context(|| format!("cannot parse data read from `ca_file` {}", Quoted(&redact::url(&name))))?;
             Ok(Arc::new(pool))
         }));
     }
@@ -354,9 +381,8 @@ impl Options {
             }
             if !self.bearer_token.is_empty() {
                 bail!(
-                    "both `bearer_token`={} and `bearer_token_file`={} are set",
-                    Quoted(&self.bearer_token),
-                    Quoted(&self.bearer_token_file)
+                    "both `bearer_token`=\"<secret>\" and `bearer_token_file`={} are set",
+                    Quoted(&redact::url(&self.bearer_token_file))
                 );
             }
             auth = auth_from_bearer_token_file(base_dir, &self.bearer_token_file);
@@ -365,7 +391,7 @@ impl Options {
             if auth.get.is_some() {
                 bail!("cannot simultaneously use `authorization`, `basic_auth` and `bearer_token`");
             }
-            let digest = format!("bearer(token={})", Quoted(&self.bearer_token));
+            let digest = format!("bearer(token={})", secret_digest(&self.bearer_token));
             auth = fixed_auth(format!("Bearer {}", self.bearer_token), digest);
         }
         if let Some(o) = &self.oauth2 {

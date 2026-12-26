@@ -46,7 +46,7 @@ where
         if is_skip_cache(s.as_ref()) {
             return Arc::from(s);
         }
-        let (h, shard) = self.m.shard(s);
+        let (h, shard) = self.m.shard(s.as_ref());
         if let Some((k, _)) = shard.read().get(&h)
             && **k == *s
         {

@@ -1,16 +1,17 @@
 //! The OAuth2 client credentials grant, with the behaviour of `golang.org/x/oauth2`.
+use std::collections::BTreeMap;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use parking_lot::Mutex;
-use vm_runtime::clock;
 use vm_runtime::fscore::get_filepath;
 use vm_runtime::gofmt::Quoted;
+use vm_runtime::{clock, redact};
 
 use super::config::OAuth2Config;
-use super::options::{Config, Options, parse_headers};
+use super::options::{Config, Options, parse_headers, secret_digest, secret_path};
 use crate::client::{Client, Proxy, Request, RoundTripper, read_password_from_file_or_http};
 use crate::httputil::new_transport;
 use crate::url::{Url, Values, query_escape};
@@ -44,21 +45,23 @@ pub(super) struct OAuth2TokenSource {
     state: Mutex<State>,
 }
 
+/// Unlike Go, the secrets appear as digests only.
 impl std::fmt::Display for OAuth2TokenSource {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let c = &self.config;
-        let headers: Vec<String> = self.token_url_headers.iter().map(|(k, v)| format!("{k}: {v}")).collect();
+        let params: BTreeMap<&str, String> =
+            c.endpoint_params.iter().map(|(k, v)| (k.as_str(), secret_digest(v))).collect();
+        let headers: Vec<String> =
+            self.token_url_headers.iter().map(|(k, v)| format!("{k}: {}", secret_digest(v))).collect();
         write!(
             f,
-            "clientID={}, clientSecret={}, clientSecretFile={}, scopes={:?}, endpointParams={:?}, tokenURL={}, proxyURL={}, tokenURLHeaders={:?}, tlsConfig={{{}}}",
+            "clientID={}, clientSecret={}, clientSecretFile={}, scopes={:?}, endpointParams={params:?}, tokenURL={}, proxyURL={}, tokenURLHeaders={headers:?}, tlsConfig={{{}}}",
             Quoted(&c.client_id),
-            Quoted(c.client_secret.as_ref().map_or("", |s| &s.0)),
-            Quoted(&self.client_secret_file),
+            secret_digest(c.client_secret.as_ref().map_or("", |s| &s.0)),
+            secret_path(&self.client_secret_file),
             c.scopes,
-            c.endpoint_params,
-            Quoted(&c.token_url),
-            Quoted(&c.proxy_url),
-            headers,
+            secret_path(&c.token_url),
+            secret_path(&c.proxy_url),
             self.auth_config
         )
     }
@@ -94,7 +97,7 @@ impl OAuth2TokenSource {
             None
         } else {
             let url = Url::parse(&o.proxy_url)
-                .map_err(|e| anyhow!("cannot parse proxy_url={}: {e}", Quoted(&o.proxy_url)))?;
+                .map_err(|e| anyhow!("cannot parse proxy_url={}: {e}", Quoted(&redact::url(&o.proxy_url))))?;
             Some(url)
         };
         let token_url_headers = parse_headers(&o.headers).context("cannot parse headers for token_url")?;
@@ -134,8 +137,9 @@ impl OAuth2TokenSource {
     fn token(&self) -> Result<Token> {
         let mut state = self.state.lock();
         if !self.client_secret_file.is_empty() {
-            let secret = read_password_from_file_or_http(&self.client_secret_file)
-                .with_context(|| format!("cannot read OAuth2 secret from {}", Quoted(&self.client_secret_file)))?;
+            let secret = read_password_from_file_or_http(&self.client_secret_file).with_context(|| {
+                format!("cannot read OAuth2 secret from {}", Quoted(&redact::url(&self.client_secret_file)))
+            })?;
             if secret != state.client_secret {
                 state.client_secret = secret;
                 state.token = None;
@@ -197,20 +201,40 @@ impl OAuth2TokenSource {
         let mut body = Vec::new();
         std::io::Read::read_to_end(&mut std::io::Read::take(response.body, 1 << 20), &mut body)
             .context("oauth2: cannot fetch token")?;
-        parse_token(status, &content_type, &body)
+        parse_token(status, &content_type, &body, &self.secrets_sent(secret))
+    }
+
+    /// The secrets of a token request, in the forms an endpoint may send them back.
+    fn secrets_sent(&self, client_secret: &str) -> Vec<String> {
+        let params = self.config.endpoint_params.iter().filter(|(k, _)| redact::is_secret_name(k.as_bytes()));
+        let headers = self.token_url_headers.iter().filter(|(k, _)| redact::is_secret_header(k));
+        let basic = format!("{}:{}", query_escape(&self.config.client_id), query_escape(client_secret));
+        let values = params.map(|(_, v)| v.as_str()).chain(headers.map(|(_, v)| v.as_str()));
+        values
+            .chain([client_secret])
+            .filter(|v| !v.is_empty())
+            .flat_map(|v| [v.to_owned(), query_escape(v)])
+            .chain([STANDARD.encode(basic)])
+            .collect()
     }
 }
 
-fn parse_token(status: u16, content_type: &str, body: &[u8]) -> Result<Token> {
+fn parse_token(status: u16, content_type: &str, body: &[u8], secrets: &[String]) -> Result<Token> {
     let failed = !(200..300).contains(&status);
+    // Unlike Go, nothing from the response which may hold a secret is echoed: the body is only
+    // measured, and the error fields are hidden if the endpoint reflects the request there.
+    let shown = |s: &str| {
+        let text = if secrets.iter().any(|secret| s.contains(secret.as_str())) { "<secret>" } else { s };
+        Quoted(text).to_string()
+    };
     let retrieve_error = |code: &str, description: &str| {
         if code.is_empty() {
             let text = crate::httpserver::status_text(status);
-            anyhow!("oauth2: cannot fetch token: {status} {text}\nResponse: {}", String::from_utf8_lossy(body))
+            anyhow!("oauth2: cannot fetch token: {status} {text}\nResponse: {} bytes", body.len())
         } else if description.is_empty() {
-            anyhow!("oauth2: {}", Quoted(code))
+            anyhow!("oauth2: {}", shown(code))
         } else {
-            anyhow!("oauth2: {} {}", Quoted(code), Quoted(description))
+            anyhow!("oauth2: {} {}", shown(code), shown(description))
         }
     };
     let (access_token, token_type, expires_in, code, description) =

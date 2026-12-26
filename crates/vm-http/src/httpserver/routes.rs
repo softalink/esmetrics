@@ -152,7 +152,7 @@ pub(super) fn builtin_routes_handler(
             if !check_auth_flag(w, r, flags::METRICS_AUTH_KEY.get()) {
                 return true;
             }
-            let start = clock::now_nanos();
+            let start = clock::monotonic_nanos();
             w.set_header("Content-Type", "text/plain; charset=utf-8");
             let mut page = String::new();
             vm_runtime::appmetrics::write_prometheus_metrics(&mut page);

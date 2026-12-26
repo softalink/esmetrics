@@ -51,8 +51,9 @@ impl Password {
             Ok(value) => s.value = value,
             // The logger may be uninitialized yet.
             Err(err) => eprintln!(
-                "flagutil: fall back to the previous password for -{}, since failed to re-read it from {source_path:?}: {err:#}",
-                self.name
+                "flagutil: fall back to the previous password for -{}, since failed to re-read it from {:?}: {err:#}",
+                self.name,
+                crate::redact::url(&source_path)
             ),
         }
         s.value.clone()

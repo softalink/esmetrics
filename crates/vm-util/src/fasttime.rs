@@ -1,12 +1,12 @@
 //! `lib/fasttime`: the current Unix time in seconds.
 //!
-//! Go caches the value in a background goroutine. Here it is read from [`vm_runtime::clock`],
-//! which is a cheap vDSO call and follows the fake clock in tests.
+//! Go caches the value in a background goroutine. Here it is the coarse clock of
+//! [`vm_runtime::clock`], which is as cheap and follows the fake clock in tests.
 
 /// Returns the current unix timestamp in seconds.
 #[inline]
 pub fn unix_timestamp() -> u64 {
-    vm_runtime::clock::now_secs()
+    vm_runtime::clock::coarse_secs()
 }
 
 /// Returns the number of days since the Unix epoch.

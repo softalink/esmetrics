@@ -7,6 +7,7 @@ use std::time::Instant;
 use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
+use vm_runtime::redact;
 
 pub(crate) use dial::{http_connect, proxy_from_environment, socks5_handshake};
 
@@ -25,7 +26,8 @@ pub struct ProxyUrl {
 
 impl std::fmt::Display for ProxyUrl {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        self.url.as_ref().map_or(Ok(()), |u| u.fmt(f))
+        // Unlike Go, never with the password: this ends up in logs and marshaled configs.
+        self.url.as_ref().map_or(Ok(()), |u| f.write_str(&u.redacted()))
     }
 }
 
@@ -34,10 +36,11 @@ impl std::str::FromStr for ProxyUrl {
 
     /// Parses a config value, accepting only the supported schemes.
     fn from_str(s: &str) -> Result<Self> {
-        let url = Url::parse(s).map_err(|e| anyhow!("cannot parse proxy_url={s:?} as *url.URL: {e}"))?;
+        let shown = redact::url(s);
+        let url = Url::parse(s).map_err(|e| anyhow!("cannot parse proxy_url={shown:?} as *url.URL: {e}"))?;
         if !VALID_SCHEMES.contains(&url.scheme.as_str()) {
             bail!(
-                "cannot parse proxy_url={s:?} unsupported scheme format={:?}, valid schemes: [{}]",
+                "cannot parse proxy_url={shown:?} unsupported scheme format={:?}, valid schemes: [{}]",
                 url.scheme,
                 VALID_SCHEMES.join(" ")
             );
