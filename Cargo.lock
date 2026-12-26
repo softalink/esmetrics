@@ -786,6 +786,19 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-graphite"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "parking_lot",
+ "regex",
+ "vm-http",
+ "vm-promql",
+ "vm-runtime",
+ "vm-util",
+]
+
+[[package]]
 name = "vm-http"
 version = "0.1.0"
 dependencies = [
@@ -845,6 +858,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-promscrape"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "vm-encoding",
+ "vm-http",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-util",
+ "yaml-rust2",
+]
+
+[[package]]
 name = "vm-protocol"
 version = "0.1.0"
 dependencies = [
@@ -898,6 +928,20 @@ dependencies = [
  "vm-runtime",
  "vm-util",
  "xxhash-rust",
+]
+
+[[package]]
+name = "vm-streamaggr"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "parking_lot",
+ "vm-encoding",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-util",
+ "yaml-rust2",
 ]
 
 [[package]]

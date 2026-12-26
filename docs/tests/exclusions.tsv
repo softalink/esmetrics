@@ -1,0 +1,2 @@
+# pkg	GoTest	reason
+lib/protoparser/opentelemetry/stream	TestPutBigWriteRequestContext	Checks what Go's sync.Pool retains for writeRequestContext.buf; the port has no such pool (reviewed: valid)

@@ -24,3 +24,5 @@
 - 2026-12-26: (5) proxy.rs: proxy_url errors must not echo userinfo; use the redacted URL.
 - 2026-12-26: (6) pushmetrics.rs: push errors and `Pusher::new` errors must use the redacted URL.
 - 2026-12-26: (7) awsapi/config.rs: credential responses (metadata, AssumeRole) must not be echoed in errors; report the length instead.
+- 2026-12-26: Wave 2a merged (mergeset, storage data layer, http, protocol, promql). Security items (1)-(7) above assigned to the wave 3a hardening track.
+  Must be honoured by the app layer: call Deadline::cancel on client disconnect; netstorage must never return partial results as success.
