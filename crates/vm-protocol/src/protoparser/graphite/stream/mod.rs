@@ -9,6 +9,7 @@ use vm_util::fasttime;
 
 use super::Rows;
 use crate::protoparser::protoparserutil::{StreamMetrics, get_uncompressed_reader, run_blocks};
+use crate::protoparser::rows::ROWS_POOL;
 use crate::writeconcurrencylimiter::Reader as LimitedReader;
 
 flag!(TRIM_TIMESTAMP: Duration, "graphiteTrimTimestamp", Duration::from_secs(1),
@@ -43,9 +44,11 @@ where
     let r = LimitedReader::new(r)?;
     let reader = get_uncompressed_reader(r, encoding).context("cannot decode graphite data")?;
     let process = move |block: &mut Vec<u8>| {
-        let mut rows = Rows::default();
+        let mut rows: Rows = ROWS_POOL.get().recycle();
         unmarshal(&mut rows, block);
-        callback(&rows)
+        let res = callback(&rows);
+        ROWS_POOL.put(rows.recycle());
+        res
     };
     run_blocks(reader, 256 * 1024, &METRICS, "graphite plaintext protocol data", Arc::new(process))
 }

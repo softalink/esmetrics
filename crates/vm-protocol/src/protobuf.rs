@@ -16,7 +16,19 @@ pub(crate) struct Field<'a> {
     value: Value<'a>,
 }
 
+#[inline(always)]
 pub(crate) fn read_varint(src: &mut &[u8]) -> Result<u64> {
+    // Tags and lengths nearly always fit in one byte.
+    if let [b, rest @ ..] = *src
+        && *b < 0x80
+    {
+        *src = rest;
+        return Ok(u64::from(*b));
+    }
+    read_long_varint(src)
+}
+
+fn read_long_varint(src: &mut &[u8]) -> Result<u64> {
     let mut v = 0u64;
     for (i, &b) in src.iter().enumerate().take(10) {
         v |= u64::from(b & 0x7f) << (7 * i);
@@ -38,6 +50,7 @@ fn take<'a>(src: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
 }
 
 /// Reads the next field of the message at `src`.
+#[inline(always)]
 pub(crate) fn next_field<'a>(src: &mut &'a [u8]) -> Result<Field<'a>> {
     let tag = read_varint(src)?;
     let num = tag >> 3;

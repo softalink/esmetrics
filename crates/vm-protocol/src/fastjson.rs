@@ -5,12 +5,45 @@ use std::fmt::Write;
 
 use anyhow::{Result, anyhow, bail};
 
+use crate::arena::recycle_vec;
 use crate::{fastfloat, quote_bytes};
 
 const MAX_DEPTH: usize = 300;
 
 /// The members of an object.
 pub(crate) type Members<'a> = Vec<(Cow<'a, [u8]>, Value<'a>)>;
+
+/// The arrays of parsed values, kept to parse the next value without allocations.
+#[derive(Debug, Default)]
+pub(crate) struct Cache<'a> {
+    arrays: Vec<Vec<Value<'a>>>,
+    objects: Vec<Members<'a>>,
+}
+
+impl<'a> Cache<'a> {
+    /// Takes back the arrays of a value which is no longer needed.
+    pub fn reclaim(&mut self, v: Value<'a>) {
+        match v {
+            Value::Array(mut a) => {
+                a.drain(..).for_each(|v| self.reclaim(v));
+                self.arrays.push(a);
+            }
+            Value::Object(mut m) => {
+                m.drain(..).for_each(|(_, v)| self.reclaim(v));
+                self.objects.push(m);
+            }
+            _ => {}
+        }
+    }
+
+    /// Empties the arrays, so they can hold values of another buffer.
+    pub fn recycle<'b>(self) -> Cache<'b> {
+        Cache {
+            arrays: self.arrays.into_iter().map(recycle_vec).collect(),
+            objects: self.objects.into_iter().map(recycle_vec).collect(),
+        }
+    }
+}
 
 #[derive(Debug, PartialEq)]
 pub(crate) enum Value<'a> {
@@ -24,7 +57,12 @@ pub(crate) enum Value<'a> {
 
 impl<'a> Value<'a> {
     pub fn parse(s: &'a [u8]) -> Result<Self> {
-        let mut p = Parser { s, depth: 0 };
+        Self::parse_with(s, &mut Cache::default())
+    }
+
+    /// Like [`Value::parse`], using the arrays of `cache`.
+    pub fn parse_with(s: &'a [u8], cache: &mut Cache<'a>) -> Result<Self> {
+        let mut p = Parser { s, depth: 0, cache };
         let v = p.value().map_err(|e| anyhow!("cannot parse JSON: {e}; unparsed tail: {}", p.tail()))?;
         p.skip_ws();
         if !p.s.is_empty() {
@@ -132,12 +170,13 @@ impl std::fmt::Display for Value<'_> {
     }
 }
 
-struct Parser<'a> {
+struct Parser<'a, 'c> {
     s: &'a [u8],
     depth: usize,
+    cache: &'c mut Cache<'a>,
 }
 
-impl<'a> Parser<'a> {
+impl<'a> Parser<'a, '_> {
     fn tail(&self) -> String {
         quote_bytes(&self.s[..self.s.len().min(100)])
     }
@@ -189,7 +228,7 @@ impl<'a> Parser<'a> {
     }
 
     fn object(&mut self) -> Result<Value<'a>> {
-        let mut m = Vec::new();
+        let mut m = self.cache.objects.pop().unwrap_or_default();
         if self.eat(b'}') {
             return Ok(Value::Object(m));
         }
@@ -213,7 +252,7 @@ impl<'a> Parser<'a> {
     }
 
     fn array(&mut self) -> Result<Value<'a>> {
-        let mut a = Vec::new();
+        let mut a = self.cache.arrays.pop().unwrap_or_default();
         if self.eat(b']') {
             return Ok(Value::Array(a));
         }

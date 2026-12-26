@@ -68,6 +68,7 @@ impl<'a> WriteRequest<'a> {
     }
 }
 
+#[inline]
 fn unmarshal_label(mut src: &[u8]) -> Result<Label<'_>> {
     let mut label = Label::default();
     while !src.is_empty() {
@@ -81,6 +82,7 @@ fn unmarshal_label(mut src: &[u8]) -> Result<Label<'_>> {
     Ok(label)
 }
 
+#[inline]
 fn unmarshal_sample(mut src: &[u8]) -> Result<Sample> {
     let mut sample = Sample::default();
     while !src.is_empty() {

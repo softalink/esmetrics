@@ -9,6 +9,7 @@ use vm_runtime::{clock, flag};
 
 use super::{ColumnDescriptor, Rows, parse_column_descriptors};
 use crate::protoparser::protoparserutil::{BlockProcessor, StreamContext, StreamMetrics, get_uncompressed_reader};
+use crate::protoparser::rows::ROWS_POOL;
 use crate::writeconcurrencylimiter::Reader as LimitedReader;
 
 flag!(TRIM_TIMESTAMP: Duration, "csvTrimTimestamp", Duration::from_millis(1),
@@ -32,7 +33,7 @@ where
     let processor = |first_block: bool, cds: Vec<ColumnDescriptor>, callback: Arc<F>| -> BlockProcessor {
         let first = AtomicBool::new(first_block);
         Arc::new(move |block: &mut Vec<u8>| {
-            let mut rows = Rows::default();
+            let mut rows: Rows = ROWS_POOL.get().recycle();
             if first.load(Ordering::Relaxed) {
                 rows.unmarshal_csv_detect_header(block, &cds);
             } else {
@@ -49,7 +50,9 @@ where
                     *ts -= *ts % trim;
                 }
             });
-            callback(&rows)
+            let res = callback(&rows);
+            ROWS_POOL.put(rows.recycle());
+            res
         })
     };
     let first = processor(true, cds.clone(), Arc::clone(&callback));

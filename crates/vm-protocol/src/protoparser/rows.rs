@@ -3,6 +3,7 @@ use std::borrow::Cow;
 
 use crate::arena::recycle_vec;
 use crate::prompb::Label;
+use crate::protoparser::protoparserutil::{Recycle, VecPool};
 
 /// A parsed sample with its metric name and tags.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -68,10 +69,26 @@ impl<'a> Rows<'a> {
     }
 }
 
+impl Recycle for Rows<'static> {
+    fn recycle(&mut self) -> bool {
+        // `Rows::recycle` has already dropped the arrays which grew too big.
+        true
+    }
+}
+
+/// Reusable rows of the line streams.
+pub(crate) static ROWS_POOL: VecPool<Rows<'static>> = VecPool::new();
+
 /// Splits `s` into lines, stripping one trailing `\r` from each.
 pub(crate) fn lines(s: &[u8]) -> impl Iterator<Item = &[u8]> {
-    let s = s.strip_suffix(b"\n").unwrap_or(s);
-    s.split(|&c| c == b'\n').map(|l| l.strip_suffix(b"\r").unwrap_or(l))
+    let mut rest = Some(s.strip_suffix(b"\n").unwrap_or(s));
+    std::iter::from_fn(move || {
+        let s = rest?;
+        let n = find(s, b'\n');
+        rest = n.map(|n| &s[n + 1..]);
+        let line = &s[..n.unwrap_or(s.len())];
+        Some(line.strip_suffix(b"\r").unwrap_or(line))
+    })
 }
 
 /// The position of the first `c` in `s`.

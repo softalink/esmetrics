@@ -1,5 +1,25 @@
 // Generated from lib/protoparser/vmimport/parser_test.go.
-use super::*;
+use super::{Rows, Tag};
+
+/// A parsed row, copied out of [`Rows`].
+struct Row {
+    tags: Vec<Tag<'static>>,
+    values: Vec<f64>,
+    timestamps: Vec<i64>,
+}
+
+fn unmarshal_rows(s: &[u8]) -> Vec<Row> {
+    let mut rows = Rows::default();
+    rows.unmarshal(s);
+    let own = |b: &[u8]| b.to_vec().into();
+    rows.iter()
+        .map(|r| Row {
+            tags: r.tags.iter().map(|t| Tag { key: own(&t.key), value: own(&t.value) }).collect(),
+            values: r.values.to_vec(),
+            timestamps: r.timestamps.to_vec(),
+        })
+        .collect()
+}
 
 #[test]
 fn rows_unmarshal_failure() {

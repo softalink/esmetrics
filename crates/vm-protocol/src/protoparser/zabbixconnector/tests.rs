@@ -1,7 +1,28 @@
 // Generated from lib/protoparser/zabbixconnector/parser_test.go.
 // The options change between cases, as the flags do in Go.
 #![allow(clippy::field_reassign_with_default)]
-use super::*;
+use super::{Options, Rows, Tag};
+
+/// A parsed row, copied out of [`Rows`].
+#[derive(Clone, Debug, PartialEq)]
+struct Row {
+    tags: Vec<Tag<'static>>,
+    value: f64,
+    timestamp: i64,
+}
+
+fn unmarshal_rows(s: &[u8], options: &Options) -> Vec<Row> {
+    let mut scratch = Vec::new();
+    let mut rows = Rows::default();
+    rows.unmarshal(s, &mut scratch, options);
+    let own = |b: &[u8]| b.to_vec().into();
+    rows.iter()
+        .map(|r| {
+            let tags = r.tags.iter().map(|t| Tag { key: own(&t.key), value: own(&t.value) }).collect();
+            Row { tags, value: r.value, timestamp: r.timestamp }
+        })
+        .collect()
+}
 
 #[test]
 fn rows_unmarshal_failure() {
@@ -382,7 +403,10 @@ fn sorted(mut rows: Vec<Row>) -> Vec<Row> {
 }
 
 fn row(tags: &[(&str, &str)], value: f64, timestamp: i64) -> Row {
-    let tags = tags.iter().map(|&(k, v)| Tag { key: k.into(), value: v.into() }).collect();
+    let tags = tags
+        .iter()
+        .map(|&(k, v)| Tag { key: k.as_bytes().to_vec().into(), value: v.as_bytes().to_vec().into() })
+        .collect();
     Row { tags, value, timestamp }
 }
 
@@ -395,8 +419,8 @@ fn rows_unmarshal_merge_duplicate_tags() {
         );
         let rows = unmarshal_rows(s.as_bytes(), &options);
         assert_eq!(rows.len(), 1);
-        let tag = rows[0].tags.iter().find(|t| t.key == tag_key.as_bytes()).expect("missing tag");
-        assert_eq!(tag.value, want.as_bytes(), "{tag_key}");
+        let tag = rows[0].tags.iter().find(|t| *t.key == *tag_key.as_bytes()).expect("missing tag");
+        assert_eq!(*tag.value, *want.as_bytes(), "{tag_key}");
     };
     // The repeated tag name immediately follows its first occurrence.
     f(r#"{"tag":"tn1","value":"tv1"},{"tag":"tn1","value":"tv2"}"#, "tag_tn1", "tv1__tv2");

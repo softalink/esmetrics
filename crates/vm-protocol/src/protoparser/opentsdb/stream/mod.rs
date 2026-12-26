@@ -9,6 +9,7 @@ use vm_util::fasttime;
 
 use super::Rows;
 use crate::protoparser::protoparserutil::{StreamMetrics, run_blocks};
+use crate::protoparser::rows::ROWS_POOL;
 use crate::protoparser::rows::adjust_opentsdb_timestamps;
 use crate::writeconcurrencylimiter::Reader as LimitedReader;
 
@@ -26,12 +27,14 @@ where
 {
     let r = LimitedReader::new(r)?;
     let process = move |block: &mut Vec<u8>| {
-        let mut rows = Rows::default();
+        let mut rows: Rows = ROWS_POOL.get().recycle();
         rows.unmarshal_opentsdb(block);
         METRICS.rows_read.add(rows.len() as u64);
         let now = fasttime::unix_timestamp() as i64;
         adjust_opentsdb_timestamps(&mut rows, now, TRIM_TIMESTAMP.get().as_millis() as i64, 1000);
-        callback(&rows)
+        let res = callback(&rows);
+        ROWS_POOL.put(rows.recycle());
+        res
     };
     run_blocks(r, 256 * 1024, &METRICS, "OpenTSDB put protocol data", Arc::new(process))
 }

@@ -7,7 +7,7 @@ use vm_runtime::clock;
 use vm_runtime::metrics::{Counter, get_or_create_counter};
 
 use super::{Metadata, Rows};
-use crate::protoparser::protoparserutil::{StreamMetrics, get_uncompressed_reader, run_blocks};
+use crate::protoparser::protoparserutil::{Recycle, StreamMetrics, VecPool, get_uncompressed_reader, run_blocks};
 use crate::writeconcurrencylimiter::Reader as LimitedReader;
 
 static METRICS: LazyLock<StreamMetrics> = LazyLock::new(|| StreamMetrics::new("prometheus"));
@@ -19,6 +19,21 @@ inventory::submit! {
         LazyLock::force(&METADATA_READ);
     })
 }
+
+/// The rows of a block and the buffer of their unescaped values.
+#[derive(Default)]
+struct State {
+    rows: Rows<'static>,
+    scratch: Vec<u8>,
+}
+
+impl Recycle for State {
+    fn recycle(&mut self) -> bool {
+        Recycle::recycle(&mut self.scratch)
+    }
+}
+
+static STATES: VecPool<State> = VecPool::new();
 
 /// Receives the message of every invalid line; `None` logs it.
 pub type StreamErrLogger = Option<Arc<dyn Fn(&str) + Send + Sync>>;
@@ -41,8 +56,8 @@ where
     let r: Box<dyn Read + '_> = if limit_concurrency { Box::new(LimitedReader::new(r)?) } else { Box::new(r) };
     let reader = get_uncompressed_reader(r, encoding).context("cannot decode Prometheus text exposition data")?;
     let process = move |block: &mut Vec<u8>| {
-        let mut rows = Rows::default();
-        let mut scratch = Vec::new();
+        let State { rows, mut scratch } = STATES.get();
+        let mut rows: Rows = rows.recycle();
         let mut metadata = Vec::new();
         let err_logger = err_logger.as_ref().map(|f| f.as_ref() as &dyn Fn(&str));
         if enable_metadata {
@@ -59,7 +74,11 @@ where
                 *ts = default_timestamp;
             }
         });
-        callback(&rows, &metadata)
+        let res = callback(&rows, &metadata);
+        drop(metadata);
+        let rows = rows.recycle();
+        STATES.put(State { rows, scratch });
+        res
     };
     run_blocks(reader, 256 * 1024, &METRICS, "Prometheus exposition data", Arc::new(process))
 }

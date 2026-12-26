@@ -1,6 +1,7 @@
 //! `lib/protoparser/zabbixconnector`: the history export of Zabbix connectors.
 pub mod stream;
 
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::sync::{Arc, LazyLock};
 
@@ -9,7 +10,9 @@ use vm_runtime::metrics::{Counter, get_or_create_counter};
 use vm_runtime::{errorf, flag};
 
 use super::rows::lines;
-use crate::fastjson::Value;
+use crate::arena::{Arena, recycle_vec};
+use crate::fastjson::{Cache, Value};
+use crate::protoparser::protoparserutil::Recycle;
 use crate::quote_bytes as q;
 
 flag!(ADD_GROUPS_VALUE: String, "zabbixconnector.addGroupsValue", String::new(),
@@ -38,56 +41,121 @@ impl Options {
 }
 
 #[derive(Clone, Debug, Default, PartialEq, PartialOrd)]
-pub struct Tag {
-    pub key: Vec<u8>,
-    pub value: Vec<u8>,
+pub struct Tag<'a> {
+    pub key: Cow<'a, [u8]>,
+    pub value: Cow<'a, [u8]>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
-pub struct Row {
-    pub tags: Vec<Tag>,
+/// A sample, borrowed from [`Rows`].
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Row<'r, 'a> {
+    pub tags: &'r [Tag<'a>],
     pub value: f64,
     /// Milliseconds.
     pub timestamp: i64,
+}
+
+#[derive(Debug)]
+struct RowRec {
+    tags_end: u32,
+    value: f64,
+    timestamp: i64,
+}
+
+/// The rows of one block of lines. Reuse it with [`Rows::recycle`].
+#[derive(Default)]
+pub struct Rows<'a> {
+    rows: Vec<RowRec>,
+    tags: Vec<Tag<'a>>,
+    json: Cache<'a>,
 }
 
 static INVALID_LINES: LazyLock<Arc<Counter>> =
     LazyLock::new(|| get_or_create_counter("vm_rows_invalid_total{type=\"zabbixconnector\"}"));
 inventory::submit! { vm_runtime::metrics::Init(|| { LazyLock::force(&INVALID_LINES); }) }
 
-/// Parses JSON lines. Invalid lines are logged and skipped.
-pub fn unmarshal_rows(s: &[u8], options: &Options) -> Vec<Row> {
-    let mut rows = Vec::new();
-    for line in lines(s).filter(|l| !l.is_empty()) {
-        let skip = |e: anyhow::Error| {
-            errorf!("skipping json line {} because of error: {:#}", q(line), e);
-            INVALID_LINES.inc();
-        };
-        let v = match Value::parse(line) {
-            Ok(v) => v,
-            Err(e) => {
-                skip(e);
-                continue;
-            }
-        };
-        match int64(&v, "type") {
-            Ok(0 | 3) => {}
-            Ok(_) => {
-                // Only numeric item values are imported.
+impl<'a> Rows<'a> {
+    /// Empties the arrays, so they can hold rows of another buffer.
+    pub fn recycle<'b>(self) -> Rows<'b> {
+        Rows { rows: recycle_vec(self.rows), tags: recycle_vec(self.tags), json: self.json.recycle() }
+    }
+
+    pub fn len(&self) -> usize {
+        self.rows.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.rows.is_empty()
+    }
+
+    pub fn iter(&self) -> impl ExactSizeIterator<Item = Row<'_, 'a>> {
+        let mut start = 0;
+        self.rows.iter().map(move |r| {
+            let tags = &self.tags[start..r.tags_end as usize];
+            start = r.tags_end as usize;
+            Row { tags, value: r.value, timestamp: r.timestamp }
+        })
+    }
+
+    /// Parses JSON lines, replacing the current rows. Invalid lines are logged and skipped.
+    /// `scratch` holds the prefixed label names.
+    pub fn unmarshal(&mut self, s: &'a [u8], scratch: &'a mut Vec<u8>, options: &'a Options) {
+        self.rows.clear();
+        self.tags.clear();
+        // A prefixed name is less than twice as long as the JSON it comes from.
+        let mut arena = Arena::new(scratch, 2 * s.len());
+        let mut merged = HashMap::new();
+        for line in lines(s).filter(|l| !l.is_empty()) {
+            let skip = |e: anyhow::Error| {
+                errorf!("skipping json line {} because of error: {:#}", q(line), e);
                 INVALID_LINES.inc();
-                continue;
+            };
+            let v = match Value::parse_with(line, &mut self.json) {
+                Ok(v) => v,
+                Err(e) => {
+                    skip(e);
+                    continue;
+                }
+            };
+            match int64(&v, "type") {
+                Ok(0 | 3) => {
+                    let tags_start = self.tags.len();
+                    merged.clear();
+                    match unmarshal_row(&v, options, &mut self.tags, &mut arena, &mut merged) {
+                        Ok((value, timestamp)) => {
+                            self.rows.push(RowRec { tags_end: self.tags.len() as u32, value, timestamp });
+                        }
+                        Err(e) => {
+                            self.tags.truncate(tags_start);
+                            skip(e);
+                        }
+                    }
+                }
+                // Only numeric item values are imported.
+                Ok(_) => INVALID_LINES.inc(),
+                Err(e) => skip(e.context("missing `type` element")),
             }
-            Err(e) => {
-                skip(e.context("missing `type` element"));
-                continue;
-            }
-        }
-        match unmarshal_row(&v, options) {
-            Ok(row) => rows.push(row),
-            Err(e) => skip(e),
+            self.json.reclaim(v);
         }
     }
-    rows
+}
+
+/// `prefix` followed by `name`.
+fn prefixed<'a>(arena: &mut Arena<'a>, prefix: &[u8], name: &[u8]) -> Cow<'a, [u8]> {
+    Cow::Borrowed(arena.alloc(|dst| {
+        let len = prefix.len() + name.len();
+        dst[..prefix.len()].copy_from_slice(prefix);
+        dst[prefix.len()..len].copy_from_slice(name);
+        len
+    }))
+}
+
+/// The bytes of a string member, borrowed from the line unless it has escapes.
+fn text<'a>(v: &Value<'a>, key: &str) -> Cow<'a, [u8]> {
+    match v.get(key) {
+        Some(Value::String(s)) => s.clone(),
+        _ => Cow::Borrowed(b""),
+    }
 }
 
 fn member<'v, 'a>(v: &'v Value<'a>, key: &str) -> Result<&'v Value<'a>> {
@@ -118,71 +186,81 @@ fn array<'v, 'a>(v: &'v Value<'a>, key: &str) -> Result<&'v [Value<'a>]> {
     }
 }
 
-fn unmarshal_row(o: &Value, options: &Options) -> Result<Row> {
+/// Appends the tags of a line and returns its value and timestamp.
+fn unmarshal_row<'a>(
+    o: &Value<'a>,
+    options: &'a Options,
+    tags: &mut Vec<Tag<'a>>,
+    arena: &mut Arena<'a>,
+    merged: &mut HashMap<Cow<'a, [u8]>, usize>,
+) -> Result<(f64, i64)> {
     let Some(host @ Value::Object(_)) = o.get("host") else {
         bail!("missing `host` object");
     };
-    let mut row = Row::default();
-    let mut add = |key: &str, value: &[u8]| row.tags.push(Tag { key: key.into(), value: value.to_vec() });
-    let id = host.get_string_bytes("host");
+    let mut add = |key: &'static str, value| tags.push(Tag { key: Cow::Borrowed(key.as_bytes()), value });
+    let id = text(host, "host");
     if id.is_empty() {
         bail!("missing `host` element in `host` object");
     }
     add("host", id);
-    let name = host.get_string_bytes("name");
+    let name = text(host, "name");
     if name.is_empty() {
         bail!("missing `name` element in `host` object");
     }
     add("hostname", name);
-    let name = o.get_string_bytes("name");
+    let name = text(o, "name");
     if name.is_empty() {
         bail!("missing `name` element");
     }
     add("__name__", name);
-    row.value = float64(o, "value").context("missing `value` element")?;
+    let value = float64(o, "value").context("missing `value` element")?;
     let clock = int64(o, "clock").context("missing `clock` element")?;
     let ns = int64(o, "ns").context("missing `ns` element")?;
-    row.timestamp = clock.wrapping_mul(1000).wrapping_add(ns / 1_000_000);
+    let timestamp = clock.wrapping_mul(1000).wrapping_add(ns / 1_000_000);
 
     if !options.add_groups_value.is_empty() {
         for g in array(o, "groups").context("missing `groups` element")? {
             let k = g.string_bytes().unwrap_or_default();
             if !k.is_empty() {
-                let key = [b"group_", k].concat();
-                row.tags.push(Tag { key, value: options.add_groups_value.clone().into_bytes() });
+                let value = Cow::Borrowed(options.add_groups_value.as_bytes());
+                tags.push(Tag { key: prefixed(arena, b"group_", k), value });
             }
         }
     }
 
     let empty_value = options.add_empty_tags_value.as_bytes();
     let separator = options.add_duplicate_tags_separator.as_bytes();
-    let mut index_by_name = HashMap::new();
     for t in array(o, "item_tags").context("missing `item_tags` element")? {
-        let k = t.get_string_bytes("tag");
-        let mut v = t.get_string_bytes("value");
+        let k = text(t, "tag");
+        let mut v = text(t, "value");
         if k.is_empty() || (v.is_empty() && empty_value.is_empty()) {
             continue;
         }
         if v.is_empty() {
-            v = empty_value;
+            v = Cow::Borrowed(empty_value);
         }
-        let key = [b"tag_", k].concat();
-        if separator.is_empty() {
-            row.tags.push(Tag { key, value: v.to_vec() });
-            continue;
+        if !separator.is_empty() {
+            // Merge the values of duplicate tags.
+            if let Some(&i) = merged.get(&k) {
+                let value = tags[i].value.to_mut();
+                if !value.is_empty() {
+                    value.extend_from_slice(separator);
+                }
+                value.extend_from_slice(&v);
+                continue;
+            }
+            merged.insert(k.clone(), tags.len());
         }
-        // Merge the values of duplicate tags.
-        let i = *index_by_name.entry(k).or_insert_with(|| {
-            row.tags.push(Tag { key, value: Vec::new() });
-            row.tags.len() - 1
-        });
-        let value = &mut row.tags[i].value;
-        if !value.is_empty() {
-            value.extend_from_slice(separator);
-        }
-        value.extend_from_slice(v);
+        tags.push(Tag { key: prefixed(arena, b"tag_", &k), value: v });
     }
-    Ok(row)
+    Ok((value, timestamp))
+}
+
+impl Recycle for Rows<'static> {
+    fn recycle(&mut self) -> bool {
+        // `Rows::recycle` has already dropped the arrays which grew too big.
+        true
+    }
 }
 
 #[cfg(test)]
