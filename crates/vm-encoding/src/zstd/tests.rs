@@ -107,7 +107,10 @@ fn stream_roundtrip_with_flush() {
 
     // The reader may be reused, and small reads see the same data.
     r.reset(&stream[..]).unwrap();
-    let small: Vec<u8> = r.bytes().map(|b| b.unwrap()).collect();
+    let (mut small, mut chunk) = (vec![], [0; 7]);
+    while let n @ 1.. = r.read(&mut chunk).unwrap() {
+        small.extend_from_slice(&chunk[..n]);
+    }
     assert_eq!(small, data);
 
     // Streams have no content size in the header, so they take the slow path in one-shot decompression.
