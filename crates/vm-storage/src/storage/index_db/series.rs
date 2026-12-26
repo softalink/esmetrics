@@ -227,7 +227,7 @@ impl IndexSearch<'_> {
     ///
     /// Series can be counted multiple times in rare cases. It is OK, since the returned number is an estimation.
     fn count_items(&mut self, ctx: CancelCheck<'_>, prefix: &[&[u8]]) -> Result<u64> {
-        let Buffers { ts, kb, .. } = &mut self.b;
+        let Buffers { ts, kb, .. } = &mut *self.b;
         set_key(kb, prefix);
         let mut count = 0;
         let mut pace_limiter = PaceLimiter::fast(ctx);

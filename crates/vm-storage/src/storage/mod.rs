@@ -36,3 +36,4 @@ mod rotating_cache;
 pub mod tag_filters;
 pub mod time;
 pub mod tsid;
+mod tsid_cache;

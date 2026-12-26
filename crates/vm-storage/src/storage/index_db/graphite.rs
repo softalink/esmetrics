@@ -250,7 +250,7 @@ impl IndexSearch<'_> {
         max_suffixes: usize,
     ) -> Result<StringSet> {
         let dmis = self.db.deleted_metric_ids();
-        let Buffers { ts, kb, value: tag_value, .. } = &mut self.b;
+        let Buffers { ts, kb, value: tag_value, .. } = &mut *self.b;
         let mut prefix = Vec::new();
         marshal_common_prefix_for_date(&mut prefix, date);
         marshal_tag_value(&mut prefix, tag_key);

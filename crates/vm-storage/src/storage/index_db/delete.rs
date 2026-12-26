@@ -48,14 +48,7 @@ impl IndexDb {
             return;
         }
 
-        // Atomically add deleted metric ids to the in-memory set.
-        {
-            let _guard = self.deleted_metric_ids_update_lock.lock();
-            let mut dmis = (*self.deleted_metric_ids()).clone();
-            dmis.union(metric_ids);
-            *self.deleted_metric_ids.write() = Arc::new(dmis);
-        }
-
+        self.update_deleted_metric_ids(metric_ids);
         self.tag_filters_to_metric_ids_cache.reset();
 
         // Store the metric ids as deleted.
@@ -69,6 +62,14 @@ impl IndexDb {
                 true
             });
         });
+    }
+
+    /// Atomically adds deleted metric ids to the in-memory set.
+    pub(in crate::storage) fn update_deleted_metric_ids(&self, metric_ids: &Set) {
+        let _guard = self.deleted_metric_ids_update_lock.lock();
+        let mut dmis = (*self.deleted_metric_ids()).clone();
+        dmis.union(metric_ids);
+        *self.deleted_metric_ids.write() = Arc::new(dmis);
     }
 
     pub(super) fn must_load_deleted_metric_ids(&self) {

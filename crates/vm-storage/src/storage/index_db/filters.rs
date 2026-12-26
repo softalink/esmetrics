@@ -18,7 +18,7 @@ fn write_list(f: &mut Formatter<'_>, items: impl Iterator<Item = impl Display>) 
 }
 
 /// Displays the alternative sets of filters.
-pub(super) struct Filters<'a>(pub(super) &'a [Arc<TagFilters>]);
+pub(in crate::storage) struct Filters<'a>(pub(in crate::storage) &'a [Arc<TagFilters>]);
 
 impl Display for Filters<'_> {
     fn fmt(&self, f: &mut Formatter<'_>) -> std::fmt::Result {
@@ -41,10 +41,10 @@ pub(super) fn is_single_metric_name_filter(tfss: &[Arc<TagFilters>]) -> bool {
 }
 
 /// A tracer, which is finished on drop.
-pub(super) struct Span(Tracer);
+pub(in crate::storage) struct Span(Tracer);
 
 impl Span {
-    pub(super) fn new(parent: &Tracer, message: Arguments<'_>) -> Self {
+    pub(in crate::storage) fn new(parent: &Tracer, message: Arguments<'_>) -> Self {
         Self(parent.new_child(message))
     }
 }

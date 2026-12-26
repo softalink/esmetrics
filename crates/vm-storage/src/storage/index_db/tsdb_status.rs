@@ -243,7 +243,7 @@ impl IndexSearch<'_> {
         top_n: usize,
     ) -> Result<TsdbStatus> {
         let dmis = self.db.deleted_metric_ids();
-        let Buffers { ts, kb, .. } = &mut self.b;
+        let Buffers { ts, kb, .. } = &mut *self.b;
         let mut c = Collector {
             focus_label,
             by_metric_name: TopHeap::new(top_n),

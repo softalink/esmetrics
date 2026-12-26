@@ -163,7 +163,7 @@ impl IndexSearch<'_> {
         metric_ids: &mut Set,
         budget: &mut Budget,
     ) -> Result<()> {
-        let Buffers { ts, kb, metric_ids: ids, value: prev_matching_suffix } = &mut self.b;
+        let Buffers { ts, kb, metric_ids: ids, value: prev_matching_suffix } = &mut *self.b;
         let mut has_prev_match = false;
         let mut pace_limiter = PaceLimiter::medium(ctx);
         ts.seek(prefix);
@@ -227,7 +227,7 @@ impl IndexSearch<'_> {
         metric_ids: &mut Set,
         budget: &mut Budget,
     ) -> Result<()> {
-        let Buffers { ts, kb, metric_ids: ids, .. } = &mut self.b;
+        let Buffers { ts, kb, metric_ids: ids, .. } = &mut *self.b;
         for or_suffix in &tf.or_suffixes {
             set_key(kb, &[prefix, or_suffix, &[TAG_SEPARATOR_CHAR]]);
             let mut pace_limiter = PaceLimiter::fast(ctx);
@@ -259,7 +259,7 @@ impl IndexSearch<'_> {
         max_metrics: usize,
     ) -> Result<Set> {
         // Extract all the metricIDs from (date, __name__=value)->metricIDs entries.
-        let Buffers { ts, kb, metric_ids: ids, .. } = &mut self.b;
+        let Buffers { ts, kb, metric_ids: ids, .. } = &mut *self.b;
         kb.clear();
         marshal_common_prefix_for_date(kb, date);
         kb.push(TAG_SEPARATOR_CHAR);
@@ -290,7 +290,7 @@ impl IndexSearch<'_> {
 
     pub(super) fn get_loops_stats(&mut self, date: u64, tf: &TagFilter) -> LoopsStats {
         self.set_loops_cache_key(date, tf);
-        let Buffers { kb, value, .. } = &mut self.b;
+        let Buffers { kb, value, .. } = &mut *self.b;
         value.clear();
         self.db.loops_per_date_tag_filter_cache.get(value, kb);
         let ([loops, filter_loops, timestamp], []) = value.as_chunks() else {
@@ -305,7 +305,7 @@ impl IndexSearch<'_> {
 
     pub(super) fn store_loops_stats(&mut self, date: u64, tf: &TagFilter, loops: i64, filter_loops: i64) {
         self.set_loops_cache_key(date, tf);
-        let Buffers { kb, value, .. } = &mut self.b;
+        let Buffers { kb, value, .. } = &mut *self.b;
         set_key(value, &[&loops.to_be_bytes(), &filter_loops.to_be_bytes(), &clock::now_secs().to_be_bytes()]);
         self.db.loops_per_date_tag_filter_cache.set(kb, value);
     }

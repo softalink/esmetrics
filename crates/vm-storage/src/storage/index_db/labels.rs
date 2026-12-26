@@ -275,7 +275,7 @@ impl IndexSearch<'_> {
         max_label_names: usize,
     ) -> Result<StringSet> {
         let dmis = self.db.deleted_metric_ids();
-        let Buffers { ts, kb, value: prev_label_name, .. } = &mut self.b;
+        let Buffers { ts, kb, value: prev_label_name, .. } = &mut *self.b;
         prev_label_name.clear();
         let mut date_prefix = Vec::new();
         marshal_common_prefix_for_date(&mut date_prefix, date);
@@ -377,7 +377,7 @@ impl IndexSearch<'_> {
         max_label_values: usize,
     ) -> Result<StringSet> {
         let dmis = self.db.deleted_metric_ids();
-        let Buffers { ts, kb, value: prev_label_value, .. } = &mut self.b;
+        let Buffers { ts, kb, value: prev_label_value, .. } = &mut *self.b;
         prev_label_value.clear();
         let mut prefix = Vec::new();
         marshal_common_prefix_for_date(&mut prefix, date);

@@ -1,4 +1,6 @@
 //! Point lookups in the index.
+use std::ops::{Deref, DerefMut};
+
 use anyhow::Result;
 use vm_mergeset::TableSearch;
 use vm_runtime::panicf;
@@ -49,7 +51,7 @@ impl<'a> PaceLimiter<'a> {
 
 /// The reusable memory of a search.
 #[derive(Default)]
-pub(super) struct Buffers {
+pub(in crate::storage) struct Buffers {
     pub(super) ts: TableSearch,
     /// The key to search for.
     pub(super) kb: Vec<u8>,
@@ -61,20 +63,39 @@ pub(super) struct Buffers {
 /// It is small, since every item holds buffers for every part of the table.
 static BUFFERS: Pool<Buffers> = Pool::new(16);
 
+/// Buffers, which are returned to the pool on drop.
+///
+/// They don't borrow the index, so they can outlive an [`IndexSearch`], see [`IndexSearch::detach`].
+pub(in crate::storage) struct PooledBuffers(Buffers);
+
+impl Deref for PooledBuffers {
+    type Target = Buffers;
+
+    fn deref(&self) -> &Buffers {
+        &self.0
+    }
+}
+
+impl DerefMut for PooledBuffers {
+    fn deref_mut(&mut self) -> &mut Buffers {
+        &mut self.0
+    }
+}
+
+impl Drop for PooledBuffers {
+    fn drop(&mut self) {
+        self.0.ts.must_close();
+        BUFFERS.put(std::mem::take(&mut self.0));
+    }
+}
+
 /// A search in the index. It sees the entries which were visible at the time of its creation.
 ///
 /// It is cheaper to use a single search for many requests than to create a search per request.
 /// It must be dropped before closing the index.
 pub struct IndexSearch<'a> {
     pub(super) db: &'a IndexDb,
-    pub(super) b: Buffers,
-}
-
-impl Drop for IndexSearch<'_> {
-    fn drop(&mut self) {
-        self.b.ts.must_close();
-        BUFFERS.put(std::mem::take(&mut self.b));
-    }
+    pub(super) b: PooledBuffers,
 }
 
 impl IndexDb {
@@ -84,9 +105,17 @@ impl IndexDb {
 
     /// Set `sparse` for searches which read many blocks without reading them again soon.
     fn index_search_with(&self, sparse: bool) -> IndexSearch<'_> {
-        let mut b = BUFFERS.get_or(Buffers::default);
+        let mut b = PooledBuffers(BUFFERS.get_or(Buffers::default));
         b.ts.init(&self.tb, sparse);
         IndexSearch { db: self, b }
+    }
+
+    /// Continues the search suspended via [`IndexSearch::detach`], or starts a new one.
+    pub(in crate::storage) fn resume_search(&self, b: Option<PooledBuffers>) -> IndexSearch<'_> {
+        match b {
+            Some(b) => IndexSearch { db: self, b },
+            None => self.index_search(),
+        }
     }
 
     /// Appends the marshaled metric name for the given `date` and `metric_id` to `dst`. Returns false if it is missing.
@@ -115,9 +144,16 @@ pub(super) fn tag_ns_prefix(date: u64) -> u8 {
 }
 
 impl IndexSearch<'_> {
+    /// Suspends the search, so it can be stored next to the reference to the index.
+    ///
+    /// It must be resumed with the same index, and must be dropped before closing the index.
+    pub(in crate::storage) fn detach(self) -> PooledBuffers {
+        self.b
+    }
+
     /// Returns the rest of the first item with the prefix from `self.b.kb`.
     fn first_item_tail(&mut self, what: &str) -> Option<&[u8]> {
-        let Buffers { ts, kb, .. } = &mut self.b;
+        let Buffers { ts, kb, .. } = &mut *self.b;
         match ts.first_item_with_prefix(kb) {
             Ok(true) => Some(&ts.item()[kb.len()..]),
             Ok(false) => None,
@@ -128,7 +164,7 @@ impl IndexSearch<'_> {
     /// Returns the id of the series with the given marshaled name, unless it is deleted.
     pub fn get_tsid_by_metric_name(&mut self, metric_name: &[u8], date: u64) -> Option<Tsid> {
         let dmis = self.db.deleted_metric_ids();
-        let Buffers { ts, kb, .. } = &mut self.b;
+        let Buffers { ts, kb, .. } = &mut *self.b;
         if self.db.env.disable_per_day_index {
             set_key(kb, &[&[NS_PREFIX_METRIC_NAME_TO_TSID], metric_name, &[KV_SEPARATOR_CHAR]]);
         } else {
@@ -211,13 +247,13 @@ impl IndexSearch<'_> {
             set_key(&mut self.b.kb, &[&[global_ns_prefix], &metric_id]);
             self.first_item_tail("entry")?;
         }
-        let Buffers { ts, kb, .. } = &self.b;
+        let Buffers { ts, kb, .. } = &*self.b;
         Some(f(kb, &ts.item()[kb.len()..]))
     }
 
     /// Returns true if there are entries in the per-day index for `min_date` or later dates.
     pub(in crate::storage) fn has_dates_since(&mut self, min_date: u64) -> Result<bool> {
-        let Buffers { ts, kb, .. } = &mut self.b;
+        let Buffers { ts, kb, .. } = &mut *self.b;
         set_key(kb, &[&[NS_PREFIX_DATE_TO_METRIC_ID], &min_date.to_be_bytes()]);
         ts.seek(kb);
         Ok(ts.next_item()? && ts.item().first() == Some(&NS_PREFIX_DATE_TO_METRIC_ID))
