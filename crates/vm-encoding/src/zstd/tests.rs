@@ -126,3 +126,21 @@ fn stream_reader_reports_garbage() {
     let mut got = vec![];
     assert!(Reader::new(&b"definitely not zstd"[..]).read_to_end(&mut got).is_err());
 }
+
+/// `tests/no_alloc.rs` doesn't see allocations made by the C code.
+#[test]
+fn compression_context_stops_growing() {
+    let data = random_bytes();
+    let mut dst = vec![];
+    let mut run = || {
+        for level in 1..=5 {
+            for size in [200, 1000, 8192, 65_536] {
+                dst.clear();
+                super::compress_level(&mut dst, &data[..size], level);
+            }
+        }
+        CCTX.with_borrow(Cctx::size)
+    };
+    let size = run();
+    assert!((0..10).all(|_| run() == size));
+}

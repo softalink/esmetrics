@@ -11,7 +11,7 @@ mod literal;
 mod stream;
 
 use ctx::{Cctx, Dctx, ZstdError};
-pub use literal::compress_literals;
+pub(crate) use literal::compress_literals;
 pub use stream::{Reader, Writer};
 
 thread_local! {

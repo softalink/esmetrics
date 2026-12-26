@@ -45,6 +45,13 @@ impl Cctx {
         }
     }
 
+    /// Returns the memory used by the context.
+    #[cfg(test)]
+    pub(super) fn size(&self) -> usize {
+        // SAFETY: self.0 is a valid context.
+        unsafe { sys::ZSTD_sizeof_CCtx(self.0.as_ptr()) }
+    }
+
     /// Sets a sticky parameter, which is used by [`Self::compress_sequences`] and ignored by [`Self::compress`].
     pub(super) fn set_parameter(&mut self, param: sys::ZSTD_cParameter, value: c_int) {
         // SAFETY: self.0 is a valid context.

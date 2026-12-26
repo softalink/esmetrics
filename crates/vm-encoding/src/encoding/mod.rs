@@ -175,9 +175,7 @@ fn marshal_int64_array(dst: &mut Vec<u8>, a: &[i64], precision_bits: u8) -> (Mar
             marshal_int64_nearest_delta2(varints, a, precision_bits);
             (MarshalType::ZSTD_NEAREST_DELTA2, MarshalType::NEAREST_DELTA2)
         };
-        if varints.len() >= MIN_COMPRESSIBLE_BLOCK_SIZE
-            && select::compress_varints(dst, varints, get_compress_level(a.len()))
-        {
+        if varints.len() >= MIN_COMPRESSIBLE_BLOCK_SIZE && select::compress_varints(dst, varints, a.len()) {
             return (compressed, first_value);
         }
         // Ineffective compression. Store plain data.

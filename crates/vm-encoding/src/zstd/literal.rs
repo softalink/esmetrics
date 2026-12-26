@@ -32,7 +32,7 @@ fn new_cctx() -> Cctx {
 /// Appends `src` compressed with Huffman coding only to `dst` and returns the frame size.
 ///
 /// Returns `None` and leaves `dst` untouched if `src` doesn't fit a single zstd block.
-pub fn compress_literals(dst: &mut Vec<u8>, src: &[u8]) -> Option<usize> {
+pub(crate) fn compress_literals(dst: &mut Vec<u8>, src: &[u8]) -> Option<usize> {
     if src.is_empty() || src.len() > MAX_BLOCK_SIZE {
         return None;
     }

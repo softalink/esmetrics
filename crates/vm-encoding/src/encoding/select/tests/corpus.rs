@@ -38,7 +38,7 @@ impl Rng {
 /// Generates the given number of items.
 type Generator = fn(&mut Rng, usize) -> Vec<i64>;
 
-pub const FAMILIES: [(&str, Generator); 11] = [
+pub const FAMILIES: [(&str, Generator); 14] = [
     ("noisy walk", noisy_walk),
     ("jittered counter", jittered_counter),
     ("sparse changes", sparse_changes),
@@ -49,6 +49,9 @@ pub const FAMILIES: [(&str, Generator); 11] = [
     ("bursty counter", bursty_counter),
     ("sine", sine),
     ("random with duplicates", random_with_duplicates),
+    ("0/1 flapping", flapping),
+    ("multiples", multiples),
+    ("zero lower bits", zero_lower_bits),
     ("mix", mix),
 ];
 
@@ -179,6 +182,30 @@ fn random_with_duplicates(rng: &mut Rng, n: usize) -> Vec<i64> {
         v.resize(v.len() + rng.below(8), last);
     }
     v[..n].to_vec()
+}
+
+fn flapping(rng: &mut Rng, n: usize) -> Vec<i64> {
+    let probability = rng.pick(&[0.01, 0.1, 0.5, 0.8]);
+    let mut x = 0;
+    (0..n)
+        .map(|_| {
+            x ^= i64::from(rng.uniform() < probability);
+            x
+        })
+        .collect()
+}
+
+fn multiples(rng: &mut Rng, n: usize) -> Vec<i64> {
+    let multiplier = rng.pick(&[2, 4, 8, 16, 10, 60]);
+    let scale = rng.pick(&[0.6, 1.5, 4.0]);
+    walk(rng, n, scale).into_iter().map(|x| x * multiplier).collect()
+}
+
+/// For example, the size of memory in bytes changes by whole pages.
+fn zero_lower_bits(rng: &mut Rng, n: usize) -> Vec<i64> {
+    let shift = 8 + rng.below(24);
+    let scale = rng.pick(&[0.6, 3.0, 40.0, 3000.0]);
+    walk(rng, n, scale).into_iter().map(|x| x << shift).collect()
 }
 
 /// Concatenates blocks from two other families.

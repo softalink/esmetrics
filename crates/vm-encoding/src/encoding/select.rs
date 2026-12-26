@@ -8,14 +8,15 @@
 //! The rule: [`has_useful_matches`] looks for matches, which save more bits than they cost.
 //! - No such matches: store a frame with literals only. This is the common case for real-world gauges.
 //! - Otherwise compress with the level used by Go, and keep the smaller frame of the two.
-//! - Blocks that are tiny, close to random bytes or consist of parts with different statistics always take the
-//!   second way, since the estimate isn't reliable for them or doesn't save time.
+//! - Blocks that contain many multi-byte varints, are small, are close to random bytes or consist of parts with
+//!   different statistics always take the second way, since the estimate isn't reliable for them or doesn't save time.
 //!
 //! So the result is never bigger than the one from Go in the last two cases by construction. The first case relies
 //! on the estimate, which is deliberately biased towards trying the level used by Go.
 use std::cell::RefCell;
 
 use super::compress::count_compressed_block;
+use super::get_compress_level;
 use crate::zstd;
 
 /// Fixed-point scale for costs in bits.
@@ -25,25 +26,28 @@ const BIT: u32 = 16;
 /// codes plus their extra bits. Real matches at zstd levels 1-5 cost about the same.
 const MATCH_COST: u32 = 10 * BIT;
 
-/// Matches are cheaper in small blocks, where the codes of a few matches are often stored without tables.
-const SMALL_BLOCK_MATCH_COST: u32 = 7 * BIT;
-
 /// Estimated cost of a match with the same offset as the previous one.
 const REPEATED_MATCH_COST: u32 = 5 * BIT;
 
-/// The sizes of headers matter in blocks below this size, while the estimate ignores them.
-const TINY_SIZE: usize = 192;
+/// Bytes of multi-byte varints depend on each other: for example, values with zeros in lower bits share the leading
+/// bytes. Matches benefit from this in ways the estimate doesn't see, so literals alone are considered only for blocks
+/// with up to one extra byte per this number of items.
+const MAX_EXTRA_BYTES_SHARE: usize = 8;
 
-/// Zstd splits literals into 4 streams starting from this size, which costs 6 bytes. A few otherwise useless matches
-/// may bring the size of literals below the limit, so blocks slightly above it are always tried with matches.
-const FOUR_STREAMS_MIN_SIZE: usize = 256;
-const FOUR_STREAMS_UNSAFE_SIZE: usize = 320;
+/// Smaller blocks are always compressed in both ways, since the estimate isn't precise enough for them: it ignores
+/// headers and tables. In addition, zstd splits literals into 4 streams starting from 256 bytes, which costs 6 bytes,
+/// so a few otherwise useless matches pay off slightly above this size.
+const MIN_PREDICTABLE_SIZE: usize = 320;
 
 /// Blocks with at least this number of bits per byte are compressed by the level used by Go without looking
 /// for matches first. There are nearly no coincidental matches in such blocks, so zstd quickly skips over them
 /// and generates literals on its own.
 const NOISE_BYTE_COST: u32 = 6 * BIT;
 
+/// The distance after which the position in the hash table may be replaced by the position of another word.
+const MIN_SLOT_AGE: usize = 8;
+
+const MIN_HASH_BITS: u32 = 10;
 const MAX_HASH_BITS: u32 = 12;
 
 /// The minimum length of matches to look for, depending on the entropy of the block.
@@ -58,10 +62,10 @@ thread_local! {
 /// Appends compressed `varints` to `dst` and returns true.
 ///
 /// Returns false and leaves `dst` untouched if the compression doesn't help.
-/// `level` is the compression level used by Go for this block.
-pub(super) fn compress_varints(dst: &mut Vec<u8>, varints: &[u8], level: i32) -> bool {
+/// `items_count` is the number of items in the block.
+pub(super) fn compress_varints(dst: &mut Vec<u8>, varints: &[u8], items_count: usize) -> bool {
     let start = dst.len();
-    compress_smallest(dst, varints, level);
+    compress_smallest(dst, varints, items_count);
     let size = dst.len() - start;
     count_compressed_block(varints.len(), size);
     if size as f64 > 0.9 * varints.len() as f64 {
@@ -72,12 +76,12 @@ pub(super) fn compress_varints(dst: &mut Vec<u8>, varints: &[u8], level: i32) ->
     true
 }
 
-fn compress_smallest(dst: &mut Vec<u8>, varints: &[u8], level: i32) {
+fn compress_smallest(dst: &mut Vec<u8>, varints: &[u8], items_count: usize) {
     let start = dst.len();
     let stats = LiteralStats::new(varints);
-    let is_predictable_size =
-        varints.len() >= TINY_SIZE && !(FOUR_STREAMS_MIN_SIZE..FOUR_STREAMS_UNSAFE_SIZE).contains(&varints.len());
-    if is_predictable_size
+    let has_short_varints = varints.len() <= items_count + items_count / MAX_EXTRA_BYTES_SHARE;
+    if varints.len() >= MIN_PREDICTABLE_SIZE
+        && has_short_varints
         && stats.byte_cost(varints.len()) < NOISE_BYTE_COST
         && stats.is_uniform
         && !has_useful_matches(varints, &stats)
@@ -85,7 +89,7 @@ fn compress_smallest(dst: &mut Vec<u8>, varints: &[u8], level: i32) {
     {
         return;
     }
-    zstd::compress_level(dst, varints, level);
+    zstd::compress_level(dst, varints, get_compress_level(items_count));
     let level_size = dst.len() - start;
     if stats.byte_cost(varints.len()) >= NOISE_BYTE_COST || level_size as u64 <= stats.total_cost / u64::from(8 * BIT) {
         // Literals cannot be noticeably smaller: Huffman coding does not beat the entropy.
@@ -211,21 +215,25 @@ fn estimate_gain(
     min_match: usize,
     limit: u64,
 ) -> u64 {
-    let hash_bits = b.len().ilog2().clamp(MIN_MATCH as u32, MAX_HASH_BITS);
+    // Leave some free space in small tables.
+    let hash_bits = (b.len().ilog2() + 2).clamp(MIN_HASH_BITS, MAX_HASH_BITS);
     let table = &mut table[..1 << hash_bits];
     table.fill(0);
     let unused_bits = 64 - 8 * min_match as u32;
-    let match_cost = if b.len() < FOUR_STREAMS_MIN_SIZE { SMALL_BLOCK_MATCH_COST } else { MATCH_COST };
     let mut gain = 0;
     let mut last = Match { offset: 0, end: 0 };
     // Positions before `end` are already covered by the last useful match.
     let mut end = 0;
     for (i, window) in b.windows(8).enumerate() {
         let word = load_u64(window) << unused_bits;
-        let slot = &mut table[(word.wrapping_mul(0x9E37_79B1_85EB_CA87) >> (64 - hash_bits)) as usize];
-        let prev = std::mem::replace(slot, i as u32) as usize;
+        let slot = &mut table[hash(word, hash_bits)];
+        let prev = *slot as usize;
         // The initial zero in the table is harmless: it is a valid position, which is compared like any other.
-        if load_u64(&b[prev..]) << unused_bits != word || prev >= i || i < end {
+        let is_match = load_u64(&b[prev..]) << unused_bits == word && prev < i;
+        // Keep recent positions of other words. Otherwise two words from data with a short period
+        // would evict each other all the time if they share the slot.
+        *slot = if is_match || i - prev >= MIN_SLOT_AGE { i as u32 } else { prev as u32 };
+        if !is_match || i < end {
             continue;
         }
         let common = min_match + common_prefix_len(&b[prev + min_match..], &b[i + min_match..]);
@@ -236,7 +244,7 @@ fn estimate_gain(
         let cost = if offset == last.offset && i >= last.end {
             REPEATED_MATCH_COST
         } else {
-            match_cost + (offset as u32 + 3).ilog2() * BIT
+            MATCH_COST + (offset as u32 + 3).ilog2() * BIT
         };
         last = Match { offset, end: i + common };
         if saved > cost {
@@ -248,6 +256,13 @@ fn estimate_gain(
         }
     }
     gain
+}
+
+/// Mixes both halves of the product, since the upper one alone is similar for all the words from periodic data.
+#[inline(always)]
+fn hash(word: u64, bits: u32) -> usize {
+    let product = u128::from(word) * 0x9E37_79B1_85EB_CA87;
+    (((product >> 64) as u64 ^ product as u64) >> (64 - bits)) as usize
 }
 
 /// Returns the first 8 bytes of `b`, or zero if `b` is shorter.
