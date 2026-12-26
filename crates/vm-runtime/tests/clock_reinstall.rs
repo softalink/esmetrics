@@ -10,11 +10,14 @@ fn sleep_returns_when_another_clock_replaces_its_own() {
     for round in 0..20 {
         let clock = FakeClock::install(5_000_000_000);
         let (done_tx, done) = mpsc::channel();
+        let (ready_tx, ready) = mpsc::channel();
         std::thread::spawn(move || {
+            ready_tx.send(()).unwrap();
             sleep(Duration::from_secs(10));
             done_tx.send(()).unwrap();
         });
-        // Long enough for the sleeper to be waiting.
+        ready.recv().unwrap();
+        // Long enough for the sleeper to get from there into its wait.
         std::thread::sleep(Duration::from_millis(20));
         drop(clock);
         let earlier = FakeClock::install(0);

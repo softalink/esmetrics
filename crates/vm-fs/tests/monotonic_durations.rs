@@ -6,15 +6,18 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use vm_fs::filestream::{Reader, Writer};
 use vm_runtime::clock::FakeClock;
 
-fn durations() -> Vec<String> {
+fn metrics(part: &str) -> Vec<String> {
     let mut out = String::new();
     vm_runtime::metrics::write_prometheus(&mut out);
-    let is_duration = |l: &&str| l.starts_with("vm_filestream_") && l.contains("_duration_seconds_total");
-    out.lines().filter(is_duration).map(str::to_owned).collect()
+    let wanted = |l: &&str| l.starts_with("vm_filestream_") && l.contains(part);
+    out.lines().filter(wanted).map(str::to_owned).collect()
 }
 
 #[test]
 fn durations_ignore_wall_clock_steps() {
+    // `.cargo/config.toml` turns fsync off for tests, but this one times it.
+    // SAFETY: the only test of this binary, before it starts any thread.
+    unsafe { std::env::set_var("DISABLE_FSYNC_FOR_TESTING", "false") };
     let dir = tempfile::tempdir().unwrap();
     let clock = FakeClock::install(1_700_000_000_000_000_000);
     let done = AtomicBool::new(false);
@@ -25,7 +28,7 @@ fn durations_ignore_wall_clock_steps() {
                 clock.step_wall(1_000_000_000);
             }
         });
-        for i in 0..200 {
+        for i in 0..50 {
             let path = dir.path().join(i.to_string());
             let mut w = Writer::must_create(&path, false);
             w.write_all(&[1; 1 << 20]).unwrap();
@@ -37,7 +40,8 @@ fn durations_ignore_wall_clock_steps() {
         }
         done.store(true, Ordering::Relaxed);
     });
-    let got = durations();
+    assert_eq!(metrics("_fsync_calls_total"), ["vm_filestream_fsync_calls_total 100"]);
+    let got = metrics("_duration_seconds_total");
     assert_eq!(got.len(), 3, "{got:?}");
     assert!(got.iter().all(|l| l.ends_with(" 0")), "{got:?}");
 }
