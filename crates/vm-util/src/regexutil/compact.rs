@@ -146,7 +146,7 @@ impl Compiler {
 #[derive(Default)]
 struct Threads {
     pcs: Vec<u32>,
-    /// The position at which every instruction was last visited.
+    /// One past the position at which every instruction was last visited, zero if never.
     visited: Vec<usize>,
     stack: Vec<u32>,
 }
@@ -187,7 +187,7 @@ impl Program {
     fn add(&self, t: &mut Threads, pc: u32, pos: usize, before: Option<char>, after: Option<char>) -> bool {
         t.stack.push(pc);
         while let Some(pc) = t.stack.pop() {
-            if std::mem::replace(&mut t.visited[pc as usize], pos) == pos {
+            if std::mem::replace(&mut t.visited[pc as usize], pos + 1) == pos + 1 {
                 continue;
             }
             match self.insts[pc as usize] {
@@ -205,7 +205,9 @@ impl Program {
     /// Reports whether `s` contains any match.
     pub(super) fn is_match(&self, s: &str) -> bool {
         let anchored = matches!(self.insts.first(), Some(Inst::Assert(Op::BeginText)));
-        let threads = || Threads { visited: vec![usize::MAX; self.insts.len()], ..Threads::default() };
+        // Zeroed memory is cheap to allocate, so a failure on the first chars doesn't cost the size of
+        // the program.
+        let threads = || Threads { visited: vec![0; self.insts.len()], ..Threads::default() };
         let (mut current, mut next) = (threads(), threads());
         let mut chars = s.chars();
         let mut c = chars.next();
