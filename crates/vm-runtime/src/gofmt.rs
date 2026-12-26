@@ -36,6 +36,19 @@ fn is_print(c: char) -> bool {
         || matches!(c, '\u{feff}' | '\u{fff9}'..='\u{fffb}' | '\u{e000}'..='\u{f8ff}' | '\u{f0000}'..))
 }
 
+/// [`quote`] as a log argument: the quotes are written apart from the text between them, so
+/// `-loggerMaxArgLen` shortens the text and keeps the quotes, as it does for Go's `%q`.
+pub struct Quoted<'a>(pub &'a str);
+
+impl std::fmt::Display for Quoted<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let quoted = quote(self.0);
+        f.write_str("\"")?;
+        f.write_str(&quoted[1..quoted.len() - 1])?;
+        f.write_str("\"")
+    }
+}
+
 /// `strconv.Quote`, i.e. `%q` of a string.
 pub fn quote(s: &str) -> String {
     let mut out = String::with_capacity(s.len() + 2);
