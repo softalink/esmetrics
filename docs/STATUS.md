@@ -26,3 +26,6 @@
 - 2026-12-26: (7) awsapi/config.rs: credential responses (metadata, AssumeRole) must not be echoed in errors; report the length instead.
 - 2026-12-26: Wave 2a merged (mergeset, storage data layer, http, protocol, promql). Security items (1)-(7) above assigned to the wave 3a hardening track.
   Must be honoured by the app layer: call Deadline::cancel on client disconnect; netstorage must never return partial results as success.
+- 2026-12-26: Check when merging vm-promscrape: (8) config masking must match secret names by pattern (`*_token`, `*_secret`, `*_password`, e.g.
+  `application_credential_secret`, `yandex_passport_oauth_token`), not only by list; (9) redact userinfo in every string value that
+  contains `://` (`files`, `scrape_config_files`, `api_server`, ...).
