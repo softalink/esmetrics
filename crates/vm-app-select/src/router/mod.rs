@@ -1,7 +1,7 @@
 //! Port of `app/vmselect/main.go`: the lifecycle of the select layer and the routing of its
 //! HTTP requests.
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use anyhow::anyhow;
 use crossbeam_channel::{Receiver, Sender};
@@ -15,7 +15,7 @@ use vm_promql::searchutil::get_max_query_duration;
 use vm_runtime::gofmt::{Quoted, format_duration};
 use vm_runtime::metrics::{self, Counter};
 use vm_runtime::querytracer::Tracer;
-use vm_runtime::{flag, flagutil, infof, warnf};
+use vm_runtime::{clock, flag, flagutil, infof, warnf};
 
 use crate::metric::histogram;
 use crate::netstorage::{NetStorage, init_tmp_blocks_dir};
@@ -105,8 +105,9 @@ impl Drop for Slot<'_> {
     }
 }
 
-fn elapsed_secs(start: StartTime) -> f64 {
-    (vm_runtime::clock::monotonic_nanos() - start.monotonic_nanos) as f64 / 1e9
+/// The time since `start`, which is on `clock::monotonic_nanos`.
+fn elapsed(start: i64) -> Duration {
+    Duration::from_nanos(u64::try_from(clock::monotonic_nanos() - start).unwrap_or(0))
 }
 
 /// Waits for a slot of the limiter. Returns `None` if the request is finished without one.
@@ -123,9 +124,9 @@ fn wait_for_slot<'a>(
     // Waiting for a while resolves short bursts of requests.
     counters::CONCURRENCY_LIMIT_REACHED.inc();
     let d = get_max_query_duration(&Args::new(r)).min(state.max_queue_duration);
-    let waiting_since = Instant::now();
+    let waiting_since = clock::monotonic_nanos();
     loop {
-        let left = d.saturating_sub(waiting_since.elapsed());
+        let left = d.saturating_sub(elapsed(waiting_since));
         if state.limit_tx.send_timeout((), left.min(CANCEL_CHECK_INTERVAL)).is_ok() {
             qt.printf(format_args!(
                 "wait in queue because -search.maxConcurrentRequests={} concurrent requests are executed",
@@ -138,7 +139,7 @@ fn wait_for_slot<'a>(
             let request_uri = get_request_uri(r);
             infof!(
                 "client has canceled the request after {:.3} seconds: remoteAddr={}, requestURI: {}",
-                elapsed_secs(start),
+                elapsed(start.monotonic_nanos).as_secs_f64(),
                 remote_addr,
                 Quoted(&request_uri)
             );
@@ -162,9 +163,9 @@ fn wait_for_slot<'a>(
     None
 }
 
-fn log_if_slow(start: Instant, r: &mut Request) {
+fn log_if_slow(start: i64, r: &mut Request) {
     let limit = *LOG_SLOW_QUERY_DURATION.get();
-    let d = start.elapsed();
+    let d = elapsed(start);
     if limit.is_zero() || d < limit {
         return;
     }
@@ -226,7 +227,7 @@ pub fn request_handler(w: &mut ResponseWriter, r: &mut Request) -> bool {
     // Limits the number of concurrent queries.
     let Some(_slot) = wait_for_slot(&state, &qt, start, w, r) else { return true };
 
-    let executing_since = Instant::now();
+    let executing_since = clock::monotonic_nanos();
     let handled = dynamic::handle(&state, &qt, start, w, r, &path);
     log_if_slow(executing_since, r);
     handled

@@ -102,7 +102,39 @@ pub(super) fn serve(
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write;
+    use std::net::TcpStream;
+    use std::time::Duration;
+
+    use vm_http::httpserver::{self, ServeOptions};
+
     use super::*;
+
+    #[test]
+    fn cancels_the_deadline_when_the_client_disconnects() {
+        let (started_tx, started) = crossbeam_channel::bounded(1);
+        let (canceled_tx, canceled) = crossbeam_channel::bounded(1);
+        let handler = httpserver::handler(move |_, r| {
+            run(r, StartTime::now(), |deadline, r| {
+                // The handler gets the args while the request itself is watched.
+                let _ = started_tx.send(r.form_value("target").to_owned());
+                while !deadline.is_done() {
+                    std::thread::sleep(Duration::from_millis(10));
+                }
+                let _ = canceled_tx.send(deadline.exceeded());
+            });
+            true
+        });
+        let addrs = vec!["127.0.0.1:0".to_owned()];
+        httpserver::serve(&addrs, handler, ServeOptions::default());
+        let mut conn = TcpStream::connect(httpserver::local_addr(&addrs[0]).unwrap()).unwrap();
+        write!(conn, "GET /render?target=a.b HTTP/1.1\r\nHost: h\r\n\r\n").unwrap();
+        assert_eq!(started.recv_timeout(Duration::from_secs(5)).unwrap(), "a.b");
+        drop(conn);
+        let exceeded = canceled.recv_timeout(Duration::from_secs(5)).expect("the deadline wasn't canceled");
+        assert!(!exceeded, "the deadline must be canceled rather than exceeded");
+        httpserver::stop(&addrs).unwrap();
+    }
 
     #[test]
     fn copies_the_args_of_a_request() {
