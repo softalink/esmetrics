@@ -744,7 +744,6 @@ dependencies = [
  "anyhow",
  "metricsql",
  "parking_lot",
- "regex",
  "vm-cache",
  "vm-encoding",
  "vm-runtime",

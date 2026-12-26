@@ -11,7 +11,6 @@ workspace = true
 anyhow = { workspace = true }
 metricsql = { workspace = true }
 parking_lot = { workspace = true }
-regex = { workspace = true }
 vm-cache = { workspace = true }
 vm-encoding = { workspace = true }
 vm-runtime = { workspace = true }

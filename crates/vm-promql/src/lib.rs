@@ -2,6 +2,8 @@
 
 mod gocompat;
 #[cfg(test)]
+mod golden_ops_tests;
+#[cfg(test)]
 mod golden_tests;
 pub mod promql;
 pub mod querystats;
