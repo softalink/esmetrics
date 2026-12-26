@@ -172,6 +172,9 @@ mod storage {
             (m.small_parts_count, m.index_db_metrics.table_metrics.file_blocks_count)
         };
         // Waits until background flushers store the data to files. They notice the new time in up to 2 seconds.
+        // The time must go on while waiting: the first flush is scheduled when the thread of the flusher starts,
+        // and on a busy machine this may happen after the sleep. Then it isn't due if the time stands still.
+        // 30 seconds of waiting are 25 minutes of the fake time, so the current month doesn't end.
         let wait_for_files = |tr| {
             clock.sleep(&s, MINUTE);
             let start = std::time::Instant::now();
@@ -187,7 +190,8 @@ mod storage {
                     return;
                 }
                 assert!(start.elapsed() < Duration::from_secs(30), "the data isn't flushed to files");
-                std::thread::sleep(Duration::from_millis(10));
+                std::thread::sleep(Duration::from_millis(100));
+                clock.sleep(&s, Duration::from_secs(5));
             }
         };
         let add_rows = |prefix, tr| {
