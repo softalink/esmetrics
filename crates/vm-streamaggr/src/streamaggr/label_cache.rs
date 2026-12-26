@@ -1,21 +1,26 @@
-//! A per-thread cache in front of the shared labels compressor.
+//! Pooled caches in front of the shared labels compressor.
 //!
 //! [`LabelsCompressor`] takes a process-wide lock and bumps a reference count for every label, so
 //! concurrent pushes don't scale on it. Cached indexes skip that, which is valid until the next
 //! cleanup: a cleanup drops the labels which weren't compressed since the previous one.
 //!
+//! The caches are pooled rather than thread-local, since every connection has its own thread: their
+//! memory grows with the number of concurrent pushes, about 1.5 MiB plus the labels for each.
+//!
 //! [`LabelsCompressor`]: vm_protocol::promutil::LabelsCompressor
 use std::slice;
+use std::sync::LazyLock;
 
 use parking_lot::RwLockReadGuard;
 use vm_encoding::encoding::{marshal_var_uint64, unmarshal_var_uint64};
 use vm_protocol::prompb::Label;
-use vm_runtime::panicf;
+use vm_runtime::{cgroup, panicf};
+use vm_util::pool::Pool;
 use xxhash_rust::xxh64::xxh64;
 
 use super::cleanup::{CLEANUP_EPOCH, LC};
 
-/// The number of cached labels per thread; a power of two.
+/// The number of labels of a cache; a power of two.
 const SLOTS: usize = 1 << 15;
 /// Longer labels aren't cached, which bounds the memory of a cache.
 const MAX_LABEL_LEN: usize = 256;
@@ -31,24 +36,30 @@ struct Slot {
 }
 
 #[derive(Default)]
-pub(super) struct LabelCache {
-    /// Allocated on the first use.
+struct LabelCache {
     slots: Vec<Slot>,
     tmp: Vec<u8>,
 }
 
+/// As many as Go's default of concurrent inserts.
+static CACHES: LazyLock<Pool<LabelCache>> = LazyLock::new(|| Pool::new(2 * cgroup::available_cpus()));
+
 /// Compresses the label sets of one batch. No cleanup runs while it lives.
-pub(super) struct BatchCompressor<'a> {
-    cache: &'a mut LabelCache,
+pub(super) struct BatchCompressor {
+    cache: LabelCache,
     epoch: RwLockReadGuard<'static, u64>,
 }
 
-impl LabelCache {
-    pub fn batch(&mut self) -> BatchCompressor<'_> {
-        if self.slots.is_empty() {
-            self.slots.resize(SLOTS, Slot::default());
-        }
-        BatchCompressor { cache: self, epoch: CLEANUP_EPOCH.read() }
+impl BatchCompressor {
+    pub fn new() -> Self {
+        let cache = CACHES.get_or(|| LabelCache { slots: vec![Slot::default(); SLOTS], tmp: Vec::new() });
+        Self { cache, epoch: CLEANUP_EPOCH.read() }
+    }
+}
+
+impl Drop for BatchCompressor {
+    fn drop(&mut self) {
+        CACHES.put(std::mem::take(&mut self.cache));
     }
 }
 
@@ -63,7 +74,7 @@ fn shared_index(tmp: &mut Vec<u8>, label: &Label) -> u64 {
     idx
 }
 
-impl BatchCompressor<'_> {
+impl BatchCompressor {
     fn index(&mut self, label: &Label) -> u64 {
         let (name, value) = (&*label.name, &*label.value);
         if name.len() + value.len() > MAX_LABEL_LEN {

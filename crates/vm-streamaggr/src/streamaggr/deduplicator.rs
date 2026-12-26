@@ -14,6 +14,7 @@ use super::aggregator::{CurrentState, is_stale_tick};
 use super::cleanup::{LC, check_labels_cleanup_window, start_labels_cleaner};
 use super::dedup::DedupAggr;
 use super::flush_lag::FlushLag;
+use super::label_cache::BatchCompressor;
 use super::push::{Rec, recycle, with_push_ctx};
 use super::sched::{self, Stop, Ticker};
 
@@ -97,7 +98,7 @@ impl Deduplicator {
             let min_deadline = d.min_deadline.load(Ordering::Relaxed);
             let (mut max_lag, mut max_dropped_lag, mut has_accepted) = (0, 0, false);
             let mut labels: Vec<Label> = recycle(std::mem::take(&mut ctx.labels));
-            let mut compressor = ctx.label_cache.batch();
+            let mut compressor = BatchCompressor::new();
             for ts in tss {
                 labels.clear();
                 labels.extend(

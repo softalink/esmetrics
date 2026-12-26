@@ -57,15 +57,11 @@ fn cached_label_indexes_survive_cleanups() {
     // Unused labels are dropped and their indexes go to other labels, which the cache must notice.
     cleanup_labels();
     cleanup_labels();
-    std::thread::scope(|s| {
-        s.spawn(|| {
-            let (other, _out) = load();
-            let names: Vec<String> = (0..20).map(|i| format!("other{i}")).collect();
-            let others: Vec<[(&str, &str); 2]> = names.iter().map(|n| [("__name__", n.as_str()), ("x", n)]).collect();
-            push(&other, &others);
-            other.must_stop();
-        });
-    });
+    let (other, _out) = load();
+    let names: Vec<String> = (0..20).map(|i| format!("other{i}")).collect();
+    let others: Vec<[(&str, &str); 2]> = names.iter().map(|n| [("__name__", n.as_str()), ("x", n)]).collect();
+    push(&other, &others);
+    other.must_stop();
     let (a, out) = load();
     push(&a, &series);
     assert_eq!(flushed(a, &out), expected(1));

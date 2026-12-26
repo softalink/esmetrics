@@ -21,6 +21,7 @@ use super::dedup::DedupAggr;
 use super::duration::{duration_option, format_nanos, truncate};
 use super::flush_lag::FlushLag;
 use super::flusher::Flusher;
+use super::label_cache::BatchCompressor;
 use super::outputs::AggrOutputs;
 use super::push::{Rec, recycle, with_push_ctx};
 use super::sched::{self, Stop};
@@ -428,7 +429,7 @@ impl Inner {
             let mut labels: Vec<Label> = recycle(std::mem::take(&mut ctx.labels));
             let mut input: Vec<Label> = recycle(std::mem::take(&mut ctx.input_labels));
             let mut output: Vec<Label> = recycle(std::mem::take(&mut ctx.output_labels));
-            let mut compressor = ctx.label_cache.batch();
+            let mut compressor = BatchCompressor::new();
             for (ts, matched) in tss.iter().zip(match_idxs) {
                 if self.match_.as_ref().is_some_and(|m| !m.matches(ts.labels)) {
                     continue;

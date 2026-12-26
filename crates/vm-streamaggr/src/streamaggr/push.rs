@@ -3,8 +3,6 @@ use std::cell::Cell;
 
 use vm_protocol::prompb::Label;
 
-use super::label_cache::LabelCache;
-
 /// A sample to aggregate; the key of its series is a range of a shared buffer.
 #[derive(Clone, Copy)]
 pub(super) struct Rec {
@@ -31,7 +29,6 @@ pub(super) struct PushCtx {
     pub output_labels: Vec<Label<'static>>,
     /// A temporary buffer for the compressed output labels.
     pub tmp: Vec<u8>,
-    pub label_cache: LabelCache,
 }
 
 /// Empties `v`, so it can hold labels of other buffers. The allocation is kept.
@@ -55,10 +52,6 @@ pub(super) fn with_push_ctx<R>(f: impl FnOnce(&mut PushCtx) -> R) -> R {
     let r = f(&mut ctx);
     if ctx.keys.capacity() <= MAX_KEPT && ctx.blue.capacity() + ctx.green.capacity() <= MAX_KEPT / 16 {
         PUSH_CTX.set(Some(ctx));
-    } else {
-        // The label cache has a bounded size and is worth keeping.
-        let label_cache = std::mem::take(&mut ctx.label_cache);
-        PUSH_CTX.set(Some(Box::new(PushCtx { label_cache, ..PushCtx::default() })));
     }
     r
 }
