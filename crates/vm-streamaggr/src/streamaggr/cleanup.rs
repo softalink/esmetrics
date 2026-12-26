@@ -3,6 +3,7 @@ use std::sync::{LazyLock, Once};
 use std::time::Duration;
 
 use anyhow::{Result, bail};
+use parking_lot::RwLock;
 use vm_protocol::promutil::LabelsCompressor;
 use vm_runtime::gofmt::format_duration;
 use vm_runtime::{clock, counter, flag, float_counter, inventory, metrics};
@@ -19,6 +20,17 @@ flag!(
 );
 
 pub(super) static LC: LazyLock<LabelsCompressor> = LazyLock::new(Default::default);
+
+/// Counts the cleanups, starting from one. Read-locked while cached label indexes are in use, see
+/// [`super::label_cache`].
+pub(super) static CLEANUP_EPOCH: RwLock<u64> = RwLock::new(1);
+
+/// Drops the labels not used since the previous call.
+pub(super) fn cleanup_labels() {
+    let mut epoch = CLEANUP_EPOCH.write();
+    LC.cleanup();
+    *epoch += 1;
+}
 
 inventory::submit! {
     metrics::Init(|| {
@@ -82,7 +94,7 @@ pub(super) fn start_labels_cleaner() {
             loop {
                 clock::sleep(window);
                 let start = clock::monotonic_nanos();
-                LC.cleanup();
+                cleanup_labels();
                 CLEANUP_DURATION.add((clock::monotonic_nanos() - start) as f64 / 1e9);
                 CLEANUPS.inc();
             }

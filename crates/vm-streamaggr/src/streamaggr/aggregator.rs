@@ -15,7 +15,7 @@ use vm_runtime::{clock, fatalf, panicf};
 use vm_util::fasttime;
 
 use super::PushFunc;
-use super::cleanup::{LC, check_labels_cleanup_window, start_labels_cleaner};
+use super::cleanup::{check_labels_cleanup_window, start_labels_cleaner};
 use super::config::{Config, Options};
 use super::dedup::DedupAggr;
 use super::duration::{duration_option, format_nanos, truncate};
@@ -428,6 +428,7 @@ impl Inner {
             let mut labels: Vec<Label> = recycle(std::mem::take(&mut ctx.labels));
             let mut input: Vec<Label> = recycle(std::mem::take(&mut ctx.input_labels));
             let mut output: Vec<Label> = recycle(std::mem::take(&mut ctx.output_labels));
+            let mut compressor = ctx.label_cache.batch();
             for (ts, matched) in tss.iter().zip(match_idxs) {
                 if self.match_.as_ref().is_some_and(|m| !m.matches(ts.labels)) {
                     continue;
@@ -463,11 +464,11 @@ impl Inner {
                     }
                 }
                 ctx.tmp.clear();
-                LC.compress(&mut ctx.tmp, &output);
+                compressor.compress(&mut ctx.tmp, &output);
                 let start = ctx.keys.len() as u32;
                 marshal_var_uint64(&mut ctx.keys, ctx.tmp.len() as u64);
                 ctx.keys.extend_from_slice(&ctx.tmp);
-                LC.compress(&mut ctx.keys, &input);
+                compressor.compress(&mut ctx.keys, &input);
                 let end = ctx.keys.len() as u32;
 
                 for s in ts.samples {
@@ -494,6 +495,7 @@ impl Inner {
                     dst.push(Rec { start, end, value: s.value, timestamp: s.timestamp });
                 }
             }
+            drop(compressor);
             ctx.labels = recycle(labels);
             ctx.input_labels = recycle(input);
             ctx.output_labels = recycle(output);

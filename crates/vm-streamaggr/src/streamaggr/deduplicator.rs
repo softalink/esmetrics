@@ -97,6 +97,7 @@ impl Deduplicator {
             let min_deadline = d.min_deadline.load(Ordering::Relaxed);
             let (mut max_lag, mut max_dropped_lag, mut has_accepted) = (0, 0, false);
             let mut labels: Vec<Label> = recycle(std::mem::take(&mut ctx.labels));
+            let mut compressor = ctx.label_cache.batch();
             for ts in tss {
                 labels.clear();
                 labels.extend(
@@ -110,7 +111,7 @@ impl Deduplicator {
                 }
                 labels.sort_by(|a, b| a.name.cmp(&b.name));
                 let start = ctx.keys.len() as u32;
-                LC.compress(&mut ctx.keys, &labels);
+                compressor.compress(&mut ctx.keys, &labels);
                 let end = ctx.keys.len() as u32;
                 for &Sample { value, timestamp } in ts.samples {
                     let lag = now - timestamp;
@@ -132,6 +133,7 @@ impl Deduplicator {
                     dst.push(Rec { start, end, value, timestamp });
                 }
             }
+            drop(compressor);
             ctx.labels = recycle(labels);
             if d.enable_windows {
                 // Before pushing: if this batch has the biggest lag since the last tick, a

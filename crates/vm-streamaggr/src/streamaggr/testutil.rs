@@ -49,3 +49,8 @@ pub fn series_to_string(tss: &[Series]) -> String {
         })
         .collect()
 }
+
+/// One periodic cleanup of the labels compressor, shared by all the aggregators of the process.
+pub fn cleanup_labels() {
+    super::cleanup::cleanup_labels();
+}
