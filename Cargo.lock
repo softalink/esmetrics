@@ -790,12 +790,20 @@ name = "vm-graphite"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "crossbeam-channel",
+ "inventory",
+ "libc",
+ "metricsql",
  "parking_lot",
+ "rand",
  "regex",
+ "serde_json",
  "vm-http",
  "vm-promql",
+ "vm-protocol",
  "vm-runtime",
  "vm-util",
+ "xxhash-rust",
 ]
 
 [[package]]
