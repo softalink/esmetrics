@@ -20,6 +20,7 @@ mod digitalocean;
 mod dns;
 mod docker;
 mod dockerswarm;
+mod ec2;
 mod eureka;
 mod filter;
 mod hetzner;
@@ -33,6 +34,7 @@ mod nomad;
 mod puppetdb;
 #[cfg(test)]
 mod testutil;
+mod vultr;
 mod watch;
 
 use std::any::Any;

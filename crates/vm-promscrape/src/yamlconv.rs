@@ -275,7 +275,10 @@ pub(crate) fn mask_secrets(v: &mut Yaml, parent: &str) {
         }
         Yaml::String(s) | Yaml::Real(s)
             if parent.ends_with("_url")
-                || matches!(parent, "url" | "server" | "api_server" | "endpoint" | "identity_endpoint" | "host") =>
+                || matches!(
+                    parent,
+                    "url" | "server" | "api_server" | "endpoint" | "sts_endpoint" | "identity_endpoint" | "host"
+                ) =>
         {
             *s = redact_url(s).into_owned();
         }
