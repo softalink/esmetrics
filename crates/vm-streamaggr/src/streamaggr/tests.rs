@@ -10,6 +10,7 @@ use vm_runtime::metrics::Set;
 
 use super::aggregators::{load, redact_path};
 use super::cleanup::{MIN_LABELS_CLEANUP_WINDOW, WINDOW_OVERRIDE};
+use super::config::parse_configs;
 use super::dedup::DedupAggr;
 use super::duration::{duration_option, truncate};
 use super::flush_lag::FlushLag;
@@ -320,6 +321,51 @@ fn unescaped_delimiters_in_passwords_are_hidden() {
     let lines: Vec<&str> = metrics.lines().filter(|l| l.contains("redact_alias")).collect();
     assert!(!lines.is_empty());
     assert!(lines.iter().all(|l| l.contains("path=\"http://xxxxx\"") && !l.contains("ReTp")), "{lines:?}");
+}
+
+/// The expected results are those of yaml.v2, which Go uses.
+#[test]
+fn config_merge_keys_like_yaml_v2() {
+    let configs = |data: &str| parse_configs(data.as_bytes()).map(|c| c.into_iter().flatten().collect::<Vec<_>>());
+    let last = |data: &str| configs(data).unwrap_or_else(|e| panic!("{data}: {e:#}")).pop().unwrap();
+    let fields = |data: &str| {
+        let c = last(data);
+        (c.name, c.interval, c.outputs.join(","))
+    };
+    let want = |name: &str, interval: &str, outputs: &str| (name.to_owned(), interval.to_owned(), outputs.to_owned());
+
+    let shared = "- &x {interval: 1m, outputs: [last]}\n- <<: *x\n  name: y\n";
+    assert_eq!(fields(shared), want("y", "1m", "last"));
+    load_from_data(shared.as_bytes(), noop(), None, "some_alias").unwrap();
+    assert_eq!(fields("- <<: {name: x}\n  interval: 1m\n"), want("x", "1m", ""));
+    // Entries apply in document order.
+    assert_eq!(fields("- &x {interval: 1m}\n- interval: 2m\n  <<: *x\n"), want("", "1m", ""));
+    assert_eq!(fields("- &x {interval: 1m}\n- <<: *x\n  interval: 2m\n"), want("", "2m", ""));
+    assert_eq!(fields("- <<: {name: x, interval: 1m}\n  name:\n"), want("", "1m", ""));
+    // Earlier maps of a list take precedence.
+    let list = "- &a {interval: 1m}\n- &b {interval: 2m, name: b}\n- <<: [*a, *b]\n";
+    assert_eq!(fields(list), want("b", "1m", ""));
+    // Nested merges, also in relabel configs.
+    let nested = "- &a {interval: 1m}\n- &b {<<: *a, name: b}\n- <<: *b\n";
+    assert_eq!(fields(nested), want("b", "1m", ""));
+    assert_eq!(fields("- !!merge <<: {name: x}\n"), want("x", "", ""));
+    let relabel = "- input_relabel_configs: [&r {action: drop, regex: a}, {<<: *r, regex: b}]\n";
+    let merged = "- input_relabel_configs: [{action: drop, regex: a}, {action: drop, regex: b}]\n";
+    assert_eq!(format!("{:?}", last(relabel)), format!("{:?}", last(merged)));
+
+    let error = |data: &str| format!("{:#}", configs(data).expect_err(data));
+    for data in ["- <<: foo\n", "- <<:\n  interval: 1m\n", "- <<: [[{name: a}]]\n", "- <<: [a]\n"] {
+        assert_eq!(error(data), "yaml: map merge requires map or sequence of maps as the value", "{data}");
+    }
+    let unknown = |field: &str| format!("yaml: unmarshal errors: field {field} not found in type streamaggr.Config");
+    assert_eq!(error("- <<: {nope: 1}\n"), unknown("nope"));
+    // Only a plain `<<` merges.
+    assert_eq!(error("- \"<<\": {name: x}\n"), unknown("<<"));
+    assert_eq!(error("- !!str <<: {name: x}\n"), unknown("<<"));
+    // Merging into a map, unlike into a struct, mustn't override.
+    let labels = "- input_relabel_configs: [{action: graphite, match: a, labels: {<<: {a: b}, a: c}}]\n";
+    assert_eq!(error(labels), "yaml: unmarshal errors: key \"a\" already set in map");
+    assert!(configs("- name: a\n  \"name\": b\n").is_err(), "a field set twice without a merge");
 }
 
 #[test]

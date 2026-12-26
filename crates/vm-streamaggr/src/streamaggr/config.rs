@@ -4,6 +4,8 @@ use vm_http::promauth::yaml;
 use vm_protocol::promrelabel::{IfExpression, RelabelConfig, relabel_configs_from_yaml};
 use yaml_rust2::Yaml;
 
+use super::merge::expand_merges;
+
 /// Optional settings of [`super::Aggregators`]; the config options of the same names override them.
 #[derive(Clone, Debug, Default)]
 pub struct Options {
@@ -166,7 +168,7 @@ impl Config {
 /// Parses a list of configs; `None` is a `null` item.
 pub(super) fn parse_configs(data: &[u8]) -> Result<Vec<Option<Config>>> {
     let data = std::str::from_utf8(data).context("yaml: invalid UTF-8")?;
-    match yaml::parse(data)? {
+    match expand_merges(&yaml::parse(data)?)? {
         Yaml::Null => Ok(Vec::new()),
         Yaml::Array(items) => items
             .iter()

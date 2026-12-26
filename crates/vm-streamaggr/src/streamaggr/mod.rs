@@ -9,6 +9,7 @@ mod duration;
 mod flush;
 mod flush_lag;
 mod flusher;
+mod merge;
 mod outputs;
 mod push;
 mod sched;
