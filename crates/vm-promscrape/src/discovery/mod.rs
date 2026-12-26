@@ -13,6 +13,11 @@
 //! The `*_sd_configs` keys, their order in the marshaled config and the names of the scraper
 //! groups come from [`SD_KEYS`]; a key without a provider is accepted, kept for `/config`
 //! and yields no targets.
+mod common;
+mod http;
+#[cfg(test)]
+mod testutil;
+
 use std::any::Any;
 use std::sync::Arc;
 use std::time::Duration;

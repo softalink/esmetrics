@@ -228,7 +228,8 @@ fn mask_header(v: &Yaml) -> Yaml {
 }
 
 /// Fields of the discovery configs which hold credentials.
-const SECRET_FIELDS: [&str; 10] = [
+const SECRET_FIELDS: [&str; 11] = [
+    "application_credential_secret",
     "password",
     "credentials",
     "bearer_token",
@@ -272,7 +273,10 @@ pub(crate) fn mask_secrets(v: &mut Yaml, parent: &str) {
                 }
             }
         }
-        Yaml::String(s) | Yaml::Real(s) if parent == "url" || parent.ends_with("_url") || parent == "server" => {
+        Yaml::String(s) | Yaml::Real(s)
+            if parent.ends_with("_url")
+                || matches!(parent, "url" | "server" | "api_server" | "endpoint" | "identity_endpoint" | "host") =>
+        {
             *s = redact_url(s).into_owned();
         }
         _ => {}
