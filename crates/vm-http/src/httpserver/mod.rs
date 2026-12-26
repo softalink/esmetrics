@@ -21,6 +21,7 @@ pub use errors::{
     ErrorWithStatusCode, errorf, get_quoted_remote_addr, get_request_uri, log_error, log_http_error, redirect,
     send_error, with_status_code, write_api_help,
 };
+pub(crate) use errors::html_escape;
 pub use healthcheck::check_health;
 pub use path::{Path, parse_path, parse_path_and_headers};
 pub use prometheus::{

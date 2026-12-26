@@ -2,7 +2,7 @@
 //! <https://prometheus.io/docs/prometheus/latest/querying/api/#format-overview>.
 use std::io::Write;
 
-use super::errors::{ErrorWithStatusCode, with_status_code};
+use super::errors::{status_code_of, with_status_code};
 use super::request::Request;
 use super::response::ResponseWriter;
 
@@ -35,7 +35,7 @@ pub fn write_prometheus_error_response(out: &mut String, status: u16, message: &
 /// Sends `err` with status 422 unless it has an [`ErrorWithStatusCode`].
 pub fn send_prometheus_error(w: &mut ResponseWriter, _r: &Request, err: &anyhow::Error) {
     w.set_header("Content-Type", "application/json");
-    let status = err.downcast_ref::<ErrorWithStatusCode>().map_or(422, |e| e.status_code);
+    let status = status_code_of(err).unwrap_or(422);
     w.write_header(status);
     let message = match err.downcast_ref::<UserReadableError>() {
         Some(e) => e.to_string(),

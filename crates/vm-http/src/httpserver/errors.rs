@@ -29,6 +29,17 @@ pub fn with_status_code(err: anyhow::Error, status_code: u16) -> anyhow::Error {
     ErrorWithStatusCode { err, status_code }.into()
 }
 
+/// The status code of an [`ErrorWithStatusCode`] in `err`, also one carried by an I/O error.
+pub(crate) fn status_code_of(err: &anyhow::Error) -> Option<u16> {
+    if let Some(e) = err.downcast_ref::<ErrorWithStatusCode>() {
+        return Some(e.status_code);
+    }
+    err.chain()
+        .filter_map(|e| e.downcast_ref::<std::io::Error>()?.get_ref()?.downcast_ref::<ErrorWithStatusCode>())
+        .map(|e| e.status_code)
+        .next()
+}
+
 /// The quoted remote address, with `X-Forwarded-For` if any. Both are untrusted input.
 pub fn get_quoted_remote_addr(r: &Request) -> String {
     let mut addr = r.remote_addr.clone();
@@ -96,7 +107,7 @@ pub fn errorf(w: &mut ResponseWriter, r: &mut Request, err: &anyhow::Error) {
 /// Sends `err` without logging it, with status 400 unless it has an [`ErrorWithStatusCode`].
 pub fn send_error(w: &mut ResponseWriter, err: &anyhow::Error) {
     let message = format!("{err:#}");
-    let status = err.downcast_ref::<ErrorWithStatusCode>().map_or(400, |e| e.status_code);
+    let status = status_code_of(err).unwrap_or(400);
     if w.started() {
         // The status is gone already, so the message goes into the body and the connection is
         // broken for the client to notice. Escaped, since it may contain user input.
