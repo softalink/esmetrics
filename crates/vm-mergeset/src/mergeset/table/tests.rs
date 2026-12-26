@@ -174,6 +174,32 @@ fn table_create_snapshot_at() {
     tables.into_iter().for_each(Table::must_close);
 }
 
+/// A snapshot includes the in-memory parts which are being merged in the background when it is requested.
+#[test]
+fn snapshot_includes_inmemory_parts_in_merge() {
+    const PARTS_COUNT: usize = 20;
+    let dir = TestDir::new();
+    let read_only = Arc::new(AtomicBool::new(true));
+    let hour = Duration::from_secs(3600);
+    let slow_merge: PrepareBlockCallback =
+        Arc::new(|_: &mut Vec<u8>, _: &mut Vec<Item>| std::thread::sleep(Duration::from_millis(200)));
+    let tb = Table::must_open(dir.path("table"), hour, None, hour, Some(slow_merge), read_only.clone());
+    for i in 0..PARTS_COUNT {
+        tb.add_items([format!("item {i:02}").as_bytes()]);
+        tb.debug_flush();
+    }
+    // Start a background merge.
+    read_only.store(false, Ordering::Relaxed);
+    tb.notify_read_write_mode();
+    assert!(tb.inner.parts.lock().inmemory.iter().any(|pw| pw.is_in_merge()));
+
+    let snapshot = dir.path("snapshot");
+    tb.create_snapshot_at(&snapshot, || Ok(())).unwrap();
+    let snapshot = open_table(&snapshot, None);
+    assert_eq!(total_items_count(&snapshot), PARTS_COUNT as u64);
+    assert_eq!(total_items_count(&tb), PARTS_COUNT as u64);
+}
+
 #[test]
 fn cancelled_snapshot_returns_the_error() {
     let dir = TestDir::new();

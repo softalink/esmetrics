@@ -100,6 +100,27 @@ impl TableInner {
         self.flush_inmemory_parts_to_files(true);
     }
 
+    /// Stores all the items to files, including the in-memory parts which are being merged by other threads.
+    ///
+    /// Go doesn't wait for these merges, so its snapshots may miss items which are already visible to search.
+    pub(super) fn flush_visible_items_to_files(self: &Arc<Self>) {
+        self.flush_pending_items(true);
+        // A merged part inherits the earliest deadline of its sources, so the parts with later deadlines
+        // contain only newer items. There is no need to wait for them.
+        let deadline = self.deadline();
+        let is_old = |pw: &Arc<PartWrapper>| pw.flush_to_disk_deadline <= deadline;
+        loop {
+            self.flush_inmemory_parts_to_files(true);
+            let mut parts = self.parts.lock();
+            while parts.inmemory.iter().any(|pw| is_old(pw) && pw.is_in_merge()) {
+                self.inmemory_parts_removed.wait(&mut parts);
+            }
+            if !parts.inmemory.iter().any(is_old) {
+                return;
+            }
+        }
+    }
+
     /// Stores the in-memory parts to files if it is time to do so, or all of them if `is_final`.
     pub(super) fn flush_inmemory_parts_to_files(self: &Arc<Self>, is_final: bool) {
         let now = clock::monotonic_nanos();

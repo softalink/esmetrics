@@ -1,5 +1,6 @@
 use super::*;
 use crate::mergeset::block_stream_writer::BlockStreamWriter;
+use crate::mergeset::inmemory_part::InmemoryPart;
 use crate::mergeset::part_header::PartHeader;
 use crate::mergeset::testutil::{Rand, merge_test_parts, new_test_inmemory_parts};
 
@@ -94,5 +95,35 @@ fn get_inmemory_block_with_zero_size_block() {
         let block = ps.inmemory_block(&pw.p, bh_idx).unwrap();
         assert_eq!(block.items.len(), bhs[bh_idx].items_count as usize, "unexpected items count in block={bh_idx}");
         assert_eq!(block.item(0), want_first_item.as_bytes(), "unexpected item in block={bh_idx}");
+    }
+}
+
+/// Blocks of identical items have no data on disk, so the next block starts at the same offset.
+#[test]
+fn blocks_of_identical_items_do_not_hide_the_next_block() {
+    let new_part = |items: &[&[u8]]| {
+        let mut ib = InmemoryBlock::default();
+        assert!(items.iter().all(|item| ib.add(item)));
+        Part::from_inmemory(InmemoryPart::from_block(&mut ib))
+    };
+    let repeated = vec![b'a'; 1000];
+    let tail: [&[u8]; 3] = [b"zz0", b"zz1", b"zz2"];
+    let mut parts: Vec<_> = (0..8).map(|_| new_part(&[repeated.as_slice(); 50])).collect();
+    parts.push(new_part(&tail));
+    let (part, _) = merge_test_parts(&parts, -3);
+    let pw = PartWrapper::for_test(part);
+
+    let mut items = vec![repeated.clone(); 400];
+    items.extend(tail.iter().map(|item| item.to_vec()));
+    for sparse in [false, true] {
+        let mut ps = PartSearch::default();
+        ps.init(Arc::clone(&pw), sparse);
+        // The blocks may be cached only after a few reads.
+        for _ in 0..5 {
+            ps.seek(b"");
+            check_tail(&mut ps, &items);
+            ps.seek(b"zz1");
+            check_tail(&mut ps, &items[401..]);
+        }
     }
 }

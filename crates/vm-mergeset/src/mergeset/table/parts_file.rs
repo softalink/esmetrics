@@ -100,12 +100,12 @@ impl TableInner {
             panicf!("BUG: cannot create snapshot {dst_dir:?} inside the data dir {src_dir:?}");
         }
 
-        self.flush_inmemory_items_to_files();
+        self.flush_visible_items_to_files();
 
         fs::must_mkdir_fail_if_exist(&dst_dir);
         let mut pws = Parts::new();
         self.append_parts(&mut pws);
-        // Data added in the meantime isn't included.
+        // The remaining in-memory parts contain only the data added in the meantime.
         pws.retain(|pw| !pw.is_inmemory());
         must_write_part_names(&pws, &dst_dir);
         for pw in &pws {

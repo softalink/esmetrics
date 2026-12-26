@@ -253,6 +253,12 @@ impl PartSearch {
             ib.unmarshal_single_item(idxb.common_prefix(bh), idxb.first_item(bh), bh.marshal_type);
             return Ok(Arc::clone(&self.tmp_ib));
         }
+        if bh.items_block_size == 0 {
+            // All the items are identical. Such blocks are also empty on disk, so they can't be cached.
+            // Go caches them and returns their items instead of the items of the next block.
+            read_inmemory_block(p, idxb, bh, &mut self.sb, unshared(&mut self.tmp_ib))?;
+            return Ok(Arc::clone(&self.tmp_ib));
+        }
         let cache = if self.sparse { DATA_BLOCKS_SPARSE.get() } else { DATA_BLOCKS.get() };
         let key = Key { part: p.id, offset: bh.items_block_offset };
         if let Some(ib) = cache.get_block(key) {
