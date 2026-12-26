@@ -245,11 +245,18 @@ mod tests {
     #[test]
     fn hostile_labels_and_errors_are_escaped() {
         for value in HOSTILE {
-            let metric = format!("up{{a={}}}", vm_util::stringsutil::json_string(value));
+            // Not JSON quoting, which would hide `<` as `\u003c`.
+            let metric = format!("up{{a=\"{}\"}}", value.replace('\\', "\\\\").replace('"', "\\\""));
             let rules = "- target_label: b\n  replacement: c\n";
             for target in [false, true] {
                 let got = debug_html(page(target, "", &metric, rules), None);
                 assert!(!got.contains("<script>alert") && !got.contains("');alert"), "{got}");
+                // The value did get into the steps, escaped.
+                assert!(
+                    got.contains(if value.contains('<') { "&lt;script&gt;alert" } else { "&#39;;alert" })
+                        || got.contains("&#39;);alert"),
+                    "{got}"
+                );
                 let got = debug_html(page(target, "", value, value), Some(value));
                 assert!(!got.contains("<script>alert") && !got.contains("');alert"), "{got}");
             }
