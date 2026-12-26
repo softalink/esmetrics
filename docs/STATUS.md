@@ -23,3 +23,4 @@
   `bearer_token` / `credentials` values; auth digests must not carry plaintext secrets.
 - 2026-12-26: (5) proxy.rs: proxy_url errors must not echo userinfo; use the redacted URL.
 - 2026-12-26: (6) pushmetrics.rs: push errors and `Pusher::new` errors must use the redacted URL.
+- 2026-12-26: (7) awsapi/config.rs: credential responses (metadata, AssumeRole) must not be echoed in errors; report the length instead.
