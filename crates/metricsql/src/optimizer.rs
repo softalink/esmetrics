@@ -5,6 +5,7 @@ use crate::ast::{AggrFuncExpr, BinaryOpExpr, Expr};
 use crate::functions::{is_aggr_func, is_rollup_func, is_transform_func};
 use crate::gostr::to_lower;
 use crate::metric_expr::LabelFilter;
+use crate::parse::parse;
 use crate::pushdown::pushdown_binary_op_filters_in_place;
 
 /// Optimizes `e` in order to improve its performance.
@@ -12,9 +13,35 @@ use crate::pushdown::pushdown_binary_op_filters_in_place;
 /// It adds missing filters to `foo{filters1} op bar{filters2}` according to
 /// <https://utcc.utoronto.ca/~cks/space/blog/sysadmin/PrometheusLabelNonOptimization>,
 /// i.e. such query is converted to `foo{filters1, filters2} op bar{filters1, filters2}`.
-pub fn optimize(mut e: Expr) -> Expr {
+pub fn optimize(e: &Expr) -> Expr {
+    if !can_optimize(e) {
+        return e.clone();
+    }
+    let mut e = clone_by_reparsing(e);
     optimize_in_place(&mut e);
     e
+}
+
+fn can_optimize(e: &Expr) -> bool {
+    match e {
+        Expr::Rollup(t) => can_optimize(&t.expr) || t.at.as_deref().is_some_and(can_optimize),
+        Expr::Func(t) => t.args.iter().any(can_optimize),
+        Expr::AggrFunc(t) => t.args.iter().any(can_optimize),
+        Expr::BinaryOp(t) if t.fill_left.is_some() && t.fill_right.is_some() => {
+            can_optimize(&t.left) || can_optimize(&t.right)
+        }
+        Expr::BinaryOp(_) => true,
+        _ => false,
+    }
+}
+
+/// Go's `Clone` parses the string representation again, which normalizes the expression: e.g. a
+/// folded constant `+Inf` becomes `Inf` and `-1 ^ x` becomes `0 - (1 ^ x)`. The result of queries
+/// depends on it, so it is done the same way here.
+///
+/// Go panics if the expression cannot be parsed back, e.g. `"a" + x`. It is copied then.
+pub(crate) fn clone_by_reparsing(e: &Expr) -> Expr {
+    parse(&e.to_string()).unwrap_or_else(|_| e.clone())
 }
 
 fn optimize_in_place(e: &mut Expr) {

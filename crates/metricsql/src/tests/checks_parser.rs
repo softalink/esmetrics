@@ -28,7 +28,7 @@ pub(super) fn check_pushdown_binary_op_filters(q: &str, filters: &str, expected:
     };
     assert!(me.label_filterss.len() <= 1, "filters={filters} mustn't contain 'or'");
     let lfs: &[LabelFilter] = me.label_filterss.first().map_or(&[], Vec::as_slice);
-    let result = pushdown_binary_op_filters(e.clone(), lfs).to_string();
+    let result = pushdown_binary_op_filters(&e, lfs).to_string();
     assert_eq!(result, expected, "pushdown_binary_op_filters({q}, {filters})");
     assert_eq!(e.to_string(), original, "the original expression has been changed");
 }
@@ -45,7 +45,7 @@ pub(super) fn check_get_common_label_filters(q: &str, expected: &str) {
 pub(super) fn check_optimize(q: &str, expected: &str) {
     let e = must_parse(q);
     let original = e.to_string();
-    let optimized = optimize(e.clone()).to_string();
+    let optimized = optimize(&e).to_string();
     assert_eq!(optimized, expected, "unexpected optimized query for {q}");
     assert_eq!(e.to_string(), original, "the original expression has been changed");
 }

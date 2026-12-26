@@ -3,9 +3,9 @@ use crate::ast::Expr;
 use crate::gostr::to_lower;
 use crate::metric_expr::LabelFilter;
 use crate::optimizer::{
-    can_accept_multiple_args_for_aggr_func, drop_label_filters_for_label_name, drop_label_filters_for_label_names,
-    get_func_arg_for_optimization, keep_label_filters_for_label_names, trim_filters_by_aggr_modifier,
-    trim_filters_by_group_modifier, union_label_filters,
+    can_accept_multiple_args_for_aggr_func, clone_by_reparsing, drop_label_filters_for_label_name,
+    drop_label_filters_for_label_names, get_func_arg_for_optimization, keep_label_filters_for_label_names,
+    trim_filters_by_aggr_modifier, trim_filters_by_group_modifier, union_label_filters,
 };
 
 /// Pushes down the given `common_filters` to `e` if possible.
@@ -15,7 +15,12 @@ use crate::optimizer::{
 /// For example, if `e` contains `foo + sum(bar)` and `common_filters={x="y"}`,
 /// then the returned expression will contain `foo{x="y"} + sum(bar)`.
 /// The `{x="y"}` cannot be pusehd down to `sum(bar)`, since this may change binary operation results.
-pub fn pushdown_binary_op_filters(mut e: Expr, common_filters: &[LabelFilter]) -> Expr {
+pub fn pushdown_binary_op_filters(e: &Expr, common_filters: &[LabelFilter]) -> Expr {
+    if common_filters.is_empty() {
+        // Fast path - nothing to push down.
+        return e.clone();
+    }
+    let mut e = clone_by_reparsing(e);
     pushdown_binary_op_filters_in_place(common_filters, &mut e);
     e
 }

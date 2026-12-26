@@ -43,10 +43,12 @@ struct Translator<'a> {
     expr: &'a str,
     rest: std::str::Chars<'a>,
     out: String,
+    /// The end of the last repetition operator in `out`.
+    repeated_end: usize,
 }
 
 fn translate(expr: &str) -> Result<String> {
-    let mut t = Translator { expr, rest: expr.chars(), out: String::with_capacity(expr.len() + 8) };
+    let mut t = Translator { expr, rest: expr.chars(), out: String::with_capacity(expr.len() + 8), repeated_end: 0 };
     t.run()?;
     Ok(t.out)
 }
@@ -72,32 +74,51 @@ impl Translator<'_> {
         let mut open_groups = 0usize;
         // Whether the previous item was a repetition operator, which can't be repeated.
         let mut repeated = false;
+        // The end of the last repeatable item in `out`. Go lets an operator skip over `(?flags)`,
+        // so it may precede the end of `out`.
+        let mut atom_end = 0;
         while let Some(c) = self.rest.next() {
             let mut is_repeat = false;
+            let mut is_flags = false;
             match c {
                 '\\' => self.escape()?,
                 '[' => self.class()?,
-                '(' => open_groups += usize::from(self.group()?),
+                '(' => {
+                    let start = self.out.len();
+                    if self.group()? {
+                        open_groups += 1;
+                    } else {
+                        is_flags = true;
+                        // `regex` rejects the empty `(?)`.
+                        if self.out[start..] == *"(?)" {
+                            self.out.truncate(start);
+                        }
+                    }
+                }
                 ')' => {
                     open_groups = open_groups.checked_sub(1).ok_or_else(|| self.error("unexpected )", self.expr))?;
                     self.out.push(')');
                 }
                 '*' | '+' | '?' => {
                     self.check_nested(repeated, c)?;
-                    self.out.push(c);
-                    self.lazy_marker();
+                    self.push_repetition(atom_end, c.to_string())?;
                     is_repeat = true;
                 }
                 '{' => match self.repetition()? {
                     Some(rep) => {
                         self.check_nested(repeated, c)?;
-                        self.out.push_str(&rep);
-                        self.lazy_marker();
+                        self.push_repetition(atom_end, rep)?;
                         is_repeat = true;
                     }
                     None => self.out.push_str("\\{"),
                 },
                 c => self.out.push(c),
+            }
+            // A repetition may have been inserted before flags, which don't move the end of the item.
+            if is_repeat {
+                atom_end = self.repeated_end;
+            } else if !is_flags {
+                atom_end = self.out.len();
             }
             repeated = is_repeat;
         }
@@ -114,10 +135,17 @@ impl Translator<'_> {
         Ok(())
     }
 
-    fn lazy_marker(&mut self) {
-        if self.eat('?') {
-            self.out.push('?');
+    /// Writes the repetition operator, with its optional lazy marker, after the item it applies to.
+    fn push_repetition(&mut self, atom_end: usize, mut op: String) -> Result<()> {
+        if atom_end == 0 {
+            return Err(self.error("missing argument to repetition operator", &op));
         }
+        if self.eat('?') {
+            op.push('?');
+        }
+        self.out.insert_str(atom_end, &op);
+        self.repeated_end = atom_end + op.len();
+        Ok(())
     }
 
     /// Scans `{n}`, `{n,}` or `{n,m}` following `{`. Returns `None` if the brace is a literal.

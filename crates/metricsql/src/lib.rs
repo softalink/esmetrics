@@ -13,6 +13,7 @@ mod ast_append;
 pub mod binaryop;
 mod duration;
 mod functions;
+mod go_math;
 mod go_regex;
 mod gostr;
 mod ident;
