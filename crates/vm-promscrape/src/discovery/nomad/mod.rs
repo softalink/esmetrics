@@ -12,11 +12,11 @@ use vm_runtime::flag;
 use yaml_rust2::Yaml;
 use yaml_rust2::yaml::Hash;
 
-use super::common::{HttpSettings, address, finish, from_json, opt_bool, opt_string, put_str, register, same};
+use super::common::{HttpSettings, finish, from_json, opt_bool, opt_string, put_str, register, same};
 use super::consul::{env_or, get_blocking_api_response};
 use super::watch::{Source, Watcher};
 use crate::discoveryutil::{
-    BLOCKING_CLIENT_READ_TIMEOUT, Client, ConfigMap, Context, add_tags_to_labels, join_host_port,
+    BLOCKING_CLIENT_READ_TIMEOUT, Client, ConfigKey, ConfigMap, Context, add_tags_to_labels, join_host_port,
 };
 use crate::yamlconv::{plain, put, text};
 
@@ -28,6 +28,7 @@ flag!(WAIT_TIME: Duration, "promscrape.nomad.waitTime", Duration::ZERO,
 /// <https://developer.hashicorp.com/nomad/api-docs>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     server: String,
     namespace: String,
     region: String,
@@ -221,7 +222,7 @@ impl SdConfig {
 impl super::SdConfig for SdConfig {
     fn get_labels(&self, base_dir: &str) -> Result<Vec<Labels<'static>>> {
         let cfg = CONFIG_MAP
-            .get(address(self), || new_api_config(self, base_dir))
+            .get(&self.key, || new_api_config(self, base_dir))
             .map_err(|e| anyhow!("cannot get API config: {e:#}"))?;
         let services: BTreeMap<_, _> = cfg.snapshot();
         let tag_separator = &cfg.source().tag_separator;
@@ -229,7 +230,7 @@ impl super::SdConfig for SdConfig {
     }
 
     fn must_stop(&self) {
-        if let Some(cfg) = CONFIG_MAP.delete(address(self)) {
+        if let Some(cfg) = CONFIG_MAP.delete(&self.key) {
             cfg.stop();
         }
     }

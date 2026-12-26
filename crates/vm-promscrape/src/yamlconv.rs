@@ -7,7 +7,7 @@ use std::fmt::Write;
 use yaml_rust2::Yaml;
 use yaml_rust2::yaml::Hash;
 
-use crate::redact::{is_secret_name, redact_url};
+use crate::redact::{is_secret_name, redact_label_value, redact_url};
 
 pub(crate) const SECRET: &str = "<secret>";
 
@@ -204,7 +204,8 @@ pub(crate) fn emit(v: &Yaml) -> String {
     out
 }
 
-/// Header names whose values are credentials.
+/// Header names whose values are credentials, besides those which [`is_secret_name`] or
+/// their last word tell.
 const SECRET_HEADERS: [&str; 9] = [
     "authorization",
     "proxy-authorization",
@@ -217,13 +218,35 @@ const SECRET_HEADERS: [&str; 9] = [
     "x-amz-security-token",
 ];
 
+fn is_secret_header(name: &str) -> bool {
+    let name = name.trim().to_ascii_lowercase();
+    let last_word = name.rsplit(['-', '_']).next().unwrap_or_default();
+    SECRET_HEADERS.contains(&name.as_str())
+        || is_secret_name(&name)
+        || matches!(
+            last_word,
+            "apikey"
+                | "authorization"
+                | "cookie"
+                | "credential"
+                | "credentials"
+                | "key"
+                | "passwd"
+                | "password"
+                | "secret"
+                | "token"
+        )
+}
+
 fn mask_header(v: &Yaml) -> Yaml {
     let Some(s) = v.as_str() else { return v.clone() };
     match s.split_once(':') {
-        Some((name, _)) if SECRET_HEADERS.contains(&name.trim().to_ascii_lowercase().as_str()) => {
-            text(format!("{name}: {SECRET}"))
-        }
-        _ => v.clone(),
+        Some((name, _)) if is_secret_header(name) => text(format!("{name}: {SECRET}")),
+        // Such as `Referer`.
+        Some(_) if s.contains("://") => text(crate::redact::redact_text(s)),
+        Some(_) => v.clone(),
+        // Not a `name: value` header, so it can't be told what it holds.
+        None => text(SECRET),
     }
 }
 
@@ -251,6 +274,12 @@ pub(crate) fn mask_secrets(v: &mut Yaml, parent: &str) {
             for k in keys {
                 let name = scalar(&k, 0, false);
                 let Some(value) = h.get_mut(&k) else { continue };
+                if matches!(parent, "labels" | "external_labels")
+                    && let Yaml::String(s) | Yaml::Real(s) = value
+                {
+                    *s = redact_label_value(&name, s).into_owned();
+                    continue;
+                }
                 let in_tls = parent.ends_with("tls_config") && name == "key";
                 let in_params = matches!(parent, "params" | "endpoint_params") && is_secret_name(&name);
                 let is_field = SECRET_FIELDS.contains(&name.as_str()) && !parent.ends_with("labels");
@@ -286,6 +315,9 @@ pub(crate) fn mask_secrets(v: &mut Yaml, parent: &str) {
                         | "identity_endpoint"
                         | "kubeconfig_file"
                         | "host"
+                        | "files"
+                        | "scrape_config_files"
+                        | "metrics_path"
                 ) =>
         {
             *s = redact_url(s).into_owned();

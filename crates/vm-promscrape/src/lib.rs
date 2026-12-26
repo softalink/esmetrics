@@ -12,6 +12,8 @@ pub mod discoveryutil;
 mod flags;
 mod glob;
 mod redact;
+#[cfg(test)]
+mod regression_tests;
 mod relabel_debug;
 mod scheduler;
 mod scraper;

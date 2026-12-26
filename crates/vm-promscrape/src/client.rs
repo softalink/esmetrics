@@ -5,15 +5,15 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
-use vm_http::client::{Client as HttpClient, Proxy, Request, RoundTripper};
+use vm_http::client::{Client as HttpClient, Proxy, Request, Response, RoundTripper};
 use vm_http::httputil::new_transport;
 use vm_http::netutil::{BoxStream, DialError, DialFunc, new_stat_dial_func};
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::metrics::{Counter, get_or_create_counter};
 use vm_util::chunkedbuffer;
 
-use crate::flags::{DISABLE_COMPRESSION, DISABLE_KEEP_ALIVE};
-use crate::redact::redact_url;
+use crate::flags::{DISABLE_COMPRESSION, DISABLE_KEEP_ALIVE, MAX_RESPONSE_HEADERS_SIZE};
+use crate::redact::{redact_text, redact_url};
 use crate::scrapework::{ReadDataFn, ScrapeWork};
 
 struct Metrics {
@@ -102,7 +102,8 @@ impl Client {
             None => Arc::new(transport),
         };
         let mut client = HttpClient::new(round_tripper);
-        client.timeout = Some(sw.scrape_timeout).filter(|d| !d.is_zero());
+        // Like Go, a zero timeout expires at once; it doesn't mean "no timeout".
+        client.timeout = Some(sw.scrape_timeout);
         client.follow_redirects = !sw.deny_redirects;
         Ok(Client { client, config: sw, proxy_headers })
     }
@@ -117,13 +118,16 @@ impl Client {
         req.headers.set("X-Prometheus-Scrape-Timeout-Seconds", &format!("{:.3}", sw.scrape_timeout.as_secs_f64()));
         req.headers.set("User-Agent", "vm_promscrape");
         if let Some(ac) = &sw.auth_config {
-            ac.set_headers(&mut req, true)
-                .with_context(|| format!("failed to set request headers for {}", Quoted(&shown)))?;
+            ac.set_headers(&mut req, true).map_err(|e| {
+                let e = redact_text(&format!("{e:#}"));
+                anyhow!("failed to set request headers for {}: {e}", Quoted(&shown))
+            })?;
         }
         if let Some(proxy) = sw.proxy_url.as_ref().filter(|_| self.proxy_headers) {
-            proxy
-                .set_headers(sw.proxy_auth_config.as_deref(), &mut req)
-                .with_context(|| format!("failed to set proxy request headers for {}", Quoted(&shown)))?;
+            proxy.set_headers(sw.proxy_auth_config.as_deref(), &mut req).map_err(|e| {
+                let e = redact_text(&format!("{e:#}"));
+                anyhow!("failed to set proxy request headers for {}: {e}", Quoted(&shown))
+            })?;
         }
         if !(*DISABLE_COMPRESSION.get() || sw.disable_compression) {
             req.headers.set("Accept-Encoding", "gzip");
@@ -142,8 +146,9 @@ impl Client {
         let resp = self.client.send(req).map_err(|e| {
             count_timeout(&e);
             let e = format!("{e:#}").replace(&named, &shown).replace(&sw.scrape_url, &shown);
-            anyhow!("cannot perform request to {}: {e}", Quoted(&shown))
+            anyhow!("cannot perform request to {}: {}", Quoted(&shown), redact_text(&e))
         })?;
+        check_headers_size(&resp).map_err(|e| anyhow!("cannot perform request to {}: {e}", Quoted(&shown)))?;
         let max = sw.max_scrape_size.max(0) as u64;
         if resp.status != 200 {
             get_or_create_counter(&format!("vm_promscrape_scrapes_total{{status_code=\"{}\"}}", resp.status)).inc();
@@ -181,6 +186,18 @@ impl Client {
     pub(crate) fn into_read_data(self) -> ReadDataFn {
         Box::new(move |dst| self.read_data(dst))
     }
+}
+
+/// `-promscrape.maxResponseHeadersSize`. The HTTP client has its own limit of 10 MiB only, so
+/// the head is checked once it has been read.
+fn check_headers_size(resp: &Response) -> Result<()> {
+    let limit = MAX_RESPONSE_HEADERS_SIZE.get().n;
+    // The status line, the header lines and the final empty line.
+    let size: usize = 19 + resp.headers.iter().map(|(name, value)| name.len() + value.len() + 4).sum::<usize>();
+    if limit > 0 && size as i64 > limit {
+        bail!("net/http: server response headers exceeded {limit} bytes; aborted");
+    }
+    Ok(())
 }
 
 fn count_timeout(e: &anyhow::Error) {

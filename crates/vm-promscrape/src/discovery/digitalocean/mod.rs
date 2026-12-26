@@ -12,7 +12,7 @@ use yaml_rust2::yaml::Hash;
 
 use super::common::{HttpSettings, finish, from_json, int, opt_string, put_num, put_str, register, with_scheme};
 use super::lazy::Lazy;
-use crate::discoveryutil::{Client, join_host_port};
+use crate::discoveryutil::{Client, ConfigKey, join_host_port};
 use crate::redact::redact_url;
 
 flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.digitaloceanSDCheckInterval", Duration::from_secs(60),
@@ -23,6 +23,7 @@ const DROPLETS_API_PATH: &str = "/v2/droplets";
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#digitalocean_sd_config>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     server: String,
     settings: HttpSettings,
     port: i64,
@@ -174,6 +175,10 @@ impl SdConfig {
 
 impl Lazy for SdConfig {
     type Api = ApiConfig;
+
+    fn key(&self) -> &ConfigKey {
+        &self.key
+    }
 
     fn new_api(&self, base_dir: &str) -> Result<ApiConfig> {
         let api_server = with_scheme(&self.server, "https://api.digitalocean.com", &self.settings);

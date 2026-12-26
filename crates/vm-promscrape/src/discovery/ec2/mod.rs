@@ -18,6 +18,7 @@ use yaml_rust2::yaml::Hash;
 use self::instance::{Reservation, parse_instances_response};
 use super::common::{finish, int, opt_secret, opt_string, put_str, register, secret_or_null};
 use super::lazy::Lazy;
+use crate::discoveryutil::ConfigKey;
 use crate::redact::{hide, redact_url};
 use crate::yamlconv::{plain, put, text};
 
@@ -27,6 +28,7 @@ flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.ec2SDCheckInterval", D
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#ec2_sd_config>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     region: String,
     endpoint: String,
     sts_endpoint: String,
@@ -116,6 +118,10 @@ impl SdConfig {
 
 impl Lazy for SdConfig {
     type Api = ApiConfig;
+
+    fn key(&self) -> &ConfigKey {
+        &self.key
+    }
 
     fn new_api(&self, _base_dir: &str) -> Result<ApiConfig> {
         let sts = if self.sts_endpoint.is_empty() { &self.endpoint } else { &self.sts_endpoint };

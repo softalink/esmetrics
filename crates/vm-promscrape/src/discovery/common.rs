@@ -16,7 +16,7 @@ use yaml_rust2::yaml::Hash;
 
 use super::SdConfig;
 use crate::discoveryutil::Client;
-use crate::redact::{hide, redact_url};
+use crate::redact::{hide, redact_text, redact_url};
 use crate::yamlconv::{mask_secrets, plain, put, text};
 
 /// Registers the provider of the `*_sd_configs` list `$key`.
@@ -95,7 +95,7 @@ impl HttpSettings {
         self.http.new_config(base_dir).map_err(|e| {
             let h = &self.http;
             let secrets = secrets_of(&h.bearer_token, &h.authorization, &h.basic_auth, &h.oauth2, &h.headers);
-            anyhow!("cannot parse auth config: {:#}", hide(&e, &secrets))
+            anyhow!("cannot parse auth config: {}", redact_text(&format!("{:#}", hide(&e, &secrets))))
         })
     }
 
@@ -103,7 +103,7 @@ impl HttpSettings {
         self.proxy.new_config(base_dir).map_err(|e| {
             let p = &self.proxy;
             let secrets = secrets_of(&p.bearer_token, &p.authorization, &p.basic_auth, &p.oauth2, &p.headers);
-            anyhow!("cannot parse proxy auth config: {:#}", hide(&e, &secrets))
+            anyhow!("cannot parse proxy auth config: {}", redact_text(&format!("{:#}", hide(&e, &secrets))))
         })
     }
 
@@ -210,11 +210,6 @@ pub(crate) fn secret_or_null(s: &Option<Secret>) -> Yaml {
 /// Whether `other` is a `T` equal to `this`, secrets included.
 pub(crate) fn same<T: PartialEq + Any>(this: &T, other: &dyn SdConfig) -> bool {
     (other as &dyn Any).downcast_ref::<T>().is_some_and(|o| o == this)
-}
-
-/// The key of a `ConfigMap`.
-pub(crate) fn address<T>(v: &T) -> usize {
-    std::ptr::from_ref(v).addr()
 }
 
 /// State which doesn't take part in the comparison of configs.

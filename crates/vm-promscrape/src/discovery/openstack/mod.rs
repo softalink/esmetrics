@@ -20,6 +20,7 @@ use self::auth::{build_auth_request_body, get_compute_endpoint_url, parse_auth_r
 use super::common::{finish, int, opt_bool, opt_secret, opt_string, put_num, put_str, register};
 use super::lazy::Lazy;
 use super::raw::RawClient;
+use crate::discoveryutil::ConfigKey;
 use crate::redact::redact_url;
 use crate::yamlconv::{plain, put, text};
 
@@ -32,6 +33,7 @@ const TIMEOUT: Duration = Duration::from_secs(5 * 60);
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#openstack_sd_config>
 #[derive(Clone, Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     identity_endpoint: String,
     username: String,
     userid: String,
@@ -206,6 +208,10 @@ impl SdConfig {
 
 impl Lazy for SdConfig {
     type Api = ApiConfig;
+
+    fn key(&self) -> &ConfigKey {
+        &self.key
+    }
 
     fn new_api(&self, base_dir: &str) -> Result<ApiConfig> {
         let auth = match &self.tls_config {

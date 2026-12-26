@@ -1,8 +1,9 @@
 //! The API clients of the SD configs, created on first use and dropped with the config.
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 
-use anyhow::Result;
+use anyhow::{Result, bail};
 use parking_lot::Mutex;
 use vm_runtime::metrics::{Counter, get_or_create_counter};
 
@@ -12,10 +13,39 @@ fn entries_count() -> &'static Counter {
     &COUNT
 }
 
-/// Where Go keys the map by the pointer to the SD config, pass its address and
-/// [`delete`](Self::delete) it in `must_stop`.
+/// The key of an SD config in a [`ConfigMap`], where Go uses the pointer to the config.
+/// Unlike an address, it is never reused.
+#[derive(Debug)]
+pub struct ConfigKey {
+    id: u64,
+    deleted: AtomicBool,
+}
+
+impl Default for ConfigKey {
+    fn default() -> Self {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
+        Self { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), deleted: AtomicBool::new(false) }
+    }
+}
+
+/// A copy of a config is another config.
+impl Clone for ConfigKey {
+    fn clone(&self) -> Self {
+        Self::default()
+    }
+}
+
+/// Doesn't take part in the comparison of configs.
+impl PartialEq for ConfigKey {
+    fn eq(&self, _: &Self) -> bool {
+        true
+    }
+}
+
+/// The API clients of SD configs. A config must [`delete`](Self::delete) its entry in
+/// `must_stop`.
 pub struct ConfigMap<V> {
-    map: Mutex<HashMap<usize, Arc<V>>>,
+    map: Mutex<HashMap<u64, Arc<V>>>,
 }
 
 impl<V> Default for ConfigMap<V> {
@@ -29,21 +59,27 @@ impl<V> ConfigMap<V> {
         Self::default()
     }
 
-    /// The value for `key`, built by `new_config` if there is none.
-    pub fn get(&self, key: usize, new_config: impl FnOnce() -> Result<V>) -> Result<Arc<V>> {
+    /// The value for `key`, built by `new_config` if there is none. A deleted key gets no
+    /// new value, as nothing would delete it again.
+    pub fn get(&self, key: &ConfigKey, new_config: impl FnOnce() -> Result<V>) -> Result<Arc<V>> {
         let mut map = self.map.lock();
-        if let Some(v) = map.get(&key) {
+        if let Some(v) = map.get(&key.id) {
             return Ok(Arc::clone(v));
         }
+        if key.deleted.load(Ordering::Relaxed) {
+            bail!("context canceled");
+        }
         let v = Arc::new(new_config()?);
-        map.insert(key, Arc::clone(&v));
+        map.insert(key.id, Arc::clone(&v));
         entries_count().inc();
         Ok(v)
     }
 
     /// Removes and returns the value; `None` if it was never used.
-    pub fn delete(&self, key: usize) -> Option<Arc<V>> {
-        let v = self.map.lock().remove(&key);
+    pub fn delete(&self, key: &ConfigKey) -> Option<Arc<V>> {
+        let mut map = self.map.lock();
+        key.deleted.store(true, Ordering::Relaxed);
+        let v = map.remove(&key.id);
         if v.is_some() {
             entries_count().dec();
         }

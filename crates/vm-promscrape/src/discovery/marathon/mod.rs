@@ -13,7 +13,7 @@ use yaml_rust2::yaml::Hash;
 
 use super::common::{HttpSettings, finish, from_json, register};
 use super::lazy::Lazy;
-use crate::discoveryutil::{Client, sanitize_label_name};
+use crate::discoveryutil::{Client, ConfigKey, sanitize_label_name};
 use crate::redact::redact_url;
 use crate::yamlconv::{put, text};
 
@@ -23,6 +23,7 @@ flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.marathonSDCheckInterva
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#marathon_sd_config>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     servers: Vec<String>,
     settings: HttpSettings,
 }
@@ -202,6 +203,10 @@ impl SdConfig {
 
 impl Lazy for SdConfig {
     type Api = Vec<Client>;
+
+    fn key(&self) -> &ConfigKey {
+        &self.key
+    }
 
     fn new_api(&self, base_dir: &str) -> Result<Vec<Client>> {
         let client = |server: &String| {

@@ -18,6 +18,7 @@ use self::instance::{Instance, parse_instance_list, parse_zone_list};
 use super::common::{finish, int, opt_string, put_str, register};
 use super::lazy::Lazy;
 use super::raw::RawClient;
+use crate::discoveryutil::ConfigKey;
 use crate::yamlconv::{plain, put, text};
 
 flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.gceSDCheckInterval", Duration::from_secs(60),
@@ -29,6 +30,7 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#gce_sd_config>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     project: String,
     /// A string or a list of strings in YAML.
     zone: Vec<String>,
@@ -195,6 +197,10 @@ impl SdConfig {
 
 impl Lazy for SdConfig {
     type Api = ApiConfig;
+
+    fn key(&self) -> &ConfigKey {
+        &self.key
+    }
 
     fn new_api(&self, _base_dir: &str) -> Result<ApiConfig> {
         self.new_api_with(Endpoints::default())

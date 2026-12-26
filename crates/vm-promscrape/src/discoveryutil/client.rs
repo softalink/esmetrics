@@ -1,7 +1,6 @@
 //! The HTTP client of the discovery APIs.
 use std::io::{self, Read};
-use std::net::{Shutdown, TcpStream};
-use std::os::unix::net::UnixStream;
+use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::{Duration, Instant};
 
@@ -10,7 +9,7 @@ use crossbeam_channel::{Receiver, Sender, bounded, select};
 use parking_lot::Mutex;
 use vm_http::client::{Client as Http, Proxy, Request, Response, RoundTripper};
 use vm_http::httputil::new_transport;
-use vm_http::netutil::{BoxStream, DialError, DialFunc, dial_maybe_srv, dial_tcp, new_stat_dial_func};
+use vm_http::netutil::new_stat_dial_func;
 use vm_http::promauth::{Config as AuthConfig, HttpClientConfig};
 use vm_http::proxy::ProxyUrl;
 use vm_http::url::Url;
@@ -18,7 +17,8 @@ use vm_runtime::flag;
 use vm_runtime::gofmt::{Quoted, format_duration};
 use vm_runtime::metrics::{Counter, get_or_create_counter};
 
-use crate::redact::redact_url;
+use super::sockets::{self, Sockets, dial_func};
+use crate::redact::{redact_text, redact_url};
 
 flag!(MAX_CONCURRENCY: i64, "promscrape.discovery.concurrency", 100,
     "The maximum number of concurrent requests to Prometheus autodiscovery API (Consul, Kubernetes, etc.)");
@@ -59,14 +59,16 @@ pub fn get_http_client() -> Http {
 /// Cancellation, like Go's `context.Context`.
 #[derive(Clone)]
 pub struct Context {
+    id: u64,
     cancel: Arc<Mutex<Option<Sender<()>>>>,
     done: Receiver<()>,
 }
 
 impl Default for Context {
     fn default() -> Self {
+        static NEXT_ID: AtomicU64 = AtomicU64::new(1);
         let (tx, rx) = bounded(0);
-        Self { cancel: Arc::new(Mutex::new(Some(tx))), done: rx }
+        Self { id: NEXT_ID.fetch_add(1, Ordering::Relaxed), cancel: Arc::new(Mutex::new(Some(tx))), done: rx }
     }
 }
 
@@ -77,6 +79,11 @@ impl Context {
 
     pub fn cancel(&self) {
         self.cancel.lock().take();
+    }
+
+    /// Identifies the context and its clones.
+    pub(super) fn id(&self) -> u64 {
+        self.id
     }
 
     pub fn is_canceled(&self) -> bool {
@@ -92,84 +99,6 @@ impl Context {
     pub fn sleep(&self, d: Duration) -> bool {
         matches!(self.done.recv_timeout(d), Err(crossbeam_channel::RecvTimeoutError::Timeout))
     }
-}
-
-/// The sockets of a client, so that `stop` can interrupt the requests in progress.
-#[derive(Default)]
-pub(crate) struct Sockets {
-    stopped: bool,
-    handles: Vec<Socket>,
-}
-
-enum Socket {
-    Tcp(TcpStream),
-    Unix(UnixStream),
-}
-
-impl Socket {
-    fn shutdown(&self) {
-        let _ = match self {
-            Socket::Tcp(s) => s.shutdown(Shutdown::Both),
-            Socket::Unix(s) => s.shutdown(Shutdown::Both),
-        };
-    }
-
-    fn is_closed(&self) -> bool {
-        let fd = match self {
-            Socket::Tcp(s) => std::os::fd::AsRawFd::as_raw_fd(s),
-            Socket::Unix(s) => std::os::fd::AsRawFd::as_raw_fd(s),
-        };
-        let mut poll = libc::pollfd { fd, events: libc::POLLRDHUP, revents: 0 };
-        // SAFETY: one valid pollfd and a zero timeout.
-        let n = unsafe { libc::poll(&mut poll, 1, 0) };
-        n > 0 && poll.revents & (libc::POLLHUP | libc::POLLERR | libc::POLLRDHUP) != 0
-    }
-}
-
-impl Sockets {
-    /// Interrupts the reads of all the connections and fails the later dials.
-    pub(crate) fn stop(sockets: &Mutex<Sockets>) {
-        let mut sockets = sockets.lock();
-        sockets.stopped = true;
-        sockets.handles.drain(..).for_each(|s| s.shutdown());
-    }
-
-    fn add(sockets: &Mutex<Sockets>, socket: io::Result<Socket>) -> io::Result<()> {
-        let socket = socket?;
-        let mut sockets = sockets.lock();
-        if sockets.stopped {
-            return Err(io::Error::other("context canceled"));
-        }
-        // The duplicates would keep the closed connections open.
-        sockets.handles.retain(|s| {
-            let closed = s.is_closed();
-            if closed {
-                s.shutdown();
-            }
-            !closed
-        });
-        sockets.handles.push(socket);
-        Ok(())
-    }
-}
-
-/// A dial function whose connections can be interrupted through `sockets`.
-pub(crate) fn dial_func(unix_path: Option<String>, sockets: Arc<Mutex<Sockets>>) -> DialFunc {
-    Arc::new(move |addr: &str, timeout: Duration| {
-        let error = |network, source| DialError { network, addr: Some(redact_url(addr).into_owned()), source };
-        if let Some(path) = &unix_path {
-            let conn = UnixStream::connect(path).map_err(|e| error("unix", e))?;
-            Sockets::add(&sockets, conn.try_clone().map(Socket::Unix)).map_err(|e| error("unix", e))?;
-            return Ok(Box::new(conn) as BoxStream);
-        }
-        // SRV names are resolved inside `dial_maybe_srv`, which hides the socket.
-        if addr.starts_with("srv+") {
-            return dial_maybe_srv(addr, timeout);
-        }
-        let conn = dial_tcp(addr, timeout)?;
-        Sockets::add(&sockets, conn.try_clone().map(Socket::Tcp)).map_err(|e| error("tcp", e))?;
-        Ok(Box::new(conn) as BoxStream)
-    })
 }
 
 /// A client with its read timeout.
@@ -281,7 +210,8 @@ impl Client {
         self.fetch(&self.context, &self.blocking_client, path, None, inspect)
     }
 
-    /// Canceling `ctx` stops the retries; only [`stop`](Self::stop) interrupts a request.
+    /// Canceling `ctx` stops the retries; [`cancel`](Self::cancel) also interrupts the
+    /// request.
     pub fn get_blocking_api_response_ctx(
         &self,
         ctx: &Context,
@@ -289,6 +219,12 @@ impl Client {
         inspect: Option<ResponseCallback>,
     ) -> Result<Vec<u8>> {
         self.fetch(ctx, &self.blocking_client, path, None, inspect)
+    }
+
+    /// Cancels `ctx` and interrupts its requests of this client.
+    pub fn cancel(&self, ctx: &Context) {
+        ctx.cancel();
+        Sockets::interrupt(&self.sockets, ctx);
     }
 
     /// Cancels the requests in progress.
@@ -335,22 +271,24 @@ impl Client {
         if ctx.is_canceled() || self.context.is_canceled() {
             bail!("cannot fetch {shown}: context canceled");
         }
+        let _current = sockets::enter(ctx);
         let mut req = Request::get(&request_url).map_err(|_| anyhow!("cannot parse {shown}"))?;
         req.deadline = Some(Instant::now() + client.read_timeout);
         if let Some(ac) = &self.auth {
-            ac.set_headers(&mut req, true).map_err(|e| anyhow!("cannot set request headers for {shown}: {e:#}"))?;
+            ac.set_headers(&mut req, true)
+                .map_err(|e| anyhow!("cannot set request headers for {shown}: {}", redact_text(&format!("{e:#}"))))?;
         }
         if let (Some(proxy), Some(ac)) = (&self.proxy, &self.proxy_auth) {
-            proxy
-                .set_headers(Some(ac), &mut req)
-                .map_err(|e| anyhow!("cannot set request proxy headers for {shown}: {e:#}"))?;
+            proxy.set_headers(Some(ac), &mut req).map_err(|e| {
+                anyhow!("cannot set request proxy headers for {shown}: {}", redact_text(&format!("{e:#}")))
+            })?;
         }
         if let Some(modify) = modify {
             modify(&mut req);
         }
         let named = req.url.redacted();
         let visible = redact_url(&request_url);
-        let sanitize = |e: String| e.replace(&named, &visible).replace(&request_url, &visible);
+        let sanitize = |e: String| redact_text(&e.replace(&named, &visible).replace(&request_url, &visible));
         let mut resp = send_with_retry(ctx, client, &req)
             .map_err(|e| anyhow!("cannot fetch {shown}: {}", sanitize(format!("{e:#}"))))?;
         let mut data = Vec::new();

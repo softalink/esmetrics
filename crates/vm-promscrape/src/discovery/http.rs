@@ -39,7 +39,8 @@ impl PartialEq for SdConfig {
 
 struct Running {
     cfg: Arc<ApiConfig>,
-    worker: JoinHandle<()>,
+    /// `None` once stopped; the last targets stay, as in Go.
+    worker: Option<JoinHandle<()>>,
 }
 
 struct ApiConfig {
@@ -111,6 +112,8 @@ impl ApiConfig {
         let mut prev = self.prev_response.lock();
         let data = match self.get_api_response_data() {
             Ok(data) => data,
+            // Stopping interrupts the request, which says nothing about the targets.
+            Err(_) if self.client.context().is_canceled() && prev.is_some() => return,
             Err(e) => {
                 self.set_labels(Err(format!("{e:#}")));
                 *prev = None;
@@ -197,7 +200,7 @@ impl super::SdConfig for SdConfig {
         let running = started.map(|cfg| {
             let cfg = Arc::new(cfg);
             let worker = Arc::clone(&cfg);
-            Running { cfg, worker: std::thread::spawn(move || worker.run()) }
+            Running { cfg, worker: Some(std::thread::spawn(move || worker.run())) }
         });
         *self.state.0.lock() = Some(running);
     }
@@ -212,10 +215,13 @@ impl super::SdConfig for SdConfig {
     }
 
     fn must_stop(&self) {
-        let state = self.state.0.lock().take();
-        if let Some(Ok(running)) = state {
-            running.cfg.client.stop();
-            let _ = running.worker.join();
+        let stopped = match &mut *self.state.0.lock() {
+            Some(Ok(r)) => r.worker.take().map(|w| (Arc::clone(&r.cfg), w)),
+            _ => None,
+        };
+        if let Some((cfg, worker)) = stopped {
+            cfg.client.stop();
+            let _ = worker.join();
         }
     }
 

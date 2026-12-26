@@ -13,7 +13,7 @@ use yaml_rust2::yaml::Hash;
 
 use super::common::{HttpSettings, finish, int, opt_string, register};
 use super::lazy::Lazy;
-use crate::discoveryutil::Client;
+use crate::discoveryutil::{Client, ConfigKey};
 use crate::yamlconv::{plain, put, text};
 
 flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.hetznerSDCheckInterval", Duration::from_secs(60),
@@ -22,6 +22,7 @@ flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.hetznerSDCheckInterval
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#hetzner_sd_config>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     role: String,
     port: Option<i64>,
     settings: HttpSettings,
@@ -61,6 +62,10 @@ impl SdConfig {
 
 impl Lazy for SdConfig {
     type Api = ApiConfig;
+
+    fn key(&self) -> &ConfigKey {
+        &self.key
+    }
 
     fn new_api(&self, base_dir: &str) -> Result<ApiConfig> {
         let api_server = self.api_server()?;

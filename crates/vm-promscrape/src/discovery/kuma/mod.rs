@@ -19,7 +19,7 @@ use yaml_rust2::yaml::Hash;
 
 use super::common::{HttpSettings, finish, from_json, opt_string, put_str, register};
 use super::lazy::Lazy;
-use crate::discoveryutil::{Client, sanitize_label_name};
+use crate::discoveryutil::{Client, ConfigKey, sanitize_label_name};
 use crate::redact::redact_url;
 use crate::yamlconv::{put, text};
 
@@ -29,6 +29,7 @@ flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.kumaSDCheckInterval", 
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#kuma_sd_config>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     server: String,
     client_id: String,
     settings: HttpSettings,
@@ -199,6 +200,10 @@ impl SdConfig {
 
 impl Lazy for SdConfig {
     type Api = ApiConfig;
+
+    fn key(&self) -> &ConfigKey {
+        &self.key
+    }
 
     fn new_api(&self, base_dir: &str) -> Result<ApiConfig> {
         let shown = redact_url(&self.server).into_owned();

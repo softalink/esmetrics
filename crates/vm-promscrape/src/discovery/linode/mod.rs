@@ -17,7 +17,7 @@ use super::common::{
     HttpSettings, finish, from_json, from_value, int, opt_string, put_num, put_str, register, with_scheme,
 };
 use super::lazy::Lazy;
-use crate::discoveryutil::{Client, join_host_port};
+use crate::discoveryutil::{Client, ConfigKey, join_host_port};
 
 flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.linodeSDCheckInterval", Duration::from_secs(60),
     "Interval for checking for changes in Linode. This works only if linode_sd_configs is configured in '-promscrape.config' file. See https://docs.victoriametrics.com/victoriametrics/sd_configs/#linode_sd_configs for details");
@@ -33,6 +33,7 @@ const PAGE_SIZE: usize = 500;
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#linode_sd_config>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     server: String,
     port: i64,
     tag_separator: String,
@@ -225,6 +226,10 @@ impl SdConfig {
 
 impl Lazy for SdConfig {
     type Api = ApiConfig;
+
+    fn key(&self) -> &ConfigKey {
+        &self.key
+    }
 
     fn new_api(&self, base_dir: &str) -> Result<ApiConfig> {
         let api_server = with_scheme(&self.server, "https://api.linode.com", &self.settings);

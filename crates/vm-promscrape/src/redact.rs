@@ -5,11 +5,42 @@ const MASK: &str = "xxxxx";
 
 /// Whether a query argument, header or parameter of this name carries a credential.
 pub(crate) fn is_secret_name(name: &str) -> bool {
-    let n = name.to_ascii_lowercase();
-    matches!(n.as_str(), "authkey" | "auth_key" | "password" | "passwd" | "secret" | "token" | "apikey" | "api_key")
-        || n.ends_with("_token")
-        || n.ends_with("_secret")
-        || n.ends_with("_password")
+    const NAMES: [&str; 19] = [
+        "apikey",
+        "api_key",
+        "assertion",
+        "auth",
+        "authkey",
+        "auth_key",
+        "client_assertion",
+        "credential",
+        "credentials",
+        "key",
+        "pass",
+        "passwd",
+        "password",
+        "pwd",
+        "secret",
+        "sig",
+        "signature",
+        "token",
+        "access_key",
+    ];
+    const SUFFIXES: [&str; 11] = [
+        "_access_key",
+        "_apikey",
+        "_api_key",
+        "_assertion",
+        "_auth_key",
+        "_credential",
+        "_password",
+        "_secret",
+        "_secret_key",
+        "_signature",
+        "_token",
+    ];
+    let n = name.to_ascii_lowercase().replace('-', "_");
+    NAMES.contains(&n.as_str()) || SUFFIXES.iter().any(|s| n.ends_with(s))
 }
 
 /// Masks the userinfo of a URL or of a `user:pass@host` address and the secret query arguments.
@@ -18,7 +49,17 @@ pub(crate) fn redact_url(s: &str) -> Cow<'_, str> {
         return Cow::Borrowed(s);
     }
     let start = s.find("://").map_or(0, |n| n + 3);
-    let authority_end = s[start..].find(['/', '?', '#']).map_or(s.len(), |n| start + n);
+    let mut authority_end = authority_end(s, start);
+    let authority = &s[start..authority_end];
+    // A password with `/`, `?` or `#` cuts the authority short, which leaves a port which
+    // isn't a number.
+    let bad_port = |port: &str| !port.ends_with(']') && !port.bytes().all(|b| b.is_ascii_digit());
+    if !authority.contains('@')
+        && authority.rsplit_once(':').is_some_and(|(_, port)| bad_port(port))
+        && let Some(at) = s.rfind('@').filter(|&at| at >= authority_end)
+    {
+        authority_end = self::authority_end(s, at + 1);
+    }
     let mut out = s[..start].to_owned();
     match s[start..authority_end].rfind('@') {
         Some(at) => {
@@ -51,13 +92,44 @@ pub(crate) fn redact_url(s: &str) -> Cow<'_, str> {
     Cow::Owned(out)
 }
 
+fn authority_end(s: &str, start: usize) -> usize {
+    s[start..].find(['/', '?', '#']).map_or(s.len(), |n| start + n)
+}
+
+/// Redacts every URL in a text which comes from code that echoes its input, such as the
+/// errors of OAuth2 token requests.
+pub(crate) fn redact_text(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    let mut done = 0;
+    for (separator, _) in text.match_indices("://") {
+        if separator < done {
+            continue;
+        }
+        let scheme = |c: char| c.is_ascii_alphanumeric() || matches!(c, '+' | '-' | '.');
+        let start = done + text[done..separator].trim_end_matches(scheme).len();
+        // A quoted URL ends at its quote, so that it may hold spaces.
+        let quote = text[..start].chars().next_back().filter(|c| matches!(c, '"' | '\''));
+        let rest = &text[separator..];
+        let len = match quote {
+            Some(q) => rest.find(q),
+            None => rest.find(|c: char| c.is_whitespace() || c == '"'),
+        };
+        let end = len.map_or(text.len(), |n| separator + n);
+        out.push_str(&text[done..start]);
+        out.push_str(&redact_url(&text[start..end]));
+        done = end;
+    }
+    out.push_str(&text[done..]);
+    out
+}
+
 /// The value of the label `name` as it may be shown.
 pub(crate) fn redact_label_value<'a>(name: &str, value: &'a str) -> Cow<'a, str> {
     if name.strip_prefix("__param_").is_some_and(is_secret_name) {
         return Cow::Borrowed(MASK);
     }
     // Elsewhere an `@` is more likely part of an e-mail address or the like.
-    if matches!(name, "__address__" | "instance") || value.contains("://") {
+    if matches!(name, "__address__" | "__metrics_path__" | "instance") || value.contains("://") {
         return redact_url(value);
     }
     Cow::Borrowed(value)
@@ -101,5 +173,8 @@ mod tests {
         assert_eq!(redact_label_value("__param_token", "abc"), "xxxxx");
         assert_eq!(redact_label_value("owner", "a@example.com"), "a@example.com");
         assert_eq!(strip_userinfo("u:p@h:1"), "h:1");
+        assert_eq!(redact_url("http://u:p/x@h/m"), "http://xxxxx@h/m");
+        assert_eq!(redact_url("http://[::1]/a@b"), "http://[::1]/a@b");
+        assert_eq!(redact_text(r#"parse "http://u:p@ bad host": x"#), r#"parse "http://xxxxx@ bad host": x"#);
     }
 }

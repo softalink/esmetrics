@@ -18,7 +18,7 @@ use self::network::{network_labels_by_id, parse_networks};
 use super::common::{HttpSettings, finish, int, opt_bool, opt_string, put_num, put_str, register};
 use super::filter::{Filter, parse_filters, put_filters};
 use super::lazy::Lazy;
-use crate::discoveryutil::Client;
+use crate::discoveryutil::{Client, ConfigKey};
 use crate::redact::redact_url;
 use crate::yamlconv::{plain, put, text};
 
@@ -28,6 +28,7 @@ flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.dockerSDCheckInterval"
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#docker_sd_config>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     host: String,
     port: i64,
     filters: Vec<Filter>,
@@ -89,6 +90,10 @@ impl SdConfig {
 
 impl Lazy for SdConfig {
     type Api = ApiConfig;
+
+    fn key(&self) -> &ConfigKey {
+        &self.key
+    }
 
     fn new_api(&self, base_dir: &str) -> Result<ApiConfig> {
         let client = self.settings.new_client(base_dir, &self.host)?;

@@ -1,7 +1,9 @@
 //! Runs the scrapes of any number of targets on a bounded number of threads.
 //!
 //! One thread keeps the timers. A due target is queued for a pool of workers, which grows
-//! while scrapes wait for their responses, up to [`MAX_WORKERS`], and shrinks when idle.
+//! while scrapes wait for their responses and shrinks when idle. A target occupies one worker
+//! at most, so the number of targets bounds the pool; a lower limit would let hung targets
+//! delay the healthy ones.
 //! Like a Go ticker, a target buffers at most one tick while it is being scraped.
 use std::cmp::Reverse;
 use std::collections::{BinaryHeap, VecDeque};
@@ -18,8 +20,6 @@ use crate::flags::CLUSTER_NAME;
 use crate::scrapework::{METRICS, ScrapeWorker};
 use crate::targetstatus::tsm_global;
 
-/// Scrapes mostly wait for the network, so there are many more workers than CPUs.
-const MAX_WORKERS: usize = 1024;
 const WORKER_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 const WORKER_STACK_SIZE: usize = 512 << 10;
 
@@ -203,7 +203,7 @@ impl Scheduler {
     }
 
     fn wake_worker(&'static self, queue: &mut Queue) {
-        if queue.ready.len() > queue.idle && queue.workers < MAX_WORKERS {
+        if queue.ready.len() > queue.idle {
             let builder = thread::Builder::new().name("scraper".into()).stack_size(WORKER_STACK_SIZE);
             match builder.spawn(move || self.run_worker()) {
                 Ok(_) => queue.workers += 1,
@@ -270,5 +270,61 @@ impl Task {
         let next = state.pending_tick.take().filter(|_| !state.stopped);
         state.busy = next.is_some();
         next
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::scrapework::ScrapeWork;
+
+    #[test]
+    fn hung_targets_do_not_delay_others() {
+        // The blocked workers would show up in the thread counts of other tests, so this
+        // one runs in a process of its own.
+        const CHILD: &str = "VM_PROMSCRAPE_HUNG_TARGETS";
+        if std::env::var_os(CHILD).is_none() {
+            let name = "scheduler::tests::hung_targets_do_not_delay_others";
+            let out = std::process::Command::new(std::env::current_exe().unwrap())
+                .args(["--exact", name])
+                .env(CHILD, "1")
+                .output()
+                .unwrap();
+            let stdout = String::from_utf8_lossy(&out.stdout);
+            assert!(out.status.success() && stdout.contains("1 passed"), "{stdout}");
+            return;
+        }
+        const HUNG: usize = 1100;
+        let (release, released) = crossbeam_channel::bounded::<()>(0);
+        let (scraped, scrapes) = crossbeam_channel::unbounded();
+        let task = |read: crate::scrapework::ReadDataFn| {
+            let cfg = ScrapeWork {
+                scrape_interval: Duration::from_millis(500),
+                max_scrape_size: 1 << 20,
+                ..Default::default()
+            };
+            let worker = ScrapeWorker::new(Arc::new(cfg), "hung", read, Arc::new(|_, _| {}));
+            tsm_global().register(&worker);
+            start(worker, Box::new(|| {}))
+        };
+        let hung: Vec<_> = (0..HUNG)
+            .map(|_| {
+                let released = released.clone();
+                task(Box::new(move |_| {
+                    let _ = released.recv();
+                    Ok(false)
+                }))
+            })
+            .collect();
+        // All of them are due within an interval.
+        thread::sleep(Duration::from_secs(1));
+        let healthy = task(Box::new(move |_| {
+            let _ = scraped.send(());
+            Ok(false)
+        }));
+        let res = scrapes.recv_timeout(Duration::from_secs(5));
+        drop(release);
+        hung.iter().chain([&healthy]).for_each(|t| t.stop(false));
+        assert!(res.is_ok(), "the healthy target wasn't scraped");
     }
 }

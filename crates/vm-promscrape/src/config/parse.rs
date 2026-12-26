@@ -15,7 +15,38 @@ use crate::yamlconv::emit;
 
 fn document(data: &[u8]) -> Result<Yaml> {
     let data = std::str::from_utf8(data).map_err(|_| anyhow!("yaml: invalid UTF-8"))?;
-    yaml::parse(data)
+    merge_keys(yaml::parse(data.strip_prefix('\u{feff}').unwrap_or(data))?)
+}
+
+/// Resolves the `<<` merge keys like yaml.v2: the entries are applied in document order, so
+/// that the later ones win, and the first of a list of mappings wins over the next ones.
+fn merge_keys(v: Yaml) -> Result<Yaml> {
+    Ok(match v {
+        Yaml::Array(items) => Yaml::Array(items.into_iter().map(merge_keys).collect::<Result<_>>()?),
+        Yaml::Hash(h) => {
+            let mut out = Hash::new();
+            for (k, v) in h {
+                let v = merge_keys(v)?;
+                // A quoted `<<` is an ordinary key.
+                if !matches!(&k, Yaml::Real(k) if k == "<<") {
+                    out.insert(k, v);
+                    continue;
+                }
+                let sources = match v {
+                    Yaml::Array(items) => items,
+                    v => vec![v],
+                };
+                for source in sources.into_iter().rev() {
+                    let Yaml::Hash(source) = source else {
+                        bail!("yaml: map merge requires map or sequence of maps as the value");
+                    };
+                    out.extend(source);
+                }
+            }
+            Yaml::Hash(out)
+        }
+        v => v,
+    })
 }
 
 /// Like [`yaml::fill`], ignoring unknown fields unless `strict`.

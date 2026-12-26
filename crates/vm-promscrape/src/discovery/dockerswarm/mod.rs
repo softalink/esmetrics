@@ -22,7 +22,7 @@ use self::tasks::{add_services_labels_for_task, add_tasks_labels, parse_tasks};
 use super::common::{HttpSettings, finish, int, opt_string, put_num, register};
 use super::filter::{Filter, parse_filters, put_filters};
 use super::lazy::Lazy;
-use crate::discoveryutil::Client;
+use crate::discoveryutil::{Client, ConfigKey};
 use crate::redact::redact_url;
 use crate::yamlconv::{put, text};
 
@@ -32,6 +32,7 @@ flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.dockerswarmSDCheckInte
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#dockerswarm_sd_config>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     host: String,
     role: String,
     port: i64,
@@ -92,6 +93,10 @@ impl SdConfig {
 
 impl Lazy for SdConfig {
     type Api = ApiConfig;
+
+    fn key(&self) -> &ConfigKey {
+        &self.key
+    }
 
     fn new_api(&self, base_dir: &str) -> Result<ApiConfig> {
         Ok(ApiConfig {

@@ -15,7 +15,7 @@ use self::api::{ApiConfig, new_api_config};
 use self::machine::{VirtualMachine, get_virtual_machines};
 use super::common::{HttpSettings, finish, int, opt_secret, opt_string, put_str, register, secret_or_null};
 use super::lazy::Lazy;
-use crate::discoveryutil::{join_host_port, sanitize_label_name};
+use crate::discoveryutil::{ConfigKey, join_host_port, sanitize_label_name};
 use crate::yamlconv::{plain, put, text};
 
 flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.azureSDCheckInterval", Duration::from_secs(60),
@@ -24,6 +24,7 @@ flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.azureSDCheckInterval",
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#azure_sd_config>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     environment: String,
     authentication_method: String,
     subscription_id: String,
@@ -102,6 +103,10 @@ impl SdConfig {
 
 impl Lazy for SdConfig {
     type Api = ApiConfig;
+
+    fn key(&self) -> &ConfigKey {
+        &self.key
+    }
 
     fn new_api(&self, base_dir: &str) -> Result<ApiConfig> {
         new_api_config(self, base_dir)

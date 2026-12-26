@@ -15,7 +15,7 @@ use yaml_rust2::yaml::Hash;
 
 use super::common::{HttpSettings, finish, opt_secret, opt_string, register, secret_or_null};
 use super::lazy::Lazy;
-use crate::discoveryutil::Client;
+use crate::discoveryutil::{Client, ConfigKey};
 use crate::yamlconv::{put, text};
 
 flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.ovhcloudSDCheckInterval", Duration::from_secs(30),
@@ -37,6 +37,7 @@ fn api_server(endpoint: &str) -> Option<&'static str> {
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#ovhcloud_sd_config>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     endpoint: String,
     application_key: String,
     application_secret: Option<Secret>,
@@ -74,6 +75,10 @@ impl SdConfig {
 
 impl Lazy for SdConfig {
     type Api = ApiConfig;
+
+    fn key(&self) -> &ConfigKey {
+        &self.key
+    }
 
     fn new_api(&self, base_dir: &str) -> Result<ApiConfig> {
         let Some(api_server) = api_server(&self.endpoint) else {

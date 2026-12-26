@@ -15,6 +15,7 @@ use self::api::ApiConfig;
 use super::common::{finish, opt_secret, opt_string, put_list, put_str, register, secret_or_null};
 use super::lazy::Lazy;
 use super::raw::RawClient;
+use crate::discoveryutil::ConfigKey;
 use crate::yamlconv::{put, text};
 
 flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.yandexcloudSDCheckInterval", Duration::from_secs(30),
@@ -26,6 +27,7 @@ const TIMEOUT: Duration = Duration::from_secs(60);
 /// <https://docs.victoriametrics.com/victoriametrics/sd_configs/#yandexcloud_sd_configs>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     service: String,
     yandex_passport_oauth_token: Option<Secret>,
     api_endpoint: String,
@@ -55,6 +57,10 @@ impl SdConfig {
 
 impl Lazy for SdConfig {
     type Api = ApiConfig;
+
+    fn key(&self) -> &ConfigKey {
+        &self.key
+    }
 
     fn new_api(&self, base_dir: &str) -> Result<ApiConfig> {
         let auth = match &self.tls_config {

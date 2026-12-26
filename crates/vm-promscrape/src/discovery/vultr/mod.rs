@@ -12,7 +12,7 @@ use yaml_rust2::yaml::Hash;
 
 use super::common::{HttpSettings, finish, from_json, int, opt_string, put_str, register};
 use super::lazy::Lazy;
-use crate::discoveryutil::{Client, join_host_port};
+use crate::discoveryutil::{Client, ConfigKey, join_host_port};
 use crate::yamlconv::{plain, put};
 
 flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.vultrSDCheckInterval", Duration::from_secs(30),
@@ -21,6 +21,7 @@ flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.vultrSDCheckInterval",
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#vultr_sd_config>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     label: String,
     main_ip: String,
     region: String,
@@ -154,6 +155,10 @@ impl SdConfig {
 
 impl Lazy for SdConfig {
     type Api = ApiConfig;
+
+    fn key(&self) -> &ConfigKey {
+        &self.key
+    }
 
     fn new_api(&self, base_dir: &str) -> Result<ApiConfig> {
         if self.settings.http.bearer_token.is_none() {

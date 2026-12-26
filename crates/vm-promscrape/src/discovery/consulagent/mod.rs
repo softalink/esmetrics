@@ -12,11 +12,13 @@ use yaml_rust2::Yaml;
 use yaml_rust2::yaml::Hash;
 
 use super::common::{
-    HttpSettings, address, finish, from_json, opt_secret, opt_string, put_list, put_str, register, same, secret_or_null,
+    HttpSettings, finish, from_json, opt_secret, opt_string, put_list, put_str, register, same, secret_or_null,
 };
 use super::consul::{self, Agent, Service, ServiceNode, aggregated_status, get_agent_info, parse_service_nodes};
 use super::watch::{Source, Watcher};
-use crate::discoveryutil::{Client, ConfigMap, Context, add_tags_to_labels, join_host_port, sanitize_label_name};
+use crate::discoveryutil::{
+    Client, ConfigKey, ConfigMap, Context, add_tags_to_labels, join_host_port, sanitize_label_name,
+};
 use crate::yamlconv::{put, text};
 
 flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.consulagentSDCheckInterval", Duration::from_secs(30),
@@ -25,6 +27,7 @@ flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.consulagentSDCheckInte
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#consul_sd_config>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     server: String,
     token: Option<Secret>,
     datacenter: String,
@@ -187,7 +190,7 @@ impl SdConfig {
 impl super::SdConfig for SdConfig {
     fn get_labels(&self, base_dir: &str) -> Result<Vec<Labels<'static>>> {
         let cfg = CONFIG_MAP
-            .get(address(self), || new_api_config(self, base_dir))
+            .get(&self.key, || new_api_config(self, base_dir))
             .map_err(|e| anyhow!("cannot get API config: {e:#}"))?;
         let source = cfg.source();
         let mut ms = Vec::new();
@@ -198,7 +201,7 @@ impl super::SdConfig for SdConfig {
     }
 
     fn must_stop(&self) {
-        if let Some(cfg) = CONFIG_MAP.delete(address(self)) {
+        if let Some(cfg) = CONFIG_MAP.delete(&self.key) {
             cfg.stop();
         }
     }

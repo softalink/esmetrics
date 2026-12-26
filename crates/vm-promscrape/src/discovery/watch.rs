@@ -13,6 +13,9 @@ use vm_runtime::{errorf, infof};
 use crate::discoveryutil::{Client, Context};
 use crate::redact::redact_url;
 
+/// A watcher parses one response at a time.
+const WATCHER_STACK_SIZE: usize = 512 << 10;
+
 /// An API whose services are watched.
 pub(crate) trait Source: Send + Sync + 'static {
     /// The instances of one service.
@@ -154,18 +157,26 @@ impl<S: Source> Shared<S> {
                 let worker = Arc::clone(self);
                 let (ctx, dst, polled) = (context.clone(), Arc::clone(&instances), polled.clone());
                 let (service, api_server) = (name.clone(), api_server.to_owned());
-                self.metrics.created.inc();
-                let thread = std::thread::spawn(move || {
+                let builder = std::thread::Builder::new().name("service-watcher".into()).stack_size(WATCHER_STACK_SIZE);
+                let spawned = builder.spawn(move || {
                     worker.metrics.count.inc();
                     worker.watch_service(&api_server, &service, &ctx, &dst, polled);
                     worker.metrics.count.dec();
                 });
-                state.services.insert(name.clone(), Service { context, instances, thread });
+                match spawned {
+                    Ok(thread) => {
+                        self.metrics.created.inc();
+                        state.services.insert(name.clone(), Service { context, instances, thread });
+                    }
+                    // The next change of the service names tries again.
+                    Err(e) => errorf!("cannot start the {} watcher of serviceName={:?}: {}", S::NAME, name, e),
+                }
             }
             let gone: Vec<String> = state.services.keys().filter(|n| !names.contains(*n)).cloned().collect();
             for name in gone {
                 let Some(s) = state.services.remove(&name) else { continue };
-                s.context.cancel();
+                // Ends the long poll, so that churn doesn't pile up threads.
+                self.source.client().cancel(&s.context);
                 state.removed.push(s.thread);
                 self.metrics.stopped.inc();
             }
@@ -210,5 +221,64 @@ impl<S: Source> Shared<S> {
         while ctx.sleep(self.source.interval()) {
             poll();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Read;
+    use std::net::TcpListener;
+
+    use super::*;
+
+    /// A source whose long polls are never answered.
+    struct Hung(Client);
+
+    impl Source for Hung {
+        type Instances = ();
+        const NAME: &str = "Hung";
+        const PACKAGE: &str = "hung";
+
+        fn client(&self) -> &Client {
+            &self.0
+        }
+
+        fn interval(&self) -> Duration {
+            Duration::from_secs(3600)
+        }
+
+        fn service_names(&self, _: &mut i64) -> Result<Option<Vec<String>>> {
+            Ok(None)
+        }
+
+        fn instances(&self, ctx: &Context, service: &str, _: &mut i64) -> Result<Option<()>> {
+            self.0.get_blocking_api_response_ctx(ctx, &format!("/{service}"), None)?;
+            Ok(Some(()))
+        }
+    }
+
+    #[test]
+    fn a_removed_service_ends_its_long_poll() {
+        let l = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}", l.local_addr().unwrap());
+        let (requested, request) = crossbeam_channel::bounded(1);
+        let (closed, close) = crossbeam_channel::bounded(1);
+        std::thread::spawn(move || {
+            let (mut c, _) = l.accept().unwrap();
+            let mut b = [0u8; 8192];
+            let _ = c.read(&mut b);
+            let _ = requested.send(());
+            let _ = closed.send(c.read(&mut b).unwrap_or(0));
+        });
+        let client = Client::new(&url, None, None, None, &Default::default()).unwrap();
+        let watcher = Watcher::new(Hung(client));
+        let shared = Arc::clone(&watcher.shared);
+        // Returns only after the first poll, so it runs aside.
+        let add = std::thread::spawn(move || shared.update_services("x", &["s".to_owned()].into()));
+        request.recv_timeout(Duration::from_secs(5)).expect("no long poll");
+        watcher.shared.update_services("x", &BTreeSet::new());
+        assert_eq!(close.recv_timeout(Duration::from_secs(5)), Ok(0), "the long poll goes on");
+        add.join().unwrap();
+        watcher.stop();
     }
 }

@@ -13,7 +13,7 @@ use yaml_rust2::yaml::Hash;
 use self::xml::{Applications, parse_api_response};
 use super::common::{HttpSettings, finish, opt_string, put_str, register, with_scheme};
 use super::lazy::Lazy;
-use crate::discoveryutil::{Client, join_host_port, sanitize_label_name};
+use crate::discoveryutil::{Client, ConfigKey, join_host_port, sanitize_label_name};
 
 flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.eurekaSDCheckInterval", Duration::from_secs(30),
     "Interval for checking for changes in eureka. This works only if eureka_sd_configs is configured in '-promscrape.config' file. See https://docs.victoriametrics.com/victoriametrics/sd_configs/#eureka_sd_configs for details");
@@ -21,6 +21,7 @@ flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.eurekaSDCheckInterval"
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#eureka>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     server: String,
     settings: HttpSettings,
 }
@@ -90,6 +91,10 @@ impl SdConfig {
 
 impl Lazy for SdConfig {
     type Api = Client;
+
+    fn key(&self) -> &ConfigKey {
+        &self.key
+    }
 
     fn new_api(&self, base_dir: &str) -> Result<Client> {
         let api_server = with_scheme(&self.server, "localhost:8080/eureka/v2", &self.settings);

@@ -24,7 +24,7 @@ use super::types::{Object, ObjectsByKey};
 use super::{API_SERVER_TIMEOUT, Selector, USE_HTTP2_CLIENT};
 use crate::discovery::ScrapeWorkFunc;
 use crate::discoveryutil::{Context, Sockets, dial_func};
-use crate::redact::redact_url;
+use crate::redact::{redact_text, redact_url};
 use crate::scrapework::ScrapeWork;
 
 type Swos = BTreeMap<String, Vec<Arc<ScrapeWork>>>;
@@ -495,8 +495,9 @@ impl GroupWatcher {
         loop {
             anyhow::ensure!(!self.context.is_canceled(), "context canceled");
             let mut req = Request::get(&url)?;
-            self.auth.set_headers(&mut req, true).map_err(|e| anyhow::anyhow!("cannot set request headers: {e:#}"))?;
-            let resp = transport.client.send(req)?;
+            let hide = |e: anyhow::Error| anyhow::anyhow!("{}", redact_text(&format!("{e:#}")));
+            self.auth.set_headers(&mut req, true).map_err(|e| hide(e.context("cannot set request headers")))?;
+            let resp = transport.client.send(req).map_err(hide)?;
             let fallback = groups
                 .iter()
                 .find(|(prefix, beta)| url.contains(&format!("{prefix}/")) && !beta.load(Ordering::SeqCst));

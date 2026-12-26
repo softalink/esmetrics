@@ -14,7 +14,7 @@ use vm_http::promauth::Config as AuthConfig;
 use vm_http::url::Url;
 
 use crate::discoveryutil::{Sockets, dial_func};
-use crate::redact::redact_url;
+use crate::redact::{redact_text, redact_url};
 
 pub(crate) struct RawClient {
     client: Http,
@@ -50,7 +50,7 @@ impl RawClient {
         let url = request.url.to_string();
         let redacted = request.url.redacted();
         let shown = redact_url(&url);
-        let hide = |e: String| e.replace(&url, &shown).replace(&redacted, &shown);
+        let hide = |e: String| redact_text(&e.replace(&url, &shown).replace(&redacted, &shown));
         let mut resp = self.client.send(request).map_err(|e| anyhow!("{}", hide(format!("{e:#}"))))?;
         let mut body = Vec::new();
         if let Err(e) = resp.body.read_to_end(&mut body) {

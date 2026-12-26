@@ -22,10 +22,10 @@ pub(crate) use self::agent::{Agent, get_agent_info};
 pub(crate) use self::service_node::Service;
 pub(crate) use self::service_node::{ServiceNode, aggregated_status, parse_service_nodes};
 use super::common::{
-    HttpSettings, address, finish, opt_bool, opt_secret, opt_string, put_list, put_str, register, same, secret_or_null,
+    HttpSettings, finish, opt_bool, opt_secret, opt_string, put_list, put_str, register, same, secret_or_null,
 };
 use super::watch::{Source, Watcher};
-use crate::discoveryutil::{BLOCKING_CLIENT_READ_TIMEOUT, Client, ConfigMap, Context};
+use crate::discoveryutil::{BLOCKING_CLIENT_READ_TIMEOUT, Client, ConfigKey, ConfigMap, Context};
 use crate::yamlconv::{plain, put, text};
 
 flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.consulSDCheckInterval", Duration::from_secs(30),
@@ -36,6 +36,7 @@ flag!(WAIT_TIME: Duration, "promscrape.consul.waitTime", Duration::ZERO,
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#consul_sd_config>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     server: String,
     token: Option<Secret>,
     datacenter: String,
@@ -312,13 +313,13 @@ impl SdConfig {
 impl super::SdConfig for SdConfig {
     fn get_labels(&self, base_dir: &str) -> Result<Vec<Labels<'static>>> {
         let cfg = CONFIG_MAP
-            .get(address(self), || new_api_config(self, base_dir))
+            .get(&self.key, || new_api_config(self, base_dir))
             .map_err(|e| anyhow!("cannot get API config: {e:#}"))?;
         Ok(service_node::get_service_nodes_labels(&cfg.snapshot(), &cfg.source().tag_separator))
     }
 
     fn must_stop(&self) {
-        if let Some(cfg) = CONFIG_MAP.delete(address(self)) {
+        if let Some(cfg) = CONFIG_MAP.delete(&self.key) {
             cfg.stop();
         }
     }

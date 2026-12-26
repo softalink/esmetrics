@@ -15,7 +15,7 @@ use yaml_rust2::yaml::Hash;
 
 use super::common::{HttpSettings, finish, from_json, int, opt_bool, opt_string, register};
 use super::lazy::Lazy;
-use crate::discoveryutil::{Client, join_host_port, sanitize_label_name};
+use crate::discoveryutil::{Client, ConfigKey, join_host_port, sanitize_label_name};
 use crate::redact::redact_url;
 use crate::yamlconv::{plain, put, text};
 
@@ -27,6 +27,7 @@ const SEPARATOR: &str = ",";
 /// <https://prometheus.io/docs/prometheus/latest/configuration/configuration/#puppetdb_sd_config>
 #[derive(Default, PartialEq)]
 struct SdConfig {
+    key: ConfigKey,
     url: String,
     query: String,
     include_parameters: bool,
@@ -122,6 +123,10 @@ impl SdConfig {
 
 impl Lazy for SdConfig {
     type Api = ApiConfig;
+
+    fn key(&self) -> &ConfigKey {
+        &self.key
+    }
 
     fn new_api(&self, base_dir: &str) -> Result<ApiConfig> {
         if self.url.is_empty() {
