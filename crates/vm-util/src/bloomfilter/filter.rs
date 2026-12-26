@@ -23,7 +23,8 @@ pub(super) struct Filter {
 
 impl Filter {
     pub(super) fn new(max_items: usize) -> Self {
-        let words = (max_items * BITS_PER_ITEM).div_ceil(64);
+        // A limit beyond `i32::MAX` is no limit; its bits must not overflow or exhaust memory.
+        let words = (max_items.min(i32::MAX as usize) * BITS_PER_ITEM).div_ceil(64);
         Self { max_items, bits: zeroed(words) }
     }
 
@@ -122,6 +123,12 @@ mod tests {
         for max_items in [1, 10, 100, 1000, 10_000, 100_000] {
             check_filter(max_items);
         }
+    }
+
+    /// A `__series_limit__` label may ask for any number of series.
+    #[test]
+    fn a_huge_limit_is_usable() {
+        assert!(Filter::new(1 << 60).add(1));
     }
 
     #[test]

@@ -9,6 +9,7 @@ use vm_protocol::promutil::Labels;
 
 use crate::redact::redact_url;
 use crate::targetstatus::{get_metric_relabel_context_by_target_id, get_target_relabel_context_by_target_id};
+use crate::yamlconv::mask_relabel_text;
 
 /// The text of the rule editor: the scrape rules followed by the remote write ones.
 fn compose_relabel_configs(scrape: &str, rw_global: &str, rw_url: &str, rw_url_idx: usize) -> String {
@@ -53,7 +54,7 @@ pub fn write_metric_relabel_debug(
         if !target_id.is_empty() {
             match get_metric_relabel_context_by_target_id(&target_id) {
                 Some((pcs, labels)) => {
-                    scrape_rules = pcs.to_string();
+                    scrape_rules = mask_relabel_text(pcs.to_string());
                     metric = format!("up{labels}");
                 }
                 None => {
@@ -93,7 +94,8 @@ pub fn write_target_relabel_debug(w: &mut ResponseWriter, r: &mut Request) -> st
         match get_target_relabel_context_by_target_id(&target_id) {
             Some((pcs, labels)) => {
                 metric = labels.labels_string();
-                relabel_configs = format!("# -promscrape.config .scrape_configs[].relabel_configs\n{pcs}");
+                let rules = mask_relabel_text(pcs.to_string());
+                relabel_configs = format!("# -promscrape.config .scrape_configs[].relabel_configs\n{rules}");
             }
             None => {
                 err = Some(format!("cannot find target for id={target_id}"));

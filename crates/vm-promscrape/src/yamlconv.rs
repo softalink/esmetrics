@@ -283,6 +283,9 @@ const SECRET_FIELDS: [&str; 11] = [
 pub(crate) fn mask_secrets(v: &mut Yaml, parent: &str) {
     match v {
         Yaml::Hash(h) => {
+            if parent.ends_with("relabel_configs") {
+                mask_replacement(h);
+            }
             let keys: Vec<Yaml> = h.keys().cloned().collect();
             for k in keys {
                 let name = scalar(&k, 0, false);
@@ -336,5 +339,34 @@ pub(crate) fn mask_secrets(v: &mut Yaml, parent: &str) {
             *s = redact_url(s).into_owned();
         }
         _ => {}
+    }
+}
+
+/// The YAML of relabeling rules as it may be shown: a rule may set a credential. The text is
+/// kept as it is unless it has one.
+pub(crate) fn mask_relabel_text(rules: String) -> String {
+    let Ok(parsed) = vm_http::promauth::yaml::parse(&rules) else { return rules };
+    let mut masked = parsed.clone();
+    mask_secrets(&mut masked, "relabel_configs");
+    if masked == parsed { rules } else { emit(&masked) }
+}
+
+/// Masks the `replacement` of a relabeling rule as the value of the label it sets.
+fn mask_replacement(rule: &mut Hash) {
+    // Parsed rules hold plain scalars as `Real`, quoted ones as `String`.
+    let get = |key: &str| match rule.get(&text(key)).or_else(|| rule.get(&plain(key)))? {
+        Yaml::String(s) | Yaml::Real(s) => Some(s.clone()),
+        _ => None,
+    };
+    let (Some(target), Some(value)) = (get("target_label"), get("replacement")) else { return };
+    let shown = redact_label_value(&target, &value);
+    if shown == value {
+        return;
+    }
+    let shown = text(shown.into_owned());
+    for key in [text("replacement"), plain("replacement")] {
+        if let Some(v) = rule.get_mut(&key) {
+            *v = shown.clone();
+        }
     }
 }

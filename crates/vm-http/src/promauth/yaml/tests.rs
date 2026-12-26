@@ -86,3 +86,11 @@ fn merge_keys() {
     let err = load("c: {<<: foo}").unwrap_err();
     assert!(err.contains("map merge requires map or sequence of maps as the value"), "{err}");
 }
+
+/// A missing space after the colon of a flow mapping makes the value a part of the key.
+#[test]
+fn unknown_fields_do_not_echo_values() {
+    let v = parse("{password:s3cret}").unwrap();
+    let err = format!("{:#}", fill(&v, "promauth.BasicAuthConfig", |_, _| Ok(false)).unwrap_err());
+    assert_eq!(err, "yaml: field password:xxxxx not found in type promauth.BasicAuthConfig");
+}

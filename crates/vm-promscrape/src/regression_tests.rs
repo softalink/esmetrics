@@ -266,3 +266,30 @@ fn base_dir_of_a_config_url_has_no_credentials() {
     c.parse_data(b"", "/etc/a@b/prom.yml").unwrap();
     assert_eq!(c.base_dir, "/etc/a@b");
 }
+
+#[test]
+fn camel_case_and_compound_secret_names_are_masked() {
+    for name in ["accessToken", "clientSecret", "authToken", "private_key", "passphrase"] {
+        let url = format!("http://h/p?{name}=s3cret");
+        assert!(!crate::redact::redact_url(&url).contains("s3cret"), "{name}");
+    }
+}
+
+/// Relabeling rules may set a credential. Neither `/config` nor the debug pages show it.
+#[test]
+fn credentials_of_relabel_rules_are_masked() {
+    let rules = "- target_label: __param_token\n  replacement: s3cret1\n\
+                 - target_label: __address__\n  replacement: user:s3cret2@h:9115\n\
+                 - target_label: env\n  replacement: kept\n";
+    let shown = crate::yamlconv::mask_relabel_text(rules.to_owned());
+    assert!(!shown.contains("s3cret") && shown.contains("kept"), "{shown}");
+    // Rules without credentials keep their text.
+    let rules = "- target_label: env\n  replacement: \"a b\"\n";
+    assert_eq!(crate::yamlconv::mask_relabel_text(rules.to_owned()), rules);
+
+    let config = "scrape_configs:\n- job_name: j\n  relabel_configs:\n  - target_label: __param_token\n    replacement: s3cret1\n  \
+                  metric_relabel_configs:\n  - target_label: __address__\n    replacement: user:s3cret2@h:9115\n";
+    let mut c = Config::default();
+    c.parse_data(config.as_bytes(), "prom.yml").unwrap();
+    assert!(!c.marshal().contains("s3cret"), "{}", c.marshal());
+}
