@@ -215,3 +215,44 @@ pub(in crate::storage) fn get_test_expected_raw_blocks(
 fn new_test_part(rows: &[RawRow]) -> PartRef {
     Arc::new(Part::from_inmemory_part(Arc::new(InmemoryPart::from_rows(rows))))
 }
+
+/// The number of series in the part returned by [`corrupted_part`].
+pub(in crate::storage) const CORRUPTED_PART_SERIES: u64 = 4000;
+
+/// Returns a part with multiple index blocks. The second one is corrupted.
+pub(in crate::storage) fn corrupted_part(dir: &std::path::Path) -> PartRef {
+    use std::os::unix::fs::FileExt;
+
+    let rows: Vec<_> = (0..CORRUPTED_PART_SERIES)
+        .map(|id| RawRow { tsid: metric_id(id), timestamp: 1000, value: 1.0, precision_bits: 64 })
+        .collect();
+    let path = dir.join("part");
+    InmemoryPart::from_rows(&rows).must_store_to_disk(&path);
+    let p = Part::must_open(&path);
+    assert!(p.metaindex.len() > 2, "too few index blocks: {}", p.metaindex.len());
+    let mr = &p.metaindex[1];
+    let index = std::fs::OpenOptions::new().write(true).open(path.join("index.bin")).unwrap();
+    index.write_all_at(&vec![0; mr.index_block_size as usize], mr.index_block_offset).unwrap();
+    Arc::new(p)
+}
+
+#[test]
+fn errors_are_permanent() {
+    let dir = tempfile::tempdir().unwrap();
+    let p = corrupted_part(dir.path());
+    let tsids = Arc::new((0..CORRUPTED_PART_SERIES).map(metric_id).collect());
+    let mut ps = PartSearch::new(p, tsids, TimeRange { min_timestamp: 0, max_timestamp: 2000 });
+    let mut blocks = 0;
+    let err = loop {
+        match ps.next_block() {
+            Ok(true) => blocks += 1,
+            Ok(false) => panic!("missing error"),
+            Err(e) => break format!("{e:#}"),
+        }
+    };
+    assert!(blocks > 0 && blocks < CORRUPTED_PART_SERIES, "unexpected number of blocks before the error: {blocks}");
+    assert!(err.contains("cannot read index block for part"), "{err}");
+    for _ in 0..3 {
+        assert_eq!(format!("{:#}", ps.next_block().unwrap_err()), err);
+    }
+}
