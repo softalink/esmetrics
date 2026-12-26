@@ -1,8 +1,13 @@
 //! `lib/protoparser`: parsers of the ingestion protocols.
 pub mod csvimport;
+pub mod datadogsketches;
+pub mod datadogutil;
+pub mod datadogv1;
+pub mod datadogv2;
 mod gotime;
 pub mod graphite;
 pub mod influx;
+pub mod newrelic;
 pub mod native {
     pub mod stream;
 }
