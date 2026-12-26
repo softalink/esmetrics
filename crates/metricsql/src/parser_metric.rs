@@ -18,7 +18,7 @@ impl Parser {
             let name = quote(&unescape_ident(&self.lex.token));
             let filter = LabelFilterExpr {
                 label: "__name__".to_owned(),
-                value: Some(StringExpr { s: String::new(), tokens: vec![name] }),
+                value: Some(StringExpr { s: Vec::new(), tokens: vec![name] }),
                 ..Default::default()
             };
             self.lex.next()?;

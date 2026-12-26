@@ -4,7 +4,7 @@ use std::collections::HashSet;
 use anyhow::{Result, anyhow};
 
 use crate::ast::{Expr, RollupExpr};
-use crate::gostr::quote;
+use crate::gostr::{quote, quote_bytes};
 use crate::metric_expr::{LabelFilter, LabelFilterExpr, MetricExpr, metric_name_filter};
 use crate::with::{Expander, Templates};
 
@@ -18,7 +18,8 @@ pub(crate) fn expand_metric_expr(x: &mut Expander, was: &Templates, t: &MetricEx
     if metric_name.is_empty() {
         return Ok(Expr::Metric(t));
     }
-    let Some(wa) = x.get(was, &metric_name) else {
+    // Template names are identifiers, so they are valid UTF-8.
+    let Some(wa) = std::str::from_utf8(&metric_name).ok().and_then(|name| x.get(was, name)) else {
         return Ok(Expr::Metric(t));
     };
     let e_new = x.expand_template(was, wa, None)?;
@@ -31,7 +32,7 @@ fn expand_label_filterss(x: &mut Expander, was: &Templates, t: &MetricExpr) -> R
 
     // Find out if all or-subclauses that specify a metric name agree on one
     // NB: cannot use a guard value because metric names can be any string
-    let mut common_metric_name = String::new();
+    let mut common_metric_name = Vec::new();
     let mut have_common_metric = true;
     for lfes in &t.raw_filterss {
         let mut group = Group::default();
@@ -53,7 +54,7 @@ fn expand_label_filterss(x: &mut Expander, was: &Templates, t: &MetricExpr) -> R
     if have_common_metric && !common_metric_name.is_empty() {
         for lfs in &mut me.label_filterss {
             if !lfs.iter().any(|lf| lf.label == "__name__") {
-                lfs.insert(0, metric_name_filter(&common_metric_name));
+                lfs.insert(0, metric_name_filter(common_metric_name.as_slice()));
             }
         }
     }
@@ -64,13 +65,13 @@ fn expand_label_filterss(x: &mut Expander, was: &Templates, t: &MetricExpr) -> R
 #[derive(Default)]
 struct Group {
     lfs: Vec<LabelFilter>,
-    metric_name: String,
+    metric_name: Vec<u8>,
 }
 
 impl Group {
-    fn set_metric_name(&mut self, name: &str) -> Result<()> {
+    fn set_metric_name(&mut self, name: &[u8]) -> Result<()> {
         if !self.metric_name.is_empty() && self.metric_name != name {
-            let (old, new) = (quote(&self.metric_name), quote(name));
+            let (old, new) = (quote_bytes(&self.metric_name), quote_bytes(name));
             return Err(anyhow!("parse error: metric name must not be set twice: {old} or {new}"));
         }
         self.lfs.insert(0, metric_name_filter(name));
@@ -94,7 +95,7 @@ fn expand_label_filter(
             // This means label name set and starts and ends with quotes
             // but value is nil
             if lfe.is_possible_metric_name {
-                return group.set_metric_name(&lfe.label);
+                return group.set_metric_name(lfe.label.as_bytes());
             }
             let (label, me) = (quote(&lfe.label), quote(&t_string()));
             return Err(anyhow!("cannot find WITH template for {label} inside {me}"));
@@ -126,7 +127,7 @@ fn expand_label_filter(
 }
 
 /// Applies the template referenced by the metric name of `t`, which expanded into `e_new`.
-fn merge_template_into_metric(t: &MetricExpr, metric_name: &str, e_new: Expr) -> Result<Expr> {
+fn merge_template_into_metric(t: &MetricExpr, metric_name: &[u8], e_new: Expr) -> Result<Expr> {
     let (re, wme): (Option<&RollupExpr>, Option<&MetricExpr>) = match &e_new {
         Expr::Rollup(re) => match &*re.expr {
             Expr::Metric(wme) => (Some(re), Some(wme)),
@@ -165,7 +166,7 @@ fn merge_template_into_metric(t: &MetricExpr, metric_name: &str, e_new: Expr) ->
         let [own] = t.label_filterss.as_slice() else {
             // {filters} contain {... or ...}. It cannot be merged with {... or ...}
             let got = Expr::Metric(wme.clone());
-            return Err(anyhow!("{} mustn't contain 'or' filters; got {got}", quote(metric_name)));
+            return Err(anyhow!("{} mustn't contain 'or' filters; got {got}", quote_bytes(metric_name)));
         };
         // {filters} doesn't contain `or`. Merge it with {... or ...} into {...,filters or ...,filters}
         for lfs in lfss_src {

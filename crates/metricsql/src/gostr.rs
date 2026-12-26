@@ -30,10 +30,41 @@ pub(crate) fn to_lower(s: &str) -> Cow<'_, str> {
     Cow::Owned(s.chars().map(|c| c.to_lowercase().next().unwrap_or(c)).collect())
 }
 
+/// Converts `s` to a string, replacing every byte which isn't valid UTF-8 by U+FFFD, as Go does
+/// while iterating over the runes of a string.
+pub(crate) fn to_runes(s: &[u8]) -> Cow<'_, str> {
+    if let Ok(s) = std::str::from_utf8(s) {
+        return Cow::Borrowed(s);
+    }
+    let mut dst = String::with_capacity(s.len());
+    for chunk in s.utf8_chunks() {
+        dst.push_str(chunk.valid());
+        dst.extend(chunk.invalid().iter().map(|_| RUNE_ERROR));
+    }
+    Cow::Owned(dst)
+}
+
 /// Appends `strconv.Quote(s)` to `dst`.
 pub(crate) fn append_quote(dst: &mut String, s: &str) {
+    append_quote_bytes(dst, s.as_bytes());
+}
+
+/// [`append_quote`] for a Go string which may not be valid UTF-8.
+pub(crate) fn append_quote_bytes(dst: &mut String, s: &[u8]) {
     use std::fmt::Write;
     dst.push('"');
+    for chunk in s.utf8_chunks() {
+        append_quoted_chars(dst, chunk.valid());
+        for byte in chunk.invalid() {
+            // Writing to a String cannot fail.
+            let _ = write!(dst, "\\x{byte:02x}");
+        }
+    }
+    dst.push('"');
+}
+
+fn append_quoted_chars(dst: &mut String, s: &str) {
+    use std::fmt::Write;
     for c in s.chars() {
         match c {
             '"' | '\\' => {
@@ -61,7 +92,6 @@ pub(crate) fn append_quote(dst: &mut String, s: &str) {
             }
         }
     }
-    dst.push('"');
 }
 
 /// `strconv.Quote`, i.e. the `%q` verb for strings.
@@ -71,58 +101,58 @@ pub(crate) fn quote(s: &str) -> String {
     dst
 }
 
-/// Why `strconv.Unquote` rejected a literal.
-#[derive(Debug, PartialEq, Eq)]
-pub(crate) enum UnquoteError {
-    /// `strconv.ErrSyntax`
-    Syntax,
-    /// Go accepts the literal, but the value isn't valid UTF-8 and can't be held in a `String`.
-    NotUtf8,
+/// [`quote`] for a Go string which may not be valid UTF-8.
+pub(crate) fn quote_bytes(s: &[u8]) -> String {
+    let mut dst = String::with_capacity(s.len() + 2);
+    append_quote_bytes(&mut dst, s);
+    dst
 }
+
+/// `strconv.ErrSyntax`, the only error of `strconv.Unquote`.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct UnquoteError;
 
 impl std::fmt::Display for UnquoteError {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        match self {
-            Self::Syntax => f.write_str("invalid syntax"),
-            Self::NotUtf8 => f.write_str("the string isn't valid UTF-8"),
-        }
+        f.write_str("invalid syntax")
     }
 }
 
-/// `strconv.Unquote` for double-quoted and back-quoted literals.
-pub(crate) fn unquote(s: &str) -> Result<String, UnquoteError> {
+/// `strconv.Unquote` for double-quoted and back-quoted literals. Like Go strings, the result
+/// doesn't have to be valid UTF-8, e.g. for `"\xff"`.
+pub(crate) fn unquote(s: &str) -> Result<Vec<u8>, UnquoteError> {
     let b = s.as_bytes();
     if b.len() < 2 || b[0] != b[b.len() - 1] {
-        return Err(UnquoteError::Syntax);
+        return Err(UnquoteError);
     }
     let body = &s[1..s.len() - 1];
     match b[0] {
-        b'`' if !body.contains('`') => Ok(body.replace('\r', "")),
+        b'`' if !body.contains('`') => Ok(body.replace('\r', "").into_bytes()),
         b'"' => unquote_double(body),
-        _ => Err(UnquoteError::Syntax),
+        _ => Err(UnquoteError),
     }
 }
 
-fn unquote_double(body: &str) -> Result<String, UnquoteError> {
+fn unquote_double(body: &str) -> Result<Vec<u8>, UnquoteError> {
     if body.contains('\n') {
-        return Err(UnquoteError::Syntax);
+        return Err(UnquoteError);
     }
     let mut out = Vec::with_capacity(body.len());
     let mut chars = body.chars();
     let push = |out: &mut Vec<u8>, c: char| out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
     while let Some(c) = chars.next() {
         match c {
-            '"' => return Err(UnquoteError::Syntax),
+            '"' => return Err(UnquoteError),
             '\\' => {}
             c => {
                 push(&mut out, c);
                 continue;
             }
         }
-        let escape = chars.next().ok_or(UnquoteError::Syntax)?;
+        let escape = chars.next().ok_or(UnquoteError)?;
         let digits = |chars: &mut std::str::Chars<'_>, n: usize, radix: u32, init: u32| {
             (0..n).try_fold(init, |v, _| {
-                let d = chars.next().and_then(|c| c.to_digit(radix)).ok_or(UnquoteError::Syntax)?;
+                let d = chars.next().and_then(|c| c.to_digit(radix)).ok_or(UnquoteError)?;
                 Ok(v * radix + d)
             })
         };
@@ -139,17 +169,17 @@ fn unquote_double(body: &str) -> Result<String, UnquoteError> {
             'u' | 'U' => {
                 let n = if escape == 'u' { 4 } else { 8 };
                 let r = digits(&mut chars, n, 16, 0)?;
-                push(&mut out, char::from_u32(r).ok_or(UnquoteError::Syntax)?);
+                push(&mut out, char::from_u32(r).ok_or(UnquoteError)?);
             }
             '0'..='7' => {
                 let first = escape.to_digit(8).unwrap_or(0);
                 let v = digits(&mut chars, 2, 8, first)?;
-                out.push(u8::try_from(v).map_err(|_| UnquoteError::Syntax)?);
+                out.push(u8::try_from(v).map_err(|_| UnquoteError)?);
             }
-            _ => return Err(UnquoteError::Syntax),
+            _ => return Err(UnquoteError),
         }
     }
-    String::from_utf8(out).map_err(|_| UnquoteError::NotUtf8)
+    Ok(out)
 }
 
 /// Appends `strconv.AppendFloat(dst, f, 'g', -1, 64)`.

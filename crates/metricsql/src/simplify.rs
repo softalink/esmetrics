@@ -72,7 +72,7 @@ fn fold_binary_expr(be: &BinaryOpExpr) -> Option<Expr> {
     };
     if be.op == "+" {
         // convert "foo" + "bar" to "foobar".
-        return Some(Expr::String(StringExpr::new(format!("{lse}{rse}"))));
+        return Some(Expr::String(StringExpr::new([lse.as_slice(), rse].concat())));
     }
     if !is_binary_op_cmp(&be.op) {
         return None;

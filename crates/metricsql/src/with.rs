@@ -6,7 +6,7 @@ use anyhow::{Result, anyhow};
 
 use crate::ast::{AggrFuncExpr, BinaryOpExpr, DurationExpr, Expr, FuncExpr, ModifierExpr, NumberExpr};
 use crate::ast::{ParensExpr, RollupExpr, StringExpr, WithArgExpr};
-use crate::gostr::{quote, unquote};
+use crate::gostr::{quote, to_runes, unquote};
 use crate::lexer::is_string_prefix;
 use crate::metric_expr::MetricExpr;
 use crate::parser::{Parser, depth_limit, too_deep};
@@ -148,7 +148,7 @@ impl Expander {
         if t.op == "+"
             && let (Expr::String(l), Expr::String(r)) = (&left, &right)
         {
-            return Ok(Expr::String(StringExpr::new(format!("{}{}", l.s, r.s))));
+            return Ok(Expr::String(StringExpr::new([l.s.as_slice(), &r.s].concat())));
         }
         let number = || Expr::Number(NumberExpr::new(0.0));
         let mut be = BinaryOpExpr::new(t.op.clone(), number(), number());
@@ -173,17 +173,17 @@ impl Expander {
             // Already expanded.
             return Ok(t.clone());
         }
-        let mut b = String::new();
+        let mut b = Vec::new();
         for token in &t.tokens {
             if is_string_prefix(token) {
-                b.push_str(&extract_string_value(token)?);
+                b.extend(extract_string_value(token)?);
                 continue;
             }
             let Some(wa) = get_with_arg_expr(was, token) else {
                 return Err(anyhow!("missing {} value inside StringExpr", quote(token)));
             };
             match self.expand_template(was, wa, None)? {
-                Expr::String(se) if se.tokens.is_empty() => b.push_str(&se.s),
+                Expr::String(se) if se.tokens.is_empty() => b.extend_from_slice(&se.s),
                 other => {
                     let got = quote(&other.to_string());
                     return Err(anyhow!("{} must be string expression; got {got}", quote(token)));
@@ -267,11 +267,13 @@ fn expand_modifier_args(was: &Templates, args: &[String]) -> Result<Vec<String>>
             continue;
         };
         match &wa.expr {
-            Expr::Metric(me) if me.is_only_metric_name() => dst.push(me.metric_name().to_owned()),
+            Expr::Metric(me) if me.is_only_metric_name() => dst.push(to_runes(me.metric_name()).into_owned()),
             Expr::Parens(pe) => {
                 for p_arg in &pe.0 {
                     match p_arg {
-                        Expr::Metric(me) if me.is_only_metric_name() => dst.push(me.metric_name().to_owned()),
+                        Expr::Metric(me) if me.is_only_metric_name() => {
+                            dst.push(to_runes(me.metric_name()).into_owned())
+                        }
                         _ => return Err(cannot_use(&wa.expr, arg)),
                     }
                 }
@@ -286,7 +288,7 @@ fn expand_modifier_args(was: &Templates, args: &[String]) -> Result<Vec<String>>
     Ok(dst)
 }
 
-pub(crate) fn extract_string_value(token: &str) -> Result<String> {
+pub(crate) fn extract_string_value(token: &str) -> Result<Vec<u8>> {
     if !is_string_prefix(token) {
         return Err(anyhow!("StringExpr must contain only string literals; got {}", quote(token)));
     }

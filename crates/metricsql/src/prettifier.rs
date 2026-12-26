@@ -2,6 +2,7 @@
 use anyhow::Result;
 
 use crate::ast::{Expr, WithArgExpr};
+use crate::gostr::to_runes;
 use crate::ident::{
     append_escaped_ident, append_quoted_ident, has_escaped_chars, if_escaped_chars_append_quoted_ident,
 };
@@ -174,7 +175,8 @@ fn append_prettified_with_arg(dst: &mut String, wa: &WithArgExpr, indent: usize)
 /// ```
 fn append_prettified_metric(dst: &mut String, me: &MetricExpr, indent: usize) {
     let lfss = &me.raw_filterss;
-    let metric_name = raw_metric_name(lfss);
+    let name = raw_metric_name(lfss);
+    let metric_name = to_runes(&name);
     let has_escaped = has_escaped_chars(&metric_name);
     let offset = usize::from(!metric_name.is_empty());
     append_indent(dst, indent);

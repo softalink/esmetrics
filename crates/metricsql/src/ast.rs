@@ -3,7 +3,7 @@ use std::sync::Arc;
 
 use crate::ast_append::append_string_arg_list;
 use crate::duration::duration_value;
-use crate::gostr::{append_float, append_quote, quote};
+use crate::gostr::{append_float, append_quote_bytes, quote};
 use crate::metric_expr::MetricExpr;
 
 /// Any MetricsQL expression.
@@ -74,22 +74,22 @@ into_expr!(
 /// String expression.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct StringExpr {
-    /// The unquoted value.
-    pub s: String,
+    /// The unquoted value. Like a Go string it may hold any bytes, e.g. for `"\xff"`.
+    pub s: Vec<u8>,
 
     /// Composite string has non-empty tokens. They are converted into `s` when `WITH` templates are expanded.
     pub(crate) tokens: Vec<String>,
 }
 
 impl StringExpr {
-    pub fn new(s: impl Into<String>) -> Self {
+    pub fn new(s: impl Into<Vec<u8>>) -> Self {
         Self { s: s.into(), tokens: Vec::new() }
     }
 
     /// Appends string representation of the expression to `dst`.
     pub fn append_string(&self, dst: &mut String) {
         if self.tokens.is_empty() {
-            append_quote(dst, &self.s);
+            append_quote_bytes(dst, &self.s);
             return;
         }
         for (i, token) in self.tokens.iter().enumerate() {

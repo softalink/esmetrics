@@ -2,7 +2,7 @@
 use anyhow::{Result, anyhow};
 
 use crate::ast::StringExpr;
-use crate::gostr::{append_quote, quote};
+use crate::gostr::{append_quote_bytes, quote_bytes, to_runes};
 use crate::ident::{
     append_escaped_ident, append_quoted_ident, has_escaped_chars, if_escaped_chars_append_quoted_ident,
 };
@@ -15,8 +15,8 @@ pub struct LabelFilter {
     /// Label name of the filter.
     pub label: String,
 
-    /// Unquoted value of the filter.
-    pub value: String,
+    /// Unquoted value of the filter. It may hold any bytes, unless the filter is a regexp.
+    pub value: Vec<u8>,
 
     /// Whether the filter is negative, i.e. `!=` or `!~`.
     pub is_negative: bool,
@@ -30,7 +30,7 @@ impl LabelFilter {
     pub fn append_string(&self, dst: &mut String) {
         append_escaped_ident(dst, &self.label);
         append_label_filter_op(dst, self.is_negative, self.is_regexp);
-        append_quote(dst, &self.value);
+        append_quote_bytes(dst, &self.value);
     }
 
     pub(crate) fn is_metric_name_filter(&self) -> bool {
@@ -72,16 +72,27 @@ impl LabelFilterExpr {
     }
 
     /// Converts an already expanded filter with the given value.
-    pub(crate) fn to_label_filter(&self, value: String) -> Result<LabelFilter> {
+    pub(crate) fn to_label_filter(&self, value: Vec<u8>) -> Result<LabelFilter> {
         let lf =
             LabelFilter { label: self.label.clone(), value, is_negative: self.is_negative, is_regexp: self.is_regexp };
         // Verify regexp.
         if lf.is_regexp
-            && let Err(err) = compile_regexp_anchored(&lf.value)
+            && let Err(err) = check_regexp(&lf.value)
         {
-            return Err(anyhow!("invalid regexp in {}={}: {err}", lf.label, quote(&lf.value)));
+            return Err(anyhow!("invalid regexp in {}={}: {err}", lf.label, quote_bytes(&lf.value)));
         }
         Ok(lf)
+    }
+}
+
+/// Verifies that `re` compiles when anchored. Go rejects patterns which aren't valid UTF-8.
+fn check_regexp(re: &[u8]) -> Result<()> {
+    match std::str::from_utf8(re) {
+        Ok(re) => compile_regexp_anchored(re).map(drop),
+        Err(err) => {
+            let rest = to_runes(&re[err.valid_up_to()..]);
+            Err(anyhow!("error parsing regexp: invalid UTF-8: `{rest})$`"))
+        }
     }
 }
 
@@ -126,16 +137,16 @@ impl MetricExpr {
     }
 
     /// Returns the metric name common to all the or-delimited groups, or `""`.
-    pub(crate) fn metric_name(&self) -> &str {
+    pub(crate) fn metric_name(&self) -> &[u8] {
         let name_of = |lfs: &[LabelFilter]| match lfs.first() {
             Some(lf) if lf.is_metric_name_filter() => Some(lf.value.clone()),
             _ => None,
         };
         let Some(first) = self.label_filterss.first().and_then(|lfs| lfs.first()) else {
-            return "";
+            return b"";
         };
-        let same = self.label_filterss.iter().all(|lfs| name_of(lfs).as_deref() == Some(first.value.as_str()));
-        if first.is_metric_name_filter() && same { &first.value } else { "" }
+        let same = self.label_filterss.iter().all(|lfs| name_of(lfs).as_ref() == Some(&first.value));
+        if first.is_metric_name_filter() && same { &first.value } else { b"" }
     }
 
     /// Appends string representation of the selector to `dst`.
@@ -149,10 +160,10 @@ impl MetricExpr {
             dst.push_str("{}");
             return;
         }
-        let metric_name = self.metric_name();
+        let metric_name = to_runes(self.metric_name());
         let offset = usize::from(!metric_name.is_empty());
         if offset > 0 {
-            append_escaped_ident(dst, metric_name);
+            append_escaped_ident(dst, &metric_name);
         }
         if self.is_only_metric_name() {
             return;
@@ -177,12 +188,13 @@ impl MetricExpr {
     }
 }
 
-pub(crate) fn metric_name_filter(name: &str) -> LabelFilter {
-    LabelFilter { label: "__name__".to_owned(), value: name.to_owned(), ..Default::default() }
+pub(crate) fn metric_name_filter(name: impl Into<Vec<u8>>) -> LabelFilter {
+    LabelFilter { label: "__name__".to_owned(), value: name.into(), ..Default::default() }
 }
 
 fn append_raw_filterss(dst: &mut String, lfss: &[Vec<LabelFilterExpr>]) {
-    let metric_name = raw_metric_name(lfss);
+    let name = raw_metric_name(lfss);
+    let metric_name = to_runes(&name);
     let has_escaped = has_escaped_chars(&metric_name);
     let mut offset = 0;
     if !metric_name.is_empty() {
@@ -228,17 +240,17 @@ pub(crate) fn is_only_raw_metric_name(lfss: &[Vec<LabelFilterExpr>]) -> bool {
 }
 
 /// Returns the metric name common to all the unexpanded filter groups, or `""`.
-pub(crate) fn raw_metric_name(lfss: &[Vec<LabelFilterExpr>]) -> String {
+pub(crate) fn raw_metric_name(lfss: &[Vec<LabelFilterExpr>]) -> Vec<u8> {
     let Some((first, rest)) = lfss.split_first() else {
-        return String::new();
+        return Vec::new();
     };
     let name = group_metric_name(first);
-    if !name.is_empty() && rest.iter().all(|lfs| group_metric_name(lfs) == name) { name } else { String::new() }
+    if !name.is_empty() && rest.iter().all(|lfs| group_metric_name(lfs) == name) { name } else { Vec::new() }
 }
 
-fn group_metric_name(lfs: &[LabelFilterExpr]) -> String {
+fn group_metric_name(lfs: &[LabelFilterExpr]) -> Vec<u8> {
     let Some(lf) = lfs.first() else {
-        return String::new();
+        return Vec::new();
     };
     if lf.label == "__name__"
         && !lf.is_regexp
@@ -249,5 +261,5 @@ fn group_metric_name(lfs: &[LabelFilterExpr]) -> String {
     {
         return name;
     }
-    if lf.is_possible_metric_name { lf.label.clone() } else { String::new() }
+    if lf.is_possible_metric_name { lf.label.clone().into_bytes() } else { Vec::new() }
 }

@@ -6,6 +6,8 @@ mod checks_parser;
 mod go_regex_class_table;
 mod go_regex_classes;
 mod lexer_table;
+mod non_utf8;
+mod non_utf8_table;
 mod optimizer_table1;
 mod optimizer_table2;
 mod parse_threads;

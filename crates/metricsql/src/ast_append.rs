@@ -2,7 +2,7 @@
 use std::sync::Arc;
 
 use crate::ast::{AggrFuncExpr, BinaryOpExpr, Expr, FuncExpr, ModifierExpr, RollupExpr, WithArgExpr, WithExpr};
-use crate::gostr::to_lower;
+use crate::gostr::{to_lower, to_runes};
 use crate::ident::append_escaped_ident;
 use crate::operators::{
     is_binary_op_bool_modifier, is_binary_op_fill_modifier, is_binary_op_group_modifier, is_binary_op_join_modifier,
@@ -80,7 +80,7 @@ impl BinaryOpExpr {
             return true;
         }
         match &*self.right {
-            Expr::Metric(me) => is_reserved_binary_op_ident(me.metric_name()),
+            Expr::Metric(me) => is_reserved_binary_op_ident(&to_runes(me.metric_name())),
             Expr::Func(fe) => is_reserved_binary_op_ident(&fe.name) || fe.keep_metric_names || self.keep_metric_names,
             _ => false,
         }
