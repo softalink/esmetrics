@@ -1,10 +1,12 @@
-//! The relabeling debug responses. Only the JSON format of `debug.qtpl` is ported.
+//! The relabeling debug responses: the JSON format of `debug.qtpl`. `vm-promscrape` renders
+//! the HTML format from it.
 use std::collections::BTreeSet;
 
 use anyhow::{Context, Result, bail};
+use vm_util::stringsutil::json_string;
 
 use super::{DebugStep, ParsedConfigs, finalize_labels, get_scrape_url, labels_to_string, parse_relabel_configs_data};
-use crate::promutil::{Labels, json_string};
+use crate::promutil::Labels;
 use crate::quote_bytes;
 
 pub fn write_metric_relabel_debug(dst: &mut String, metric: &str, relabel_configs: &str, err: Option<&str>) {
@@ -31,7 +33,7 @@ fn write_relabel_debug(
         Ok(steps) => write_steps_json(dst, &steps),
         Err(e) => {
             let msg = json_string(&format!("Error: {e:#}"));
-            dst.push_str(&format!("{{\"status\":\"error\",\"error\":{msg}}}"));
+            dst.push_str(&format!("{{\"status\": \"error\",\"error\":{msg}}}"));
         }
     }
 }
@@ -102,7 +104,7 @@ fn write_steps_json(dst: &mut String, steps: &[DebugStep]) {
             let input = highlight(&input, "#D15757", "inLabelsMsg");
             let output = highlight(&output, "#4495e0", "outLabelsMsg");
             format!(
-                "{{\"inLabels\":{},\"outLabels\":{},\"rule\":{},\"errors\":{{{}}}}}",
+                "{{\"inLabels\":{},\"outLabels\":{},\"rule\":{},\"errors\": {{{}}}}}",
                 json_string(&input),
                 json_string(&output),
                 json_string(&s.rule),
@@ -110,7 +112,7 @@ fn write_steps_json(dst: &mut String, steps: &[DebugStep]) {
             )
         })
         .collect();
-    dst.push_str("{\"status\":\"success\",\"steps\":[");
+    dst.push_str("{\"status\": \"success\",\"steps\": [");
     dst.push_str(&items.join(","));
     dst.push(']');
     if let (Some(first), Some(last), false) = (steps.first(), steps.last(), has_error) {
@@ -151,7 +153,8 @@ fn labels_with_highlight(labels: &Labels, highlight: &BTreeSet<Vec<u8>>, color: 
     let items: Vec<String> = rest
         .iter()
         .map(|l| {
-            let value = html_escape(quote_bytes(&l.value).as_bytes());
+            // Go's `{%q value %}`: a JSON string, then escaped for HTML.
+            let value = html_escape(json_string(&String::from_utf8_lossy(&l.value)).as_bytes());
             span(&l.name, format!("{}={value}", html_escape(&l.name)))
         })
         .collect();

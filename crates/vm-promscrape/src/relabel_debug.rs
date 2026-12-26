@@ -245,7 +245,6 @@ mod tests {
     #[test]
     fn hostile_labels_and_errors_are_escaped() {
         for value in HOSTILE {
-            // Not JSON quoting, which would hide `<` as `\u003c`.
             let metric = format!("up{{a=\"{}\"}}", value.replace('\\', "\\\\").replace('"', "\\\""));
             let rules = "- target_label: b\n  replacement: c\n";
             for target in [false, true] {
@@ -253,7 +252,8 @@ mod tests {
                 assert!(!got.contains("<script>alert") && !got.contains("');alert"), "{got}");
                 // The value got into the labels, escaped. The editor above holds it too.
                 let (_, steps) = got.split_once("<b>Original labels:</b>").expect("no steps");
-                let escaped = if value.contains('<') { "&lt;script&gt;alert" } else { ";alert(1)//" };
+                // Go quotes the values as JSON, so `<` shows as `\u003c`.
+                let escaped = if value.contains('<') { "\\u003cscript&gt;alert" } else { ";alert(1)//" };
                 assert!(steps.contains(escaped), "{steps}");
                 let got = debug_html(page(target, "", value, value), Some(value));
                 assert!(!got.contains("<script>alert") && !got.contains("');alert"), "{got}");
