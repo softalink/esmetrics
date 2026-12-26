@@ -1,7 +1,8 @@
 //! Shards of pending rows, which reduce lock contention when adding rows on multi-CPU systems.
-use std::sync::atomic::{AtomicI64, AtomicU32, Ordering};
+use std::cell::Cell;
+use std::sync::atomic::{AtomicI64, AtomicUsize, Ordering};
 
-use parking_lot::Mutex;
+use parking_lot::{Mutex, MutexGuard};
 use vm_runtime::{cgroup, clock};
 use vm_util::atomicutil::CachePadded;
 
@@ -20,7 +21,6 @@ fn new_flush_deadline_ms() -> i64 {
 
 pub(in crate::storage) struct RawRowsShards {
     flush_deadline_ms: AtomicI64,
-    shard_idx: AtomicU32,
     shards: Vec<CachePadded<RawRowsShard>>,
     rowss_to_flush: Mutex<Vec<RawRows>>,
 }
@@ -29,7 +29,6 @@ impl RawRowsShards {
     pub(in crate::storage) fn new() -> Self {
         Self {
             flush_deadline_ms: AtomicI64::new(0),
-            shard_idx: AtomicU32::new(0),
             // Higher number of shards reduces CPU contention and increases the max bandwidth on multi-core systems.
             shards: (0..cgroup::available_cpus()).map(|_| CachePadded(RawRowsShard::default())).collect(),
             rowss_to_flush: Mutex::default(),
@@ -46,13 +45,29 @@ impl RawRowsShards {
     /// Adds `rows`. Calls `flush` for the accumulated buffers when there are enough of them for a merge.
     pub(in crate::storage) fn add_rows(&self, mut rows: &[RawRow], flush: impl Fn(Vec<RawRows>)) {
         while !rows.is_empty() {
-            let n = self.shard_idx.fetch_add(1, Ordering::Relaxed);
-            let (tail_rows, rows_to_flush) = self.shards[n as usize % self.shards.len()].add_rows(rows);
+            let (shard, inner) = self.lock_shard();
+            let (tail_rows, rows_to_flush) = shard.add_rows(inner, rows);
             if let Some(rows_to_flush) = rows_to_flush {
                 self.add_rows_to_flush(rows_to_flush, &flush);
             }
             rows = tail_rows;
         }
+    }
+
+    /// Locks the shard for the rows of the current thread.
+    ///
+    /// Go selects shards in turn. Threads usually add rows for the same set of series over and over again, so it is
+    /// better to use the same shard while it isn't busy. Then the shard keeps ids only for these series, and timestamps
+    /// in it are mostly ordered.
+    fn lock_shard(&self) -> (&RawRowsShard, MutexGuard<'_, ShardRows>) {
+        static NEXT_THREAD: AtomicUsize = AtomicUsize::new(0);
+        thread_local! {
+            static THREAD: Cell<usize> = Cell::new(NEXT_THREAD.fetch_add(1, Ordering::Relaxed));
+        }
+        let first = THREAD.get() % self.shards.len();
+        let (head, tail) = self.shards.split_at(first);
+        let free = tail.iter().chain(head).find_map(|shard| Some((&shard.0, shard.inner.try_lock()?)));
+        free.unwrap_or_else(|| (&self.shards[first].0, self.shards[first].inner.lock()))
     }
 
     fn add_rows_to_flush(&self, rows_to_flush: RawRows, flush: &impl Fn(Vec<RawRows>)) {
@@ -99,11 +114,14 @@ pub(super) struct ShardRows {
 }
 
 impl RawRowsShard {
-    /// Adds `rows` to the shard.
+    /// Adds `rows` to the shard locked by `inner`.
     ///
     /// Returns the rows which didn't fit the shard, and the full buffer to flush if any.
-    pub(super) fn add_rows<'a>(&self, rows: &'a [RawRow]) -> (&'a [RawRow], Option<RawRows>) {
-        let mut inner = self.inner.lock();
+    pub(super) fn add_rows<'a>(
+        &self,
+        mut inner: MutexGuard<'_, ShardRows>,
+        rows: &'a [RawRow],
+    ) -> (&'a [RawRow], Option<RawRows>) {
         inner.idle_flushes = 0;
         if !inner.rows.has_buffer() {
             inner.rows = RawRows::with_max_capacity();

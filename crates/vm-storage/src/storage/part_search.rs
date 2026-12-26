@@ -2,7 +2,7 @@
 use std::cell::RefCell;
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 use vm_cache::blockcache::Key;
 use vm_encoding::encoding;
 use vm_runtime::panicf;
@@ -36,6 +36,8 @@ pub(super) struct PartSearch {
     bh_idx: usize,
     /// Set when there are no more ids to search.
     is_done: bool,
+    /// The first error. The following calls return it instead of silently skipping the broken index block.
+    err: Option<String>,
 }
 
 impl PartSearch {
@@ -52,6 +54,7 @@ impl PartSearch {
             index_block: None,
             bh_idx: 0,
             is_done: false,
+            err: None,
         };
         // Advance to the first id.
         ps.is_done = !is_in_range || !ps.next_tsid();
@@ -62,10 +65,21 @@ impl PartSearch {
     ///
     /// The blocks are sorted by (series id, minimum timestamp). Two subsequent blocks
     /// for the same series may contain overlapped time ranges.
+    ///
+    /// Errors are permanent.
     pub(super) fn next_block(&mut self) -> Result<bool> {
+        if let Some(e) = &self.err {
+            return Err(anyhow!("{e}"));
+        }
         while !self.is_done {
             if self.index_block.is_none() {
-                self.index_block = self.next_index_block()?;
+                self.index_block = match self.next_index_block() {
+                    Ok(ib) => ib,
+                    Err(e) => {
+                        self.err = Some(format!("{e:#}"));
+                        return Err(e);
+                    }
+                };
                 self.bh_idx = 0;
             }
             let Some(ib) = self.index_block.take() else {

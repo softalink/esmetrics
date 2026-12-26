@@ -256,6 +256,29 @@ impl Block {
         decimal::append_decimal_to_float(dst_values, &self.values[start..end], self.bh.scale);
     }
 
+    /// Appends the marshaled block to `dst`. [`Self::marshal_data`] must be called before.
+    pub fn marshal(&self, dst: &mut Vec<u8>) {
+        self.bh.marshal(dst);
+        encoding::marshal_bytes(dst, &self.timestamps_data);
+        encoding::marshal_bytes(dst, &self.values_data);
+    }
+
+    /// Replaces `self` with the block marshaled via [`Self::marshal`] and returns the rest of `src`.
+    ///
+    /// [`Self::unmarshal_data`] isn't called on the block.
+    pub fn unmarshal<'a>(&mut self, src: &'a [u8]) -> Result<&'a [u8]> {
+        self.reset();
+        let (bh, src) = BlockHeader::unmarshal(src).context("cannot unmarshal blockHeader")?;
+        self.bh = bh;
+        let (timestamps_data, n) =
+            encoding::unmarshal_bytes(src).ok_or_else(|| anyhow!("cannot unmarshal timestampsData"))?;
+        let src = &src[n..];
+        let (values_data, n) = encoding::unmarshal_bytes(src).ok_or_else(|| anyhow!("cannot unmarshal valuesData"))?;
+        self.timestamps_data.extend_from_slice(timestamps_data);
+        self.values_data.extend_from_slice(values_data);
+        Ok(&src[n..])
+    }
+
     /// Appends the block marshaled to a portable format to `dst`, so it could be read by other systems.
     pub fn marshal_portable(&mut self, dst: &mut Vec<u8>) {
         self.marshal_data(0, 0);

@@ -43,7 +43,7 @@ pub(in crate::storage) fn open_test_index(_args: IndexArgs<'_>) -> TestIndex {
 }
 
 pub(in crate::storage) fn new_test_env(retention_msecs: i64) -> Arc<PartitionEnv> {
-    Arc::new(PartitionEnv { retention_msecs, is_read_only: AtomicBool::new(false) })
+    Arc::new(PartitionEnv { retention_msecs, is_read_only: Arc::default() })
 }
 
 /// The maximum retention, as in Go tests.

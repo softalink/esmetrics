@@ -81,6 +81,20 @@ impl Rand {
         }
     }
 
+    /// `Int63n`
+    pub fn int63n(&mut self, n: i64) -> i64 {
+        if n & (n - 1) == 0 {
+            return self.int63() & (n - 1);
+        }
+        let max = i64::MAX - ((1_u64 << 63) % n as u64) as i64;
+        loop {
+            let v = self.int63();
+            if v <= max {
+                return v % n;
+            }
+        }
+    }
+
     pub fn float64(&mut self) -> f64 {
         loop {
             let f = self.int63() as f64 / (1u64 << 63) as f64;
@@ -125,4 +139,6 @@ fn matches_go() {
     assert_eq!(s, 0.6166867733979848);
     let mut r = Rand::new(1);
     assert_eq!([r.intn(10), r.intn(16), r.intn(1_000_003)], [1, 15, 127566]);
+    let mut r = Rand::new(1);
+    assert_eq!([r.int63n(1000), r.int63n(1 << 20), r.int63n((1 << 62) + 1)], [410, 988751, 4037200794235010051]);
 }

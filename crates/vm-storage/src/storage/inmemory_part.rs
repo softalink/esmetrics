@@ -38,7 +38,7 @@ impl InmemoryPart {
     }
 
     /// Builds a part from all the rows in `rowss`, which cannot be empty. The rows may be only recycled after that.
-    pub fn from_raw_rowss(rowss: &mut [RawRows], filter: Option<RowsFilter<'_>>) -> Self {
+    pub fn from_raw_rowss(rowss: &mut [RawRows], filter: Option<&mut RowsFilter<'_>>) -> Self {
         let mut mp = Self::default();
         mp.ph = marshal_to_inmemory_part(&mut mp, rowss, filter);
         mp.creation_time = fasttime::unix_timestamp();

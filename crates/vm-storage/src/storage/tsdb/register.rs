@@ -1,0 +1,89 @@
+//! Registration of series without samples.
+use std::sync::atomic::Ordering;
+
+use vm_runtime::querytracer::Tracer;
+use vm_runtime::warnf;
+
+use super::Storage;
+use crate::storage::index_db::{Span, generate_tsid};
+use crate::storage::metric_name::MetricName;
+use crate::storage::metric_row::{MetricRow, split_metric_name_raw};
+use crate::storage::partition::PartitionIndex;
+use crate::storage::quote::quote_bytes;
+use crate::storage::time::MSEC_PER_DAY;
+use crate::storage::tsid_cache;
+
+impl Storage {
+    /// Registers all the metric names from `mrs` in the index, so they can be queried later.
+    ///
+    /// The timestamp is used for registering the metric name at the given day. The value is ignored.
+    pub fn register_metric_names(&self, qt: &Tracer, mrs: &[MetricRow]) {
+        let _qt = Span::new(qt, format_args!("registering {} series", mrs.len()));
+        let (mut new_series_count, mut repopulated_count) = (0, 0);
+        let mut first_warn = None;
+        // Process rows from the same partition with a single search in its index.
+        let mut mrs = mrs;
+        while let Some(first) = mrs.first() {
+            let ptw = self.tb.must_get_partition(first.timestamp);
+            let n = mrs.iter().take_while(|mr| ptw.pt().has_timestamp(mr.timestamp)).count();
+            let (partition_rows, tail) = mrs.split_at(n);
+            mrs = tail;
+
+            let idb = ptw.idb();
+            let mut is = idb.index_search();
+            let deleted_metric_ids = idb.deleted_metric_ids();
+            let mut mn = MetricName::default();
+            let mut metric_name = Vec::new();
+            for mr in partition_rows {
+                let name = &mr.metric_name_raw[..];
+                if !self.register_series_cardinality(|| name) {
+                    // Skip row, since it exceeds cardinality limit
+                    continue;
+                }
+                let date = mr.timestamp as u64 / MSEC_PER_DAY as u64;
+                let (labels, metric_group) = split_metric_name_raw(name);
+                let h = tsid_cache::hash(labels);
+                let cached = self.tsid_cache.get(h, labels, metric_group, |series| series.tsid);
+                let cached = cached.filter(|tsid| !deleted_metric_ids.has(tsid.metric_id));
+                if cached.is_some_and(|tsid| is.has_series(date, tsid.metric_id)) {
+                    // Fast path - the series is already registered.
+                    continue;
+                }
+
+                if let Err(e) = mn.unmarshal_raw(name) {
+                    // This guarantees that invalid rows don't prevent from adding valid rows into the storage.
+                    first_warn
+                        .get_or_insert_with(|| format!("cannot unmarshal MetricNameRaw {}: {e:#}", quote_bytes(name)));
+                    self.counters.invalid_raw_metric_names.fetch_add(1, Ordering::Relaxed);
+                    continue;
+                }
+                mn.sort_tags();
+                metric_name.clear();
+                mn.marshal(&mut metric_name);
+                if let Some(tsid) = cached {
+                    // Only the enabled index is updated.
+                    idb.create_all_indexes(date, &tsid, &metric_name);
+                    repopulated_count += 1;
+                    continue;
+                }
+
+                // Slow path - search for the series in the index, and create it if it isn't found.
+                let tsid = is.get_tsid_by_metric_name(&metric_name, date).unwrap_or_else(|| {
+                    let tsid = generate_tsid(&mn);
+                    idb.create_all_indexes(date, &tsid, &metric_name);
+                    new_series_count += 1;
+                    tsid
+                });
+                self.tsid_cache.set(h, labels, metric_group, tsid);
+            }
+        }
+        self.counters.new_timeseries_created.fetch_add(new_series_count, Ordering::Relaxed);
+        self.counters.timeseries_repopulated.fetch_add(repopulated_count, Ordering::Relaxed);
+
+        // There is no need in pre-filling the index for the next month, since this function is rarely called.
+
+        if let Some(warn) = first_warn {
+            warnf!("cannot create some metrics: {}", warn);
+        }
+    }
+}

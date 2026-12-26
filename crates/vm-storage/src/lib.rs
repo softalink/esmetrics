@@ -6,4 +6,9 @@ pub mod storage;
 pub mod timeserieslimits;
 
 #[cfg(test)]
+extern crate self as vm_storage;
+#[cfg(test)]
 mod go_rand;
+#[cfg(test)]
+#[path = "../tests/testutil/mod.rs"]
+mod testutil;

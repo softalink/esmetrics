@@ -6,10 +6,15 @@ use vm_storage::storage::tsid::Tsid;
 /// 2026-01-05T00:00:00Z
 pub const START: i64 = 1_767_571_200_000;
 
-struct Rand(u64);
+/// It must match compatRand from Go.
+pub struct Rand(u64);
 
 impl Rand {
-    fn next(&mut self, n: u64) -> u64 {
+    pub fn new(seed: u64) -> Self {
+        Self(seed)
+    }
+
+    pub fn next(&mut self, n: u64) -> u64 {
         self.0 = self.0.wrapping_mul(6_364_136_223_846_793_005).wrapping_add(1_442_695_040_888_963_407);
         (self.0 >> 33) % n
     }

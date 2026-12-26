@@ -8,6 +8,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use vm_util::fasttime;
 use vm_util::timeutil::add_jitter_to_duration;
+use vm_util::uint64set;
 
 use crate::last_access::AccessHeap;
 use crate::periodic::Periodic;
@@ -18,8 +19,14 @@ pub trait Entry: Send + Sync + 'static {
     fn size_bytes(&self) -> u64;
 }
 
+impl Entry for uint64set::Set {
+    fn size_bytes(&self) -> u64 {
+        self.size_bytes()
+    }
+}
+
 struct Item<E> {
-    key: Arc<str>,
+    key: Arc<[u8]>,
     entry: Arc<E>,
     /// The key and entry size at insertion.
     size: u64,
@@ -27,7 +34,7 @@ struct Item<E> {
 
 struct Inner<E> {
     /// Maps a key to its id in `lah`.
-    m: HashMap<Arc<str>, usize>,
+    m: HashMap<Arc<[u8]>, usize>,
     /// The heap for removing the least recently used entries.
     lah: AccessHeap<Item<E>>,
 }
@@ -102,10 +109,10 @@ impl<E: Entry> Cache<E> {
     }
 
     /// Returns the entry for `k`.
-    pub fn get_entry(&self, k: &str) -> Option<Arc<E>> {
+    pub fn get_entry(&self, k: impl AsRef<[u8]>) -> Option<Arc<E>> {
         self.shared.requests.fetch_add(1, Ordering::Relaxed);
         let mut inner = self.shared.inner.lock();
-        let Some(&id) = inner.m.get(k) else {
+        let Some(&id) = inner.m.get(k.as_ref()) else {
             self.shared.misses.fetch_add(1, Ordering::Relaxed);
             return None;
         };
@@ -113,13 +120,14 @@ impl<E: Entry> Cache<E> {
     }
 
     /// Puts `e` under `k`, unless the key is already registered.
-    pub fn put_entry(&self, k: &str, e: Arc<E>) {
+    pub fn put_entry(&self, k: impl AsRef<[u8]>, e: Arc<E>) {
+        let k = k.as_ref();
         let shared = &*self.shared;
         let mut inner = shared.inner.lock();
         if inner.m.contains_key(k) {
             return;
         }
-        let key: Arc<str> = Arc::from(k);
+        let key: Arc<[u8]> = Arc::from(k);
         let size = k.len() as u64 + e.size_bytes();
         let id = inner.lah.push(fasttime::unix_timestamp(), Item { key: Arc::clone(&key), entry: e, size });
         inner.m.insert(key, id);

@@ -2,7 +2,7 @@
 use std::borrow::Cow;
 use std::sync::Arc;
 
-use anyhow::{Context, Result};
+use anyhow::{Context, Result, anyhow};
 
 use super::block_ref::BlockRef;
 use super::heap::MinHeap;
@@ -21,6 +21,8 @@ pub struct PartitionSearch {
     heap: MinHeap<(Tsid, i64), usize>,
     /// The index of the search with the current block; `None` before the first [`Self::next_block`] call.
     current: Option<usize>,
+    /// The first error returned from [`Self::next_block`].
+    err: Option<String>,
 }
 
 impl PartitionSearch {
@@ -50,20 +52,29 @@ impl PartitionSearch {
                 pss.push(ps);
             }
         }
-        Ok(Self { pss, heap: MinHeap::new(items), current: None })
+        Ok(Self { pss, heap: MinHeap::new(items), current: None, err: None })
     }
 
     /// Advances to the next block. Returns false if there are no more blocks.
     ///
     /// The blocks are sorted by (series id, minimum timestamp). Two subsequent blocks
     /// for the same series may contain overlapped time ranges.
+    ///
+    /// Errors are permanent.
     pub fn next_block(&mut self) -> Result<bool> {
+        if let Some(e) = &self.err {
+            return Err(anyhow!("{e}"));
+        }
         if let Some(i) = self.current {
             let ps = &mut self.pss[i];
-            if ps.next_block().context("cannot obtain the next block to search in the partition")? {
-                self.heap.replace_top(ps.block_ref.bh.sort_key(), i);
-            } else {
-                self.heap.pop();
+            match ps.next_block().context("cannot obtain the next block to search in the partition") {
+                Ok(true) => self.heap.replace_top(ps.block_ref.bh.sort_key(), i),
+                Ok(false) => self.heap.pop(),
+                Err(e) => {
+                    self.err = Some(format!("{e:#}"));
+                    self.current = None;
+                    return Err(e);
+                }
             }
         }
         self.current = self.heap.peek().map(|(_, &i)| i);

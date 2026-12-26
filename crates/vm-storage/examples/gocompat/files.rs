@@ -3,7 +3,7 @@ use std::fs::File;
 use std::io::{BufWriter, Write};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::atomic::AtomicU64;
 
 use vm_storage::storage::block::Block;
 use vm_storage::storage::block_stream_reader::BlockStreamReader;
@@ -37,7 +37,7 @@ fn open_index(_args: IndexArgs<'_>) -> NoIndex {
 }
 
 fn env() -> Arc<PartitionEnv> {
-    Arc::new(PartitionEnv { retention_msecs: 100 * 365 * 24 * 3600 * 1000, is_read_only: AtomicBool::new(false) })
+    Arc::new(PartitionEnv { retention_msecs: 100 * 365 * 24 * 3600 * 1000, is_read_only: Arc::default() })
 }
 
 fn part_paths(dir: &Path) -> Vec<PathBuf> {

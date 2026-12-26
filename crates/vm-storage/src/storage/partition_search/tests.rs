@@ -6,9 +6,12 @@ use vm_runtime::clock;
 use super::*;
 use crate::go_rand::Rand;
 use crate::storage::block::Block;
+use crate::storage::inmemory_part::InmemoryPart;
 use crate::storage::inmemory_part::tests::metric_id;
+use crate::storage::part::Part;
 use crate::storage::part_search::tests::{
-    check_equal_raw_blocks, get_test_expected_raw_blocks, new_test_raw_blocks, run_concurrently,
+    CORRUPTED_PART_SERIES, check_equal_raw_blocks, corrupted_part, get_test_expected_raw_blocks, new_test_raw_blocks,
+    run_concurrently,
 };
 use crate::storage::partition::PartitionMetrics;
 use crate::storage::partition::tests::{TestPartition, create_test_partition, new_test_env, reopen_test_partition};
@@ -145,4 +148,40 @@ fn check_serial(
     let mut pts = PartitionSearch::new(pt, &Arc::default(), tr)?;
     ensure!(!pts.next_block()?, "unexpected block got for an empty tsids list");
     Ok(())
+}
+
+#[test]
+fn errors_are_permanent() {
+    let dir = tempfile::tempdir().unwrap();
+    let tsids = Arc::new((0..CORRUPTED_PART_SERIES).map(metric_id).collect::<Vec<_>>());
+    let tr = TimeRange { min_timestamp: 0, max_timestamp: 2000 };
+    let row = RawRow { tsid: metric_id(1), timestamp: 1500, value: 1.0, precision_bits: 64 };
+    let good_part = Arc::new(Part::from_inmemory_part(Arc::new(InmemoryPart::from_rows(&[
+        row,
+        RawRow { tsid: metric_id(CORRUPTED_PART_SERIES - 1), ..row },
+    ]))));
+    let mut pss: Vec<_> = [corrupted_part(dir.path()), good_part]
+        .into_iter()
+        .map(|p| PartSearch::new(p, Arc::clone(&tsids), tr))
+        .collect();
+    let mut items = Vec::new();
+    for (i, ps) in pss.iter_mut().enumerate() {
+        assert!(ps.next_block().unwrap());
+        items.push((ps.block_ref.bh.sort_key(), i));
+    }
+    let mut pts = PartitionSearch { pss, heap: MinHeap::new(items), ..PartitionSearch::default() };
+    let err = loop {
+        match pts.next_block() {
+            Ok(is_found) => assert!(is_found, "missing error"),
+            Err(e) => break format!("{e:#}"),
+        }
+    };
+    assert!(
+        err.starts_with("cannot obtain the next block to search in the partition: cannot read index block"),
+        "{err}"
+    );
+    for _ in 0..3 {
+        assert_eq!(format!("{:#}", pts.next_block().unwrap_err()), err);
+        assert!(pts.block_ref().is_none());
+    }
 }

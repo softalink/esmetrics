@@ -6,7 +6,10 @@ use vm_runtime::panicf;
 use super::index_key::{marshal_tag_value, unmarshal_tag_value};
 use super::quote::quote_bytes;
 
+pub(super) mod marshaled;
 mod sort;
+
+pub use marshaled::{MarshaledMetricName, MarshaledTag};
 
 /// The name of the tag holding the metric group.
 pub const METRIC_GROUP_TAG_KEY: &[u8] = b"__name__";
@@ -25,12 +28,12 @@ impl Tag {
         marshal_tag_value(dst, &self.value);
     }
 
-    /// Unmarshals a tag from `src` and returns it with the rest of `src`.
-    pub fn unmarshal(src: &[u8]) -> Result<(Self, &[u8])> {
-        let mut tag = Self::default();
-        let src = unmarshal_tag_value(&mut tag.key, src).context("cannot unmarshal key")?;
-        let src = unmarshal_tag_value(&mut tag.value, src).context("cannot unmarshal value")?;
-        Ok((tag, src))
+    /// Replaces `self` with the tag unmarshaled from `src` and returns the rest of `src`.
+    pub fn unmarshal<'a>(&mut self, src: &'a [u8]) -> Result<&'a [u8]> {
+        self.key.clear();
+        self.value.clear();
+        let src = unmarshal_tag_value(&mut self.key, src).context("cannot unmarshal key")?;
+        unmarshal_tag_value(&mut self.value, src).context("cannot unmarshal value")
     }
 }
 
@@ -156,17 +159,21 @@ impl MetricName {
         }
     }
 
-    /// Replaces `self` with the name unmarshaled from `src`.
+    /// Replaces `self` with the name unmarshaled from `src`. The memory of the previous name is reused.
     pub fn unmarshal(&mut self, src: &[u8]) -> Result<()> {
-        self.reset();
+        self.metric_group.clear();
         let mut src = unmarshal_tag_value(&mut self.metric_group, src).context("cannot unmarshal MetricGroup")?;
         // There is no need in verifying for identical tag keys, since they must be handled by sort_tags
         // before calling marshal.
+        let mut n = 0;
         while !src.is_empty() {
-            let (tag, tail) = Tag::unmarshal(src).context("cannot unmarshal tag")?;
-            self.tags.push(tag);
-            src = tail;
+            if n == self.tags.len() {
+                self.tags.push(Tag::default());
+            }
+            src = self.tags[n].unmarshal(src).context("cannot unmarshal tag")?;
+            n += 1;
         }
+        self.tags.drain(n..);
         Ok(())
     }
 
@@ -215,6 +222,13 @@ pub fn marshal_metric_name_raw<'a>(dst: &mut Vec<u8>, labels: impl IntoIterator<
         marshal_bytes_fast(dst, if name == METRIC_GROUP_TAG_KEY { &[] } else { name });
         marshal_bytes_fast(dst, value);
     }
+}
+
+/// Appends the metric group to the raw name with other labels.
+///
+/// This gives the same result as [`marshal_metric_name_raw`] with the group as the last label.
+pub fn marshal_metric_group_raw(dst: &mut Vec<u8>, metric_group: &[u8]) {
+    marshal_metric_name_raw(dst, [(METRIC_GROUP_TAG_KEY, metric_group)]);
 }
 
 fn marshal_bytes_fast(dst: &mut Vec<u8>, s: &[u8]) {

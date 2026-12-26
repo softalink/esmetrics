@@ -111,7 +111,7 @@ impl TagFilters {
 }
 
 /// `regexp.QuoteMeta`
-fn quote_meta(s: &[u8]) -> Vec<u8> {
+pub(super) fn quote_meta(s: &[u8]) -> Vec<u8> {
     let mut quoted = Vec::with_capacity(s.len());
     for &ch in s {
         if br"\.+*?()|[]{}^$".contains(&ch) {
@@ -264,8 +264,8 @@ impl TagFilter {
         (sort_key(self), &self.prefix) < (sort_key(other), &other.prefix)
     }
 
-    fn get_op(&self) -> &'static str {
-        match (self.is_negative, self.is_regexp) {
+    fn get_op(&self, is_negative: bool) -> &'static str {
+        match (is_negative, self.is_regexp) {
             (true, true) => "!~",
             (true, false) => "!=",
             (false, true) => "=~",
@@ -304,7 +304,21 @@ impl TagFilter {
 
 impl std::fmt::Display for TagFilter {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        let op = self.get_op();
+        self.fmt_with_op(f, self.get_op(self.is_negative))
+    }
+}
+
+/// Displays the filter as if it isn't negative.
+pub(super) struct Positive<'a>(pub(super) &'a TagFilter);
+
+impl std::fmt::Display for Positive<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        self.0.fmt_with_op(f, self.0.get_op(false))
+    }
+}
+
+impl TagFilter {
+    fn fmt_with_op(&self, f: &mut std::fmt::Formatter<'_>, op: &str) -> std::fmt::Result {
         let value = vm_runtime::gofmt::quote(&limit_string_len(&String::from_utf8_lossy(&self.value), 60));
         if self.key == GRAPHITE_REVERSE_TAG_KEY {
             return write!(f, "__graphite_reverse__{op}{value}");
