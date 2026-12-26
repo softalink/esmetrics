@@ -120,3 +120,110 @@ fn push_errors_hide_credentials() {
     let err = pusher.push(|_| {}, std::time::Duration::from_secs(5)).unwrap_err();
     assert_clean(&format!("{err:#}"));
 }
+
+#[test]
+fn request_uri_masks_ingestion_credentials() {
+    // DataDog agents, InfluxDB v1 clients and token authentication.
+    for name in ["api_key", "p", "token", "password", "authKey"] {
+        let target = format!("/write?db=a&u=admin&{name}=hunter2");
+        for method in ["GET", "POST"] {
+            let mut r = ServerRequest::new(method, &target).unwrap();
+            assert_eq!(get_request_uri(&mut r), format!("/write?db=a&u=admin&{name}=secret"), "{method}");
+        }
+        let mut r = ServerRequest::new("POST", "/write").unwrap();
+        r.headers.set("Content-Type", "application/x-www-form-urlencoded");
+        let mut r = r.with_body(format!("{name}=hunter2"));
+        assert_eq!(get_request_uri(&mut r), format!("/write?{name}=secret"));
+    }
+}
+
+#[test]
+fn marshaled_config_and_debug_mask_url_credentials_in_file_fields() {
+    let url = "http://u:hunter2@h/x?token=hunter2";
+    let tls = format!("{{ca_file: '{url}', cert_file: '{url}', key_file: '{url}'}}");
+    let auth = format!(
+        "authorization: {{credentials_file: '{url}'}}\n\
+         basic_auth: {{username_file: '{url}', password_file: '{url}'}}\n\
+         bearer_token_file: '{url}'\n\
+         oauth2: {{client_id: id, client_secret_file: '{url}', tls_config: {tls}}}\n\
+         tls_config: {tls}\n"
+    );
+    let proxy: String = auth.lines().map(|l| format!("proxy_{l}\n")).collect();
+    let config = (client_config(&auth), proxy_config(&proxy));
+    let marshaled = marshal(&config.0, &config.1);
+    assert_clean(&marshaled);
+    assert!(marshaled.contains("bearer_token_file: \"http://xxxxx@h/x?token=secret\""), "{marshaled}");
+    assert_clean(&format!("{config:?}"));
+}
+
+#[test]
+fn common_credential_names_are_masked() {
+    let headers = ["X-Access-Key", "Private-Key", "X-Auth", "Authentication", "X-Signature", "Api_Key"];
+    let params = ["access_key", "api-key", "pass", "private_key", "pwd", "auth", "client-secret"];
+    let headers_text: Vec<String> = headers.iter().map(|h| format!("'{h}: hunter2'")).collect();
+    let params_text: Vec<String> = params.iter().map(|p| format!("{p}: hunter2")).collect();
+    let config = client_config(&format!(
+        "headers: [{}]\noauth2: {{client_id: id, endpoint_params: {{{}}}}}",
+        headers_text.join(", "),
+        params_text.join(", ")
+    ));
+    let marshaled = marshal(&config, &ProxyClientConfig::default());
+    assert_clean(&marshaled);
+    assert_clean(&format!("{config:?}"));
+    for name in params {
+        let url = format!("http://h/p?{name}=hunter2");
+        assert_clean(&vm_runtime::redact::url(&url));
+    }
+    // Names which only look alike stay readable.
+    let kept = ["X-Author: a", "X-Passthrough: b", "Keep-Alive: c", "Monkey: d"];
+    let text: Vec<String> = kept.iter().map(|h| format!("'{h}'")).collect();
+    let marshaled = marshal(&client_config(&format!("headers: [{}]", text.join(", "))), &ProxyClientConfig::default());
+    for header in kept {
+        assert!(marshaled.contains(header), "{header} missing in {marshaled}");
+    }
+}
+
+#[test]
+fn oauth2_token_errors_do_not_echo_the_response() {
+    use std::io::{Read, Write};
+
+    // An endpoint which reflects the request, as a body or as the error description.
+    for content in ["text/html", "application/json"] {
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let address = listener.local_addr().unwrap();
+        std::thread::spawn(move || {
+            for conn in listener.incoming() {
+                let mut conn = conn.unwrap();
+                let mut request = Vec::new();
+                let mut buf = [0; 4096];
+                while !String::from_utf8_lossy(&request).contains("grant_type=") {
+                    let n = conn.read(&mut buf).unwrap();
+                    if n == 0 {
+                        break;
+                    }
+                    request.extend_from_slice(&buf[..n]);
+                }
+                let request = String::from_utf8_lossy(&request);
+                let form = request.split("\r\n\r\n").nth(1).unwrap_or("");
+                let body = match content {
+                    "application/json" => format!("{{\"error\":\"bad\",\"error_description\":\"{form}\"}}"),
+                    _ => form.to_owned(),
+                };
+                let _ = write!(
+                    conn,
+                    "HTTP/1.1 400 Bad Request\r\nContent-Type: {content}\r\nContent-Length: {}\r\n\
+                     Connection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        let config = client_config(&format!(
+            "oauth2:\n  client_id: a\n  client_secret: hunter2\n  token_url: http://{address}/\n  \
+             endpoint_params: {{refresh_token: hunter2x}}"
+        ));
+        let err = config.new_config("").unwrap().get_auth_header().unwrap_err();
+        let text = format!("{err:#}");
+        assert_clean(&text);
+        assert!(text.contains("cannot get OAuth2 token"), "{text}");
+    }
+}
