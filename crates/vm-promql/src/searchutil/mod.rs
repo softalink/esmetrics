@@ -12,6 +12,7 @@ use vm_runtime::{clock, flag, gofmt};
 
 use crate::gocompat::math::float_to_int;
 use crate::gocompat::strconv::parse_float;
+use crate::promql::CanceledError;
 use crate::storage::TagFilter;
 
 flag!(pub MAX_EXPORT_DURATION: Duration, "search.maxExportDuration", Duration::from_secs(30 * 24 * 3600),
@@ -127,10 +128,11 @@ impl Deadline {
         self.canceled.load(Ordering::Relaxed) || self.exceeded()
     }
 
-    /// The error of a query which must stop (`AnnotateContextError(ctx)`).
+    /// The error of a query which must stop (`AnnotateContextError(ctx)`). A cancellation is a
+    /// [`CanceledError`].
     pub fn err(&self) -> Option<anyhow::Error> {
         if self.canceled.load(Ordering::Relaxed) {
-            return Some(anyhow!("context canceled"));
+            return Some(anyhow::Error::new(CanceledError));
         }
         self.exceeded().then(|| self.exceeded_error())
     }

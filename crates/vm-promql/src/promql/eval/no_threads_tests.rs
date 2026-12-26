@@ -50,16 +50,43 @@ fn results_do_not_depend_on_evaluation_threads() {
     }
 }
 
+/// Returns the query of the biggest nesting depth which the parser accepts.
+fn deepest(query: impl Fn(usize) -> String) -> String {
+    let accepted = |n: usize| match exec(&Tracer::new(false, format_args!("test")), &eval_config(), &query(n), false) {
+        Ok(_) => true,
+        Err(err) => {
+            let err = format!("{err:#}");
+            assert!(err.contains("too deeply nested"), "depth {n}: {err}");
+            false
+        }
+    };
+    let (mut ok, mut too_deep) = (1, 2100);
+    assert!(!accepted(too_deep));
+    while too_deep - ok > 1 {
+        let n = (ok + too_deep) / 2;
+        if accepted(n) { ok = n } else { too_deep = n }
+    }
+    assert!(ok > 500, "the deepest accepted query has only {ok} levels");
+    query(ok)
+}
+
 /// Without threads the whole query is evaluated on a single stack, which must be big enough for
 /// the deepest queries the parser accepts.
 #[test]
 fn deep_queries_without_evaluation_threads() {
     with_no_eval_threads(|| {
         let plain = eval("c");
-        assert_eq!(eval(&format!("c{}", " or c".repeat(1950))), plain);
-        assert_eq!(eval(&format!("{}c{}", "union(".repeat(900), ", vector(1))".repeat(900))).len(), 9);
-        assert_eq!(eval(&format!("{}c{}", "(".repeat(900), " or c)".repeat(900))), plain);
+        let nested = |open: &str, close: &str| {
+            let (open, close) = (open.to_owned(), close.to_owned());
+            move |n| format!("{}c{}", open.repeat(n), close.repeat(n))
+        };
+        assert_eq!(eval(&deepest(nested("", " or c"))), plain);
+        assert_eq!(eval(&deepest(nested("(", " or c)"))), plain);
+        assert_eq!(eval(&deepest(nested("c or (", ")"))), plain);
+        assert_eq!(eval(&deepest(nested("union(", ", vector(1))"))).len(), 9);
+        assert_eq!(eval(&deepest(nested("abs(", ")"))).len(), 8);
+        assert_eq!(eval(&deepest(nested("sum(", ")"))).len(), 1);
         // Short queries are evaluated on the stack of the caller.
-        assert_eq!(eval(&format!("c{}", " or c".repeat(50))), plain);
+        assert_eq!(eval(&format!("c{}", " or c".repeat(51))), plain);
     });
 }

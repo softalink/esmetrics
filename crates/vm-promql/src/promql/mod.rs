@@ -21,7 +21,7 @@ mod test_storage;
 pub mod timeseries;
 pub mod transform;
 
-pub use errors::{InvalidParamError, UserReadableError};
+pub use errors::{CanceledError, InvalidParamError, UserReadableError};
 pub use eval_config::{EvalConfig, adjust_start_end, validate_max_points_per_series};
 pub use exec::exec;
 pub use query_stats::QueryStats;

@@ -115,7 +115,9 @@ mod tests {
     #[test]
     fn a_part_is_evaluated_by_the_caller_if_the_thread_cannot_start() {
         thread::scope(|scope| {
-            let permit = Permit::try_acquire().unwrap_or(Permit);
+            // Counted even over the limit, which other tests may have reached.
+            EVAL_THREADS.fetch_add(1, Ordering::Relaxed);
+            let permit = Permit;
             let caller = thread::current().id();
             let task = spawn_with_stack(scope, 1 << 60, permit, move || thread::current().id() == caller);
             assert!(matches!(task, EvalTask::Done(true)));

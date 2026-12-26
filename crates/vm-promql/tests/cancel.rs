@@ -5,7 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Result;
-use vm_promql::promql::{EvalConfig, QueryStorage, SearchQuery, Series, SeriesFn, SeriesSet, exec};
+use vm_promql::promql::{CanceledError, EvalConfig, QueryStorage, SearchQuery, Series, SeriesFn, SeriesSet, exec};
 use vm_promql::searchutil::Deadline;
 use vm_runtime::querytracer::Tracer;
 
@@ -57,7 +57,12 @@ fn run(q: &str, on_search: impl Fn(&Deadline) + Send + Sync + 'static) -> (Optio
         ..Default::default()
     };
     let rv = exec(&Tracer::new(false, format_args!("test")), &ec, q, false);
-    (rv.err().map(|err| format!("{err:#}")), storage.searches.load(Ordering::Relaxed))
+    let err = rv.err().map(|err| {
+        // The HTTP layer must be able to tell cancellations from the other errors.
+        assert!(err.downcast_ref::<CanceledError>().is_some(), "{err:#}");
+        format!("{err:#}")
+    });
+    (err, storage.searches.load(Ordering::Relaxed))
 }
 
 #[test]

@@ -10,9 +10,25 @@ const LANES: usize = 8;
 
 /// Returns bit for bit what a loop over `values` does, which starts with the first value and
 /// replaces it by every following `v` with `is_better(v, best)`.
-#[inline(always)]
-fn extremum(values: &[f64], is_better: impl Fn(f64, f64) -> bool) -> f64 {
+#[inline]
+fn extremum(values: &[f64], is_better: impl Fn(f64, f64) -> bool + Copy) -> f64 {
     let Some(&first) = values.first() else { return f64::NAN };
+    // The lanes cost more than they save on short windows.
+    if values.len() < 2 * LANES {
+        let mut best = first;
+        for &v in values {
+            if is_better(v, best) {
+                best = v;
+            }
+        }
+        return best;
+    }
+    extremum_in_lanes(first, values, is_better)
+}
+
+/// Kept out of line, so it doesn't slow down the loop over the windows of the short ones.
+#[inline(never)]
+fn extremum_in_lanes(first: f64, values: &[f64], is_better: impl Fn(f64, f64) -> bool) -> f64 {
     // Nothing is better than NaN, while the NaNs after the first value are skipped.
     if first.is_nan() {
         return first;
