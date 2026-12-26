@@ -328,3 +328,54 @@ fn stale_parts_are_removed() {
     assert_eq!((m.total_rows_count(), m.inmemory_rows_deleted), (0, 15));
     pt.must_close();
 }
+
+/// Covers conversion of multiple full buffers, which are flushed when there are enough of them.
+#[test]
+fn many_rows_are_combined_into_few_parts() {
+    let dir = tempfile::tempdir().unwrap();
+    let pt = create_test_partition(&dir, TIMESTAMP, new_test_env(MAX_RETENTION_MSECS));
+    let mut deleted = uint64set::Set::default();
+    deleted.add(3);
+    *pt.idb().deleted.lock() = Arc::new(deleted);
+    let rows = test_rows(1000, 700);
+    rows.chunks(100_000).for_each(|rows| pt.add_rows(rows));
+    pt.debug_flush();
+
+    let mut m = PartitionMetrics::default();
+    pt.update_metrics(&mut m);
+    assert_eq!(m.pending_rows, 0);
+    assert!(m.inmemory_parts_count <= 2, "too many parts: {}", m.inmemory_parts_count);
+    // The background flusher may kick in on a slow machine.
+    if m.inmemory_parts_count == 1 {
+        assert_eq!((m.inmemory_rows_count, m.inmemory_blocks_count), (699_300, 999));
+        assert_eq!((m.inmemory_rows_merged, m.inmemory_rows_deleted), (699_300, 700));
+    }
+    assert_eq!(count_rows(&pt, 1000), 699_300);
+    pt.must_close();
+}
+
+/// Rows must become visible and then must be stored to disk without explicit flushes.
+#[test]
+fn background_flush() {
+    let dir = tempfile::tempdir().unwrap();
+    let pt = create_test_partition(&dir, TIMESTAMP, new_test_env(MAX_RETENTION_MSECS));
+    pt.add_rows(&test_rows(10, 10));
+    let wait_for = |what: &str, is_done: &dyn Fn(&PartitionMetrics<()>) -> bool| {
+        let start = std::time::Instant::now();
+        loop {
+            let mut m = PartitionMetrics::default();
+            pt.update_metrics(&mut m);
+            if is_done(&m) {
+                return start.elapsed();
+            }
+            assert!(start.elapsed() < Duration::from_secs(60), "timeout when waiting for {what}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    let elapsed = wait_for("visible rows", &|m| m.inmemory_rows_count == 100);
+    assert!(elapsed > Duration::from_millis(1500), "too early flush: {elapsed:?}");
+    wait_for("rows on disk", &|m| m.small_rows_count == 100);
+    let parts_json = std::fs::read_to_string(pt.small_parts_path().join(PARTS_FILENAME)).unwrap();
+    assert!(parts_json.len() > r#"{"Small":[],"Big":[]}"#.len(), "{parts_json}");
+    pt.must_close();
+}

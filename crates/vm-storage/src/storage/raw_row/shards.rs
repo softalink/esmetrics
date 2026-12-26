@@ -140,8 +140,11 @@ impl RawRowsShard {
                 inner.idle_flushes += 1;
                 if inner.idle_flushes >= MAX_RAW_ROWS_IDLE_FLUSHES {
                     inner.idle_flushes = 0;
-                    inner.rows = RawRows::default();
-                    RawRows::release_pool();
+                    // Shards of old partitions are always idle, so release the shared pool only once after the last use.
+                    if inner.rows.has_buffer() {
+                        inner.rows = RawRows::default();
+                        RawRows::release_pool();
+                    }
                 }
             }
             return;
