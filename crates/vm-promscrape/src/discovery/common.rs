@@ -96,6 +96,17 @@ impl HttpSettings {
     }
 }
 
+/// `server`, or `default` if empty, with `http://` or, if TLS is configured, `https://`
+/// unless it has a scheme.
+pub(crate) fn with_scheme(server: &str, default: &str, settings: &HttpSettings) -> String {
+    let server = if server.is_empty() { default } else { server };
+    if server.contains("://") {
+        return server.to_owned();
+    }
+    let scheme = if settings.http.tls_config.is_some() { "https" } else { "http" };
+    format!("{scheme}://{server}")
+}
+
 pub(crate) fn put_proxy_url(h: &mut Hash, proxy_url: &Option<ProxyUrl>) {
     if let Some(u) = proxy_url {
         put(h, "proxy_url", text(u.to_string()));

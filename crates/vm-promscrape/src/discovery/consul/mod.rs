@@ -136,7 +136,7 @@ pub(crate) fn get_blocking_api_response(
 ) -> Result<Vec<u8>> {
     let path = format!("{path}&index={index}&wait={}s", wait.as_secs());
     let new_index = Cell::new(*index);
-    let get_meta = |resp: &Response| {
+    let get_meta = |resp: &mut Response| {
         if resp.status != 200 {
             return;
         }

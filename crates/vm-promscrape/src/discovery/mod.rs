@@ -16,9 +16,18 @@
 pub(crate) mod common;
 mod consul;
 mod consulagent;
+mod digitalocean;
+mod dns;
+mod eureka;
+mod hetzner;
 mod http;
 mod kubernetes;
+mod kuma;
+mod lazy;
+mod linode;
+mod marathon;
 mod nomad;
+mod puppetdb;
 #[cfg(test)]
 mod testutil;
 mod watch;

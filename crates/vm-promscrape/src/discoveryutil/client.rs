@@ -33,7 +33,7 @@ pub const DEFAULT_CLIENT_READ_TIMEOUT: Duration = Duration::from_secs(60);
 /// Changes a request before it is sent.
 pub type RequestCallback<'a> = &'a dyn Fn(&mut Request);
 /// Sees a response before its status is checked.
-pub type ResponseCallback<'a> = &'a dyn Fn(&Response);
+pub type ResponseCallback<'a> = &'a dyn Fn(&mut Response);
 
 struct Metrics {
     requests: Arc<Counter>,
@@ -358,7 +358,7 @@ impl Client {
             .read_to_end(&mut data)
             .map_err(|e| anyhow!("cannot read response from {shown}: {}", sanitize(e.to_string())))?;
         if let Some(inspect) = inspect {
-            inspect(&resp);
+            inspect(&mut resp);
         }
         if resp.status != 200 {
             bail!(
