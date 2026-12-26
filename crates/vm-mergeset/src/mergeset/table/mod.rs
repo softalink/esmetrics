@@ -42,7 +42,7 @@ pub type FlushCallback = Box<dyn Fn() + Send + Sync>;
 /// A mergeset table. Dropping it closes it, see [`Table::must_close`].
 pub struct Table {
     inner: Arc<TableInner>,
-    is_closed: bool,
+    is_closed: AtomicBool,
 }
 
 struct PartLists {
@@ -147,18 +147,19 @@ impl Table {
         // There are no in-memory parts yet.
         inner.start_mergers(PartKind::File);
         background::register(inner.clone());
-        Self { inner, is_closed: false }
+        Self { inner, is_closed: AtomicBool::new(false) }
     }
 
     /// Flushes all the data to disk and closes the table.
     ///
     /// It must be called when nobody uses the table. In particular, all the searches must be closed.
-    pub fn must_close(mut self) {
+    pub fn must_close(self) {
         self.close();
     }
 
-    fn close(&mut self) {
-        if std::mem::replace(&mut self.is_closed, true) {
+    /// Like [`Table::must_close`], for a table with multiple references. The table can't be used after that.
+    pub fn close(&self) {
+        if self.is_closed.swap(true, Ordering::AcqRel) {
             return;
         }
         let tb = &self.inner;

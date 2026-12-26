@@ -1,7 +1,6 @@
 //! The de-duplication interval is process-wide, so this is a separate binary.
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
 use std::time::Duration;
 
 use vm_runtime::clock::FakeClock;
@@ -50,7 +49,7 @@ fn rows_merged_are_counted_before_dedup() {
 
     let dir = tempfile::tempdir().unwrap();
     let [small, big, indexdb] = ["small", "big", "indexdb"].map(|name| dir.path().join(name));
-    let env = PartitionEnv { retention_msecs: 24 * 3600 * 1000, is_read_only: AtomicBool::new(false) };
+    let env = PartitionEnv { retention_msecs: 24 * 3600 * 1000, is_read_only: Arc::default() };
     let pt = Partition::must_create(TIMESTAMP, &small, &big, &indexdb, Arc::new(env), open_index);
     let rows: Vec<_> = (0..ROWS_PER_SERIES)
         .flat_map(|i| {

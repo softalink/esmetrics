@@ -92,7 +92,12 @@ pub fn marshal_tag_value_no_trailing_tag_separator(dst: &mut Vec<u8>, src: &[u8]
 /// Appends the value stored by [`marshal_tag_value`] to `dst` and returns the rest of `src`.
 pub fn unmarshal_tag_value<'a>(dst: &mut Vec<u8>, src: &'a [u8]) -> Result<&'a [u8]> {
     let n = src.iter().position(|&ch| ch == TAG_SEPARATOR_CHAR).context("cannot find the end of tag value")?;
-    let (mut b, tail) = (&src[..n], &src[n + 1..]);
+    unescape_tag_value(dst, &src[..n])?;
+    Ok(&src[n + 1..])
+}
+
+/// Appends the value stored by [`marshal_tag_value_no_trailing_tag_separator`] to `dst`.
+pub(super) fn unescape_tag_value(dst: &mut Vec<u8>, mut b: &[u8]) -> Result<()> {
     while let Some(n) = b.iter().position(|&ch| ch == ESCAPE_CHAR) {
         dst.extend_from_slice(&b[..n]);
         dst.push(match b.get(n + 1) {
@@ -105,5 +110,26 @@ pub fn unmarshal_tag_value<'a>(dst: &mut Vec<u8>, src: &'a [u8]) -> Result<&'a [
         b = &b[n + 2..];
     }
     dst.extend_from_slice(b);
-    Ok(tail)
+    Ok(())
+}
+
+/// Returns true if the tag key is created by the index itself.
+pub(super) fn is_artificial_tag_key(key: &[u8]) -> bool {
+    key == GRAPHITE_REVERSE_TAG_KEY || key.first() == Some(&COMPOSITE_TAG_KEY_PREFIX)
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn reverse_bytes() {
+        let f = |s: &str, expected: &str| {
+            let mut result = Vec::new();
+            super::reverse_bytes(&mut result, s.as_bytes());
+            assert_eq!(result, expected.as_bytes(), "{s:?}");
+        };
+        f("", "");
+        f("a", "a");
+        f("av", "va");
+        f("foo.bar", "rab.oof");
+    }
 }

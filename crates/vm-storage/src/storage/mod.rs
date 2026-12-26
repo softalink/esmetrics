@@ -1,6 +1,6 @@
 //! `lib/storage`: storage of time series samples.
 //!
-//! This is the data half: parts, blocks and partitions. The inverted index is plugged into
+//! Samples are stored in parts, blocks and partitions. The inverted index from [`index_db`] is plugged into
 //! [`partition::Partition`] via [`partition::PartitionIndex`].
 pub mod block;
 pub mod block_header;
@@ -8,14 +8,19 @@ pub mod block_ref;
 mod block_stream_merger;
 pub mod block_stream_reader;
 pub mod block_stream_writer;
+pub mod date_metric_id_cache;
 pub mod dedup;
 pub mod filenames;
 mod heap;
+pub mod index_db;
+pub mod index_db_legacy;
 pub mod index_key;
 pub mod inmemory_part;
 pub mod merge;
 pub mod metaindex_row;
+pub mod metric_id_cache;
 pub mod metric_name;
+pub mod metric_name_search;
 pub mod metricnamestats;
 pub mod metricsmetadata;
 pub mod part;
@@ -27,6 +32,7 @@ pub(crate) mod quote;
 #[cfg(test)]
 mod raw_block;
 pub mod raw_row;
+mod rotating_cache;
 pub mod tag_filters;
 pub mod time;
 pub mod tsid;

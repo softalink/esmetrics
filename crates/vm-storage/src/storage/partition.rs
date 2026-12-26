@@ -57,7 +57,7 @@ pub fn set_data_flush_interval(d: Duration) {
     DATA_FLUSH_INTERVAL_MS.store(u64::try_from(d.as_millis()).unwrap_or(u64::MAX), Ordering::Relaxed);
 }
 
-fn data_flush_interval() -> Duration {
+pub(super) fn data_flush_interval() -> Duration {
     Duration::from_millis(DATA_FLUSH_INTERVAL_MS.load(Ordering::Relaxed))
 }
 
@@ -66,7 +66,7 @@ pub struct PartitionEnv {
     /// Samples older than this are deleted.
     pub retention_msecs: i64,
     /// Background merges are suspended while it is set.
-    pub is_read_only: AtomicBool,
+    pub is_read_only: Arc<AtomicBool>,
 }
 
 /// Returns an error when the operation must be canceled.
