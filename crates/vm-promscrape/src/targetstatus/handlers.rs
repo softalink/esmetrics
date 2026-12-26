@@ -1,4 +1,5 @@
 //! The JSON and HTTP forms of the target statuses.
+use std::borrow::Cow;
 use std::collections::{BTreeMap, BTreeSet};
 use std::fmt::Write as _;
 use std::io::Write as _;
@@ -15,7 +16,7 @@ use vm_util::timeutil::get_local_timezone_offset_nsecs;
 
 use super::{CompressedLabels, TargetStatus, TargetStatusMap, dropped_targets, html, tsm_global};
 use crate::flags::DROP_ORIGINAL_LABELS;
-use crate::redact::{redact_label_value, redact_url};
+use crate::redact::redact_label_value;
 
 /// Go's `time.RFC3339Nano` in the local time zone.
 fn rfc3339_nano(msecs: i64, offset_secs: i64) -> String {
@@ -182,8 +183,11 @@ fn filter_targets(mut jobs: Vec<JobTargets>, endpoint: &str, labels: &str) -> Re
         retain(&|ts| {
             let mut shown = ts.sw.config().labels.clone();
             for l in &mut shown.labels {
-                if l.value.contains(&b'@') {
-                    l.value = redact_url(&String::from_utf8_lossy(&l.value)).into_owned().into_bytes().into();
+                let name = String::from_utf8_lossy(&l.name);
+                if let Ok(value) = std::str::from_utf8(&l.value)
+                    && let Cow::Owned(v) = redact_label_value(&name, value)
+                {
+                    l.value = v.into_bytes().into();
                 }
             }
             ie.matches(&shown.labels)

@@ -20,7 +20,7 @@ use vm_util::timeutil::parse_duration;
 use super::{GlobalConfig, ScrapeConfig};
 use crate::cluster;
 use crate::flags::*;
-use crate::redact::redact_url;
+use crate::redact::{hide, redact_url, strip_userinfo};
 use crate::scrapework::ScrapeWork;
 use crate::targetstatus::{CompressedLabels, DropReason, dropped_targets};
 
@@ -69,6 +69,26 @@ fn parsed_relabel_configs(global: &[RelabelConfig], job: &[RelabelConfig]) -> Re
     }
     let all: Vec<_> = global.iter().chain(job).cloned().collect();
     parse_relabel_configs(&all)
+}
+
+/// The secret values of a job, which `vm_http` may repeat in its errors.
+fn secrets_of(sc: &ScrapeConfig) -> Vec<&str> {
+    let (h, p) = (&sc.http_client_config, &sc.proxy_client_config);
+    let mut secrets = Vec::new();
+    for (bearer, az, ba, oauth2, headers) in [
+        (&h.bearer_token, &h.authorization, &h.basic_auth, &h.oauth2, &h.headers),
+        (&p.bearer_token, &p.authorization, &p.basic_auth, &p.oauth2, &p.headers),
+    ] {
+        let values = [
+            bearer.as_ref(),
+            az.as_ref().and_then(|a| a.credentials.as_ref()),
+            ba.as_ref().and_then(|b| b.password.as_ref()),
+            oauth2.as_ref().and_then(|o| o.client_secret.as_ref()),
+        ];
+        secrets.extend(values.into_iter().flatten().map(|s| s.0.as_str()));
+        secrets.extend(headers.iter().map(String::as_str));
+    }
+    secrets
 }
 
 pub(super) fn get_scrape_work_config(
@@ -129,10 +149,12 @@ pub(super) fn get_scrape_work_config(
     let auth_config = sc
         .http_client_config
         .new_config(base_dir)
+        .map_err(|e| hide(&e, &secrets_of(sc)))
         .with_context(|| format!("cannot parse auth config for `job_name` {}", Quoted(job_name)))?;
     let proxy_auth_config = sc
         .proxy_client_config
         .new_config(base_dir)
+        .map_err(|e| hide(&e, &secrets_of(sc)))
         .with_context(|| format!("cannot parse proxy auth config for `job_name` {}", Quoted(job_name)))?;
     let relabel_configs = parsed_relabel_configs(&global.relabel_configs, &sc.relabel_configs)
         .with_context(|| format!("cannot parse `relabel_configs` for `job_name` {}", Quoted(job_name)))?;
@@ -340,7 +362,8 @@ impl ScrapeWorkConfig {
 
         labels.remove_labels_with_double_underscore_prefix();
         if labels.get("instance").is_empty() {
-            labels.add("instance", &address);
+            // Unlike Go, without the credentials the address may carry, as labels are stored.
+            labels.add("instance", strip_userinfo(&address));
         }
         let member_label = CLUSTER_MEMBER_LABEL.get();
         let member_num = CLUSTER_MEMBER_NUM.get();

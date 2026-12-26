@@ -6,7 +6,7 @@
 
 mod client;
 mod cluster;
-pub mod config;
+mod config;
 pub mod discovery;
 pub mod discoveryutil;
 mod flags;
@@ -22,7 +22,7 @@ mod yamlconv;
 #[cfg(test)]
 mod promscrape;
 
-pub use config::{Config, check_config, is_dry_run};
+pub use config::{check_config, is_dry_run};
 pub use relabel_debug::{write_metric_relabel_debug, write_target_relabel_debug};
 pub use scraper::{init, pending_scrape_configs, stop, write_config_data};
 pub use scrapework::{PushDataFn, ScrapeWork};

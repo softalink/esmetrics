@@ -5,7 +5,6 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, bail};
-use vm_http::client::read_file_or_http;
 use vm_http::promauth::{HttpClientConfig, ProxyClientConfig};
 use vm_http::proxy::ProxyUrl;
 use vm_protocol::promrelabel::{RelabelConfig, relabel_configs_to_yaml};
@@ -16,7 +15,7 @@ use vm_runtime::{envtemplate, errorf, fscore, infof};
 use crate::discovery::{ScrapeWorkFunc, SdConfig};
 use crate::flags::{DRY_RUN, PROMSCRAPE_CONFIG_FILE, STRICT_PARSE};
 use crate::glob::glob;
-use crate::redact::redact_url;
+use crate::redact::{read_file_or_http, redact_url};
 use crate::targetstatus::tsm_global;
 
 mod marshal;
@@ -30,7 +29,7 @@ pub(crate) use swc::merge_labels;
 
 /// The essential parts of a Prometheus config.
 #[derive(Default)]
-pub struct Config {
+pub(crate) struct Config {
     pub(crate) global: GlobalConfig,
     pub(crate) scrape_configs: Vec<Arc<ScrapeConfig>>,
     pub(crate) scrape_config_files: Vec<String>,

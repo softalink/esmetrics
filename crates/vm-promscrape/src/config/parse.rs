@@ -1,6 +1,7 @@
 //! Reading the config structs from YAML, as `yaml.UnmarshalStrict` does.
 use anyhow::{Context, Result, anyhow, bail};
 use vm_http::promauth::yaml;
+use vm_http::proxy::ProxyUrl;
 use vm_protocol::promrelabel::{RelabelConfig, relabel_configs_from_yaml};
 use vm_protocol::promutil::{Duration, Labels};
 use vm_runtime::envtemplate;
@@ -9,6 +10,7 @@ use yaml_rust2::yaml::Hash;
 
 use super::{Config, FileSdConfig, GlobalConfig, ScrapeConfig, StaticConfig};
 use crate::discovery::{self, SD_KEYS};
+use crate::redact::redact_url;
 use crate::yamlconv::emit;
 
 fn document(data: &[u8]) -> Result<Yaml> {
@@ -133,6 +135,13 @@ fn file_sd_config(v: &Yaml, strict: bool) -> Result<FileSdConfig> {
     Ok(c)
 }
 
+fn proxy_url(s: &str) -> Result<ProxyUrl> {
+    // The parse errors repeat the URL with its password.
+    s.parse().map_err(|_| {
+        anyhow!("cannot parse proxy_url={:?}; want an http, https, socks5 or tls+socks5 URL", redact_url(s))
+    })
+}
+
 fn scrape_config(v: &Yaml, strict: bool) -> Result<Option<ScrapeConfig>> {
     if v.is_null() {
         return Ok(None);
@@ -154,7 +163,7 @@ fn scrape_config(v: &Yaml, strict: bool) -> Result<Option<ScrapeConfig>> {
                     .map(|(name, v)| Ok((name, yaml::string_list(v, k)?)))
                     .collect::<Result<_>>()?;
             }
-            "proxy_url" => c.proxy_url = optional(v, |v| yaml::string(v, k)?.parse())?,
+            "proxy_url" => c.proxy_url = optional(v, |v| proxy_url(&yaml::string(v, k)?))?,
             "relabel_configs" => c.relabel_configs = relabel_configs(v, strict)?,
             "metric_relabel_configs" => c.metric_relabel_configs = relabel_configs(v, strict)?,
             "sample_limit" => c.sample_limit = int(v, k)?,

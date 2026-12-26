@@ -241,6 +241,28 @@ scrape_configs:
 }
 
 #[test]
+fn errors_and_instance_labels_hide_secrets() {
+    let f = |job: &str| {
+        let data = format!("scrape_configs:\n- job_name: a\n  {job}\n");
+        let mut cfg = Config::default();
+        let scs = cfg.unmarshal(data.as_bytes(), true).map(|_| ());
+        let shown = match scs {
+            Err(e) => format!("{e:#}"),
+            Ok(()) => String::new(),
+        };
+        assert!(!shown.contains("hunter"), "{shown}");
+    };
+    f("proxy_url: ftp://u:hunter1@h");
+
+    let sws = get_static_scrape_work(
+        b"scrape_configs:\n- job_name: a\n  static_configs:\n  - targets: ['http://u:hunter2@h:1/m']\n",
+        "x",
+    )
+    .unwrap();
+    assert_eq!(sws[0].labels.to_string(), r#"{instance="h:1",job="a"}"#);
+}
+
+#[test]
 fn get_cluster_member_nums_for_scrape_work() {
     let f = |key: &str, members: i64, replication: i64, expected: &[i64]| {
         let got = cluster::get_cluster_member_nums_for_scrape_work(key.as_bytes(), members, replication);
