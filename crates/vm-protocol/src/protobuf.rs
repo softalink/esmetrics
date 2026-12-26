@@ -6,7 +6,7 @@ enum Value<'a> {
     Varint(u64),
     Fixed64(u64),
     Len(&'a [u8]),
-    Fixed32(u32),
+    Fixed32,
 }
 
 /// One field of a message.
@@ -51,7 +51,10 @@ pub(crate) fn next_field<'a>(src: &mut &'a [u8]) -> Result<Field<'a>> {
             let n = read_varint(src)?;
             Value::Len(take(src, usize::try_from(n)?)?)
         }
-        5 => Value::Fixed32(u32::from_le_bytes(take(src, 4)?.try_into()?)),
+        5 => {
+            take(src, 4)?;
+            Value::Fixed32
+        }
         wt => bail!("unsupported wireType={wt}"),
     };
     Ok(Field { num: num as u32, value })
@@ -84,20 +87,12 @@ impl<'a> Field<'a> {
         self.uint64().and_then(|v| u32::try_from(v).ok())
     }
 
-    pub fn int32(&self) -> Option<i32> {
-        self.int64().and_then(|v| i32::try_from(v).ok())
-    }
-
     pub fn sint64(&self) -> Option<i64> {
         self.uint64().map(zigzag)
     }
 
     pub fn sint32(&self) -> Option<i32> {
         self.sint64().and_then(|v| i32::try_from(v).ok())
-    }
-
-    pub fn bool_(&self) -> Option<bool> {
-        self.uint64().filter(|&v| v <= 1).map(|v| v == 1)
     }
 
     pub fn fixed64(&self) -> Option<u64> {
@@ -107,19 +102,8 @@ impl<'a> Field<'a> {
         }
     }
 
-    pub fn sfixed64(&self) -> Option<i64> {
-        self.fixed64().map(|v| v as i64)
-    }
-
     pub fn double(&self) -> Option<f64> {
         self.fixed64().map(f64::from_bits)
-    }
-
-    pub fn float(&self) -> Option<f32> {
-        match self.value {
-            Value::Fixed32(v) => Some(f32::from_bits(v)),
-            _ => None,
-        }
     }
 
     /// Appends a packed or single `sint64` field to `dst`.
@@ -144,22 +128,6 @@ impl<'a> Field<'a> {
                 while !b.is_empty() {
                     dst.push(read_varint(&mut b).ok()?);
                 }
-            }
-            _ => return None,
-        }
-        Some(())
-    }
-
-    /// Appends a packed or single `fixed64` field to `dst`.
-    pub fn unpack_fixed64s(&self, dst: &mut Vec<u64>) -> Option<()> {
-        match self.value {
-            Value::Fixed64(v) => dst.push(v),
-            Value::Len(b) => {
-                let (chunks, rest) = b.as_chunks::<8>();
-                if !rest.is_empty() {
-                    return None;
-                }
-                dst.extend(chunks.iter().map(|&c| u64::from_le_bytes(c)));
             }
             _ => return None,
         }

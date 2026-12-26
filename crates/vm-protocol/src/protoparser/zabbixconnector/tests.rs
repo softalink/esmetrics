@@ -1,4 +1,6 @@
 // Generated from lib/protoparser/zabbixconnector/parser_test.go.
+// The options change between cases, as the flags do in Go.
+#![allow(clippy::field_reassign_with_default)]
 use super::*;
 
 #[test]

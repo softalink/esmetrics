@@ -3,6 +3,8 @@ mod arena;
 pub mod fastfloat;
 mod fastjson;
 mod goyaml;
+pub mod influxutil;
+pub mod ingestserver;
 pub mod prommetadata;
 pub mod prompb;
 pub mod promrelabel;

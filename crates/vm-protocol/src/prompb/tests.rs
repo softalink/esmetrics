@@ -166,6 +166,8 @@ fn spans(spans: &[(i32, u32)]) -> Vec<BucketSpan> {
 /// An expected series: the metric name suffix, the `vmrange` bounds, the value and the timestamp.
 type Want = (&'static str, Option<(f64, f64)>, f64, i64);
 
+// The bucket bounds are the values of Go's table, not mathematical constants.
+#[allow(clippy::approx_constant)]
 #[test]
 fn unmarshal_time_series() {
     let f = |labels: &[(&str, &str)], histograms: &[NativeHistogram], want: &[Want]| {

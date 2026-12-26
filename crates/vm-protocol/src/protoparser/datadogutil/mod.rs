@@ -149,8 +149,6 @@ pub(crate) use datadog_stream;
 
 #[cfg(test)]
 mod tests {
-    use super::*;
-
     #[test]
     fn split_tag() {
         let f = |s: &str, name: &str, value: &str| assert_eq!(super::split_tag(s), (name, value), "{s}");

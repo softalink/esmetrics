@@ -9,6 +9,9 @@ use crate::{fastfloat, quote_bytes};
 
 const MAX_DEPTH: usize = 300;
 
+/// The members of an object.
+pub(crate) type Members<'a> = Vec<(Cow<'a, [u8]>, Value<'a>)>;
+
 #[derive(Debug, PartialEq)]
 pub(crate) enum Value<'a> {
     Null,
@@ -16,7 +19,7 @@ pub(crate) enum Value<'a> {
     Number(&'a [u8]),
     String(Cow<'a, [u8]>),
     Array(Vec<Value<'a>>),
-    Object(Vec<(Cow<'a, [u8]>, Value<'a>)>),
+    Object(Members<'a>),
 }
 
 impl<'a> Value<'a> {
@@ -50,7 +53,7 @@ impl<'a> Value<'a> {
         }
     }
 
-    pub fn object(&self) -> Result<&[(Cow<'a, [u8]>, Value<'a>)]> {
+    pub fn object(&self) -> Result<&Members<'a>> {
         match self {
             Value::Object(m) => Ok(m),
             _ => bail!("value doesn't contain object; it contains {}", self.type_name()),
