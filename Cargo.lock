@@ -935,12 +935,14 @@ name = "vm-streamaggr"
 version = "0.1.0"
 dependencies = [
  "anyhow",
- "crossbeam-channel",
  "parking_lot",
+ "serde_json",
  "vm-encoding",
+ "vm-http",
  "vm-protocol",
  "vm-runtime",
  "vm-util",
+ "xxhash-rust",
  "yaml-rust2",
 ]
 
