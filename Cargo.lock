@@ -447,7 +447,6 @@ dependencies = [
  "anyhow",
  "snap",
  "vm-runtime",
- "vm-util",
  "zstd-safe",
  "zstd-sys",
 ]

@@ -11,6 +11,5 @@ workspace = true
 anyhow = { workspace = true }
 snap = { workspace = true }
 vm-runtime = { workspace = true }
-vm-util = { workspace = true }
 zstd-safe = { workspace = true }
 zstd-sys = { workspace = true }
