@@ -57,12 +57,32 @@ impl<'a> ScalableWriter<'a> {
 
     /// Moves the buffers of the workers to `bw` after the workers are finished.
     pub(super) fn flush_buffers(&self) -> io::Result<()> {
-        self.buffers.0.iter().try_for_each(|dst| self.bw.write_shared(&dst.lock()).map(drop))
+        self.buffers.0.iter().try_for_each(|dst| self.bw.write_shared(&std::mem::take(&mut *dst.lock())).map(drop))
     }
 
     /// Sends everything.
     pub(super) fn flush(&self) -> io::Result<()> {
         self.flush_buffers()?;
         self.bw.flush_shared()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn sends_every_part_once() {
+        let mut w = ResponseWriter::recorder();
+        let sw = ScalableWriter::new(&mut w);
+        let big = vec![b'x'; FLUSH_SIZE];
+        sw.write(0, |dst| dst.extend_from_slice(b"foo")).unwrap();
+        sw.write(0, |dst| dst.extend_from_slice(&big)).unwrap();
+        sw.write(0, |dst| dst.extend_from_slice(b"bar")).unwrap();
+        sw.flush_buffers().unwrap();
+        sw.bw.write_shared(b"footer").unwrap();
+        sw.flush().unwrap();
+        drop(sw);
+        assert_eq!(w.body(), [b"foo", big.as_slice(), b"barfooter"].concat());
     }
 }

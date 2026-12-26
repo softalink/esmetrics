@@ -3,13 +3,13 @@ use anyhow::{Context, Result, bail};
 use vm_promql::promql::Series;
 use vm_promql::storage::{MetricName, Tag};
 use vm_runtime::{flag, panicf};
-use vm_storage::storage::block::Block;
 use vm_storage::storage::block_header::MARSHALED_BLOCK_HEADER_SIZE;
 use vm_storage::storage::block_ref::{BlockRef, PartRef};
 use vm_storage::storage::dedup::get_dedup_interval;
 use vm_storage::storage::index_key::unmarshal_tag_value;
 use vm_util::pool::Pool;
 
+use super::block_decoder::BlockDecoder;
 use super::results::Results;
 use super::search::BLOCK_RECORD_SIZE;
 use super::sort_blocks::{MergeBuffers, merge_sort_blocks};
@@ -24,7 +24,7 @@ const RECORDS_PER_READ: usize = 512;
 #[derive(Default)]
 pub(super) struct Buffers {
     pub(super) series: Series,
-    block: Block,
+    decoder: BlockDecoder,
     /// The positions in `series` where its blocks start.
     block_starts: Vec<usize>,
     records: Vec<u8>,
@@ -40,7 +40,9 @@ const MAX_POOLED_SAMPLES: usize = 128 * 1024;
 
 impl Buffers {
     pub(super) fn get() -> Box<Self> {
-        BUFFERS.get_or(Box::default)
+        let mut b = BUFFERS.get_or(Box::<Self>::default);
+        b.decoder.forget_timestamps();
+        b
     }
 
     pub(super) fn recycle(self: Box<Self>) {
@@ -99,11 +101,13 @@ impl Results {
             {
                 return Err(e);
             }
-            self.block_ref(record).must_read_block(&mut b.block);
-            b.block.unmarshal_data().context("cannot unmarshal block").context("cannot unpack block")?;
+            let (br, part) = self.block_ref(record);
             let start = timestamps.len();
-            b.block.append_rows_with_time_range_filter(timestamps, values, self.tr);
-            rows_skipped += b.block.rows_count() - (timestamps.len() - start);
+            b.decoder
+                .append_rows(&br, part, self.tr, timestamps, values)
+                .context("cannot unmarshal block")
+                .context("cannot unpack block")?;
+            rows_skipped += br.rows_count() - (timestamps.len() - start);
             if max_samples > 0 && timestamps.len() > max_samples {
                 bail!(
                     "cannot process more than {max_samples} samples per series; either increase -search.maxSamplesPerSeries or reduce time range for the query"
@@ -117,14 +121,16 @@ impl Results {
         Ok(rows_skipped)
     }
 
-    fn block_ref(&self, record: &[u8]) -> BlockRef {
+    /// Returns the reference with the index of its part.
+    fn block_ref(&self, record: &[u8]) -> (BlockRef, usize) {
         let (header, part) = record.split_at(MARSHALED_BLOCK_HEADER_SIZE);
         let part = part.try_into().map_or(usize::MAX, |part| u32::from_ne_bytes(part) as usize);
         let Some(p) = self.parts.get(part) else {
             panicf!("BUG: unexpected part {} out of {}", part, self.parts.len());
         };
-        BlockRef::from_marshaled(PartRef::clone(p), header)
-            .unwrap_or_else(|e| panicf!("FATAL: cannot initialize BlockRef: {:#}", e))
+        let br = BlockRef::from_marshaled(PartRef::clone(p), header)
+            .unwrap_or_else(|e| panicf!("FATAL: cannot initialize BlockRef: {:#}", e));
+        (br, part)
     }
 }
 

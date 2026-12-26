@@ -20,6 +20,7 @@ use vm_storage::storage::partition::CancelCheck;
 use vm_storage::storage::time::TimeRange;
 use vm_storage::storage::{SearchQuery, SearchTagFilter};
 
+mod block_decoder;
 mod export;
 mod graphite;
 mod results;
