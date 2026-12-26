@@ -197,7 +197,12 @@ impl VMStorage {
         let tr = sq.time_range();
         let max_metrics = self.get_max_metrics(sq.max_metrics);
         let tfss = self.setup_tfss(ctx, qt, sq, tr, max_metrics)?;
-        let search = Search::new(ctx, qt, &self.s, &tfss, tr, max_metrics)?;
+        // Go keeps the error of the series search in the `Search`, where its callers find it
+        // once they have read no block.
+        let search = Search::new(ctx, qt, &self.s, &tfss, tr, max_metrics).map_err(|e| match ctx() {
+            Err(canceled) => canceled.context("context error during the query"),
+            Ok(()) => e.context("search error after reading 0 data blocks"),
+        })?;
         Ok(SearchGuard { search, vms: self, _wg: wg })
     }
 

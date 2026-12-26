@@ -258,3 +258,22 @@ fn metadata() {
     assert_eq!(s.ns.delete_series(&qt, &sq, &deadline).unwrap(), 3);
     assert!(collect(s.search(START, START)).is_empty());
 }
+
+/// Go reports the errors of the series search through `Search.Error`, before the first block.
+#[test]
+fn series_search_errors_name_the_blocks_read() {
+    let s = TestStorage::new();
+    s.add(0..3, [START].into_iter());
+    let (qt, deadline) = (Tracer::default(), Deadline::default());
+    let mut sq = query(START, START);
+    sq.max_metrics = 1;
+    let want = "search error after reading 0 data blocks: ";
+    let export = |_: &[u8], _: &mut _, _: usize| Ok(());
+    for err in [
+        s.ns.process_search_query(&qt, &sq, &deadline).map(|_| ()).unwrap_err(),
+        s.ns.export_blocks(&qt, &sq, &deadline, &export).unwrap_err(),
+    ] {
+        let err = format!("{err:#}");
+        assert!(err.starts_with(want) && err.contains("the number of matching timeseries exceeds 1"), "{err}");
+    }
+}
