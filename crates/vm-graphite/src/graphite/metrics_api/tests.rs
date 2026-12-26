@@ -133,3 +133,66 @@ fn tag_responses() {
         assert!(calls.iter().any(|c| c == call), "missing {call}: {calls:?}");
     }
 }
+
+/// The status, the body and the nosniff header of a request with a `jsonp` arg.
+fn jsonp_response(path: &str, jsonp: &str) -> Result<(String, String), u16> {
+    use crate::graphite::{
+        function_details_handler, functions_handler, render_handler, tags_auto_complete_tags_handler,
+        tags_auto_complete_values_handler,
+    };
+    let s = storage();
+    let storage: Arc<dyn GraphiteStorage> = s.clone();
+    let separator = if path.contains('?') { '&' } else { '?' };
+    let target = format!("{path}{separator}jsonp={}", vm_http::url::query_escape(jsonp));
+    let mut r = Request::new("GET", &target).unwrap();
+    let mut w = ResponseWriter::recorder();
+    let (d, now) = (Deadline::default(), 1_000_000_000_000);
+    let route = path.split('?').next().unwrap();
+    let res = match route {
+        "/metrics/find" => super::metrics_find_handler(&storage, &d, now, &mut w, &mut r),
+        "/metrics/expand" => super::metrics_expand_handler(&storage, &d, now, &mut w, &mut r),
+        "/metrics/index.json" => super::metrics_index_handler(&storage, &d, now, &mut w, &mut r),
+        "/render" => render_handler(&storage, &d, now, &mut w, &mut r),
+        "/tags/autoComplete/values" => tags_auto_complete_values_handler(&storage, &d, now, &mut w, &mut r),
+        "/tags/autoComplete/tags" => tags_auto_complete_tags_handler(&storage, &d, now, &mut w, &mut r),
+        "/functions" => functions_handler(&mut w, &mut r),
+        _ => function_details_handler("absolute", &mut w, &mut r),
+    };
+    match res {
+        Ok(()) => {
+            Ok((String::from_utf8(w.body().to_vec()).unwrap(), w.headers().value("X-Content-Type-Options").to_owned()))
+        }
+        Err(e) => {
+            assert!(s.calls().is_empty(), "{route} queried the storage before rejecting {jsonp:?}");
+            assert!(w.body().is_empty());
+            let e = e.downcast_ref::<vm_http::httpserver::ErrorWithStatusCode>().map_or(0, |e| e.status_code);
+            Err(e)
+        }
+    }
+}
+
+#[test]
+fn jsonp_callbacks_are_identifiers() {
+    const ROUTES: [&str; 8] = [
+        "/metrics/find?query=a.*",
+        "/metrics/expand?query=a.*",
+        "/metrics/index.json",
+        "/render?format=json&target=*&from=120&until=140",
+        "/tags/autoComplete/values?tag=name",
+        "/tags/autoComplete/tags",
+        "/functions",
+        "/functions/absolute",
+    ];
+    let long = "a".repeat(129);
+    let bad = ["alert(1)//", "a b", "1a", "a.", ".a", "a..b", "a;b", "a<b", "é", long.as_str()];
+    for route in ROUTES {
+        for jsonp in ["cb", "$._a1.b$", &long[1..]] {
+            let (body, nosniff) = jsonp_response(route, jsonp).unwrap_or_else(|e| panic!("{route} {jsonp}: {e}"));
+            assert!(body.starts_with(&format!("{jsonp}(")) && body.ends_with(')'), "{route}: {body}");
+            assert_eq!(nosniff, "nosniff", "{route}");
+        }
+        for jsonp in bad {
+            assert_eq!(jsonp_response(route, jsonp).err(), Some(400), "{route} {jsonp:?}");
+        }
+    }
+}

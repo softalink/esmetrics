@@ -266,6 +266,8 @@ pub fn write_target_response(w: &mut ResponseWriter, r: &mut Request) -> Result<
         .ok_or_else(|| anyhow!("cannot find target for id={id}"))?;
     let data = sw.get_target_response().with_context(|| format!("cannot fetch response from id={id}"))?;
     w.set_header("Content-Type", "text/plain; charset=utf-8");
+    // The target controls these bytes: a browser must not take them for a page.
+    w.set_header("X-Content-Type-Options", "nosniff");
     w.write_all(&data)?;
     Ok(())
 }

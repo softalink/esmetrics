@@ -101,6 +101,9 @@ fn render_json() {
     // Errors during the evaluation are part of the response.
     let body = render("/render?format=json&target=areaBetween(group(a,a))&from=120&until=140").unwrap();
     assert!(body.starts_with("{\"error\":\""), "{body}");
+    // Go leaves the callback open here, which is a syntax error for the client.
+    let body = render("/render?format=json&target=areaBetween(group(a,a))&from=120&until=140&jsonp=f").unwrap();
+    assert!(body.starts_with("f({\"error\":\"") && body.ends_with("\"})"), "{body}");
     let err = |target: &str| format!("{:#}", render(target).unwrap_err());
     assert_eq!(err("/render"), "unsupported format=\"\"; supported values: json");
     assert_eq!(

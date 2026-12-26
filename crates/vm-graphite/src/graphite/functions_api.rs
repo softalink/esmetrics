@@ -10,7 +10,7 @@ use vm_http::httpserver::{Request, ResponseWriter};
 use vm_http::httputil::get_bool;
 use vm_runtime::gofmt;
 
-use super::metrics_api::get_content_type;
+use super::metrics_api::{jsonp_arg, set_json_headers};
 
 /// `functions.json` as Go marshals it; written by `testdata/gen_functions.go.txt`.
 const FUNCTIONS: &str = include_str!("functions.tsv");
@@ -54,9 +54,8 @@ fn list_functions(group: &str, grouped: bool) -> String {
     object(groups.iter().map(|(k, v)| ((*k).to_owned(), v.as_str())))
 }
 
-fn write_json(data: &str, w: &mut ResponseWriter, r: &mut Request) -> Result<()> {
-    let jsonp = r.form_value("jsonp").to_owned();
-    w.set_header("Content-Type", get_content_type(&jsonp));
+fn write_json(data: &str, jsonp: &str, w: &mut ResponseWriter) -> Result<()> {
+    set_json_headers(w, jsonp);
     if jsonp.is_empty() {
         w.write_all(data.as_bytes())?;
     } else {
@@ -67,17 +66,19 @@ fn write_json(data: &str, w: &mut ResponseWriter, r: &mut Request) -> Result<()>
 
 /// Handles `/functions`.
 pub fn functions_handler(w: &mut ResponseWriter, r: &mut Request) -> Result<()> {
+    let jsonp = jsonp_arg(r)?;
     let grouped = get_bool(r, "grouped");
     let data = list_functions(r.form_value("group"), grouped);
-    write_json(&data, w, r)
+    write_json(&data, &jsonp, w)
 }
 
 /// Handles `/functions/<func_name>`.
 pub fn function_details_handler(func_name: &str, w: &mut ResponseWriter, r: &mut Request) -> Result<()> {
+    let jsonp = jsonp_arg(r)?;
     let f = functions()
         .find(|f| f.name == func_name)
         .ok_or_else(|| anyhow!("cannot find function {}", gofmt::quote(func_name)))?;
-    write_json(f.json, w, r)
+    write_json(f.json, &jsonp, w)
 }
 
 #[cfg(test)]
