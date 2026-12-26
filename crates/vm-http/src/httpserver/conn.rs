@@ -1,0 +1,184 @@
+//! The state of one server connection, shared by the request body and the response writer.
+use std::io::{self, Read, Write};
+use std::sync::Arc;
+
+use parking_lot::Mutex;
+
+use crate::netutil::BoxStream;
+
+/// Read buffers up to this size are kept between the requests of a busy connection.
+const MAX_KEPT_BUFFER: usize = 8 * 1024;
+const READ_CHUNK: usize = 4 * 1024;
+const MAX_CHUNK_LINE: usize = 4 * 1024;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Framing {
+    /// No body, or the whole body has been read.
+    Done,
+    /// The remaining bytes of a `Content-Length` body.
+    Length(u64),
+    /// Before a chunk size line.
+    ChunkSize,
+    /// Inside a chunk with the remaining bytes.
+    ChunkData(u64),
+    Failed,
+}
+
+pub(super) struct ConnIo {
+    pub stream: BoxStream,
+    /// Bytes read from the stream; `buf[pos..]` aren't consumed yet.
+    pub buf: Vec<u8>,
+    pub pos: usize,
+    pub framing: Framing,
+    /// The client waits for `100 Continue` before sending the body.
+    pub expect_continue: bool,
+}
+
+pub(super) type SharedConn = Arc<Mutex<ConnIo>>;
+
+fn unexpected_eof() -> io::Error {
+    io::Error::new(io::ErrorKind::UnexpectedEof, "unexpected EOF")
+}
+
+fn malformed(what: &str) -> io::Error {
+    io::Error::new(io::ErrorKind::InvalidData, what.to_owned())
+}
+
+impl ConnIo {
+    pub fn new(stream: BoxStream) -> Self {
+        Self { stream, buf: Vec::new(), pos: 0, framing: Framing::Done, expect_continue: false }
+    }
+
+    pub fn buffered(&self) -> &[u8] {
+        &self.buf[self.pos..]
+    }
+
+    /// Reads more bytes into the buffer; returns 0 at EOF.
+    pub fn fill(&mut self) -> io::Result<usize> {
+        if self.pos > 0 {
+            self.buf.drain(..self.pos);
+            self.pos = 0;
+        }
+        let len = self.buf.len();
+        self.buf.resize(len + READ_CHUNK, 0);
+        let result = self.stream.read(&mut self.buf[len..]);
+        self.buf.truncate(len + result.as_ref().copied().unwrap_or(0));
+        result
+    }
+
+    /// Frees the buffer of an idle connection, unless it holds pipelined requests.
+    pub fn release_buffer(&mut self) {
+        if self.pos == self.buf.len() {
+            self.buf.clear();
+            self.pos = 0;
+            if self.buf.capacity() > MAX_KEPT_BUFFER {
+                self.buf = Vec::new();
+            }
+        }
+    }
+
+    /// Takes body bytes from the buffer, then reads directly into `out`.
+    fn read_raw(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        let buffered = self.buffered();
+        if buffered.is_empty() {
+            return self.stream.read(out);
+        }
+        let n = buffered.len().min(out.len());
+        out[..n].copy_from_slice(&buffered[..n]);
+        self.pos += n;
+        Ok(n)
+    }
+
+    /// Reads a line of the chunked encoding, without the line break.
+    fn read_line(&mut self) -> io::Result<Vec<u8>> {
+        loop {
+            if let Some(i) = self.buffered().iter().position(|&b| b == b'\n') {
+                let mut line = self.buffered()[..i].to_vec();
+                self.pos += i + 1;
+                if line.last() == Some(&b'\r') {
+                    line.pop();
+                }
+                return Ok(line);
+            }
+            if self.buffered().len() > MAX_CHUNK_LINE {
+                return Err(malformed("chunk line is too long"));
+            }
+            if self.fill()? == 0 {
+                return Err(unexpected_eof());
+            }
+        }
+    }
+
+    fn next_chunk(&mut self) -> io::Result<()> {
+        let line = self.read_line()?;
+        let size = line.split(|&b| b == b';').next().unwrap_or_default().trim_ascii();
+        let size = std::str::from_utf8(size)
+            .ok()
+            .filter(|s| !s.is_empty() && s.len() <= 16 && s.bytes().all(|b| b.is_ascii_hexdigit()))
+            .and_then(|s| u64::from_str_radix(s, 16).ok())
+            .ok_or_else(|| malformed("invalid byte in chunk length"))?;
+        if size == 0 {
+            // The trailers end with an empty line.
+            while !self.read_line()?.is_empty() {}
+            self.framing = Framing::Done;
+        } else {
+            self.framing = Framing::ChunkData(size);
+        }
+        Ok(())
+    }
+
+    fn read_framed(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        loop {
+            let (left, chunked) = match self.framing {
+                Framing::Done => return Ok(0),
+                Framing::Failed => return Err(unexpected_eof()),
+                Framing::Length(left) => (left, false),
+                Framing::ChunkData(left) => (left, true),
+                Framing::ChunkSize => {
+                    self.next_chunk()?;
+                    continue;
+                }
+            };
+            let max = usize::try_from(left).unwrap_or(usize::MAX).min(out.len());
+            let n = self.read_raw(&mut out[..max])?;
+            if n == 0 {
+                return Err(unexpected_eof());
+            }
+            let left = left - n as u64;
+            self.framing = match (left, chunked) {
+                (0, false) => Framing::Done,
+                (0, true) => {
+                    if !self.read_line()?.is_empty() {
+                        return Err(malformed("malformed chunked encoding"));
+                    }
+                    Framing::ChunkSize
+                }
+                (_, false) => Framing::Length(left),
+                (_, true) => Framing::ChunkData(left),
+            };
+            return Ok(n);
+        }
+    }
+
+    pub fn read_body(&mut self, out: &mut [u8]) -> io::Result<usize> {
+        if out.is_empty() || self.framing == Framing::Done {
+            return Ok(0);
+        }
+        if std::mem::take(&mut self.expect_continue) {
+            self.stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
+            self.stream.flush()?;
+        }
+        let result = self.read_framed(out);
+        if let Err(e) = &result
+            && e.kind() != io::ErrorKind::Interrupted
+        {
+            self.framing = Framing::Failed;
+        }
+        result
+    }
+
+    pub fn write_all(&mut self, data: &[u8]) -> io::Result<()> {
+        self.stream.write_all(data)?;
+        self.stream.flush()
+    }
+}

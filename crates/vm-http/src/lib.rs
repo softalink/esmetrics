@@ -5,7 +5,7 @@
 //TODO pub mod handshake;
 pub mod headers;
 //TODO pub mod htmlcomponents;
-//TODO pub mod httpserver;
+pub mod httpserver;
 //TODO pub mod httputil;
 pub mod netutil;
 //TODO pub mod promauth;

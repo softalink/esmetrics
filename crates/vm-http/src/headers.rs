@@ -18,12 +18,7 @@ impl Headers {
         let start = self.buf.len() as u32;
         self.buf.push_str(name);
         let name_end = self.buf.len() as u32;
-        // Line breaks would split the header on the wire.
-        if value.bytes().any(|b| b == b'\r' || b == b'\n') {
-            self.buf.extend(value.chars().map(|c| if c == '\r' || c == '\n' { ' ' } else { c }));
-        } else {
-            self.buf.push_str(value);
-        }
+        self.buf.push_str(value);
         self.entries.push((start, name_end, self.buf.len() as u32));
     }
 

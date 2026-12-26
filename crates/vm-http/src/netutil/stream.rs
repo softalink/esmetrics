@@ -65,15 +65,3 @@ pub(crate) fn shutdown_fd(fd: RawFd) {
     unsafe { libc::shutdown(fd, libc::SHUT_RDWR) };
 }
 
-/// Whether data, EOF or an error can be read from `fd` without blocking.
-pub(crate) fn is_readable(fd: RawFd, timeout: Duration) -> bool {
-    let mut p = libc::pollfd { fd, events: libc::POLLIN, revents: 0 };
-    let ms = libc::c_int::try_from(timeout.as_millis()).unwrap_or(libc::c_int::MAX);
-    loop {
-        // SAFETY: `p` is one valid pollfd.
-        let n = unsafe { libc::poll(&mut p, 1, ms) };
-        if n >= 0 || io::Error::last_os_error().kind() != io::ErrorKind::Interrupted {
-            return n != 0;
-        }
-    }
-}

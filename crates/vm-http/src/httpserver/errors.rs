@@ -1,0 +1,139 @@
+//! Error responses and their log messages.
+use std::io::Write;
+use std::panic::Location;
+
+use vm_runtime::gofmt::Quoted;
+use vm_runtime::logger::{self, Level};
+
+use super::request::Request;
+use super::response::ResponseWriter;
+use crate::url::query_escape;
+
+/// An error sent with its own HTTP status code instead of 400.
+#[derive(Debug)]
+pub struct ErrorWithStatusCode {
+    pub err: anyhow::Error,
+    pub status_code: u16,
+}
+
+impl std::fmt::Display for ErrorWithStatusCode {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{:#}", self.err)
+    }
+}
+
+impl std::error::Error for ErrorWithStatusCode {}
+
+/// Makes `err` be sent with `status_code`.
+pub fn with_status_code(err: anyhow::Error, status_code: u16) -> anyhow::Error {
+    ErrorWithStatusCode { err, status_code }.into()
+}
+
+/// The quoted remote address, with `X-Forwarded-For` if any. Both are untrusted input.
+pub fn get_quoted_remote_addr(r: &Request) -> String {
+    let mut addr = r.remote_addr.clone();
+    let forwarded = r.header("X-Forwarded-For");
+    if !forwarded.is_empty() {
+        addr.push_str(", X-Forwarded-For: ");
+        addr.push_str(forwarded);
+    }
+    vm_util::stringsutil::json_string(&addr)
+}
+
+/// The request URI, with the body parameters of a `POST` appended. `authKey` is masked.
+/// Consumes a form body which wasn't parsed yet.
+pub fn get_request_uri(r: &mut Request) -> String {
+    let mut uri = r.request_uri.clone();
+    if r.method != "POST" {
+        return uri;
+    }
+    let mut args = String::new();
+    for (k, v) in &r.post_form().0 {
+        if !args.is_empty() {
+            args.push('&');
+        }
+        let v = if k == "authKey" { "secret" } else { v };
+        args.push_str(&query_escape(k));
+        args.push('=');
+        args.push_str(&query_escape(v));
+    }
+    if args.is_empty() {
+        return uri;
+    }
+    uri.push(if uri.contains('?') { '&' } else { '?' });
+    uri + &args
+}
+
+#[track_caller]
+fn log_at_caller(level: Level, message: &str) {
+    let at = Location::caller();
+    logger::log(level, at.file(), at.line(), "{}", format_args!("{message}"));
+}
+
+/// Logs `message` with the client address and the request URI.
+#[track_caller]
+pub fn log_http_error(r: &mut Request, message: &str) {
+    let addr = get_quoted_remote_addr(r);
+    let uri = get_request_uri(r);
+    log_at_caller(Level::Warn, &format!("remoteAddr: {addr}; requestURI: {uri}; {message}"));
+}
+
+/// `LogError`
+#[track_caller]
+pub fn log_error(r: &mut Request, message: &str) {
+    let uri = get_request_uri(r);
+    let addr = get_quoted_remote_addr(r);
+    log_at_caller(Level::Error, &format!("uri: {uri}, remote address: {}: {message}", Quoted(&addr)));
+}
+
+/// Logs `err` and sends it to the client, like Go's `httpserver.Errorf`.
+#[track_caller]
+pub fn errorf(w: &mut ResponseWriter, r: &mut Request, err: &anyhow::Error) {
+    log_http_error(r, &format!("{err:#}"));
+    send_error(w, err);
+}
+
+/// Sends `err` without logging it, with status 400 unless it has an [`ErrorWithStatusCode`].
+pub fn send_error(w: &mut ResponseWriter, err: &anyhow::Error) {
+    let message = format!("{err:#}");
+    let status = err.downcast_ref::<ErrorWithStatusCode>().map_or(400, |e| e.status_code);
+    if w.started() {
+        // The status is gone already, so the message goes into the body and the connection is
+        // broken for the client to notice. Escaped, since it may contain user input.
+        let _ = write!(w, "\n{}\n", html_escape(&message));
+        w.abort();
+        return;
+    }
+    w.error(&message, status);
+}
+
+/// Go's `html.EscapeString`.
+pub(crate) fn html_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '&' => out.push_str("&amp;"),
+            '\'' => out.push_str("&#39;"),
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&#34;"),
+            c => out.push(c),
+        }
+    }
+    out
+}
+
+/// Redirects to `url`, which may be relative.
+pub fn redirect(w: &mut ResponseWriter, url: &str) {
+    w.set_header("Location", url);
+    // Not 301, which browsers cache.
+    w.write_header(302);
+}
+
+/// Writes a list of `(path, description)` links as HTML.
+pub fn write_api_help(out: &mut impl Write, paths: &[(&str, &str)]) -> std::io::Result<()> {
+    for (path, doc) in paths {
+        write!(out, "<a href={}>{path}</a> - {doc}<br/>", Quoted(path))?;
+    }
+    Ok(())
+}
