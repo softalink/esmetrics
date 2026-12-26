@@ -62,7 +62,10 @@ fn lifecycle() {
     let vms = vm_app_storage::storage();
 
     // Ingest with shared labels.
-    let now = clock::now_millis();
+    // Yesterday noon: the current series are registered for the next day too between 23:00 and 24:00 UTC, and both days
+    // are included in the number of series, as in Go.
+    const DAY_MS: i64 = 24 * 3600 * 1000;
+    let now = (clock::now_millis() / DAY_MS - 1) * DAY_MS + DAY_MS / 2;
     let mut labels = Vec::new();
     marshal_metric_name_raw(&mut labels, [(&b"host"[..], &b"a"[..])]);
     let sample = |metric_group, timestamp| Sample { metric_group, timestamp, value: 1.0 };
