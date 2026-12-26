@@ -25,7 +25,7 @@ fn invalid_unicode_is_replaced() {
     let req = v1(s);
     assert_eq!(req.series[0].metric, "a\u{FFFD}\u{FFFD}b");
     assert_eq!(req.series[0].host, "\u{FFFD}x\u{FFFD}");
-    assert_eq!(v2(s).series[0].metric, "a\u{FFFD}\u{FFFD}b");
+    assert_eq!(v2(s).series[0].metric, "a\u{FFFD}\u{FFFD}b".as_bytes());
     assert_eq!(v1(r#"{"series":[{"host":"\ud83d\ude00\u0041\n\/"}]}"#).series[0].host, "\u{1F600}A\n/");
 }
 
@@ -34,7 +34,7 @@ fn ignored_fields_are_only_checked_for_syntax() {
     for x in ["1e400".to_owned(), nested(200), nested(9997), r#"{"a":[1,{"b":null}],"c":"\ud800"}"#.to_owned()] {
         let s = format!(r#"{{"series":[{{"metric":"m","x":{x}}}]}}"#);
         assert_eq!(v1(&s).series[0].metric, "m", "{:.80}", s);
-        assert_eq!(v2(&s).series[0].metric, "m", "{:.80}", s);
+        assert_eq!(v2(&s).series[0].metric, b"m", "{:.80}", s);
     }
     for x in ["01", "1.", "+1", "tru", "\"\u{1}\"", r#""\q""#, r#""\u12""#, "[1,]", "{\"a\"}", "{,}", &nested(10001)] {
         let s = format!(r#"{{"series":[{{"metric":"m","x":{x}}}]}}"#);
@@ -64,12 +64,12 @@ fn duplicate_and_case_variant_keys() {
     assert!(v1(r#"{"series":[{"metric":"a"}],"series":null}"#).series.is_empty());
     let s =
         r#"{"series":[{"source_type_name":"s","SourceTypeName":"t","source-type-name":"u","Source_Type_Name":"v"}]}"#;
-    assert_eq!(v2(s).series[0].source_type_name, "v");
+    assert_eq!(v2(s).series[0].source_type_name, b"v");
     let req = v2(r#"{"series":[{"points":[{"timestamp":5,"value":1}],"Points":[{"value":2}],
         "resources":[{"name":"n","type":"t"}],"Resources":[{"name":"o"}]}]}"#);
     let s = &req.series[0];
     assert_eq!((s.points.len(), s.points[0].timestamp, s.points[0].value), (1, 5, 2.0));
-    assert_eq!((s.resources[0].name.as_str(), s.resources[0].r#type.as_str()), ("o", "t"));
+    assert_eq!((&s.resources[0].name[..], &s.resources[0].r#type[..]), (&b"o"[..], &b"t"[..]));
 }
 
 #[test]

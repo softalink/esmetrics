@@ -13,6 +13,20 @@ pub fn split_tag(tag: &str) -> (&str, &str) {
     tag.split_once(':').unwrap_or((tag, "no_label_value"))
 }
 
+/// [`split_tag`] of a tag which may not be UTF-8.
+pub fn split_tag_bytes(tag: &[u8]) -> (&[u8], &[u8]) {
+    match tag.iter().position(|&c| c == b':') {
+        Some(i) => (&tag[..i], &tag[i + 1..]),
+        None => (tag, b"no_label_value"),
+    }
+}
+
+/// [`sanitize_name`] of a name which may not be UTF-8. As with Go's regexp, an invalid
+/// sequence is an unsupported character.
+pub fn sanitize_name_bytes(name: &[u8]) -> Vec<u8> {
+    sanitize_name(&String::from_utf8_lossy(name)).into_bytes()
+}
+
 /// Sanitizes a metric name as DataDog does: unsupported characters become `_`, repeated
 /// underscores collapse, and underscores around dots are dropped.
 pub fn sanitize_name(name: &str) -> String {

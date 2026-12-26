@@ -106,12 +106,54 @@ pub fn get_uncompressed_reader<'a>(mut r: impl Read + 'a, encoding: &str) -> Res
                 .context("cannot decode snappy-encoded data block")?;
             Box::new(io::Cursor::new(data))
         }
-        "gzip" => Box::new(flate2::read::MultiGzDecoder::new(r)),
-        "deflate" => Box::new(flate2::read::ZlibDecoder::new(r)),
+        "gzip" => Box::new(flate2::read::MultiGzDecoder::new(with_header(r, gzip_header)?)),
+        "deflate" => Box::new(flate2::read::ZlibDecoder::new(with_header(r, zlib_header)?)),
         // Datadog extensions send `Content-Encoding: identity`, which RFC 2616 doesn't support.
         "" | "none" | "identity" => Box::new(r),
         _ => bail!("unsupported contentType: {encoding}"),
     })
+}
+
+/// The fixed part of a gzip header.
+fn gzip_header(h: &[u8; 10]) -> Result<()> {
+    if h[..3] != [0x1f, 0x8b, 8] {
+        bail!("gzip: invalid header");
+    }
+    Ok(())
+}
+
+fn zlib_header(h: &[u8; 2]) -> Result<()> {
+    if h[0] & 0x0f != 8 || h[0] >> 4 > 7 || u16::from_be_bytes(*h) % 31 != 0 {
+        bail!("zlib: invalid header");
+    }
+    Ok(())
+}
+
+/// Reads and checks the header of `r` at once, as Go does when it creates a gzip or zlib
+/// reader; flate2 only does so on the first read, which a parser may never report. The
+/// returned reader starts at the header again.
+fn with_header<R: Read, const N: usize>(
+    mut r: R,
+    check: fn(&[u8; N]) -> Result<()>,
+) -> Result<io::Chain<io::Cursor<[u8; N]>, R>> {
+    let mut header = [0; N];
+    let mut len = 0;
+    while len < N {
+        match r.read(&mut header[len..]) {
+            Ok(0) => break,
+            Ok(n) => len += n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
+            Err(e) => return Err(e.into()),
+        }
+    }
+    match len {
+        // Go's `gzip.NewReader` passes a plain `EOF` on; `zlib.NewReader` doesn't.
+        0 if N > 2 => bail!("EOF"),
+        len if len < N => bail!("unexpected EOF"),
+        _ => {}
+    }
+    check(&header)?;
+    Ok(io::Cursor::new(header).chain(r))
 }
 
 #[cfg(test)]
@@ -157,6 +199,24 @@ mod tests {
                 Ok(())
             });
             assert!(res.is_ok(), "unexpected error for encoding={encoding:?}: {res:?}");
+        }
+    }
+
+    /// Go's gzip and zlib readers read the header when they are created, so a stream parser
+    /// rejects a body without one.
+    #[test]
+    fn readers_need_the_whole_header() {
+        for (encoding, body, want) in [
+            ("gzip", &b""[..], "EOF"),
+            ("gzip", b"abc", "unexpected EOF"),
+            ("gzip", b"\x1f\x8b\x08\x00", "unexpected EOF"),
+            ("gzip", b"abcdefghijkl", "gzip: invalid header"),
+            ("deflate", b"", "unexpected EOF"),
+            ("deflate", b"x", "unexpected EOF"),
+            ("deflate", b"abc", "zlib: invalid header"),
+        ] {
+            let got = get_uncompressed_reader(body, encoding).map(|_| ()).map_err(|e| format!("{e:#}"));
+            assert_eq!(got, Err(want.to_owned()), "{encoding} {body:?}");
         }
     }
 

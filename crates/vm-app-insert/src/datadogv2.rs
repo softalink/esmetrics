@@ -4,7 +4,7 @@
 use anyhow::Result;
 use vm_http::httpserver::Request;
 use vm_protocol::prompb::Label;
-use vm_protocol::protoparser::datadogutil::split_tag;
+use vm_protocol::protoparser::datadogutil::split_tag_bytes;
 use vm_protocol::protoparser::datadogv2::{Series, stream};
 
 use crate::common::{InsertCtx, protocol_metrics};
@@ -34,9 +34,9 @@ fn insert_rows(series: &[Series], extra_labels: &[Label<'_>]) -> Result<()> {
             ctx.add_label(&rs.r#type, &rs.name);
         }
         for tag in &ss.tags {
-            let (mut name, value) = split_tag(tag);
-            if name == "host" {
-                name = "exported_host";
+            let (mut name, value) = split_tag_bytes(tag);
+            if name == b"host" {
+                name = b"exported_host";
             }
             ctx.add_label(name, value);
         }

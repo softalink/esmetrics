@@ -4,7 +4,7 @@ use std::io::Read;
 use anyhow::{Context, Result};
 
 use super::{Sketch, SketchPayload};
-use crate::protoparser::datadogutil::{self, SANITIZE_METRIC_NAME, sanitize_name};
+use crate::protoparser::datadogutil::{self, SANITIZE_METRIC_NAME, sanitize_name_bytes};
 
 datadogutil::datadog_stream!("datadogsketches");
 
@@ -19,7 +19,7 @@ pub fn parse(r: impl Read, encoding: &str, callback: impl FnOnce(&[Sketch]) -> R
         for s in &mut req.sketches {
             rows += s.rows_count();
             if *SANITIZE_METRIC_NAME.get() {
-                s.metric = sanitize_name(&s.metric);
+                s.metric = sanitize_name_bytes(&s.metric);
             }
         }
         METRICS.rows_read.add(rows as u64);

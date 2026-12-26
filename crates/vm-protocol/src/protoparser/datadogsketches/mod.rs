@@ -21,16 +21,16 @@ pub struct Point {
 /// One series of the summary of a sketch.
 #[derive(Clone, Debug, PartialEq)]
 pub struct Metric {
-    pub name: String,
+    pub name: Vec<u8>,
     pub labels: Vec<Label>,
     pub points: Vec<Point>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Sketch {
-    pub metric: String,
-    pub host: String,
-    pub tags: Vec<String>,
+    pub metric: Vec<u8>,
+    pub host: Vec<u8>,
+    pub tags: Vec<Vec<u8>>,
     pub dogsketches: Vec<Dogsketch>,
 }
 
@@ -59,8 +59,8 @@ fn get<T>(v: Option<T>, what: &str) -> Result<T> {
     v.ok_or_else(|| anyhow!("cannot read {what}"))
 }
 
-fn text(f: &Field, what: &str) -> Result<String> {
-    get(f.bytes(), what).map(|b| String::from_utf8_lossy(b).into_owned())
+fn text(f: &Field, what: &str) -> Result<Vec<u8>> {
+    get(f.bytes(), what).map(<[u8]>::to_vec)
 }
 
 impl SketchPayload {
@@ -113,7 +113,7 @@ impl Sketch {
             points: points(&|d| d.quantile(q)),
         };
         let stat = |suffix: &str, value: &dyn Fn(&Dogsketch) -> f64| Metric {
-            name: format!("{}.{suffix}", self.metric),
+            name: [&self.metric[..], b".", suffix.as_bytes()].concat(),
             labels: Vec::new(),
             points: points(value),
         };
@@ -147,7 +147,8 @@ fn bucket_value(k: i32) -> f64 {
         return -bucket_value(-k);
     }
     let bias = 1 - (DEFAULT_MIN.ln() / (2.0 * EPS).ln_1p()).floor() as i64;
-    GAMMA.powf((i64::from(k) - bias) as f64)
+    // Go's `math.Pow`, whose last bits differ from libm.
+    metricsql::binaryop::pow(GAMMA, (i64::from(k) - bias) as f64)
 }
 
 impl Dogsketch {
@@ -254,7 +255,25 @@ mod tests {
             dogsketches: vec![dogsketch(), dogsketch()],
         };
         for m in s.to_summary() {
-            assert_eq!(m.points.len(), s.dogsketches.len(), "{}", m.name);
+            assert_eq!(m.points.len(), s.dogsketches.len(), "{:?}", m.name);
+        }
+    }
+}
+
+#[cfg(test)]
+mod pow_tests {
+    /// The bits are those of Go's `math.Pow`, which differs from libm in the last ones.
+    #[test]
+    fn bucket_values_are_gos() {
+        for (k, bits) in [
+            (1, 0x3e11_1479_4260_12e9_u64),
+            (1000, 0x3f75_b36a_75fa_398b),
+            (1338, 0x3ff0_0000_0000_0000),
+            (1500, 0x4028_a6b4_c002_faed),
+            (2000, 0x40dc_00ae_a5de_1551),
+            (3000, 0x4242_1137_7b6e_6a7b),
+        ] {
+            assert_eq!(super::bucket_value(k).to_bits(), bits, "k={k}");
         }
     }
 }

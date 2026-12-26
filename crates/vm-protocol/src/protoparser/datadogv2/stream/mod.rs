@@ -4,7 +4,7 @@ use std::io::Read;
 use anyhow::{Context, Result};
 
 use super::{Request, Series};
-use crate::protoparser::datadogutil::{self, SANITIZE_METRIC_NAME, sanitize_name};
+use crate::protoparser::datadogutil::{self, SANITIZE_METRIC_NAME, sanitize_name_bytes};
 
 datadogutil::datadog_stream!("datadogv2");
 
@@ -28,7 +28,7 @@ pub fn parse(
         for s in &mut req.series {
             rows += s.points.len();
             if *SANITIZE_METRIC_NAME.get() {
-                s.metric = sanitize_name(&s.metric);
+                s.metric = sanitize_name_bytes(&s.metric);
             }
         }
         METRICS.rows_read.add(rows as u64);

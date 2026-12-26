@@ -3,7 +3,7 @@ use anyhow::Result;
 use vm_http::httpserver::Request;
 use vm_protocol::prompb::Label;
 use vm_protocol::protoparser::datadogsketches::{Sketch, stream};
-use vm_protocol::protoparser::datadogutil::split_tag;
+use vm_protocol::protoparser::datadogutil::split_tag_bytes;
 
 use crate::common::{InsertCtx, protocol_metrics};
 use crate::relabel::Relabeler;
@@ -35,7 +35,7 @@ fn insert_rows(sketches: &[Sketch], extra_labels: &[Label<'_>]) -> Result<()> {
                 ctx.add_label(label.name, label.value);
             }
             for tag in &sketch.tags {
-                let (name, value) = split_tag(tag);
+                let (name, value) = split_tag_bytes(tag);
                 ctx.add_label(name, value);
             }
             for label in extra_labels {

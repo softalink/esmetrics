@@ -17,22 +17,31 @@ pub struct Point {
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Resource {
-    pub name: String,
-    pub r#type: String,
+    pub name: Vec<u8>,
+    pub r#type: Vec<u8>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Series {
-    pub metric: String,
+    pub metric: Vec<u8>,
     pub points: Vec<Point>,
     pub resources: Vec<Resource>,
-    pub source_type_name: String,
-    pub tags: Vec<String>,
+    pub source_type_name: Vec<u8>,
+    pub tags: Vec<Vec<u8>>,
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct Request {
     pub series: Vec<Series>,
+}
+
+/// Decodes a JSON string, which the decoder has made valid UTF-8, into the bytes of a field.
+fn json_string(d: &mut Decoder, dst: &mut Vec<u8>) -> Result<()> {
+    // Lossless: a JSON body only holds what an earlier call stored.
+    let mut s = String::from_utf8_lossy(dst).into_owned();
+    d.string(&mut s)?;
+    *dst = s.into_bytes();
+    Ok(())
 }
 
 fn json_point(d: &mut Decoder, p: &mut Point) -> Result<()> {
@@ -52,9 +61,9 @@ fn json_point(d: &mut Decoder, p: &mut Point) -> Result<()> {
 fn json_resource(d: &mut Decoder, r: &mut Resource) -> Result<()> {
     d.object("datadogv2.Resource", |d, key| {
         if is_field(key, "name") {
-            d.string(&mut r.name)
+            json_string(d, &mut r.name)
         } else if is_field(key, "type") {
-            d.string(&mut r.r#type)
+            json_string(d, &mut r.r#type)
         } else {
             d.skip();
             Ok(())
@@ -66,15 +75,15 @@ fn json_resource(d: &mut Decoder, r: &mut Resource) -> Result<()> {
 fn json_series(d: &mut Decoder, s: &mut Series) -> Result<()> {
     d.object("datadogv2.Series", |d, key| {
         if is_field(key, "metric") {
-            d.string(&mut s.metric)
+            json_string(d, &mut s.metric)
         } else if is_field(key, "points") {
             d.slice(&mut s.points, json_point)
         } else if is_field(key, "resources") {
             d.slice(&mut s.resources, json_resource)
         } else if is_field(key, "source_type_name") {
-            d.string(&mut s.source_type_name)
+            json_string(d, &mut s.source_type_name)
         } else if is_field(key, "Tags") {
-            d.slice(&mut s.tags, |d, tag| d.string(tag))
+            d.slice(&mut s.tags, json_string)
         } else {
             d.skip();
             Ok(())
@@ -130,8 +139,8 @@ fn bytes<'a>(f: &Field<'a>, err: &'static str) -> Result<&'a [u8]> {
     f.bytes().ok_or_else(|| anyhow!(err))
 }
 
-fn text(f: &Field, err: &'static str) -> Result<String> {
-    bytes(f, err).map(|b| String::from_utf8_lossy(b).into_owned())
+fn text(f: &Field, err: &'static str) -> Result<Vec<u8>> {
+    bytes(f, err).map(<[u8]>::to_vec)
 }
 
 fn proto_series(mut src: &[u8]) -> Result<Series> {
