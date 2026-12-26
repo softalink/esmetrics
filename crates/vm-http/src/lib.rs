@@ -11,6 +11,7 @@ pub mod netutil;
 pub mod promauth;
 pub mod proxy;
 pub mod pushmetrics;
+mod text;
 pub mod tls;
 pub mod url;
 mod wire;

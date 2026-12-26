@@ -2,7 +2,7 @@
 //! <https://prometheus.io/docs/prometheus/latest/querying/api/#format-overview>.
 use std::io::Write;
 
-use super::errors::{status_code_of, with_status_code};
+use super::errors::{find_error, status_code_of, with_status_code};
 use super::request::Request;
 use super::response::ResponseWriter;
 
@@ -37,7 +37,8 @@ pub fn send_prometheus_error(w: &mut ResponseWriter, _r: &Request, err: &anyhow:
     w.set_header("Content-Type", "application/json");
     let status = status_code_of(err).unwrap_or(422);
     w.write_header(status);
-    let message = match err.downcast_ref::<UserReadableError>() {
+    let readable = err.downcast_ref::<UserReadableError>().or_else(|| find_error(err));
+    let message = match readable {
         Some(e) => e.to_string(),
         None => format!("{err:#}"),
     };
@@ -45,3 +46,6 @@ pub fn send_prometheus_error(w: &mut ResponseWriter, _r: &Request, err: &anyhow:
     write_prometheus_error_response(&mut body, status, &message);
     let _ = w.write_all(body.as_bytes());
 }
+
+#[cfg(test)]
+mod tests;

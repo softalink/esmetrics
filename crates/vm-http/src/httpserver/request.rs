@@ -5,6 +5,7 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use crossbeam_channel::{Receiver, TryRecvError};
 
+use super::multipart;
 use crate::headers::Headers;
 use crate::url::{Url, Values};
 use crate::wire::SharedWire;
@@ -153,7 +154,7 @@ impl Request {
             result = match (&mut self.body).take(MAX_FORM_SIZE + 1).read_to_end(&mut data) {
                 Err(e) => Err(e.into()),
                 Ok(_) if data.len() as u64 > MAX_FORM_SIZE => Err(anyhow::anyhow!("http: POST too large")),
-                Ok(_) => post.parse_into(&String::from_utf8_lossy(&data)),
+                Ok(_) => post.parse_bytes_into(&data),
             };
         }
         let mut form = post.clone();
@@ -164,9 +165,38 @@ impl Request {
     }
 
     /// The first value of `key` in the body parameters or the query, or `""` (`FormValue`).
+    ///
+    /// As in Go, only this method reads a `multipart/form-data` body, and only if the form
+    /// hasn't been parsed yet. Its values come after the query ones. Files are skipped.
     pub fn form_value(&mut self, key: &str) -> &str {
-        let _ = self.parse_form();
+        self.parse_for_value();
         self.form.as_ref().map_or("", |f| f.get(key))
+    }
+
+    /// [`form_value`](Self::form_value) without replacing invalid UTF-8.
+    pub fn form_value_bytes(&mut self, key: &str) -> &[u8] {
+        self.parse_for_value();
+        self.form.as_ref().map_or(b"", |f| f.get_bytes(key))
+    }
+
+    fn parse_for_value(&mut self) {
+        if self.form.is_some() {
+            return;
+        }
+        let _ = self.parse_form();
+        let content_type = self.headers.value("Content-Type").to_owned();
+        let Some(boundary) = multipart::boundary(&content_type) else { return };
+        let mut data = Vec::new();
+        let read = (&mut self.body).take(multipart::MAX_SIZE + 1).read_to_end(&mut data);
+        if read.is_err() || data.len() as u64 > multipart::MAX_SIZE {
+            return;
+        }
+        // A malformed body adds nothing.
+        for (name, value) in multipart::parse(&data, &boundary).unwrap_or_default() {
+            for values in [&mut self.form, &mut self.post_form].into_iter().flatten() {
+                values.add_bytes(name.clone(), value.clone());
+            }
+        }
     }
 
     /// All the parameters, body ones first.

@@ -5,6 +5,7 @@
 mod errors;
 mod flags;
 mod healthcheck;
+mod multipart;
 mod path;
 mod pprof;
 mod prometheus;

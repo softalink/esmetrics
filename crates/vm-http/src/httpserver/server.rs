@@ -13,11 +13,11 @@ use parking_lot::{Condvar, Mutex};
 use vm_runtime::{clock, counter, errorf, fatalf, infof, panicf, warnf};
 
 use super::request::{Body, ConnBody, Request};
-use super::response::{ResponseWriter, status_text};
+use super::response::{MAX_DRAIN_BYTES, ResponseWriter, status_text};
 use super::routes::{builtin_routes_handler, handler_wrapper};
 use super::{Handler, ServeOptions, flags};
 use crate::headers::Headers;
-use crate::netutil::{self, BoxStream, TcpListener, UnixListener, shutdown_fd};
+use crate::netutil::{self, BoxStream, TcpListener, UnixListener, shutdown_fd, shutdown_write};
 use crate::url::Url;
 use crate::wire::{Framing, SharedWire, Wire};
 
@@ -26,8 +26,9 @@ const STACK_SIZE: usize = 2 * 1024 * 1024;
 /// Go's default limit on the size of the request line and headers.
 const MAX_HEADER_BYTES: usize = (1 << 20) + 4096;
 const READ_HEADER_TIMEOUT: Duration = Duration::from_secs(5);
-/// How much of an unread body is skipped to keep the connection, as in Go.
-const MAX_DRAIN_BYTES: usize = 256 << 10;
+/// How long a connection with an unread body stays open after the response, so that the
+/// client gets it before the reset which the unread data causes. As in Go.
+const LINGER: Duration = Duration::from_millis(500);
 
 counter!(CONN_TIMEOUT_CLOSED_CONNS, "vm_http_conn_timeout_closed_conns_total");
 
@@ -228,6 +229,11 @@ fn serve_conn(state: &Arc<ServerState>, connect: Connect) {
     let _registration = Registration { state, id };
 
     let conn_deadline = conn_deadline_secs();
+    // The handshake has its own limit, like the headers.
+    if let Err(err) = conn.lock().stream.handshake(Instant::now() + READ_HEADER_TIMEOUT) {
+        log_tls_error(&remote_addr, &err);
+        return;
+    }
     let mut headers = Headers::new();
     let mut first = true;
     while !state.closing.load(Ordering::Acquire) {
@@ -241,6 +247,7 @@ fn serve_conn(state: &Arc<ServerState>, connect: Connect) {
             Ok(req) => req,
             Err(ReadError::Status(status)) => {
                 reject(&conn, status);
+                linger(&conn);
                 return;
             }
             Err(ReadError::Io(err)) => {
@@ -265,7 +272,8 @@ fn serve_conn(state: &Arc<ServerState>, connect: Connect) {
 fn log_tls_error(remote_addr: &str, err: &io::Error) {
     let msg = err.to_string();
     let noise = ["reset by peer", "Connection reset", "close_notify"].iter().any(|s| msg.contains(s));
-    if err.get_ref().is_some_and(|e| e.is::<rustls::Error>()) && !noise {
+    let tls = err.get_ref().is_some_and(|e| e.is::<rustls::Error>()) || msg == "TLS handshake timeout";
+    if tls && !noise {
         warnf!("http: TLS handshake error from {remote_addr}: {msg}");
     }
 }
@@ -351,6 +359,16 @@ fn parse_request(buf: &[u8], headers: &mut Headers) -> Result<Option<Parsed>, Re
         }
         other => other,
     };
+    // httparse wants a UTF-8 target, while Go takes any bytes.
+    if matches!(result, Err(httparse::Error::Token))
+        && let Some((escaped, added)) = escape_target(buf)
+    {
+        if added == 0 {
+            return Ok(None);
+        }
+        let parsed = parse_request(&escaped, headers)?;
+        return Ok(parsed.map(|(req, len, framing, expect)| (req, len - added, framing, expect)));
+    }
     let len = match result {
         Ok(httparse::Status::Complete(len)) => len,
         Ok(httparse::Status::Partial) => return Ok(None),
@@ -366,8 +384,9 @@ fn parse_request(buf: &[u8], headers: &mut Headers) -> Result<Option<Parsed>, Re
     let mut chunked = false;
     let mut expect = false;
     for h in req.headers.iter() {
-        let value = String::from_utf8_lossy(h.value);
-        let value = value.trim();
+        let bytes = h.value.trim_ascii();
+        let value = String::from_utf8_lossy(bytes);
+        let value = value.as_ref();
         if h.name.eq_ignore_ascii_case("Host") {
             if host.replace(value.to_owned()).is_some() {
                 return Err(bad);
@@ -388,7 +407,7 @@ fn parse_request(buf: &[u8], headers: &mut Headers) -> Result<Option<Parsed>, Re
         } else if h.name.eq_ignore_ascii_case("Expect") {
             expect = value.eq_ignore_ascii_case("100-continue");
         }
-        out.add(h.name, value);
+        out.add_bytes(h.name, bytes);
     }
     let http11 = version == 1;
     let host = match host {
@@ -410,6 +429,33 @@ fn parse_request(buf: &[u8], headers: &mut Headers) -> Result<Option<Parsed>, Re
         if n == 0 { Framing::Done } else { Framing::Length(n) }
     };
     Ok(Some((request, len, framing, expect && http11)))
+}
+
+/// Percent-encodes the non-ASCII bytes of a target which isn't UTF-8. Returns the new request
+/// and how much longer it is; nothing is added while the request line is incomplete.
+fn escape_target(buf: &[u8]) -> Option<(Vec<u8>, usize)> {
+    let end = buf.iter().position(|&b| b == b'\n');
+    let line = &buf[..end.unwrap_or(buf.len())];
+    let start = line.iter().position(|&b| b == b' ')? + 1;
+    let stop = if end.is_some() { line.iter().rposition(|&b| b == b' ')? } else { line.len() };
+    let target = line.get(start..stop)?;
+    if std::str::from_utf8(target).is_ok() {
+        return None;
+    }
+    if end.is_none() {
+        return Some((Vec::new(), 0));
+    }
+    let mut out = buf[..start].to_vec();
+    for &b in target {
+        if b.is_ascii() {
+            out.push(b);
+        } else {
+            out.extend_from_slice(format!("%{b:02X}").as_bytes());
+        }
+    }
+    let added = out.len() - stop;
+    out.extend_from_slice(&buf[stop..]);
+    Some((out, added))
 }
 
 /// Answers a request which can't be processed, and closes the connection.
@@ -480,17 +526,36 @@ fn handle(
     if conn.lock().expect_continue {
         w.keep_alive = false;
     }
-    if w.finish().is_err() || !w.keep_alive || !drain_body(conn) {
-        return None;
+    // As in Go, the rest of the body is skipped before the head is sent, to announce a close.
+    if w.keep_alive && !w.committed() && !drain_body(conn) {
+        w.keep_alive = false;
     }
-    Some(req.headers)
+    let sent = w.finish().is_ok();
+    if sent && w.keep_alive && drain_body(conn) {
+        return Some(req.headers);
+    }
+    if sent && conn.lock().framing != Framing::Done {
+        linger(conn);
+    }
+    None
+}
+
+/// Ends the sending side and gives the client time to read the response.
+fn linger(conn: &SharedWire) {
+    let mut c = conn.lock();
+    c.stream.close_notify();
+    shutdown_write(c.stream.raw_fd());
+    drop(c);
+    std::thread::sleep(LINGER);
 }
 
 /// Skips what the handler left of the body; false if the connection can't be reused.
 fn drain_body(conn: &SharedWire) -> bool {
     let mut c = conn.lock();
-    if c.framing == Framing::Done {
-        return true;
+    match c.framing {
+        Framing::Done => return true,
+        Framing::Length(n) if n >= MAX_DRAIN_BYTES => return false,
+        _ => {}
     }
     let _ = c.stream.set_read_timeout(Some(READ_HEADER_TIMEOUT));
     let mut buf = [0; 4096];
@@ -498,7 +563,7 @@ fn drain_body(conn: &SharedWire) -> bool {
     loop {
         match c.read_body(&mut buf) {
             Ok(0) => return true,
-            Ok(n) if n <= left => left -= n,
+            Ok(n) if n as u64 <= left => left -= n as u64,
             _ => return false,
         }
     }

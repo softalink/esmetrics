@@ -6,6 +6,8 @@ pub struct Headers {
     buf: String,
     /// `(start, name end, value end)` offsets into `buf`.
     entries: Vec<(u32, u32, u32)>,
+    /// The values which aren't UTF-8, by their offset in `buf`, which holds their lossy form.
+    raw: Vec<(u32, Box<[u8]>)>,
 }
 
 impl Headers {
@@ -20,6 +22,27 @@ impl Headers {
         let name_end = self.buf.len() as u32;
         self.buf.push_str(value);
         self.entries.push((start, name_end, self.buf.len() as u32));
+    }
+
+    /// [`add`](Self::add) for a value received as bytes.
+    pub fn add_bytes(&mut self, name: &str, value: &[u8]) {
+        match std::str::from_utf8(value) {
+            Ok(value) => self.add(name, value),
+            Err(_) => {
+                self.add(name, &String::from_utf8_lossy(value));
+                if let Some(&(_, name_end, _)) = self.entries.last() {
+                    self.raw.push((name_end, value.into()));
+                }
+            }
+        }
+    }
+
+    /// The bytes of the first value of `name`, or `b""`. Other methods show invalid UTF-8 as U+FFFD.
+    pub fn value_bytes(&self, name: &str) -> &[u8] {
+        let named = |&&(s, n, _): &&(u32, u32, u32)| self.buf[s as usize..n as usize].eq_ignore_ascii_case(name);
+        let Some(&(_, n, v)) = self.entries.iter().find(named) else { return b"" };
+        let raw = self.raw.iter().find(|(start, _)| *start == n);
+        raw.map_or(&self.buf.as_bytes()[n as usize..v as usize], |(_, value)| value)
     }
 
     /// Replaces all the values of `name`.
@@ -71,6 +94,7 @@ impl Headers {
     pub fn clear(&mut self) {
         self.buf.clear();
         self.entries.clear();
+        self.raw.clear();
     }
 
     /// Drops buffers which a previous large request has grown.
@@ -78,6 +102,7 @@ impl Headers {
         if self.buf.capacity() > max_bytes {
             self.buf = String::new();
             self.entries = Vec::new();
+            self.raw = Vec::new();
         }
     }
 }

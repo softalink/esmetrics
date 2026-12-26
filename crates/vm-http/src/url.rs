@@ -3,6 +3,8 @@ use std::fmt::Write;
 
 use anyhow::{Result, bail};
 
+use crate::text::Text;
+
 #[derive(Clone, Copy, PartialEq)]
 enum Encoding {
     Path,
@@ -158,6 +160,13 @@ fn unescape(s: &str, mode: Encoding) -> Result<String> {
 /// Go's `url.QueryEscape`.
 pub fn query_escape(s: &str) -> String {
     escape(s, Encoding::QueryComponent)
+}
+
+/// [`query_escape`] for bytes which needn't be UTF-8.
+pub fn query_escape_bytes(s: &[u8]) -> String {
+    let mut out = String::with_capacity(s.len());
+    escape_into(&mut out, s, Encoding::QueryComponent);
+    out
 }
 
 /// Go's `url.PathEscape`.
@@ -334,6 +343,14 @@ impl Url {
         escape(&self.path, Encoding::Path)
     }
 
+    /// The percent-decoded path with the bytes which `path` can't hold if they aren't UTF-8.
+    pub fn path_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
+        match unescape_bytes(self.raw_path.as_bytes(), Encoding::Path) {
+            Ok(b) if !b.is_empty() && String::from_utf8_lossy(&b) == self.path => b.into(),
+            _ => self.path.as_bytes().into(),
+        }
+    }
+
     /// `host` without the port and IPv6 brackets.
     pub fn hostname(&self) -> &str {
         split_host_port_lax(&self.host).0
@@ -433,8 +450,11 @@ impl std::fmt::Display for Url {
 }
 
 /// Go's `url.Values`, keeping the order in which the pairs were added.
+///
+/// Keys and values are bytes, as in Go. The `&str` methods show invalid UTF-8 as U+FFFD;
+/// lookups compare the bytes, so such keys don't match.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Values(pub Vec<(String, String)>);
+pub struct Values(Vec<(Text, Text)>);
 
 impl Values {
     /// Parses a query string, skipping malformed pairs.
@@ -446,15 +466,22 @@ impl Values {
 
     /// Appends the pairs of `query`; returns the first error after processing all of them.
     pub fn parse_into(&mut self, query: &str) -> Result<()> {
+        self.parse_bytes_into(query.as_bytes())
+    }
+
+    /// [`parse_into`](Self::parse_into) for a body which needn't be UTF-8.
+    pub fn parse_bytes_into(&mut self, query: &[u8]) -> Result<()> {
         let mut first_err = None;
-        for pair in query.split('&').filter(|p| !p.is_empty()) {
-            if pair.contains(';') {
+        for pair in query.split(|&b| b == b'&').filter(|p| !p.is_empty()) {
+            if pair.contains(&b';') {
                 first_err.get_or_insert_with(|| anyhow::anyhow!("invalid semicolon separator in query"));
                 continue;
             }
-            let (k, v) = pair.split_once('=').unwrap_or((pair, ""));
-            match (query_unescape(k), query_unescape(v)) {
-                (Ok(k), Ok(v)) => self.0.push((k, v)),
+            let eq = pair.iter().position(|&b| b == b'=');
+            let (k, v) = eq.map_or((pair, &b""[..]), |i| (&pair[..i], &pair[i + 1..]));
+            let unescape = |s| unescape_bytes(s, Encoding::QueryComponent);
+            match (unescape(k), unescape(v)) {
+                (Ok(k), Ok(v)) => self.add_bytes(k, v),
                 (Err(e), _) | (_, Err(e)) => {
                     first_err.get_or_insert(e);
                 }
@@ -463,21 +490,51 @@ impl Values {
         first_err.map_or(Ok(()), Err)
     }
 
+    fn find<'a>(&'a self, key: &'a [u8]) -> impl Iterator<Item = &'a Text> + 'a {
+        self.0.iter().filter(move |(k, _)| k.as_bytes() == key).map(|(_, v)| v)
+    }
+
+    fn first(&self, key: &str) -> Option<&Text> {
+        self.0.iter().find(|(k, _)| k.as_bytes() == key.as_bytes()).map(|(_, v)| v)
+    }
+
     /// The first value of `key`, or `""`.
     pub fn get(&self, key: &str) -> &str {
-        self.0.iter().find(|(k, _)| k == key).map_or("", |(_, v)| v)
+        self.first(key).map_or("", Text::as_str)
+    }
+
+    /// The bytes of the first value of `key`, or `b""`.
+    pub fn get_bytes(&self, key: &str) -> &[u8] {
+        self.first(key).map_or(b"", Text::as_bytes)
     }
 
     pub fn get_all<'a>(&'a self, key: &'a str) -> impl Iterator<Item = &'a str> + 'a {
-        self.0.iter().filter(move |(k, _)| k == key).map(|(_, v)| v.as_str())
+        self.find(key.as_bytes()).map(Text::as_str)
+    }
+
+    pub fn get_all_bytes<'a>(&'a self, key: &'a str) -> impl Iterator<Item = &'a [u8]> + 'a {
+        self.find(key.as_bytes()).map(Text::as_bytes)
+    }
+
+    /// The pairs in the order they were added.
+    pub fn iter(&self) -> impl Iterator<Item = (&str, &str)> {
+        self.0.iter().map(|(k, v)| (k.as_str(), v.as_str()))
+    }
+
+    pub fn iter_bytes(&self) -> impl Iterator<Item = (&[u8], &[u8])> {
+        self.0.iter().map(|(k, v)| (k.as_bytes(), v.as_bytes()))
     }
 
     pub fn has(&self, key: &str) -> bool {
-        self.0.iter().any(|(k, _)| k == key)
+        self.first(key).is_some()
     }
 
     pub fn add(&mut self, key: &str, value: &str) {
-        self.0.push((key.to_owned(), value.to_owned()));
+        self.0.push((Text::Utf8(key.to_owned()), Text::Utf8(value.to_owned())));
+    }
+
+    pub fn add_bytes(&mut self, key: Vec<u8>, value: Vec<u8>) {
+        self.0.push((Text::from_bytes(key), Text::from_bytes(value)));
     }
 
     pub fn set(&mut self, key: &str, value: &str) {
@@ -486,7 +543,7 @@ impl Values {
     }
 
     pub fn del(&mut self, key: &str) {
-        self.0.retain(|(k, _)| k != key);
+        self.0.retain(|(k, _)| k.as_bytes() != key.as_bytes());
     }
 
     pub fn is_empty(&self) -> bool {
@@ -495,8 +552,8 @@ impl Values {
 
     /// Go's `Values.Encode`: sorted by key.
     pub fn encode(&self) -> String {
-        let mut sorted: Vec<&(String, String)> = self.0.iter().collect();
-        sorted.sort_by(|a, b| a.0.cmp(&b.0));
+        let mut sorted: Vec<&(Text, Text)> = self.0.iter().collect();
+        sorted.sort_by(|a, b| a.0.as_bytes().cmp(b.0.as_bytes()));
         let mut out = String::new();
         for (k, v) in sorted {
             if !out.is_empty() {
@@ -534,6 +591,13 @@ mod tests {
             assert!(Url::parse(bad).is_err(), "{bad}");
         }
         assert_eq!(Url::parse("invalid-proxy-url").unwrap().path, "invalid-proxy-url");
+    }
+
+    /// Go keeps the decoded bytes even if they aren't UTF-8.
+    #[test]
+    fn keeps_bytes_which_are_not_utf8() {
+        let v = Values::parse("a=%ff&a=%fe&%80=x");
+        assert_eq!(v.encode(), "a=%FF&a=%FE&%80=x");
     }
 
     #[test]

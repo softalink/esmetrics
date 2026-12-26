@@ -682,4 +682,6 @@ fn new_tls_config() {
 fn new_tls_transport() {
     let transport = super::new_tls_transport("", "", "", "", false, "test_client").unwrap();
     assert!(transport.tls.server_name.is_empty());
+    // Go checks `TLSClientConfig != nil`; here it always exists, so check that it can be used.
+    transport.tls.client_config().unwrap();
 }

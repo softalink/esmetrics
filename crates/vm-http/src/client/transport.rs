@@ -9,7 +9,7 @@ use parking_lot::Mutex;
 
 use super::{Request, Response, RoundTripper};
 use crate::headers::Headers;
-use crate::netutil::{self, BoxStream, DialFunc};
+use crate::netutil::{self, BoxStream, DialFunc, Stream};
 use crate::proxy::{http_connect, proxy_from_environment, socks5_handshake};
 use crate::tls::TlsConfig;
 use crate::url::Url;
@@ -17,6 +17,8 @@ use crate::wire::{Framing, Wire};
 
 const MAX_RESPONSE_HEADER_BYTES: usize = 10 << 20;
 const DIAL_TIMEOUT: Duration = Duration::from_secs(30);
+/// Go's `TLSHandshakeTimeout` of the default transport.
+const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 /// The idle connections of a transport, like Go's `MaxIdleConns`.
 const MAX_IDLE_CONNS: usize = 100;
 
@@ -145,28 +147,55 @@ impl Transport {
         stream.set_read_timeout(Some(timeout))?;
         stream.set_write_timeout(Some(timeout))?;
         if let Some(proxy) = proxy {
-            stream = self.through_proxy(stream, proxy, url, &target)?;
+            stream = self.through_proxy(stream, proxy, url, &target, deadline)?;
         }
         if url.scheme == "https" {
-            stream = Box::new(self.tls.connect(stream, url.hostname())?);
+            stream = self.start_tls(stream, url.hostname(), deadline)?;
         }
         let mut wire = Wire::new(stream);
         wire.deadline = deadline;
         Ok(wire)
     }
 
-    fn through_proxy(&self, mut stream: BoxStream, proxy: &Url, url: &Url, target: &str) -> Result<BoxStream> {
+    /// Starts TLS with the handshake done, so that a silent peer can't block the request.
+    fn start_tls(&self, stream: BoxStream, host: &str, deadline: Option<Instant>) -> Result<BoxStream> {
+        let mut stream = self.tls.connect(stream, host)?;
+        let limit = Instant::now() + TLS_HANDSHAKE_TIMEOUT;
+        let (until, error) = match deadline {
+            Some(d) if d < limit => (d, "context deadline exceeded"),
+            _ => (limit, "net/http: TLS handshake timeout"),
+        };
+        stream.handshake(until).map_err(|e| match e.kind() {
+            io::ErrorKind::TimedOut => io::Error::new(e.kind(), error),
+            _ => e,
+        })?;
+        // For what may follow before the request, such as a `CONNECT` through this stream.
+        let left = deadline.map_or(DIAL_TIMEOUT, |d| d.saturating_duration_since(Instant::now()));
+        let left = left.clamp(Duration::from_millis(1), DIAL_TIMEOUT);
+        stream.set_read_timeout(Some(left))?;
+        stream.set_write_timeout(Some(left))?;
+        Ok(Box::new(stream))
+    }
+
+    fn through_proxy(
+        &self,
+        mut stream: BoxStream,
+        proxy: &Url,
+        url: &Url,
+        target: &str,
+        deadline: Option<Instant>,
+    ) -> Result<BoxStream> {
         match proxy.scheme.as_str() {
             "socks5" | "tls+socks5" => {
                 if proxy.scheme == "tls+socks5" {
-                    stream = Box::new(self.tls.connect(stream, proxy.hostname())?);
+                    stream = self.start_tls(stream, proxy.hostname(), deadline)?;
                 }
                 socks5_handshake(&mut stream, proxy.user.as_ref(), target)
                     .with_context(|| format!("cannot connect through proxy {:?}", proxy.redacted()))?;
             }
             "http" | "https" | "" => {
                 if proxy.scheme == "https" {
-                    stream = Box::new(self.tls.connect(stream, proxy.hostname())?);
+                    stream = self.start_tls(stream, proxy.hostname(), deadline)?;
                 }
                 // Plain http requests are sent to the proxy as they are.
                 if url.scheme == "https" {
@@ -293,18 +322,36 @@ fn parse_head(buf: &[u8]) -> Result<Option<(Head, usize)>> {
     Ok(Some((Head { status, headers, http11: response.version == Some(1) }, len)))
 }
 
+/// Whether `data` holds the empty line which ends a head.
+fn has_head_end(data: &[u8]) -> bool {
+    data.windows(2).any(|w| w == b"\n\n") || data.windows(3).any(|w| w == b"\n\r\n")
+}
+
 fn read_head(wire: &mut Wire) -> Result<Head> {
+    let too_large = || anyhow!("net/http: server response headers exceeded {MAX_RESPONSE_HEADER_BYTES} bytes; aborted");
+    // The limit covers the interim responses too.
+    let mut interim = 0;
+    let mut scanned: usize = 0;
     loop {
-        if let Some((head, len)) = parse_head(wire.buffered())? {
+        let buffered = wire.buffered();
+        // Parsing a large head again after every read would take quadratic time.
+        let worth_parsing = buffered.len() <= 4096 || has_head_end(&buffered[scanned.saturating_sub(2)..]);
+        if worth_parsing && let Some((head, len)) = parse_head(buffered)? {
             wire.pos += len;
+            if interim + len > MAX_RESPONSE_HEADER_BYTES {
+                return Err(too_large());
+            }
             // Skip interim responses such as `100 Continue`.
             if head.status < 200 && head.status != 101 {
+                interim += len;
+                scanned = 0;
                 continue;
             }
             return Ok(head);
         }
-        if wire.buffered().len() > MAX_RESPONSE_HEADER_BYTES {
-            bail!("net/http: server response headers exceeded {MAX_RESPONSE_HEADER_BYTES} bytes; aborted");
+        scanned = buffered.len();
+        if interim + scanned > MAX_RESPONSE_HEADER_BYTES {
+            return Err(too_large());
         }
         if wire.fill()? == 0 {
             bail!("unexpected EOF");
@@ -312,16 +359,49 @@ fn read_head(wire: &mut Wire) -> Result<Head> {
     }
 }
 
+/// How the body of a response is delimited, with the checks of Go's `readTransfer`.
 fn framing_of(method: &str, head: &Head) -> Result<Framing> {
-    if method == "HEAD" || head.status == 204 || head.status == 304 {
-        return Ok(Framing::Done);
+    let mut chunked = false;
+    let mut encodings = head.headers.values("Transfer-Encoding");
+    // Go ignores the header of HTTP/1.0 responses.
+    if head.http11
+        && let Some(encoding) = encodings.next()
+    {
+        if encodings.next().is_some() {
+            bail!("too many transfer encodings");
+        }
+        if !encoding.eq_ignore_ascii_case("chunked") {
+            bail!("unsupported transfer encoding: {encoding:?}");
+        }
+        chunked = true;
     }
-    if head.headers.has_token("Transfer-Encoding", "chunked") {
-        return Ok(Framing::ChunkSize);
+    let mut lengths = head.headers.values("Content-Length");
+    let length = lengths.next();
+    if let Some(first) = length
+        && lengths.any(|other| other != first)
+    {
+        bail!("http: message cannot contain multiple Content-Length headers");
     }
-    let Some(length) = head.headers.get("Content-Length") else { return Ok(Framing::UntilClose) };
-    let n: u64 = length.parse().map_err(|_| anyhow!("bad Content-Length {length:?}"))?;
-    Ok(if n == 0 { Framing::Done } else { Framing::Length(n) })
+    let length = match length {
+        Some("") => bail!("invalid empty Content-Length \"\""),
+        Some(v) => {
+            let n = v.bytes().all(|b| b.is_ascii_digit()).then(|| v.parse::<i64>().ok()).flatten();
+            let n = n.and_then(|n| u64::try_from(n).ok());
+            Some(n.ok_or_else(|| anyhow!("bad Content-Length {v:?}"))?)
+        }
+        None => None,
+    };
+    Ok(if method == "HEAD" || head.status < 200 || head.status == 204 || head.status == 304 {
+        Framing::Done
+    } else if chunked {
+        Framing::ChunkSize
+    } else {
+        match length {
+            None => Framing::UntilClose,
+            Some(0) => Framing::Done,
+            Some(n) => Framing::Length(n),
+        }
+    })
 }
 
 /// Where a connection goes after its response.

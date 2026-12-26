@@ -1,12 +1,16 @@
 //! Reading YAML configs with `yaml.UnmarshalStrict` behaviour: unknown fields are errors and
 //! scalars convert to the field type. Shared with the other config parsers.
 use anyhow::{Result, anyhow, bail};
-use yaml_rust2::{Yaml, YamlLoader};
+use yaml_rust2::Yaml;
+
+mod loader;
 
 /// The first document of `data`; [`Yaml::Null`] if it is empty.
+///
+/// As yaml.v2 needs the source text of a scalar to fill a string field, plain scalars which
+/// aren't null are [`Yaml::Real`] with that text, and [`Yaml::String`] means quoted or `!!str`.
 pub fn parse(data: &str) -> Result<Yaml> {
-    let docs = YamlLoader::load_from_str(data).map_err(|e| anyhow!("yaml: {e}"))?;
-    Ok(docs.into_iter().next().unwrap_or(Yaml::Null))
+    loader::load(data)
 }
 
 fn kind(value: &Yaml) -> &'static str {
@@ -32,13 +36,16 @@ pub fn string(value: &Yaml, field: &str) -> Result<String> {
     })
 }
 
+const TRUE: [&str; 11] = ["y", "Y", "yes", "Yes", "YES", "true", "True", "TRUE", "on", "On", "ON"];
+const FALSE: [&str; 11] = ["n", "N", "no", "No", "NO", "false", "False", "FALSE", "off", "Off", "OFF"];
+
 pub fn boolean(value: &Yaml, field: &str) -> Result<bool> {
     Ok(match value {
         Yaml::Boolean(b) => *b,
         Yaml::Null => false,
-        // YAML 1.1 booleans, which yaml.v2 accepts.
-        Yaml::String(s) if ["y", "yes", "on"].iter().any(|v| s.eq_ignore_ascii_case(v)) => true,
-        Yaml::String(s) if ["n", "no", "off"].iter().any(|v| s.eq_ignore_ascii_case(v)) => false,
+        // The YAML 1.1 booleans of yaml.v2; quoted ones are strings.
+        Yaml::Real(s) if TRUE.contains(&s.as_str()) => true,
+        Yaml::Real(s) if FALSE.contains(&s.as_str()) => false,
         _ => return Err(mismatch(value, field, "bool")),
     })
 }
@@ -69,3 +76,6 @@ pub fn fill(value: &Yaml, type_name: &str, mut set: impl FnMut(&str, &Yaml) -> R
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod tests;

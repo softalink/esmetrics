@@ -92,6 +92,10 @@ pub(super) fn handler_wrapper(
             return;
         }
         r.url.path.drain(..prefix.len() - 1);
+        // Keeps `Url::path_bytes` working.
+        if r.url.raw_path.starts_with(&prefix) {
+            r.url.raw_path.drain(..prefix.len() - 1);
+        }
     }
 
     if r.method == "OPTIONS" {

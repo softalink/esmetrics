@@ -5,7 +5,7 @@ use flate2::{Compress, Compression, FlushCompress};
 use parking_lot::Mutex;
 
 use crate::headers::Headers;
-use crate::wire::SharedWire;
+use crate::wire::{Framing, SharedWire};
 
 /// A response up to this size is sent with `Content-Length` in one write.
 const BUFFER_SIZE: usize = 4 * 1024;
@@ -15,6 +15,8 @@ const GZIP_MIN_SIZE: usize = 1024;
 const CHUNK_SIZE: usize = 16 * 1024;
 /// The compressors kept for reuse.
 const MAX_POOLED_COMPRESSORS: usize = 16;
+/// How much of an unread request body is skipped to keep the connection, as in Go.
+pub(super) const MAX_DRAIN_BYTES: u64 = 256 << 10;
 
 static COMPRESSORS: Mutex<Vec<Compress>> = Mutex::new(Vec::new());
 
@@ -204,6 +206,18 @@ impl ResponseWriter {
             && is_compressible(self.headers.value("Content-Type"))
     }
 
+    /// Whether so much of the request body is unread that the connection won't be kept.
+    fn abandons_body(&self) -> bool {
+        let Sink::Conn(conn) = &self.sink else { return false };
+        let conn = conn.lock();
+        conn.expect_continue || matches!(conn.framing, Framing::Length(n) if n >= MAX_DRAIN_BYTES)
+    }
+
+    /// Whether the head has been sent.
+    pub(super) fn committed(&self) -> bool {
+        self.committed
+    }
+
     /// Appends the status line and the headers to `out`. `body` is used to detect the type.
     fn write_head(&mut self, out: &mut Vec<u8>, body: &[u8], content_length: Option<usize>) {
         use std::io::Write as _;
@@ -227,7 +241,7 @@ impl ResponseWriter {
         if !self.headers.contains("Date") {
             let _ = write!(out, "Date: {}\r\n", http_date(vm_runtime::clock::now_secs()));
         }
-        if self.headers.has_token("Connection", "close") {
+        if self.headers.has_token("Connection", "close") || self.abandons_body() {
             self.keep_alive = false;
         }
         match content_length {

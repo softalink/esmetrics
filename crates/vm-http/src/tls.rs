@@ -2,13 +2,14 @@
 use std::io::{self, Read, Write};
 use std::os::fd::RawFd;
 use std::sync::{Arc, LazyLock, OnceLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use rustls::client::danger::{HandshakeSignatureValid, ServerCertVerified, ServerCertVerifier};
 use rustls::client::{ResolvesClientCert, WebPkiServerVerifier};
 use rustls::crypto::{CryptoProvider, verify_tls12_signature, verify_tls13_signature};
 use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
+use rustls::server::ParsedCertificate;
 use rustls::sign::CertifiedKey;
 use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStore, SignatureScheme};
 
@@ -61,7 +62,7 @@ fn pem_certificates(pem: &[u8]) -> Vec<CertificateDer<'static>> {
 /// A set of root certificates.
 #[derive(PartialEq, Debug)]
 pub struct CertPool {
-    certs: Vec<CertificateDer<'static>>,
+    certs: Certs,
 }
 
 impl CertPool {
@@ -70,7 +71,7 @@ impl CertPool {
         let certs = pem_certificates(pem);
         let mut probe = RootCertStore::empty();
         let (added, _) = probe.add_parsable_certificates(certs.iter().cloned());
-        (added > 0).then_some(CertPool { certs })
+        (added > 0).then(|| CertPool { certs: Arc::new(certs) })
     }
 
     fn store(&self) -> RootCertStore {
@@ -80,13 +81,16 @@ impl CertPool {
     }
 }
 
-fn system_roots() -> Arc<RootCertStore> {
-    static ROOTS: LazyLock<Arc<RootCertStore>> = LazyLock::new(|| {
+type Certs = Arc<Vec<CertificateDer<'static>>>;
+
+fn system_roots() -> (Arc<RootCertStore>, Certs) {
+    static ROOTS: LazyLock<(Arc<RootCertStore>, Certs)> = LazyLock::new(|| {
+        let certs = rustls_native_certs::load_native_certs().certs;
         let mut store = RootCertStore::empty();
-        store.add_parsable_certificates(rustls_native_certs::load_native_certs().certs);
-        Arc::new(store)
+        store.add_parsable_certificates(certs.iter().cloned());
+        (Arc::new(store), Arc::new(certs))
     });
-    Arc::clone(&ROOTS)
+    (Arc::clone(&ROOTS.0), Arc::clone(&ROOTS.1))
 }
 
 /// Returns the client certificate to present.
@@ -143,12 +147,12 @@ impl TlsConfig {
         let builder = if self.insecure_skip_verify {
             builder.dangerous().with_custom_certificate_verifier(Arc::new(NoVerifier))
         } else {
-            let roots = match &self.root_cas {
-                Some(pool) => Arc::new(pool.store()),
+            let (roots, certs) = match &self.root_cas {
+                Some(pool) => (Arc::new(pool.store()), Arc::clone(&pool.certs)),
                 None => system_roots(),
             };
-            let verifier = WebPkiServerVerifier::builder_with_provider(roots, provider()).build()?;
-            builder.dangerous().with_custom_certificate_verifier(verifier)
+            let webpki = WebPkiServerVerifier::builder_with_provider(roots, provider()).build()?;
+            builder.dangerous().with_custom_certificate_verifier(Arc::new(PinnedCa { webpki, certs }))
         };
         let config = match &self.get_client_certificate {
             Some(f) => builder.with_client_cert_resolver(Arc::new(ClientCert(Arc::clone(f)))),
@@ -192,6 +196,62 @@ impl ResolvesClientCert for ClientCert {
     }
 }
 
+/// webpki, unlike Go, refuses a CA certificate as the server certificate, which is what
+/// `openssl req -x509` makes. Such a certificate is accepted if it is one of the roots itself.
+#[derive(Debug)]
+struct PinnedCa {
+    webpki: Arc<WebPkiServerVerifier>,
+    certs: Certs,
+}
+
+impl ServerCertVerifier for PinnedCa {
+    fn verify_server_cert(
+        &self,
+        end_entity: &CertificateDer<'_>,
+        intermediates: &[CertificateDer<'_>],
+        server_name: &ServerName<'_>,
+        ocsp: &[u8],
+        now: UnixTime,
+    ) -> std::result::Result<ServerCertVerified, rustls::Error> {
+        let result = self.webpki.verify_server_cert(end_entity, intermediates, server_name, ocsp, now);
+        match result {
+            // webpki checks the validity period before this, so only the name is left to check.
+            // Its error type isn't exported by rustls, hence the comparison by name.
+            Err(e) if self.certs.contains(end_entity) && format!("{e:?}").contains("CaUsedAsEndEntity") => {
+                rustls::client::verify_server_name(&ParsedCertificate::try_from(end_entity)?, server_name)?;
+                Ok(ServerCertVerified::assertion())
+            }
+            result => result,
+        }
+    }
+
+    fn verify_tls12_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        self.webpki.verify_tls12_signature(message, cert, dss)
+    }
+
+    fn verify_tls13_signature(
+        &self,
+        message: &[u8],
+        cert: &CertificateDer<'_>,
+        dss: &DigitallySignedStruct,
+    ) -> std::result::Result<HandshakeSignatureValid, rustls::Error> {
+        self.webpki.verify_tls13_signature(message, cert, dss)
+    }
+
+    fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
+        self.webpki.supported_verify_schemes()
+    }
+
+    fn root_hint_subjects(&self) -> Option<&[rustls::DistinguishedName]> {
+        self.webpki.root_hint_subjects()
+    }
+}
+
 #[derive(Debug)]
 struct NoVerifier;
 
@@ -228,6 +288,12 @@ impl ServerCertVerifier for NoVerifier {
     fn supported_verify_schemes(&self) -> Vec<SignatureScheme> {
         provider().signature_verification_algorithms.supported_schemes()
     }
+}
+
+const CLOSE_NOTIFY_TIMEOUT: Duration = Duration::from_secs(5);
+
+fn handshake_timeout() -> io::Error {
+    io::Error::new(io::ErrorKind::TimedOut, "TLS handshake timeout")
 }
 
 /// A TLS connection over `S`.
@@ -280,5 +346,53 @@ where
     }
     fn raw_fd(&self) -> RawFd {
         self.0.sock.raw_fd()
+    }
+
+    fn handshake(&mut self, deadline: Instant) -> io::Result<()> {
+        self.0.sock.handshake(deadline)?;
+        let rustls::StreamOwned { conn, sock } = &mut self.0;
+        // One socket call per turn, so that each gets only the time which is left.
+        while conn.is_handshaking() || conn.wants_write() {
+            let left = deadline.saturating_duration_since(Instant::now());
+            if left.is_zero() {
+                return Err(handshake_timeout());
+            }
+            sock.set_read_timeout(Some(left))?;
+            sock.set_write_timeout(Some(left))?;
+            let result = if conn.wants_write() {
+                conn.write_tls(sock).and_then(|_| sock.flush())
+            } else {
+                match conn.read_tls(sock) {
+                    Ok(0) => Err(io::ErrorKind::UnexpectedEof.into()),
+                    Ok(_) => conn.process_new_packets().map(drop).map_err(|e| {
+                        // Tells the peer why.
+                        let _ = conn.write_tls(sock);
+                        io::Error::new(io::ErrorKind::InvalidData, e)
+                    }),
+                    Err(e) => Err(e),
+                }
+            };
+            match result {
+                Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => {
+                    return Err(handshake_timeout());
+                }
+                Err(e) if e.kind() != io::ErrorKind::Interrupted => return Err(e),
+                _ => {}
+            }
+        }
+        sock.set_read_timeout(None)?;
+        sock.set_write_timeout(None)
+    }
+
+    fn close_notify(&mut self) {
+        let rustls::StreamOwned { conn, sock } = &mut self.0;
+        if !conn.is_handshaking() {
+            conn.send_close_notify();
+            // A peer which doesn't read must not hold the thread.
+            if sock.set_write_timeout(Some(CLOSE_NOTIFY_TIMEOUT)).is_ok() {
+                let _ = conn.write_tls(sock);
+            }
+        }
+        sock.close_notify();
     }
 }

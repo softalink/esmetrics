@@ -5,9 +5,10 @@ use std::panic::Location;
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::logger::{self, Level};
 
+use super::prometheus::UserReadableError;
 use super::request::Request;
 use super::response::ResponseWriter;
-use crate::url::query_escape;
+use crate::url::query_escape_bytes;
 
 /// An error sent with its own HTTP status code instead of 400.
 #[derive(Debug)]
@@ -29,15 +30,27 @@ pub fn with_status_code(err: anyhow::Error, status_code: u16) -> anyhow::Error {
     ErrorWithStatusCode { err, status_code }.into()
 }
 
-/// The status code of an [`ErrorWithStatusCode`] in `err`, also one carried by an I/O error.
-pub(crate) fn status_code_of(err: &anyhow::Error) -> Option<u16> {
-    if let Some(e) = err.downcast_ref::<ErrorWithStatusCode>() {
-        return Some(e.status_code);
+/// The first error of type `T` in `err`, looking inside the error wrappers of this module and
+/// I/O errors, like Go's `errors.As`.
+pub(crate) fn find_error<T: std::error::Error + 'static>(err: &anyhow::Error) -> Option<&T> {
+    // anyhow's own downcast also sees context values, which `chain` hides.
+    if let Some(e) = err.chain().find_map(|e| e.downcast_ref::<T>()) {
+        return Some(e);
     }
-    err.chain()
-        .filter_map(|e| e.downcast_ref::<std::io::Error>()?.get_ref()?.downcast_ref::<ErrorWithStatusCode>())
-        .map(|e| e.status_code)
-        .next()
+    err.chain().find_map(|e| {
+        if let Some(w) = e.downcast_ref::<ErrorWithStatusCode>() {
+            return find_error(&w.err);
+        }
+        if let Some(w) = e.downcast_ref::<UserReadableError>() {
+            return find_error(&w.err);
+        }
+        e.downcast_ref::<std::io::Error>()?.get_ref()?.downcast_ref::<T>()
+    })
+}
+
+/// The status code of an [`ErrorWithStatusCode`] in `err`.
+pub(crate) fn status_code_of(err: &anyhow::Error) -> Option<u16> {
+    err.downcast_ref::<ErrorWithStatusCode>().or_else(|| find_error::<ErrorWithStatusCode>(err)).map(|e| e.status_code)
 }
 
 /// The quoted remote address, with `X-Forwarded-For` if any. Both are untrusted input.
@@ -59,14 +72,14 @@ pub fn get_request_uri(r: &mut Request) -> String {
         return uri;
     }
     let mut args = String::new();
-    for (k, v) in &r.post_form().0 {
+    for (k, v) in r.post_form().iter_bytes() {
         if !args.is_empty() {
             args.push('&');
         }
-        let v = if k == "authKey" { "secret" } else { v };
-        args.push_str(&query_escape(k));
+        let v = if k == b"authKey" { &b"secret"[..] } else { v };
+        args.push_str(&query_escape_bytes(k));
         args.push('=');
-        args.push_str(&query_escape(v));
+        args.push_str(&query_escape_bytes(v));
     }
     if args.is_empty() {
         return uri;
