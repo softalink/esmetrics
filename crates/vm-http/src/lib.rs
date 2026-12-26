@@ -1,12 +1,12 @@
 //! HTTP server, client and auth: `lib/httpserver`, `lib/netutil`, `lib/promauth` and friends.
-//TODO pub mod auth;
+pub mod auth;
 //TODO pub mod awsapi;
 pub mod client;
 //TODO pub mod handshake;
 pub mod headers;
 //TODO pub mod htmlcomponents;
 pub mod httpserver;
-//TODO pub mod httputil;
+pub mod httputil;
 pub mod netutil;
 //TODO pub mod promauth;
 pub mod proxy;
