@@ -146,7 +146,8 @@ fn read_u64(r: &mut impl Read) -> io::Result<u64> {
 fn load_metadata(dir: &Path) -> Result<u64> {
     let path = dir.join("metadata.bin");
     let mut file = File::open(&path).with_context(|| format!("cannot open {path:?}"))?;
-    let max_bucket_chunks = read_u64(&mut file).with_context(|| format!("cannot read maxBucketChunks from {path:?}"))?;
+    let max_bucket_chunks =
+        read_u64(&mut file).with_context(|| format!("cannot read maxBucketChunks from {path:?}"))?;
     if max_bucket_chunks == 0 {
         bail!("invalid maxBucketChunks=0 read from {path:?}");
     }
@@ -218,7 +219,8 @@ fn load_buckets(buckets: &[Bucket], data_path: &Path, max_chunks: u64) -> Result
         let Some(bucket) = usize::try_from(n).ok().and_then(|n| buckets.get(n)) else {
             bail!("unexpected bucketNum read from {data_path:?}: {n}; must be smaller than {}", buckets.len());
         };
-        load_bucket(bucket, &mut r, max_chunks).with_context(|| format!("cannot load bucket[{n}] from {data_path:?}"))?;
+        load_bucket(bucket, &mut r, max_chunks)
+            .with_context(|| format!("cannot load bucket[{n}] from {data_path:?}"))?;
     }
 }
 
