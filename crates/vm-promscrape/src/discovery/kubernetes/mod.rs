@@ -28,8 +28,8 @@ use yaml_rust2::yaml::Hash;
 pub(crate) use self::watcher::stop_all;
 use self::watcher::{ApiWatcher, get_group_watcher};
 use super::ScrapeWorkFunc;
-use super::common::{Runtime, finish, parse_proxy_url, put_list, put_proxy_url, put_str, register, same};
-use crate::redact::redact_url;
+use super::common::{Runtime, finish, parse_proxy_url, put_list, put_proxy_url, put_str, register, same, secrets_of};
+use crate::redact::{hide, redact_url};
 use crate::scrapework::ScrapeWork;
 use crate::yamlconv::{plain, put, text};
 
@@ -173,7 +173,9 @@ impl SdConfig {
     /// The API server with the auth and proxy of its requests.
     fn connection(&self, base_dir: &str) -> Result<(String, AuthConfig, Option<ProxyUrl>)> {
         let cc = &self.http;
-        let auth = cc.new_config(base_dir).map_err(|e| anyhow!("cannot parse auth config: {e:#}"))?;
+        let secrets = secrets_of(&cc.bearer_token, &cc.authorization, &cc.basic_auth, &cc.oauth2, &cc.headers);
+        let auth =
+            cc.new_config(base_dir).map_err(|e| anyhow!("cannot parse auth config: {:#}", hide(&e, &secrets)))?;
         let mut auth = Some(auth);
         let mut api_server = self.api_server.clone();
         let mut proxy_url = self.proxy_url.clone();
@@ -193,6 +195,8 @@ impl SdConfig {
             }
             let kc = kubeconfig::new_kube_config(&self.kubeconfig_file)
                 .context("cannot build kube config from the specified `kubeconfig_file` config option")?;
+            let token = kc.token.clone();
+            let password = kc.basic_auth.as_ref().and_then(|b| b.password.clone()).unwrap_or_default().0;
             let opts = Options {
                 basic_auth: kc.basic_auth,
                 bearer_token: kc.token,
@@ -200,10 +204,11 @@ impl SdConfig {
                 tls_config: kc.tls_config,
                 ..base
             };
-            auth = Some(
-                opts.new_config()
-                    .map_err(|e| anyhow!("cannot initialize auth config from `kubeconfig_file: {file:?}`: {e:#}"))?,
-            );
+            auth = Some(opts.new_config().map_err(|e| {
+                let mut all = secrets.clone();
+                all.extend([token.as_str(), password.as_str()]);
+                anyhow!("cannot initialize auth config from `kubeconfig_file: {file:?}`: {:#}", hide(&e, &all))
+            })?);
             api_server = kc.server;
             proxy_url = kc.proxy_url;
         } else if api_server.is_empty() {
@@ -227,6 +232,7 @@ impl SdConfig {
                 ..base
             };
             auth = Some(opts.new_config().map_err(|e| {
+                let e = hide(&e, &secrets);
                 anyhow!(
                     "cannot initialize service account auth: {e:#}; probably, `kubernetes_sd_config->api_server` is missing in Prometheus configs?"
                 )

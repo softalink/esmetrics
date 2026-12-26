@@ -6,7 +6,10 @@ use std::collections::BTreeMap;
 use anyhow::{Result, anyhow};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
-use vm_http::promauth::{Config as AuthConfig, HttpClientConfig, ProxyClientConfig, Secret, yaml};
+use vm_http::promauth::{
+    Authorization, BasicAuthConfig, Config as AuthConfig, HttpClientConfig, OAuth2Config, ProxyClientConfig, Secret,
+    yaml,
+};
 use vm_http::proxy::ProxyUrl;
 use yaml_rust2::Yaml;
 use yaml_rust2::yaml::Hash;
@@ -29,6 +32,25 @@ macro_rules! register {
     };
 }
 pub(crate) use register;
+
+/// The values of the auth settings which `vm_http` may repeat in its errors.
+pub(crate) fn secrets_of<'a>(
+    bearer_token: &'a Option<Secret>,
+    authorization: &'a Option<Authorization>,
+    basic_auth: &'a Option<BasicAuthConfig>,
+    oauth2: &'a Option<OAuth2Config>,
+    headers: &'a [String],
+) -> Vec<&'a str> {
+    let values = [
+        bearer_token.as_ref(),
+        authorization.as_ref().and_then(|a| a.credentials.as_ref()),
+        basic_auth.as_ref().and_then(|b| b.password.as_ref()),
+        oauth2.as_ref().and_then(|o| o.client_secret.as_ref()),
+    ];
+    let mut secrets: Vec<&str> = values.into_iter().flatten().map(|s| s.0.as_str()).collect();
+    secrets.extend(headers.iter().flat_map(|h| [h.as_str(), h.trim()]));
+    secrets
+}
 
 /// The `HTTPClientConfig`, `proxy_url` and `ProxyClientConfig` fields of an SD config.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -70,11 +92,19 @@ impl HttpSettings {
 
     /// The auth config of the requests.
     pub fn auth(&self, base_dir: &str) -> Result<AuthConfig> {
-        self.http.new_config(base_dir).map_err(|e| anyhow!("cannot parse auth config: {e:#}"))
+        self.http.new_config(base_dir).map_err(|e| {
+            let h = &self.http;
+            let secrets = secrets_of(&h.bearer_token, &h.authorization, &h.basic_auth, &h.oauth2, &h.headers);
+            anyhow!("cannot parse auth config: {:#}", hide(&e, &secrets))
+        })
     }
 
     pub fn proxy_auth(&self, base_dir: &str) -> Result<AuthConfig> {
-        self.proxy.new_config(base_dir).map_err(|e| anyhow!("cannot parse proxy auth config: {e:#}"))
+        self.proxy.new_config(base_dir).map_err(|e| {
+            let p = &self.proxy;
+            let secrets = secrets_of(&p.bearer_token, &p.authorization, &p.basic_auth, &p.oauth2, &p.headers);
+            anyhow!("cannot parse proxy auth config: {:#}", hide(&e, &secrets))
+        })
     }
 
     /// A discovery client of `api_server` with these settings.

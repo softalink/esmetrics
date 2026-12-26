@@ -167,6 +167,31 @@ mod tests {
     }
 
     #[test]
+    fn auth_config_errors_hide_secrets() {
+        let noop: ScrapeWorkFunc = Arc::new(|_| None);
+        for (kind, key) in SD_KEYS.iter().enumerate() {
+            let base = match *key {
+                "http_sd_configs" => "url: http://127.0.0.1:1\n",
+                "kubernetes_sd_configs" => "role: pod\napi_server: http://127.0.0.1:1\n",
+                "digitalocean_sd_configs" => "server: 127.0.0.1:1\n",
+                _ => continue,
+            };
+            for auth in ["bearer_token: SEKRET\nbearer_token_file: /x\n", "headers: ['SEKRET']\n"] {
+                let v = vm_http::promauth::yaml::parse(&format!("{base}{auth}")).unwrap();
+                let sdc = parse(kind, &v, true).unwrap();
+                sdc.must_start(".", &noop);
+                let err = match sdc.get_scrape_work_objects() {
+                    Some(res) => res.err(),
+                    None => sdc.get_labels(".").err(),
+                };
+                sdc.must_stop();
+                let err = format!("{:#}", err.expect("the auth config is invalid"));
+                assert!(!err.contains("SEKRET"), "{key}: {err}");
+            }
+        }
+    }
+
+    #[test]
     fn non_strict_parsing_ignores_unknown_fields() {
         let kind = SD_KEYS.iter().position(|k| *k == "http_sd_configs").unwrap();
         let v = vm_http::promauth::yaml::parse("url: http://a\nfoo: 1\nbar: 2\n").unwrap();

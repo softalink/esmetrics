@@ -72,7 +72,11 @@ pub fn stop() {
     if global.thread.join().is_err() {
         errorf!("the scraper thread panicked");
     }
-    discovery::stop_all();
+    // The watchers are process-wide: a test which stops the scraper must not stop those of
+    // the tests running beside it.
+    if !cfg!(test) {
+        discovery::stop_all();
+    }
 }
 
 struct ConfigMetrics {
