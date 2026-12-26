@@ -1,0 +1,104 @@
+//! `lib/procutil`: signals.
+use std::sync::LazyLock;
+use std::sync::atomic::{AtomicI32, Ordering};
+
+use crossbeam_channel::{Receiver, Sender, bounded};
+use parking_lot::Mutex;
+
+/// The write end of the pipe from the signal handler to the dispatcher thread.
+static PIPE: AtomicI32 = AtomicI32::new(-1);
+static SUBSCRIBERS: Mutex<Vec<(Vec<i32>, Sender<i32>)>> = Mutex::new(Vec::new());
+
+extern "C" fn on_signal(signal: libc::c_int) {
+    let byte = signal as u8;
+    // SAFETY: write is async-signal-safe, and errno is restored for the interrupted code.
+    unsafe {
+        let errno = *libc::__errno_location();
+        libc::write(PIPE.load(Ordering::Relaxed), (&raw const byte).cast(), 1);
+        *libc::__errno_location() = errno;
+    }
+}
+
+static DISPATCHER: LazyLock<()> = LazyLock::new(|| {
+    let mut fds = [0; 2];
+    // SAFETY: `fds` has room for the two descriptors.
+    if unsafe { libc::pipe2(fds.as_mut_ptr(), libc::O_CLOEXEC) } != 0 {
+        crate::panicf!("FATAL: cannot create signal pipe: {}", std::io::Error::last_os_error());
+    }
+    PIPE.store(fds[1], Ordering::Relaxed);
+    std::thread::spawn(move || {
+        let mut byte = 0u8;
+        loop {
+            // SAFETY: reads one byte into `byte`; the descriptor is never closed.
+            if unsafe { libc::read(fds[0], (&raw mut byte).cast(), 1) } != 1 {
+                continue;
+            }
+            let signal = i32::from(byte);
+            for (signals, tx) in SUBSCRIBERS.lock().iter() {
+                if signals.contains(&signal) {
+                    // A full channel already has a pending signal.
+                    let _ = tx.try_send(signal);
+                }
+            }
+        }
+    });
+});
+
+fn set_handler(signal: i32, handler: libc::sighandler_t) {
+    // SAFETY: sigaction is a plain C struct, for which all zeroes is a valid value.
+    let mut action: libc::sigaction = unsafe { std::mem::zeroed() };
+    action.sa_sigaction = handler;
+    action.sa_flags = libc::SA_RESTART;
+    // SAFETY: `action` is initialized, and the handler is async-signal-safe.
+    if unsafe { libc::sigaction(signal, &raw const action, std::ptr::null_mut()) } != 0 {
+        crate::panicf!("FATAL: cannot set handler for signal {signal}: {}", std::io::Error::last_os_error());
+    }
+}
+
+fn notify(signals: &[i32]) -> Receiver<i32> {
+    LazyLock::force(&DISPATCHER);
+    let (tx, rx) = bounded(1);
+    SUBSCRIBERS.lock().push((signals.to_vec(), tx));
+    for &signal in signals {
+        set_handler(signal, on_signal as extern "C" fn(libc::c_int) as libc::sighandler_t);
+    }
+    rx
+}
+
+/// Waits for SIGTERM or SIGINT and returns it. SIGHUP doesn't terminate the program meanwhile.
+///
+/// A second SIGTERM or SIGINT then terminates the program.
+pub fn wait_for_sigterm() -> i32 {
+    let rx = notify(&[libc::SIGINT, libc::SIGTERM]);
+    // SIGHUP is used for config reloading.
+    let _hup = notify(&[libc::SIGHUP]);
+    let signal = rx.recv().unwrap_or(libc::SIGTERM);
+    set_handler(libc::SIGINT, libc::SIG_DFL);
+    set_handler(libc::SIGTERM, libc::SIG_DFL);
+    signal
+}
+
+/// Sends SIGHUP to the current process.
+pub fn self_sighup() {
+    // SAFETY: plain syscalls.
+    if unsafe { libc::kill(libc::getpid(), libc::SIGHUP) } != 0 {
+        crate::panicf!("FATAL: cannot send SIGHUP to itself: {}", std::io::Error::last_os_error());
+    }
+}
+
+/// Returns a channel which receives a value on every SIGHUP.
+pub fn new_sighup_chan() -> Receiver<i32> {
+    notify(&[libc::SIGHUP])
+}
+
+#[cfg(test)]
+mod tests {
+    use std::time::Duration;
+
+    #[test]
+    fn receives_sighup() {
+        let rx = super::new_sighup_chan();
+        super::self_sighup();
+        assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok(libc::SIGHUP));
+    }
+}
