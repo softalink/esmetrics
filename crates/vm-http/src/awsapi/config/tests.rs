@@ -4,6 +4,8 @@ use std::sync::Arc;
 use super::*;
 use crate::client::RoundTripper;
 
+mod leaks;
+
 fn ms(rfc3339: &str) -> Option<i64> {
     Some(timeutil::parse_time_msec(rfc3339).unwrap())
 }

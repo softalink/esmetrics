@@ -9,7 +9,7 @@ pub fn check_url(url_str: &str) -> Result<()> {
     if url_str.is_empty() {
         bail!("url cannot be empty");
     }
-    Url::parse(url_str).map_err(|e| anyhow!("failed to parse url {url_str:?}: {e}"))?;
+    Url::parse(url_str).map_err(|e| anyhow!("failed to parse url {:?}: {e}", vm_runtime::redact::url(url_str)))?;
     Ok(())
 }
 

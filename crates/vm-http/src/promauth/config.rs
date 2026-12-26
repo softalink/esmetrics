@@ -5,17 +5,44 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Result, anyhow};
+use vm_runtime::redact;
 use yaml_rust2::Yaml;
 use yaml_rust2::yaml::Hash;
 
 use super::options::{Config, Options};
 use super::yaml;
 
-/// A password or a token. It is printed as `<secret>` in YAML.
-#[derive(Clone, Debug, Default, PartialEq)]
+const MASKED: &str = "<secret>";
+
+/// A password or a token. It is printed as `<secret>` in YAML and by `Debug`.
+#[derive(Clone, Default, PartialEq)]
 pub struct Secret(pub String);
 
-#[derive(Clone, Debug, Default, PartialEq)]
+impl std::fmt::Debug for Secret {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(MASKED)
+    }
+}
+
+/// `Name: value` headers with the secret values hidden.
+fn masked_headers(headers: &[String]) -> Vec<String> {
+    headers
+        .iter()
+        .map(|h| match h.split_once(':') {
+            Some((name, _)) if redact::is_secret_header(name) => format!("{name}: {MASKED}"),
+            Some(_) => h.clone(),
+            None => MASKED.to_owned(),
+        })
+        .collect()
+}
+
+/// Parameters with the secret values hidden.
+fn masked_params(params: &BTreeMap<String, String>) -> impl Iterator<Item = (&str, &str)> {
+    params.iter().map(|(k, v)| (k.as_str(), if redact::is_secret_name(k.as_bytes()) { MASKED } else { v.as_str() }))
+}
+
+/// `TLSConfig`. `key` is secret: compare configs with `==`, never by their masked YAML.
+#[derive(Clone, Default, PartialEq)]
 pub struct TlsConfig {
     pub ca: String,
     pub ca_file: String,
@@ -26,6 +53,20 @@ pub struct TlsConfig {
     pub server_name: String,
     pub insecure_skip_verify: bool,
     pub min_version: String,
+}
+
+impl std::fmt::Debug for TlsConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("TlsConfig")
+            .field("ca_file", &redact::url(&self.ca_file))
+            .field("cert_file", &redact::url(&self.cert_file))
+            .field("key", &(!self.key.is_empty()).then_some(MASKED))
+            .field("key_file", &redact::url(&self.key_file))
+            .field("server_name", &self.server_name)
+            .field("insecure_skip_verify", &self.insecure_skip_verify)
+            .field("min_version", &self.min_version)
+            .finish_non_exhaustive()
+    }
 }
 
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -44,7 +85,7 @@ pub struct BasicAuthConfig {
     pub password_file: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct OAuth2Config {
     pub client_id: String,
     pub client_secret: Option<Secret>,
@@ -57,7 +98,7 @@ pub struct OAuth2Config {
     pub headers: Vec<String>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct HttpClientConfig {
     pub authorization: Option<Authorization>,
     pub basic_auth: Option<BasicAuthConfig>,
@@ -70,7 +111,7 @@ pub struct HttpClientConfig {
     pub follow_redirects: Option<bool>,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct ProxyClientConfig {
     pub authorization: Option<Authorization>,
     pub basic_auth: Option<BasicAuthConfig>,
@@ -80,6 +121,51 @@ pub struct ProxyClientConfig {
     pub tls_config: Option<TlsConfig>,
     /// `Name: value` headers sent to the proxy.
     pub headers: Vec<String>,
+}
+
+impl std::fmt::Debug for OAuth2Config {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("OAuth2Config")
+            .field("client_id", &self.client_id)
+            .field("client_secret", &self.client_secret)
+            .field("client_secret_file", &redact::url(&self.client_secret_file))
+            .field("scopes", &self.scopes)
+            .field("token_url", &redact::url(&self.token_url))
+            .field("endpoint_params", &masked_params(&self.endpoint_params).collect::<BTreeMap<_, _>>())
+            .field("tls_config", &self.tls_config)
+            .field("proxy_url", &redact::url(&self.proxy_url))
+            .field("headers", &masked_headers(&self.headers))
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for HttpClientConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("HttpClientConfig")
+            .field("authorization", &self.authorization)
+            .field("basic_auth", &self.basic_auth)
+            .field("bearer_token", &self.bearer_token)
+            .field("bearer_token_file", &redact::url(&self.bearer_token_file))
+            .field("oauth2", &self.oauth2)
+            .field("tls_config", &self.tls_config)
+            .field("headers", &masked_headers(&self.headers))
+            .field("follow_redirects", &self.follow_redirects)
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for ProxyClientConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ProxyClientConfig")
+            .field("authorization", &self.authorization)
+            .field("basic_auth", &self.basic_auth)
+            .field("bearer_token", &self.bearer_token)
+            .field("bearer_token_file", &redact::url(&self.bearer_token_file))
+            .field("oauth2", &self.oauth2)
+            .field("tls_config", &self.tls_config)
+            .field("headers", &masked_headers(&self.headers))
+            .finish()
+    }
 }
 
 fn secret(v: &Yaml, field: &str) -> Result<Option<Secret>> {
@@ -106,7 +192,7 @@ fn put_str(h: &mut Hash, key: &str, value: &str) {
 
 fn put_secret(h: &mut Hash, key: &str, value: &Option<Secret>) {
     if value.is_some() {
-        put(h, key, Yaml::String("<secret>".to_owned()));
+        put(h, key, Yaml::String(MASKED.to_owned()));
     }
 }
 
@@ -154,7 +240,9 @@ impl TlsConfig {
         put_str(h, "ca_file", &self.ca_file);
         put_str(h, "cert", &self.cert);
         put_str(h, "cert_file", &self.cert_file);
-        put_str(h, "key", &self.key);
+        if !self.key.is_empty() {
+            put(h, "key", Yaml::String(MASKED.to_owned()));
+        }
         put_str(h, "key_file", &self.key_file);
         put_str(h, "server_name", &self.server_name);
         if self.insecure_skip_verify {
@@ -245,15 +333,15 @@ impl OAuth2Config {
         put_secret(h, "client_secret", &self.client_secret);
         put_str(h, "client_secret_file", &self.client_secret_file);
         put_list(h, "scopes", &self.scopes);
-        put(h, "token_url", Yaml::String(self.token_url.clone()));
+        put(h, "token_url", Yaml::String(redact::url(&self.token_url).into_owned()));
         if !self.endpoint_params.is_empty() {
-            let params = self.endpoint_params.iter();
-            let params = params.map(|(k, v)| (Yaml::String(k.clone()), Yaml::String(v.clone())));
+            let params = masked_params(&self.endpoint_params);
+            let params = params.map(|(k, v)| (Yaml::String(k.to_owned()), Yaml::String(v.to_owned())));
             put(h, "endpoint_params", Yaml::Hash(params.collect()));
         }
         put_struct(h, "tls_config", &self.tls_config, TlsConfig::to_yaml);
-        put_str(h, "proxy_url", &self.proxy_url);
-        put_list(h, "headers", &self.headers);
+        put_str(h, "proxy_url", &redact::url(&self.proxy_url));
+        put_list(h, "headers", &masked_headers(&self.headers));
     }
 }
 
@@ -289,7 +377,7 @@ impl HttpClientConfig {
         put_str(h, "bearer_token_file", &self.bearer_token_file);
         put_struct(h, "oauth2", &self.oauth2, OAuth2Config::to_yaml);
         put_struct(h, "tls_config", &self.tls_config, TlsConfig::to_yaml);
-        put_list(h, "headers", &self.headers);
+        put_list(h, "headers", &masked_headers(&self.headers));
         if let Some(follow) = self.follow_redirects {
             put(h, "follow_redirects", Yaml::Boolean(follow));
         }
@@ -339,7 +427,7 @@ impl ProxyClientConfig {
         put_str(h, "proxy_bearer_token_file", &self.bearer_token_file);
         put_struct(h, "proxy_oauth2", &self.oauth2, OAuth2Config::to_yaml);
         put_struct(h, "proxy_tls_config", &self.tls_config, TlsConfig::to_yaml);
-        put_list(h, "proxy_headers", &self.headers);
+        put_list(h, "proxy_headers", &masked_headers(&self.headers));
     }
 
     pub fn new_config(&self, base_dir: &str) -> Result<Config> {

@@ -12,6 +12,7 @@ pub use transport::{Proxy, Transport};
 
 use crate::headers::Headers;
 use crate::url::Url;
+use vm_runtime::redact;
 
 /// Like Go, at most this many requests are made while following redirects.
 const MAX_REQUESTS: usize = 10;
@@ -189,7 +190,8 @@ impl Client {
 
 /// Resolves a `Location` header against the request URL (RFC 3986).
 fn resolve_reference(base: &Url, location: &str) -> Result<Url> {
-    let reference = Url::parse(location).map_err(|e| anyhow!("failed to parse Location header {location:?}: {e}"))?;
+    let reference = Url::parse(location)
+        .map_err(|e| anyhow!("failed to parse Location header {:?}: {e}", redact::url(location)))?;
     if !reference.scheme.is_empty() {
         return Ok(reference);
     }

@@ -10,7 +10,7 @@ use flate2::write::GzEncoder;
 use parking_lot::Mutex;
 use vm_runtime::flagutil::{self, ArrayString};
 use vm_runtime::gofmt::Quoted;
-use vm_runtime::{appmetrics, clock, errorf, fatalf, flag, infof, metrics};
+use vm_runtime::{appmetrics, clock, errorf, fatalf, flag, infof, metrics, redact};
 
 use crate::client::{Client, Request};
 use crate::headers::Headers;
@@ -105,12 +105,13 @@ fn add_extra_labels(src: &str, extra_labels: &str) -> String {
 
 impl Pusher {
     pub fn new(push_url: &str, options: &PushOptions) -> Result<Self> {
-        let url = Url::parse(push_url).map_err(|e| anyhow!("cannot parse pushURL={}: {e}", Quoted(push_url)))?;
+        let shown = redact::url(push_url);
+        let url = Url::parse(push_url).map_err(|e| anyhow!("cannot parse pushURL={}: {e}", Quoted(&shown)))?;
         if url.scheme != "http" && url.scheme != "https" {
-            bail!("unsupported scheme in pushURL={}; expecting 'http' or 'https'", Quoted(push_url));
+            bail!("unsupported scheme in pushURL={}; expecting 'http' or 'https'", Quoted(&shown));
         }
         if url.host.is_empty() {
-            bail!("missing host in pushURL={}", Quoted(push_url));
+            bail!("missing host in pushURL={}", Quoted(&shown));
         }
         let extra_labels = options.extra_labels.clone();
         if !extra_labels.is_empty() {
@@ -118,9 +119,10 @@ impl Pusher {
                 .map_err(|e| anyhow!("invalid extraLabels={}: {e}", Quoted(&extra_labels)))?;
         }
         let mut headers = Headers::new();
-        for h in &options.headers {
+        for (i, h) in options.headers.iter().enumerate() {
             let Some((name, value)) = h.split_once(':') else {
-                bail!("missing `:` delimiter in the header {}", Quoted(h));
+                // The header itself isn't printed, as it may hold a credential.
+                bail!("missing `:` delimiter in the header number {}", i + 1);
             };
             headers.add(name.trim(), value.trim());
         }
@@ -317,7 +319,7 @@ pub fn stop_and_push() {
                 let result = Pusher::new(url, &options(config))
                     .and_then(|p| p.push(appmetrics::write_prometheus_metrics, config.interval));
                 if let Err(err) = result {
-                    errorf!("failed to push metrics to {url:?}: {err:#}");
+                    errorf!("failed to push metrics to {:?}: {err:#}", redact::url(url));
                 }
             });
         }

@@ -31,3 +31,6 @@ fn civil_date(days: u64) -> (u64, u32, u32) {
     let year = yoe + era * 400 + u64::from(month <= 2);
     (year, month as u32, day as u32)
 }
+
+#[cfg(test)]
+mod security_tests;

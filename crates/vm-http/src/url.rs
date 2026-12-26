@@ -1,7 +1,9 @@
 //! The parts of Go's `net/url` needed to parse, print and redact URLs and query strings.
+use std::borrow::Cow;
 use std::fmt::Write;
 
 use anyhow::{Result, bail};
+use vm_runtime::redact;
 
 use crate::text::Text;
 
@@ -263,16 +265,17 @@ impl Url {
     /// Go's `url.Parse`: absolute or relative URL.
     pub fn parse(raw: &str) -> Result<Url> {
         let (u, frag) = raw.split_once('#').unwrap_or((raw, ""));
-        let mut url = Self::parse_inner(u, false).map_err(|e| anyhow::anyhow!("parse {u:?}: {e}"))?;
+        // The whole of `raw` is checked, as a password holding `#` would be cut off with it.
+        let mut url = Self::parse_inner(u, false).map_err(|e| parse_error(raw, u, e))?;
         if !frag.is_empty() {
-            url.fragment = unescape(frag, Encoding::Fragment).map_err(|e| anyhow::anyhow!("parse {raw:?}: {e}"))?;
+            url.fragment = unescape(frag, Encoding::Fragment).map_err(|e| parse_error(raw, raw, e))?;
         }
         Ok(url)
     }
 
     /// Go's `url.ParseRequestURI`: an absolute URI or an absolute path.
     pub fn parse_request_uri(raw: &str) -> Result<Url> {
-        Self::parse_inner(raw, true).map_err(|e| anyhow::anyhow!("parse {raw:?}: {e}"))
+        Self::parse_inner(raw, true).map_err(|e| parse_error(raw, raw, e))
     }
 
     fn parse_inner(raw: &str, via_request: bool) -> Result<Url> {
@@ -344,7 +347,7 @@ impl Url {
     }
 
     /// The percent-decoded path with the bytes which `path` can't hold if they aren't UTF-8.
-    pub fn path_bytes(&self) -> std::borrow::Cow<'_, [u8]> {
+    pub fn path_bytes(&self) -> Cow<'_, [u8]> {
         match unescape_bytes(self.raw_path.as_bytes(), Encoding::Path) {
             Ok(b) if !b.is_empty() && String::from_utf8_lossy(&b) == self.path => b.into(),
             _ => self.path.as_bytes().into(),
@@ -384,16 +387,31 @@ impl Url {
         Values::parse(&self.raw_query)
     }
 
-    /// Go's `URL.Redacted`: `String()` with the password replaced by `xxxxx`.
+    /// Go's `URL.Redacted`: `String()` with the password replaced by `xxxxx`. Unlike Go, a
+    /// username without a password, which is usually a token, and the values of secret query
+    /// parameters are hidden too.
     pub fn redacted(&self) -> String {
         let mut u = self.clone();
-        if let Some(user) = &mut u.user
-            && user.password.is_some()
-        {
-            user.password = Some("xxxxx".to_owned());
+        if let Some(user) = &mut u.user {
+            match &mut user.password {
+                Some(password) => "xxxxx".clone_into(password),
+                None => "xxxxx".clone_into(&mut user.username),
+            }
+        }
+        if let Cow::Owned(query) = redact::query_values(&u.raw_query, redact::is_secret_name) {
+            u.raw_query = query;
         }
         u.to_string()
     }
+}
+
+/// The error for `shown`, a part of `raw`. With credentials around, the cause is left out, as it
+/// may quote a piece of the password.
+fn parse_error(raw: &str, shown: &str, cause: anyhow::Error) -> anyhow::Error {
+    if raw.contains('@') {
+        return anyhow::anyhow!("parse {:?}: invalid URL", redact::url(raw));
+    }
+    anyhow::anyhow!("parse {:?}: {cause}", redact::url(shown))
 }
 
 /// Go's `splitHostPort` of `net/url`, which never fails.
