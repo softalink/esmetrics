@@ -14,7 +14,23 @@ vm-encoding = { path = "crates/vm-encoding" }
 vm-fs = { path = "crates/vm-fs" }
 vm-cache = { path = "crates/vm-cache" }
 metricsql = { path = "crates/metricsql" }
+vm-mergeset = { path = "crates/vm-mergeset" }
+vm-storage = { path = "crates/vm-storage" }
+vm-http = { path = "crates/vm-http" }
+vm-protocol = { path = "crates/vm-protocol" }
+vm-promql = { path = "crates/vm-promql" }
 anyhow = "1"
+base64 = "0.22"
+flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
+hmac = "0.12"
+httparse = "1"
+md-5 = "0.10"
+rustls = { version = "0.23", default-features = false, features = ["ring", "std", "tls12"] }
+rustls-native-certs = "0.8"
+rustls-pemfile = "2"
+sha1 = "0.10"
+sha2 = "0.10"
+yaml-rust2 = "0.10"
 crossbeam-channel = "0.5"
 inventory = "0.3"
 libc = "0.2"

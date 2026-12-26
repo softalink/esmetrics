@@ -1,0 +1,3 @@
+# Applies only to processes started by cargo (tests), never to the installed binary or the benchmark.
+[env]
+DISABLE_FSYNC_FOR_TESTING = "true"

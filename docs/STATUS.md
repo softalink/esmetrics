@@ -3,11 +3,14 @@
 | Wave | Content | State |
 |---|---|---|
 | 0 | Go baseline, profiles, storage experiment, test manifest | done |
-| 1 | Foundation crates: util, runtime, encoding, fs, cache, metricsql | in progress |
-| 2 | Vertical slice: mergeset, storage, http, influx ingest, promql + query_range -> TSBS runs | - |
+| 1 | Foundation crates: util, runtime, encoding, fs, cache, metricsql | done, reviewed: 242/978 tests ported |
+| 2 | Vertical slice: mergeset, storage, http, influx ingest, promql + query_range -> TSBS runs | in progress |
 | 3 | Breadth: other protocols, relabel, promscrape + discovery, streamaggr, graphite, UI | - |
 | 4 | apptest suite, Go/Rust response and on-disk equivalence | - |
 | 5 | Tuning until every benchmark metric beats Go; final 3-day confirmation | - |
 
 ## Log
 - 2026-12-26: Go baseline run go-1 (`~/esmetrics-ref/work/result-go-1.json`). Still to do: 2 more Go runs, alternating with Rust.
+- 2026-12-26: Wave 1 merged. On real TSBS series the encoder gives 2.27 bits/sample (Go 2.76-2.81); unmarshal 0.73 ns/sample.
+  Open from wave 1: https password sources (vm-http provides TLS, hook it into vm_runtime::fscore); logger StdErrorLogger;
+  monotonic durations; appmetrics start time; a few low findings listed in the wave 1 workflow output.

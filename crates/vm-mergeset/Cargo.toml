@@ -1,0 +1,18 @@
+[package]
+name = "vm-mergeset"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+crossbeam-channel = { workspace = true }
+parking_lot = { workspace = true }
+vm-cache = { workspace = true }
+vm-encoding = { workspace = true }
+vm-fs = { workspace = true }
+vm-runtime = { workspace = true }
+vm-util = { workspace = true }
