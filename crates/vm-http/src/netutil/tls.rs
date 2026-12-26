@@ -73,9 +73,11 @@ fn unsupported_cipher_suites_warning(ids: &[u16], min_version: u16, provider: &C
     if unsupported.is_empty() {
         return None;
     }
-    let mut warning = format!("the following cipher suites aren't supported and are ignored: {}", unsupported.join(", "));
+    let mut warning =
+        format!("the following cipher suites aren't supported and are ignored: {}", unsupported.join(", "));
     // The list restricts only TLS 1.2.
-    let is_tls12_suite = |id: u16| provider.cipher_suites.iter().any(|s| s.tls13().is_none() && u16::from(s.suite()) == id);
+    let is_tls12_suite =
+        |id: u16| provider.cipher_suites.iter().any(|s| s.tls13().is_none() && u16::from(s.suite()) == id);
     if min_version < VERSION_TLS13 && !ids.iter().any(|&id| is_tls12_suite(id)) {
         warning += "; no cipher suites are left for TLS 1.2, so only TLS 1.3 clients can connect";
     }
@@ -197,7 +199,8 @@ mod tests {
         assert_eq!(f(&[GCM, TLS13_GCM], 0), "");
         // As in Go, TLS 1.2 clients cannot connect then.
         assert_eq!(f(&[TLS13_GCM], 0), "");
-        let ignored = "the following cipher suites aren't supported and are ignored: TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA";
+        let ignored =
+            "the following cipher suites aren't supported and are ignored: TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA";
         assert_eq!(f(&[CBC, GCM], 0), ignored);
         assert_eq!(f(&[CBC], VERSION_TLS13), ignored);
         assert_eq!(

@@ -110,7 +110,9 @@ fn check_multi_rows_multi_tsids(rows_count: usize, tsids_count: usize) {
 
 fn check_part_search(name: &str, p: &PartRef, tsids: &Arc<Vec<Tsid>>, tr: TimeRange, expected: &[RawBlock]) {
     check_serial(p, tsids, tr, expected).unwrap_or_else(|e| panic!("{name}: error in serial part search: {e:#}"));
-    run_concurrently(&format!("{name}: concurrent part search"), Duration::from_secs(1), || check_serial(p, tsids, tr, expected));
+    run_concurrently(&format!("{name}: concurrent part search"), Duration::from_secs(1), || {
+        check_serial(p, tsids, tr, expected)
+    });
 }
 
 /// Runs `f` in 5 threads and checks the results.

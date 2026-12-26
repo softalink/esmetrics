@@ -960,6 +960,7 @@ dependencies = [
  "vm-encoding",
  "vm-fs",
  "vm-runtime",
+ "vm-testutil",
  "vm-util",
 ]
 
@@ -1059,6 +1060,7 @@ dependencies = [
  "vm-fs",
  "vm-mergeset",
  "vm-runtime",
+ "vm-testutil",
  "vm-util",
  "xxhash-rust",
 ]
@@ -1078,6 +1080,10 @@ dependencies = [
  "xxhash-rust",
  "yaml-rust2",
 ]
+
+[[package]]
+name = "vm-testutil"
+version = "0.1.0"
 
 [[package]]
 name = "vm-util"

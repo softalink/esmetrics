@@ -6,7 +6,9 @@ use super::*;
 use crate::go_rand::Rand;
 use crate::storage::block::Block;
 use crate::storage::inmemory_part::tests::metric_id;
-use crate::storage::part_search::tests::{check_equal_raw_blocks, get_test_expected_raw_blocks, new_test_raw_blocks, run_concurrently};
+use crate::storage::part_search::tests::{
+    check_equal_raw_blocks, get_test_expected_raw_blocks, new_test_raw_blocks, run_concurrently,
+};
 use crate::storage::raw_block::RawBlock;
 use crate::storage::raw_row::RawRow;
 use crate::storage::table::TableMetrics;
