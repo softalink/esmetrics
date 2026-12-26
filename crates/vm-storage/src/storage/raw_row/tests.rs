@@ -20,7 +20,7 @@ fn raw_rows_shard_releases_idle_buffer() {
     };
 
     let rows_to_add = [1, 2].map(|timestamp| RawRow { timestamp, ..RawRow::default() });
-    let (rows, rows_to_flush) = rrs.add_rows(&rows_to_add);
+    let (rows, rows_to_flush) = rrs.add_rows(rrs.inner.lock(), &rows_to_add);
     assert!(rows.is_empty() && rows_to_flush.is_none(), "unexpected rows left after add_rows");
     assert_eq!(len(), rows_to_add.len());
 
@@ -41,7 +41,7 @@ fn raw_rows_shard_releases_idle_buffer() {
     assert!(!has_buffer(), "the buffer must be released after {MAX_RAW_ROWS_IDLE_FLUSHES} idle flushes");
 
     // The released shard must accept new rows.
-    rrs.add_rows(&rows_to_add);
+    rrs.add_rows(rrs.inner.lock(), &rows_to_add);
     assert_eq!(len(), rows_to_add.len());
     assert_eq!(rrs.inner.lock().idle_flushes, 0);
 

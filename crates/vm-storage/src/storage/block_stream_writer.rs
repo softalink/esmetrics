@@ -14,6 +14,7 @@ use super::filenames::{INDEX_FILENAME, METAINDEX_FILENAME, TIMESTAMPS_FILENAME, 
 use super::inmemory_part::InmemoryPart;
 use super::metaindex_row::MetaindexRow;
 use super::part_header::PartHeader;
+use super::recent::Recent;
 
 /// The number of blocks, which share timestamps with the previous block.
 pub static TIMESTAMPS_BLOCKS_MERGED: AtomicU64 = AtomicU64::new(0);
@@ -26,23 +27,34 @@ struct Buffers {
     index_data: Vec<u8>,
     metaindex_data: Vec<u8>,
     compressed: Vec<u8>,
-    timestamps_data: Vec<u8>,
     values_data: Vec<u8>,
     /// Marshaled timestamps of the previous block.
     ///
     /// They are used for reducing disk space usage when serially written blocks have identical timestamps.
     /// This is usually the case when adjacent blocks contain metrics scraped from the same target.
     prev_timestamps_data: Vec<u8>,
-    /// The timestamps `prev_timestamps_data` was marshaled from; valid only if `prev_encoding` is set.
-    prev_timestamps: Vec<i64>,
+    encoded_timestamps: Recent<EncodedTimestamps>,
 }
 
-/// How the timestamps of the previous block were marshaled.
-#[derive(Clone, Copy)]
-struct TimestampsEncoding {
+/// Marshaled timestamps of a recently written block.
+#[derive(Default)]
+struct EncodedTimestamps {
+    timestamps: Vec<i64>,
     precision_bits: u8,
     marshal_type: MarshalType,
     first_timestamp: i64,
+    data: Vec<u8>,
+}
+
+impl EncodedTimestamps {
+    fn init(&mut self, timestamps: &[i64], precision_bits: u8) {
+        self.timestamps.clear();
+        self.timestamps.extend_from_slice(timestamps);
+        self.precision_bits = precision_bits;
+        self.data.clear();
+        (self.marshal_type, self.first_timestamp) =
+            encoding::marshal_timestamps(&mut self.data, timestamps, precision_bits);
+    }
 }
 
 static BUFFERS: Pool<Box<Buffers>> = Pool::new(16);
@@ -91,7 +103,6 @@ pub struct BlockStreamWriter<'a> {
     values_block_offset: u64,
     index_block_offset: u64,
     prev_timestamps_block_offset: u64,
-    prev_encoding: Option<TimestampsEncoding>,
     timestamps_blocks_merged: u64,
     timestamps_bytes_saved: u64,
     buffers: Box<Buffers>,
@@ -103,6 +114,7 @@ impl<'a> BlockStreamWriter<'a> {
         buffers.index_data.clear();
         buffers.metaindex_data.clear();
         buffers.prev_timestamps_data.clear();
+        buffers.encoded_timestamps.clear();
         Self {
             out,
             compress_level,
@@ -112,7 +124,6 @@ impl<'a> BlockStreamWriter<'a> {
             values_block_offset: 0,
             index_block_offset: 0,
             prev_timestamps_block_offset: 0,
-            prev_encoding: None,
             timestamps_blocks_merged: 0,
             timestamps_bytes_saved: 0,
             buffers,
@@ -176,8 +187,7 @@ impl<'a> BlockStreamWriter<'a> {
         b.deduplicate_samples_during_merge();
         if b.is_marshaled() {
             b.assert_marshaled();
-            self.prev_encoding = None;
-            self.write_block(b.bh, Some(&b.timestamps_data), Some(&b.values_data));
+            self.write_block(b.bh, &b.timestamps_data, &b.values_data);
         } else {
             b.assert_unmarshaled();
             let (timestamps, values) = b.rows();
@@ -203,62 +213,44 @@ impl<'a> BlockStreamWriter<'a> {
         let precision_bits = bh.precision_bits;
         let buffers = &mut *self.buffers;
 
-        buffers.values_data.clear();
-        let (values_marshal_type, first_value) =
-            encoding::marshal_values(&mut buffers.values_data, values, precision_bits);
+        let mut values_data = std::mem::take(&mut buffers.values_data);
+        values_data.clear();
+        let (values_marshal_type, first_value) = encoding::marshal_values(&mut values_data, values, precision_bits);
 
-        // Blocks with the same timestamps usually go one after another, so avoid marshaling them again.
-        let prev = self
-            .prev_encoding
-            .filter(|prev| prev.precision_bits == precision_bits && buffers.prev_timestamps == timestamps);
-        let is_new = prev.is_none();
-        let te = prev.unwrap_or_else(|| {
-            buffers.timestamps_data.clear();
-            let (marshal_type, first_timestamp) =
-                encoding::marshal_timestamps(&mut buffers.timestamps_data, timestamps, precision_bits);
-            buffers.prev_timestamps.clear();
-            buffers.prev_timestamps.extend_from_slice(timestamps);
-            TimestampsEncoding { precision_bits, marshal_type, first_timestamp }
-        });
-        self.prev_encoding = Some(te);
-
+        // Different series usually have identical timestamps, so avoid marshaling them again.
+        let mut recent = std::mem::take(&mut buffers.encoded_timestamps);
+        let encoded = recent.get_or_fill(
+            timestamps,
+            |e| e.precision_bits == precision_bits && e.timestamps == timestamps,
+            |e| e.init(timestamps, precision_bits),
+        );
         let bh = BlockHeader {
             tsid: bh.tsid,
-            min_timestamp: te.first_timestamp,
+            min_timestamp: encoded.first_timestamp,
             max_timestamp,
             first_value,
             rows_count: values.len() as u32,
             scale: bh.scale,
-            timestamps_marshal_type: te.marshal_type,
+            timestamps_marshal_type: encoded.marshal_type,
             values_marshal_type,
             precision_bits,
             ..BlockHeader::default()
         };
-        if is_new {
-            let timestamps_data = std::mem::take(&mut self.buffers.timestamps_data);
-            self.write_block(bh, Some(&timestamps_data), None);
-            self.buffers.timestamps_data = timestamps_data;
-        } else {
-            self.write_block(bh, None, None);
-        }
+        self.write_block(bh, &encoded.data, &values_data);
+        self.buffers.encoded_timestamps = recent;
+        self.buffers.values_data = values_data;
     }
 
     /// Writes the block with the header `bh`, filling sizes and offsets in it.
-    ///
-    /// Missing `timestamps_data` means the data of the previous block; missing `values_data` means
-    /// the contents of the corresponding buffer.
-    fn write_block(&mut self, mut bh: BlockHeader, timestamps_data: Option<&[u8]>, values_data: Option<&[u8]>) {
+    fn write_block(&mut self, mut bh: BlockHeader, timestamps_data: &[u8], values_data: &[u8]) {
         let buffers = &mut *self.buffers;
 
-        let new_timestamps_data = timestamps_data.filter(|data| buffers.prev_timestamps_data != *data);
-        if let Some(data) = new_timestamps_data {
-            buffers.prev_timestamps_data.clear();
-            buffers.prev_timestamps_data.extend_from_slice(data);
-        }
-        let timestamps_len = buffers.prev_timestamps_data.len();
-        if new_timestamps_data.is_some() || timestamps_len == 0 {
+        let timestamps_len = timestamps_data.len();
+        if timestamps_len == 0 || buffers.prev_timestamps_data != timestamps_data {
             // Empty blocks aren't shared, since readers expect the offset of the next block for them.
-            self.out.write_timestamps(&buffers.prev_timestamps_data);
+            buffers.prev_timestamps_data.clear();
+            buffers.prev_timestamps_data.extend_from_slice(timestamps_data);
+            self.out.write_timestamps(timestamps_data);
             self.prev_timestamps_block_offset = self.timestamps_block_offset;
             self.timestamps_block_offset += timestamps_len as u64;
         } else {
@@ -269,7 +261,6 @@ impl<'a> BlockStreamWriter<'a> {
         bh.timestamps_block_offset = self.prev_timestamps_block_offset;
         bh.timestamps_block_size = timestamps_len as u32;
 
-        let values_data = values_data.unwrap_or(&buffers.values_data);
         self.out.write_values(values_data);
         bh.values_block_offset = self.values_block_offset;
         bh.values_block_size = values_data.len() as u32;

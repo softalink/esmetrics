@@ -137,10 +137,7 @@ impl Entry {
         if self.index.is_empty() {
             return (0..self.series.len()).find(|&i| self.name(i) == metric_group);
         }
-        match self.probe(metric_group) {
-            Ok(i) => Some(i),
-            Err(_) => None,
-        }
+        self.probe(metric_group).ok()
     }
 
     /// Returns the position of the series, or the free slot for it in the index.

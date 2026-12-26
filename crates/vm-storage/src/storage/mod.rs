@@ -34,6 +34,7 @@ pub(crate) mod quote;
 #[cfg(test)]
 mod raw_block;
 pub mod raw_row;
+mod recent;
 mod rotating_cache;
 mod search;
 mod search_query;
