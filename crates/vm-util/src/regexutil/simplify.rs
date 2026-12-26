@@ -176,7 +176,13 @@ fn simplify(expr: &str, keep_anchors: bool) -> (String, String) {
             sre = simplified;
         }
     }
-    let s = sre.to_string().replace("(?:)", "").replace("(?s:.)", ".").replace("(?m:$)", "$");
+    let printed = sre.to_string();
+    let s = printed.replace("(?:)", "").replace("(?s:.)", ".").replace("(?m:$)", "$");
+    // The textual cleanup can break an escaped `\(?:` followed by `)`, on which Go panics. Keep the
+    // printed form then, since a query must not abort the process.
+    if parse_regexp(&s).is_err() {
+        return (prefix, printed);
+    }
     (prefix, s)
 }
 

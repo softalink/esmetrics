@@ -155,3 +155,27 @@ mod tests {
         f("[[:^alpha:]]", "a", false);
     }
 }
+
+#[cfg(test)]
+mod no_panic_tests {
+    use crate::regexutil::{PromRegex, Regex, get_or_values_prom_regex, simplify_regex};
+
+    /// Removing `(?:)` from the simplified string breaks the escaped `\(?:` followed by `)`. Go
+    /// panics on such input; a query must not abort the process here.
+    #[test]
+    fn broken_simplified_string_does_not_panic() {
+        let expr = r"y*(z|x\(?:)w";
+        let (prefix, suffix) = simplify_regex(expr);
+        assert!(compile_ok(&suffix), "prefix={prefix:?} suffix={suffix:?}");
+        get_or_values_prom_regex(expr);
+        assert!(Regex::new(expr).unwrap().match_string("x:w"));
+        let pr = PromRegex::new(expr).unwrap();
+        assert!(pr.match_string("yx(:w"));
+        assert!(pr.match_string("zw"));
+        assert!(!pr.match_string("yz"));
+    }
+
+    fn compile_ok(expr: &str) -> bool {
+        super::compile(expr).is_ok()
+    }
+}

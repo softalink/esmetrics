@@ -3,7 +3,7 @@ use std::sync::atomic::Ordering;
 
 use xxhash_rust::xxh64::xxh64;
 
-use super::{CHUNK_SIZE, Cache};
+use super::{CHUNK_SIZE, Cache, hash};
 
 /// 16 bytes are for the subkey, 4 for the lengths and 1 is an implementation detail.
 const MAX_SUBVALUE_LEN: usize = CHUNK_SIZE - 16 - 4 - 1;
@@ -24,6 +24,10 @@ fn subkey(value_hash: u64, i: u64) -> [u8; 16] {
 impl Cache {
     /// Stores `(k, v)` where `v` may exceed 64KiB. Read it with [`Cache::get_big`].
     pub fn set_big(&self, k: &[u8], v: &[u8]) {
+        self.set_big_hashed(k, v, hash(k));
+    }
+
+    pub(crate) fn set_big_hashed(&self, k: &[u8], v: &[u8], h: u64) {
         self.big_stats.set_big_calls.fetch_add(1, Ordering::Relaxed);
         if k.len() > MAX_KEY_LEN {
             self.big_stats.too_big_key_errors.fetch_add(1, Ordering::Relaxed);
@@ -34,14 +38,18 @@ impl Cache {
             self.set(&subkey(value_hash, i as u64), subvalue);
         }
         // The metavalue consists of the value hash and length.
-        self.set(k, &subkey(value_hash, v.len() as u64));
+        self.set_hashed(k, &subkey(value_hash, v.len() as u64), h);
     }
 
     /// Appends the value of `k` stored via [`Cache::set_big`] to `dst`.
     pub fn get_big(&self, dst: &mut Vec<u8>, k: &[u8]) {
+        self.get_big_hashed(dst, k, hash(k));
+    }
+
+    pub(crate) fn get_big_hashed(&self, dst: &mut Vec<u8>, k: &[u8], h: u64) {
         self.big_stats.get_big_calls.fetch_add(1, Ordering::Relaxed);
         let mut meta = Vec::with_capacity(16);
-        self.get(&mut meta, k);
+        self.get_hashed(&mut meta, k, h);
         if meta.is_empty() {
             return;
         }

@@ -143,7 +143,7 @@ fn cache_get_set_concurrent() {
             s.spawn(|| check_get_set(&c, items_count as u64));
         }
     });
-    assert!(start.elapsed() < Duration::from_secs(60), "timeout");
+    assert!(start.elapsed() < Duration::from_secs(5), "timeout");
 }
 
 #[test]

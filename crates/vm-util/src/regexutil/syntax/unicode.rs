@@ -94,7 +94,7 @@ pub(super) fn unicode_table(name: &str) -> Option<Table> {
         "assigned" => return Some(Table { ranges: ranges_of(r"\p{Cn}")?, negate: true }),
         "cs" | "surrogate" => vec![(0xD800, 0xDFFF)],
         "c" | "other" => {
-            let mut ranges = ranges_of(r"[\p{Cc}\p{Cf}\p{Co}]")?;
+            let mut ranges = ranges_of(r"[\p{Cc}\p{Cf}\p{Co}\p{Cn}]")?;
             ranges.push((0xD800, 0xDFFF));
             ranges.sort_unstable();
             ranges

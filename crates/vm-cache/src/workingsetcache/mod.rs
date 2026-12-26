@@ -8,7 +8,7 @@ use std::path::Path;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU32, Ordering};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crossbeam_channel::{RecvTimeoutError, Sender};
 use parking_lot::{Mutex, RwLock, RwLockReadGuard};
@@ -242,7 +242,7 @@ impl Cache {
     /// Saves the cache to `file_path`. Panics if it cannot be saved.
     pub fn must_save(&self, file_path: impl AsRef<Path>) {
         let path = file_path.as_ref().display();
-        let start = Instant::now();
+        let start = vm_runtime::clock::now_nanos();
         let history = self.shared.history.lock();
         let (cache, cs, name) = self.shared.select_cache_to_save(&history);
         let concurrency = crate::available_cpus();
@@ -252,7 +252,7 @@ impl Cache {
         }
         vm_runtime::infof!(
             "cache has been successfully saved to {path} in {:.3} seconds; entriesCount: {}, sizeBytes: {}",
-            start.elapsed().as_secs_f64(),
+            (vm_runtime::clock::now_nanos() - start) as f64 / 1e9,
             cs.entries_count,
             cs.bytes_size
         );
@@ -345,20 +345,22 @@ impl Cache {
     /// Like [`Cache::get`] for values stored via [`Cache::set_big`].
     pub fn get_big(&self, dst: &mut Vec<u8>, key: &[u8]) {
         let start = dst.len();
-        let g = self.shared.read(fastcache::hash(key));
-        g.curr.get_big(dst, key);
+        let h = fastcache::hash(key);
+        let g = self.shared.read(h);
+        g.curr.get_big_hashed(dst, key, h);
         if dst.len() > start || self.mode() == MODE_WHOLE {
             return;
         }
-        g.prev.get_big(dst, key);
+        g.prev.get_big_hashed(dst, key, h);
         if dst.len() > start {
-            g.curr.set_big(key, &dst[start..]);
+            g.curr.set_big_hashed(key, &dst[start..], h);
         }
     }
 
     /// Stores `(key, value)` where the value may exceed 64KiB.
     pub fn set_big(&self, key: &[u8], value: &[u8]) {
-        self.shared.read(fastcache::hash(key)).curr.set_big(key, value);
+        let h = fastcache::hash(key);
+        self.shared.read(h).curr.set_big_hashed(key, value, h);
     }
 
     /// The current and the previous generation, for tests.

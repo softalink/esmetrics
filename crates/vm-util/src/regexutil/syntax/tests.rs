@@ -14,3 +14,12 @@ fn errors_use_go_messages() {
     f("*", "error parsing regexp: missing argument to repetition operator: `*`");
     f(r"a\", "error parsing regexp: trailing backslash at end of expression: ``");
 }
+
+/// Like Go 1.25+, `C` includes the unassigned code points.
+#[test]
+fn other_category_includes_unassigned() {
+    let ranges = |expr: &str| parse(expr, flags::PERL).unwrap().rune;
+    let contains = |r: &[u32], c: u32| r.as_chunks::<2>().0.iter().any(|p| p[0] <= c && c <= p[1]);
+    assert!(contains(&ranges(r"\pC"), 0x378));
+    assert!(!contains(&ranges(r"\PC"), 0x378));
+}

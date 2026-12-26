@@ -1,12 +1,9 @@
 //! Caches for the results of expensive string functions.
-use std::collections::HashMap;
-use std::hash::{BuildHasher, RandomState};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 
-use parking_lot::RwLock;
-
 use super::internstring::{CACHE_EXPIRE_DURATION, is_skip_cache};
+use super::prehashed::Shards;
 use crate::fasttime;
 
 const SHARDS: usize = 8;
@@ -16,28 +13,23 @@ struct Entry<V> {
     value: V,
 }
 
-type Shard<V> = RwLock<HashMap<Box<str>, Entry<V>>>;
-
 /// A `string -> V` cache which drops the items not accessed for the expire duration.
 struct FastCache<V> {
     last_cleanup_time: AtomicU64,
-    hasher: RandomState,
-    shards: [Shard<V>; SHARDS],
+    m: Shards<(Box<str>, Entry<V>), SHARDS>,
 }
 
 impl<V: Clone> FastCache<V> {
     fn new() -> Self {
-        Self {
-            last_cleanup_time: AtomicU64::new(fasttime::unix_timestamp()),
-            hasher: RandomState::new(),
-            shards: std::array::from_fn(|_| Shard::default()),
-        }
+        Self { last_cleanup_time: AtomicU64::new(fasttime::unix_timestamp()), m: Shards::new() }
     }
 
     fn get_or_insert(&self, s: &str, f: impl FnOnce() -> V) -> V {
         let ct = fasttime::unix_timestamp();
-        let shard = &self.shards[self.hasher.hash_one(s) as usize % SHARDS];
-        if let Some(e) = shard.read().get(s) {
+        let (h, shard) = self.m.shard(s);
+        if let Some((k, e)) = shard.read().get(&h)
+            && **k == *s
+        {
             // Update the access time at most once per 10 seconds to avoid cache line bouncing.
             if e.last_access_time.load(Ordering::Relaxed) + 10 < ct {
                 e.last_access_time.store(ct, Ordering::Relaxed);
@@ -46,12 +38,12 @@ impl<V: Clone> FastCache<V> {
         }
         let value = f();
         let entry = Entry { last_access_time: AtomicU64::new(ct), value: value.clone() };
-        shard.write().insert(s.into(), entry);
+        shard.write().insert(h, (s.into(), entry));
 
         if need_cleanup(&self.last_cleanup_time, ct) {
             let deadline = ct.saturating_sub(CACHE_EXPIRE_DURATION.get().as_secs());
-            for shard in &self.shards {
-                shard.write().retain(|_, e| e.last_access_time.load(Ordering::Relaxed) >= deadline);
+            for shard in &self.m.shards {
+                shard.write().retain(|_, (_, e)| e.last_access_time.load(Ordering::Relaxed) >= deadline);
             }
         }
         value

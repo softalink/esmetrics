@@ -2,6 +2,7 @@
 mod bytebuffer;
 mod fast_cache;
 mod internstring;
+mod prehashed;
 
 use std::borrow::Cow;
 
@@ -23,7 +24,10 @@ pub fn resize_with_copy_may_overallocate(b: &mut Vec<u8>, n: usize) {
 /// Resizes `b` to `n` bytes, keeping the contents and allocating exactly `n` bytes if needed.
 pub fn resize_with_copy_no_overallocate(b: &mut Vec<u8>, n: usize) {
     if n > b.capacity() {
-        b.reserve_exact(n - b.len());
+        // Always a new buffer, as in Go: `reserve_exact` could grow the old one in place.
+        let mut new = Vec::with_capacity(n);
+        new.extend_from_slice(b);
+        *b = new;
     }
     b.resize(n, 0);
 }
@@ -85,8 +89,9 @@ mod tests {
 
     type Resize = fn(&mut Vec<u8>, usize);
 
-    /// The common part of the four `TestResize*` tests.
-    fn check(resize: Resize, cap: fn(usize) -> usize, with_copy: bool) {
+    /// The common part of the four `TestResize*` tests. Only the `NoOverallocate` ones assert that
+    /// growing allocates a new buffer.
+    fn check(resize: Resize, cap: fn(usize) -> usize, with_copy: bool, new_buffer_on_growth: bool) {
         for i in 0..1000 {
             let mut b = Vec::new();
             resize(&mut b, i);
@@ -100,14 +105,13 @@ mod tests {
             assert_eq!((b.len(), b.as_ptr(), b.capacity()), (i, p, cap(i)));
             if i > 0 {
                 b[0] = 123;
-                // The old buffer stays alive for comparing addresses, as in Go.
-                let old = b.clone();
                 let grows = i + 1 > b.capacity();
                 resize(&mut b, i + 1);
                 assert_eq!(b.len(), i + 1);
                 assert_eq!(b.capacity(), cap(i + 1), "i={i}");
-                if grows {
-                    assert_ne!(b.as_ptr(), old.as_ptr());
+                // The old buffer is freed after the new one is allocated, so they cannot coincide.
+                if new_buffer_on_growth {
+                    assert_ne!(b.as_ptr(), p, "b3 must be newly allocated for i={i}");
                 }
                 if with_copy {
                     assert_eq!(b[0], 123, "i={i}");
@@ -125,22 +129,22 @@ mod tests {
 
     #[test]
     fn resize_no_copy_no_overallocate() {
-        check(super::resize_no_copy_no_overallocate, |n| n, false);
+        check(super::resize_no_copy_no_overallocate, |n| n, false, true);
     }
 
     #[test]
     fn resize_no_copy_may_overallocate() {
-        check(super::resize_no_copy_may_overallocate, pow2_cap, false);
+        check(super::resize_no_copy_may_overallocate, pow2_cap, false, false);
     }
 
     #[test]
     fn resize_with_copy_no_overallocate() {
-        check(super::resize_with_copy_no_overallocate, |n| n, true);
+        check(super::resize_with_copy_no_overallocate, |n| n, true, true);
     }
 
     #[test]
     fn resize_with_copy_may_overallocate() {
-        check(super::resize_with_copy_may_overallocate, pow2_cap, true);
+        check(super::resize_with_copy_may_overallocate, pow2_cap, true, false);
     }
 
     #[test]

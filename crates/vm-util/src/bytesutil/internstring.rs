@@ -1,12 +1,10 @@
 //! String interning with expiration, <https://en.wikipedia.org/wiki/String_interning>.
-use std::collections::HashMap;
-use std::hash::{BuildHasher, RandomState};
+use std::collections::hash_map::Entry;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use parking_lot::RwLock;
-
+use super::prehashed::Shards;
 use crate::fasttime;
 
 vm_runtime::flag!(pub INTERN_STRING_MAX_LEN: usize, "internStringMaxLen", 500,
@@ -18,20 +16,14 @@ vm_runtime::flag!(pub CACHE_EXPIRE_DURATION: Duration, "internStringCacheExpireD
 
 const SHARDS: usize = 16;
 
-/// Maps an interned string to its deadline in unix seconds.
-type Shard = RwLock<HashMap<Arc<str>, u64>>;
-
 struct InternMap {
-    hasher: RandomState,
-    shards: [Shard; SHARDS],
+    /// The interned strings and their deadlines in unix seconds.
+    m: Shards<(Arc<str>, u64), SHARDS>,
     last_cleanup_time: AtomicU64,
 }
 
-static ISM: LazyLock<InternMap> = LazyLock::new(|| InternMap {
-    hasher: RandomState::new(),
-    shards: std::array::from_fn(|_| Shard::default()),
-    last_cleanup_time: AtomicU64::new(fasttime::unix_timestamp()),
-});
+static ISM: LazyLock<InternMap> =
+    LazyLock::new(|| InternMap { m: Shards::new(), last_cleanup_time: AtomicU64::new(fasttime::unix_timestamp()) });
 
 pub(super) fn is_skip_cache(s: &str) -> bool {
     *DISABLE_CACHE.get() || s.len() > *INTERN_STRING_MAX_LEN.get()
@@ -39,21 +31,19 @@ pub(super) fn is_skip_cache(s: &str) -> bool {
 
 impl InternMap {
     fn intern(&self, s: &str) -> Arc<str> {
-        let shard = &self.shards[self.hasher.hash_one(s) as usize % SHARDS];
-        if let Some((k, _)) = shard.read().get_key_value(s) {
+        let (h, shard) = self.m.shard(s);
+        if let Some((k, _)) = shard.read().get(&h)
+            && **k == *s
+        {
             return Arc::clone(k);
         }
         let now = fasttime::unix_timestamp();
         let expire = CACHE_EXPIRE_DURATION.get().as_secs_f64().round() as u64;
-        let interned = {
-            let mut m = shard.write();
-            if let Some((k, _)) = m.get_key_value(s) {
-                Arc::clone(k)
-            } else {
-                let k: Arc<str> = Arc::from(s);
-                m.insert(Arc::clone(&k), now + expire);
-                k
-            }
+        let interned = match shard.write().entry(h) {
+            // Registered by a concurrent thread. A colliding string isn't interned.
+            Entry::Occupied(e) if *e.get().0 == *s => Arc::clone(&e.get().0),
+            Entry::Occupied(_) => Arc::from(s),
+            Entry::Vacant(e) => Arc::clone(&e.insert((Arc::from(s), now + expire)).0),
         };
         self.cleanup(now, expire / 2);
         interned
@@ -67,9 +57,9 @@ impl InternMap {
         {
             return;
         }
-        for shard in &self.shards {
+        for shard in &self.m.shards {
             let mut m = shard.write();
-            m.retain(|_, deadline| *deadline > now);
+            m.retain(|_, (_, deadline)| *deadline > now);
             let keep = m.len() * 2;
             m.shrink_to(keep);
         }
