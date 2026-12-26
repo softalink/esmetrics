@@ -1,6 +1,7 @@
 //! Rollup functions over raw samples (`rollup.go`).
 
 mod config;
+mod extrema;
 mod factories;
 mod funcs;
 mod names;
@@ -86,8 +87,8 @@ impl RollupFunc {
     pub fn call(&self, rfa: &mut RollupFuncArg) -> f64 {
         match self {
             Self::Avg => funcs::rollup_avg(rfa),
-            Self::Min => funcs::rollup_min(rfa),
-            Self::Max => funcs::rollup_max(rfa),
+            Self::Min => extrema::rollup_min(rfa),
+            Self::Max => extrema::rollup_max(rfa),
             Self::Sum => funcs::rollup_sum(rfa),
             Self::Count => funcs::rollup_count(rfa),
             Self::Last => funcs::rollup_default(rfa),

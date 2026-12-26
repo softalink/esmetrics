@@ -7,6 +7,7 @@ use anyhow::{Context, Result, bail};
 use metricsql::Expr;
 use vm_runtime::{flag, panicf};
 
+use super::extrema::{rollup_max, rollup_min};
 use super::factories::NewRollupFunc;
 use super::funcs::*;
 use super::names::{CAN_ADJUST_WINDOW, REMOVE_COUNTER_RESETS, samples_scanned_per_call};

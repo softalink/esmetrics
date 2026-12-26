@@ -4,6 +4,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, anyhow, bail};
 use metricsql::RollupExpr;
 
+use super::extrema::{rollup_max, rollup_min};
 use super::funcs::*;
 use super::{RollupFunc, RollupFuncArg};
 use crate::gocompat::math::{float_to_int, ln, pow};

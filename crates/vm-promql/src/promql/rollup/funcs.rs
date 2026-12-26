@@ -7,6 +7,7 @@ use vm_encoding::decimal;
 use vm_runtime::panicf;
 
 use super::RollupFuncArg;
+use super::extrema::{rollup_max, rollup_min};
 pub(super) use super::factories::rollup_geomean;
 use crate::gocompat::sort::sort_floats;
 use crate::promql::aggr::{IQR_PHIS, mode_no_nans, quantile, quantiles};
@@ -85,30 +86,6 @@ pub(super) fn rollup_avg(rfa: &mut RollupFuncArg) -> f64 {
         sum += v;
     }
     sum / rfa.values.len() as f64
-}
-
-#[inline]
-pub(super) fn rollup_min(rfa: &mut RollupFuncArg) -> f64 {
-    let Some(&first) = rfa.values.first() else { return f64::NAN };
-    let mut min = first;
-    for &v in rfa.values {
-        if v < min {
-            min = v;
-        }
-    }
-    min
-}
-
-#[inline]
-pub(super) fn rollup_max(rfa: &mut RollupFuncArg) -> f64 {
-    let Some(&first) = rfa.values.first() else { return f64::NAN };
-    let mut max = first;
-    for &v in rfa.values {
-        if v > max {
-            max = v;
-        }
-    }
-    max
 }
 
 pub(super) fn rollup_median(rfa: &mut RollupFuncArg) -> f64 {
