@@ -2,6 +2,7 @@
 use std::path::Path;
 
 use serde::Deserialize;
+use vm_runtime::logger;
 
 use super::common::from_json;
 
@@ -64,4 +65,28 @@ fn no_source_formats_a_response_body() {
     scan(&src.join("discovery"), &mut found);
     scan(&src.join("discoveryutil"), &mut found);
     assert!(found.is_empty(), "{found:#?}");
+}
+
+#[derive(Clone, Default)]
+struct Output(std::sync::Arc<parking_lot::Mutex<Vec<u8>>>);
+
+impl std::io::Write for Output {
+    fn write(&mut self, p: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().extend_from_slice(p);
+        Ok(p.len())
+    }
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+/// The addresses of Docker Swarm are only logged when they cannot be parsed.
+#[test]
+fn swarm_address_logs_do_not_quote_the_response() {
+    let output = Output::default();
+    logger::set_output_for_tests(Box::new(output.clone()));
+    super::dockerswarm::log_bad_addresses_for_tests("S3CRET_ADDRESS");
+    logger::reset_output_for_tests();
+    let log = String::from_utf8(output.0.lock().clone()).unwrap();
+    assert!(log.contains("14 bytes") && !log.contains("S3CRET_ADDRESS"), "{log}");
 }

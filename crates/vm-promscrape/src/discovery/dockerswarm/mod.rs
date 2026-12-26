@@ -145,3 +145,14 @@ register!("dockerswarm_sd_configs", SdConfig, SD_CHECK_INTERVAL);
 
 #[cfg(test)]
 mod tests;
+
+/// Labels a service and a task whose only address is `address`, which gets logged.
+#[cfg(test)]
+pub(super) fn log_bad_addresses_for_tests(address: &str) {
+    let services = format!(r#"[{{"Endpoint":{{"VirtualIPs":[{{"Addr":"{address}"}}]}}}}]"#);
+    let services = services::parse_services_response(services.as_bytes()).unwrap();
+    services::add_services_labels(&services, &Default::default(), 80);
+    let task = format!(r#"[{{"NetworksAttachments":[{{"Addresses":["{address}"]}}]}}]"#);
+    let task = tasks::parse_tasks(task.as_bytes()).unwrap();
+    tasks::add_tasks_labels(&task, &[], &[], &Default::default(), &[], 80);
+}

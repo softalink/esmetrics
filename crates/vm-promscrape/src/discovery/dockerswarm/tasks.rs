@@ -143,7 +143,7 @@ pub(super) fn add_tasks_labels(
             };
             for address in &na.addresses {
                 let Some(ip) = parse_cidr_ip(address) else {
-                    errorf!("cannot parse task network attachments address: {} as net CIDR", address);
+                    errorf!("cannot parse task network attachments address: {} bytes as net CIDR", address.len());
                     continue;
                 };
                 let ip = ip.to_string();

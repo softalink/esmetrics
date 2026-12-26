@@ -164,7 +164,7 @@ fn list<T: DeserializeOwned>(api: &ApiConfig, path: &str, what: &str) -> Result<
         let url = Url::parse(&page.next_link)
             .map_err(|_| anyhow!("cannot parse nextLink of {} bytes from response", page.next_link.len()))?;
         if !url.host.is_empty() && url.hostname() != api.api_server_host {
-            bail!("unexpected nextLink host {:?}, expecting {:?}", url.hostname(), api.api_server_host);
+            bail!("unexpected nextLink host of {} bytes, expecting {:?}", url.hostname().len(), api.api_server_host);
         }
         next = url.request_uri();
     }

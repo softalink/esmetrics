@@ -79,7 +79,7 @@ pub(super) fn parse_ip_list(ips: &[String]) -> Result<Vec<IpAddr>> {
                     let bits: u32 = bits.parse().ok()?;
                     (bits <= if a.is_ipv4() { 32 } else { 128 }).then_some((a, bits))
                 });
-                let Some((a, bits)) = prefix else { bail!("could not parse IP addresses: {ip}") };
+                let Some((a, bits)) = prefix else { bail!("could not parse IP addresses: {} bytes", ip.len()) };
                 if bits != 32 {
                     continue;
                 }
@@ -91,7 +91,7 @@ pub(super) fn parse_ip_list(ips: &[String]) -> Result<Vec<IpAddr>> {
         }
     }
     if addresses.is_empty() {
-        bail!("could not parse IP addresses from ip List: {ips:?}");
+        bail!("could not parse IP addresses from ip List of {} entries", ips.len());
     }
     Ok(addresses)
 }
