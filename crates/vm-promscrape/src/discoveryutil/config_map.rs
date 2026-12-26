@@ -13,6 +13,13 @@ fn entries_count() -> &'static Counter {
     &COUNT
 }
 
+// Go registers the counter when the package is initialized.
+vm_runtime::inventory::submit! {
+    vm_runtime::metrics::Init(|| {
+        entries_count();
+    })
+}
+
 /// The key of an SD config in a [`ConfigMap`], where Go uses the pointer to the config.
 /// Unlike an address, it is never reused.
 #[derive(Debug)]

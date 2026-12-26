@@ -3,9 +3,10 @@ use std::io::Read;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
-use anyhow::{Context, Result};
+use anyhow::{Result, anyhow};
 use vm_runtime::flagutil::Bytes;
 use vm_runtime::{clock, flag, panicf};
+use vm_util::httperror::ErrorWithStatusCode;
 
 use super::Rows;
 use crate::protoparser::protoparserutil::{
@@ -65,8 +66,8 @@ where
 
     if *FORCE_STREAM_MODE.get() || is_stream_mode {
         let r = LimitedReader::new(r)?;
-        let reader = get_uncompressed_reader(r, encoding)
-            .with_context(|| format!("cannot decode influx line protocol data; {DOCS}"))?;
+        let reader =
+            get_uncompressed_reader(r, encoding).map_err(|e| annotate(e, "cannot decode influx line protocol data"))?;
         let db = db.to_owned();
         return run_blocks(
             reader,
@@ -91,9 +92,22 @@ where
     })
     .map_err(|e| {
         METRICS.read_errors.inc();
-        e.context("cannot process influx line protocol data")
+        annotate(e, "cannot process influx line protocol data")
     })
-    .context(DOCS)
+}
+
+/// Go's `"<what>: %w; see <docs>"`, keeping the status code of `e`.
+fn annotate(e: anyhow::Error, what: &str) -> anyhow::Error {
+    let status = e.downcast_ref::<ErrorWithStatusCode>().map(|e| e.status_code).or_else(|| {
+        // The limiter's error also comes through `Read`.
+        let io = e.chain().find_map(|e| e.downcast_ref::<std::io::Error>())?;
+        io.get_ref()?.downcast_ref::<ErrorWithStatusCode>().map(|e| e.status_code)
+    });
+    let err = anyhow!("{what}: {e:#}; {DOCS}");
+    match status {
+        Some(status_code) => ErrorWithStatusCode { err, status_code }.into(),
+        None => err,
+    }
 }
 
 /// Parses `data` with pooled arrays and passes the rows to `f`. The outer error is a parse error.

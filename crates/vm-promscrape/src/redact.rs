@@ -40,7 +40,10 @@ pub(crate) fn is_secret_name(name: &str) -> bool {
         "_token",
     ];
     let n = name.to_ascii_lowercase().replace('-', "_");
-    NAMES.contains(&n.as_str()) || SUFFIXES.iter().any(|s| n.ends_with(s))
+    // The matcher of the whole program knows compound names such as `accessToken`.
+    NAMES.contains(&n.as_str())
+        || SUFFIXES.iter().any(|s| n.ends_with(s))
+        || vm_runtime::redact::is_secret_name(name.as_bytes())
 }
 
 /// Masks the userinfo of a URL or of a `user:pass@host` address and the secret query arguments.

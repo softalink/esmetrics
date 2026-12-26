@@ -20,6 +20,7 @@ vm-storage = { workspace = true }
 vm-app-insert = { workspace = true }
 vm-app-select = { workspace = true }
 vm-app-storage = { workspace = true }
+vm-promscrape = { workspace = true }
 vm-promql = { workspace = true }
 
 [dev-dependencies]

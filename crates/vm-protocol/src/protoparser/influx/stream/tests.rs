@@ -74,3 +74,17 @@ foo3,location=us-midwest3 temperature=83 1727879909390000000";
     // stream mode with errors
     f(bad_data, &[good[0].clone(), good[2].clone()], true, false);
 }
+
+#[test]
+fn batch_errors_are_worded_as_gos() {
+    let err = parse(&b"bad"[..], "", false, "", "", |_, _| Ok(())).unwrap_err();
+    assert_eq!(
+        format!("{err:#}"),
+        "cannot process influx line protocol data: incorrect influx line \"bad\": cannot find Whitespace I in \"bad\"; \
+         see https://docs.victoriametrics.com/victoriametrics/integrations/influxdb/"
+    );
+    let busy = || vm_util::httperror::ErrorWithStatusCode { err: anyhow::anyhow!("busy"), status_code: 503 };
+    let err = parse(&b"a b=1"[..], "", false, "", "", move |_, _| Err(busy().into())).unwrap_err();
+    let status = err.downcast_ref::<vm_util::httperror::ErrorWithStatusCode>().map(|e| e.status_code);
+    assert_eq!(status, Some(503), "{err:#}");
+}

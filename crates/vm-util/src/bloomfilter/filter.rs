@@ -5,6 +5,17 @@ use xxhash_rust::xxh64::xxh64;
 const HASHES_COUNT: u64 = 4;
 const BITS_PER_ITEM: usize = 16;
 
+/// `words` zero words whose pages aren't touched: `vec!` asks for zeroed memory, which is
+/// mapped lazily, while converting the items one by one would write to every page.
+fn zeroed(words: usize) -> Vec<AtomicU64> {
+    let mut v = std::mem::ManuallyDrop::new(vec![0u64; words]);
+    // SAFETY: the parts are those of a `Vec` which isn't dropped, and `AtomicU64` has the
+    // size, the alignment (both 8 on the 64-bit targets built for) and the bit validity of `u64`.
+    unsafe { Vec::from_raw_parts(v.as_mut_ptr().cast(), v.len(), v.capacity()) }
+}
+
+const _: () = assert!(align_of::<AtomicU64>() == align_of::<u64>());
+
 pub(super) struct Filter {
     pub(super) max_items: usize,
     bits: Vec<AtomicU64>,
@@ -12,10 +23,9 @@ pub(super) struct Filter {
 
 impl Filter {
     pub(super) fn new(max_items: usize) -> Self {
-        let words = (max_items * BITS_PER_ITEM).div_ceil(64);
-        // Zeroed pages are mapped lazily; `AtomicU64` has the layout of `u64`.
-        let bits = vec![0u64; words].into_iter().map(AtomicU64::new).collect();
-        Self { max_items, bits }
+        // A limit beyond `i32::MAX` is no limit; its bits must not overflow or exhaust memory.
+        let words = (max_items.min(i32::MAX as usize) * BITS_PER_ITEM).div_ceil(64);
+        Self { max_items, bits: zeroed(words) }
     }
 
     /// The word index and the bit mask of every hash of `h`.
@@ -113,6 +123,12 @@ mod tests {
         for max_items in [1, 10, 100, 1000, 10_000, 100_000] {
             check_filter(max_items);
         }
+    }
+
+    /// A `__series_limit__` label may ask for any number of series.
+    #[test]
+    fn a_huge_limit_is_usable() {
+        assert!(Filter::new(1 << 60).add(1));
     }
 
     #[test]

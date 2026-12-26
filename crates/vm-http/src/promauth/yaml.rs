@@ -1,5 +1,6 @@
 //! Reading YAML configs with `yaml.UnmarshalStrict` behaviour: unknown fields are errors and
 //! scalars convert to the field type. Shared with the other config parsers.
+use std::borrow::Cow;
 use std::collections::HashSet;
 
 use anyhow::{Result, anyhow, bail};
@@ -107,12 +108,21 @@ pub fn mapping<'a>(value: &'a Yaml, type_name: &str) -> Result<Vec<(String, &'a 
     for_each_entry(h, &mut |k, v| {
         let key = string(k, "key")?;
         if !seen.insert(key.clone()) {
-            bail!("yaml: key {key:?} already set in map");
+            bail!("yaml: key {:?} already set in map", shown_key(&key));
         }
         entries.push((key, v));
         Ok(())
     })?;
     Ok(entries)
+}
+
+/// A key as errors may show it. Without a space after its colon, `password:x` in a flow mapping
+/// is one key which holds the value.
+fn shown_key(key: &str) -> Cow<'_, str> {
+    match key.split_once(':') {
+        Some((name, _)) => format!("{name}:xxxxx").into(),
+        None => key.into(),
+    }
 }
 
 /// Fills a struct from a mapping; `set` returns false for unknown fields. With merge keys it may
@@ -122,7 +132,7 @@ pub fn fill(value: &Yaml, type_name: &str, mut set: impl FnMut(&str, &Yaml) -> R
     for_each_entry(h, &mut |k, v| {
         let key = string(k, "key")?;
         if !set(&key, v)? {
-            bail!("yaml: field {key} not found in type {type_name}");
+            bail!("yaml: field {} not found in type {type_name}", shown_key(&key));
         }
         Ok(())
     })

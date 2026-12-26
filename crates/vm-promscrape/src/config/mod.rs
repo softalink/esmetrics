@@ -262,7 +262,11 @@ impl Config {
         self.scrape_configs.clear();
         let strict = *STRICT_PARSE.get();
         let mut raw = self.unmarshal(data, strict).context("cannot unmarshal data")?;
-        let abs = std::path::absolute(path).with_context(|| format!("cannot obtain abs path for {path:?}"))?;
+        // As in Go, a URL is taken for a path too. The directory gets into file names, which get
+        // logged, so it is made of the URL without its credentials.
+        let anchor = if path.contains("://") { redact_url(path) } else { path.into() };
+        let abs =
+            std::path::absolute(anchor.as_ref()).with_context(|| format!("cannot obtain abs path for {anchor:?}"))?;
         self.base_dir = abs.parent().unwrap_or(Path::new("/")).to_string_lossy().into_owned();
 
         raw.extend(load_scrape_config_files(&self.base_dir, &self.scrape_config_files, strict)?);

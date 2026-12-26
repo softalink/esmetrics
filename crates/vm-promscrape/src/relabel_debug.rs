@@ -9,6 +9,7 @@ use vm_protocol::promutil::Labels;
 
 use crate::redact::redact_url;
 use crate::targetstatus::{get_metric_relabel_context_by_target_id, get_target_relabel_context_by_target_id};
+use crate::yamlconv::mask_relabel_text;
 
 /// The text of the rule editor: the scrape rules followed by the remote write ones.
 fn compose_relabel_configs(scrape: &str, rw_global: &str, rw_url: &str, rw_url_idx: usize) -> String {
@@ -53,7 +54,7 @@ pub fn write_metric_relabel_debug(
         if !target_id.is_empty() {
             match get_metric_relabel_context_by_target_id(&target_id) {
                 Some((pcs, labels)) => {
-                    scrape_rules = pcs.to_string();
+                    scrape_rules = mask_relabel_text(pcs.to_string());
                     metric = format!("up{labels}");
                 }
                 None => {
@@ -93,7 +94,8 @@ pub fn write_target_relabel_debug(w: &mut ResponseWriter, r: &mut Request) -> st
         match get_target_relabel_context_by_target_id(&target_id) {
             Some((pcs, labels)) => {
                 metric = labels.labels_string();
-                relabel_configs = format!("# -promscrape.config .scrape_configs[].relabel_configs\n{pcs}");
+                let rules = mask_relabel_text(pcs.to_string());
+                relabel_configs = format!("# -promscrape.config .scrape_configs[].relabel_configs\n{rules}");
             }
             None => {
                 err = Some(format!("cannot find target for id={target_id}"));
@@ -245,7 +247,6 @@ mod tests {
     #[test]
     fn hostile_labels_and_errors_are_escaped() {
         for value in HOSTILE {
-            // Not JSON quoting, which would hide `<` as `\u003c`.
             let metric = format!("up{{a=\"{}\"}}", value.replace('\\', "\\\\").replace('"', "\\\""));
             let rules = "- target_label: b\n  replacement: c\n";
             for target in [false, true] {
@@ -253,7 +254,8 @@ mod tests {
                 assert!(!got.contains("<script>alert") && !got.contains("');alert"), "{got}");
                 // The value got into the labels, escaped. The editor above holds it too.
                 let (_, steps) = got.split_once("<b>Original labels:</b>").expect("no steps");
-                let escaped = if value.contains('<') { "&lt;script&gt;alert" } else { ";alert(1)//" };
+                // Go quotes the values as JSON, so `<` shows as `\u003c`.
+                let escaped = if value.contains('<') { "\\u003cscript&gt;alert" } else { ";alert(1)//" };
                 assert!(steps.contains(escaped), "{steps}");
                 let got = debug_html(page(target, "", value, value), Some(value));
                 assert!(!got.contains("<script>alert") && !got.contains("');alert"), "{got}");
