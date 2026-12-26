@@ -37,7 +37,7 @@ pub const COMPOSITE_TAG_KEY_PREFIX: u8 = b'\xfe';
 
 pub(super) const ESCAPE_CHAR: u8 = 0;
 pub(super) const TAG_SEPARATOR_CHAR: u8 = 1;
-pub(super) const KV_SEPARATOR_CHAR: u8 = 2;
+pub const KV_SEPARATOR_CHAR: u8 = 2;
 
 pub fn marshal_common_prefix(dst: &mut Vec<u8>, ns_prefix: u8) {
     dst.push(ns_prefix);
