@@ -1,6 +1,7 @@
 //! `lib/protoparser/newrelic`: NewRelic infrastructure agent events.
 pub mod stream;
 
+use crate::protoparser::go_int64;
 use anyhow::{Context, Result};
 
 use crate::fastfloat;
@@ -64,7 +65,7 @@ fn unmarshal_row(o: &[(std::borrow::Cow<'_, [u8]>, Value<'_>)]) -> Result<Row> {
                 if ts < (1u64 << 32) as f64 {
                     ts *= 1000.0;
                 }
-                row.timestamp = ts as i64;
+                row.timestamp = go_int64(ts);
             }
             Value::Number(n) => row.samples.push(Sample { name: k.to_vec(), value: fastfloat::parse_best_effort(n) }),
             _ => {}

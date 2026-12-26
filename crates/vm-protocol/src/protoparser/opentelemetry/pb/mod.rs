@@ -89,35 +89,123 @@ fn sub_field_name<'a>(prefix: &[u8], suffix: &'a [u8]) -> Cow<'a, [u8]> {
     Cow::Owned([prefix, b".", suffix].concat())
 }
 
-// Cloning the key keeps borrowed names borrowed.
-#[allow(clippy::ptr_arg)]
-fn decode_any_value<'a>(src: &'a [u8], labels: &mut Vec<Label<'a>>, key: &Cow<'a, [u8]>) -> Result<()> {
-    fields(src, |f| {
-        let value: Cow<'a, [u8]> = match f.num {
-            1 => bytes(&f, "StringValue")?.into(),
-            2 => get(f.bool_(), "BoolValue")?.to_string().into_bytes().into(),
-            3 => get(f.int64(), "IntValue")?.to_string().into_bytes().into(),
-            4 => format_float(get(f.double(), "DoubleValue")?).into_bytes().into(),
-            5 => {
-                let data = bytes(&f, "ArrayValue")?;
-                json::array_value(data, 0).context("cannot decode ArrayValue")?.into_bytes().into()
-            }
-            6 => {
-                let data = bytes(&f, "KeyValueList")?;
-                return decode_key_value_list(data, labels, key).context("cannot decode KeyValueList");
-            }
-            7 => {
-                let data = bytes(&f, "BytesValue")?;
-                base64::engine::general_purpose::STANDARD.encode(data).into_bytes().into()
-            }
-            _ => return Ok(()),
-        };
-        labels.push(Label { name: key.clone(), value });
-        Ok(())
-    })
+/// A partly read message of a nested attribute value.
+struct Frame<'a> {
+    /// The unread fields.
+    src: &'a [u8],
+    /// A `KeyValueList` rather than an `AnyValue`.
+    list: bool,
+    /// The length of the label name of this message.
+    name_len: usize,
 }
 
-fn decode_key_value<'a>(src: &'a [u8], labels: &mut Vec<Label<'a>>, prefix: &[u8]) -> Result<()> {
+/// The label name of the value being decoded: the attribute key and the keys nested in it.
+struct Name<'a> {
+    key: Cow<'a, [u8]>,
+    /// `key` and the nested ones, once there are any.
+    path: Vec<u8>,
+}
+
+impl<'a> Name<'a> {
+    fn len(&self) -> usize {
+        if self.path.is_empty() { self.key.len() } else { self.path.len() }
+    }
+
+    fn get(&self, len: usize) -> Cow<'a, [u8]> {
+        if len == self.key.len() { self.key.clone() } else { Cow::Owned(self.path[..len].to_vec()) }
+    }
+
+    /// Replaces everything after the first `len` bytes with `.suffix`.
+    fn push(&mut self, len: usize, suffix: &'a [u8]) -> usize {
+        if len == 0 {
+            (self.key, self.path) = (Cow::Borrowed(suffix), Vec::new());
+            return suffix.len();
+        }
+        if self.path.is_empty() {
+            self.path.extend_from_slice(&self.key);
+        }
+        self.path.truncate(len);
+        self.path.push(b'.');
+        self.path.extend_from_slice(suffix);
+        self.path.len()
+    }
+}
+
+/// How many levels of a nested value an error message names. A longer chain of contexts would
+/// overflow the stack when dropped.
+const MAX_ERROR_LEVELS: usize = 100;
+
+/// Decodes one field of the message on top of the stack.
+fn decode_step<'a>(stack: &mut Vec<Frame<'a>>, name: &mut Name<'a>, labels: &mut Vec<Label<'a>>) -> Result<()> {
+    let Some(frame) = stack.last_mut() else { return Ok(()) };
+    let f = next_field(&mut frame.src).context(NEXT_FIELD)?;
+    let (list, name_len) = (frame.list, frame.name_len);
+    if list {
+        if f.num != 1 {
+            return Ok(());
+        }
+        let data = bytes(&f, "Value data")?;
+        let mut child = || -> Result<Option<Frame<'a>>> {
+            let Some(key) = find_bytes(data, 1, "Key in KeyValue")? else {
+                return Ok(None);
+            };
+            let name_len = name.push(name_len, key);
+            let value = find_bytes(data, 2, "Value in KeyValue")?;
+            Ok(value.map(|src| Frame { src, list: false, name_len }))
+        };
+        stack.extend(child().context("cannot decode KeyValue")?);
+        return Ok(());
+    }
+    let value: Cow<'a, [u8]> = match f.num {
+        1 => bytes(&f, "StringValue")?.into(),
+        2 => get(f.bool_(), "BoolValue")?.to_string().into_bytes().into(),
+        3 => get(f.int64(), "IntValue")?.to_string().into_bytes().into(),
+        4 => format_float(get(f.double(), "DoubleValue")?).into_bytes().into(),
+        5 => {
+            let data = bytes(&f, "ArrayValue")?;
+            json::array_value(data, 0).context("cannot decode ArrayValue")?.into_bytes().into()
+        }
+        6 => {
+            let src = bytes(&f, "KeyValueList")?;
+            stack.push(Frame { src, list: true, name_len });
+            return Ok(());
+        }
+        7 => {
+            let data = bytes(&f, "BytesValue")?;
+            base64::engine::general_purpose::STANDARD.encode(data).into_bytes().into()
+        }
+        _ => return Ok(()),
+    };
+    labels.push(Label { name: name.get(name_len), value });
+    Ok(())
+}
+
+/// Appends a label for every value in an `AnyValue`. Nested lists are walked with an explicit
+/// stack, as their depth is only limited by the request size.
+fn decode_any_value<'a>(src: &'a [u8], labels: &mut Vec<Label<'a>>, key: Cow<'a, [u8]>) -> Result<()> {
+    let mut name = Name { key, path: Vec::new() };
+    let mut stack = vec![Frame { src, list: false, name_len: name.len() }];
+    while let Some(frame) = stack.last() {
+        if frame.src.is_empty() {
+            stack.pop();
+            continue;
+        }
+        if let Err(mut e) = decode_step(&mut stack, &mut name, labels) {
+            // The contexts Go adds while returning from its recursion.
+            for level in (1..stack.len().min(MAX_ERROR_LEVELS)).rev() {
+                e = if stack[level].list {
+                    e.context("cannot decode KeyValueList")
+                } else {
+                    e.context("cannot decode AnyValue").context("cannot decode KeyValue")
+                };
+            }
+            return Err(e);
+        }
+    }
+    Ok(())
+}
+
+fn decode_key_value<'a>(src: &'a [u8], labels: &mut Vec<Label<'a>>, prefix: &'a [u8]) -> Result<()> {
     let Some(key) = find_bytes(src, 1, "Key in KeyValue")? else {
         return Ok(());
     };
@@ -125,14 +213,7 @@ fn decode_key_value<'a>(src: &'a [u8], labels: &mut Vec<Label<'a>>, prefix: &[u8
     let Some(value) = find_bytes(src, 2, "Value in KeyValue")? else {
         return Ok(());
     };
-    decode_any_value(value, labels, &key).context("cannot decode AnyValue")
-}
-
-fn decode_key_value_list<'a>(src: &'a [u8], labels: &mut Vec<Label<'a>>, prefix: &[u8]) -> Result<()> {
-    fields(src, |f| match f.num {
-        1 => decode_key_value(bytes(&f, "Value data")?, labels, prefix).context("cannot decode KeyValue"),
-        _ => Ok(()),
-    })
+    decode_any_value(value, labels, key).context("cannot decode AnyValue")
 }
 
 struct Decoder<'a, 'p, P: MetricPusher<'a>> {
@@ -187,7 +268,7 @@ impl<'a, P: MetricPusher<'a>> Decoder<'a, '_, P> {
             let Some(value) = find_bytes(data, 2, "Value in Attributes")? else {
                 return Ok(());
             };
-            decode_any_value(value, &mut self.labels, &Cow::Borrowed(key)).context("cannot decode AnyValue")
+            decode_any_value(value, &mut self.labels, Cow::Borrowed(key)).context("cannot decode AnyValue")
         })
     }
 

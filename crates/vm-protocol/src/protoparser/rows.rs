@@ -89,7 +89,7 @@ pub(crate) fn adjust_opentsdb_timestamps(rows: &mut Rows, now: i64, trim_ms: i64
             *ts = now;
         }
         if *ts & SECOND_MASK == 0 {
-            *ts *= 1000;
+            *ts = ts.wrapping_mul(1000);
         }
         if trim_ms > min_trim_ms {
             *ts -= *ts % trim_ms;

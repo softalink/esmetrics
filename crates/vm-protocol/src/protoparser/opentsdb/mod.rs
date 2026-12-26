@@ -1,6 +1,7 @@
 //! `lib/protoparser/opentsdb`: the OpenTSDB telnet `put` protocol.
 pub mod stream;
 
+use crate::protoparser::go_int64;
 use std::borrow::Cow;
 use std::sync::{Arc, LazyLock};
 
@@ -61,7 +62,7 @@ impl<'a> Rows<'a> {
         let value = fastfloat::parse(value_str).with_context(|| format!("cannot parse value from {}", q(value_str)))?;
         let tags_start = self.tags.len();
         unmarshal_tags(&mut self.tags, tags_str).with_context(|| format!("cannot unmarshal tags in {}", q(s)))?;
-        self.push(Cow::Borrowed(metric), tags_start, value, timestamp as i64);
+        self.push(Cow::Borrowed(metric), tags_start, value, go_int64(timestamp));
         Ok(())
     }
 }

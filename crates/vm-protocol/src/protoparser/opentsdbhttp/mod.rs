@@ -1,6 +1,7 @@
 //! `lib/protoparser/opentsdbhttp`: the OpenTSDB HTTP `/api/put` JSON format.
 pub mod stream;
 
+use crate::protoparser::go_int64;
 use std::borrow::Cow;
 use std::sync::{Arc, LazyLock};
 
@@ -54,7 +55,7 @@ impl<'a> Rows<'a> {
             bail!("missing `metric` in {o}");
         }
         let timestamp = match o.get("timestamp") {
-            Some(ts) => get_float64(ts).with_context(|| format!("invalid `timestamp` in {o}"))? as i64,
+            Some(ts) => go_int64(get_float64(ts).with_context(|| format!("invalid `timestamp` in {o}"))?),
             None => 0,
         };
         let Some(value) = o.get("value") else {

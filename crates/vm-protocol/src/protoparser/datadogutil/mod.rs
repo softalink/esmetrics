@@ -1,6 +1,4 @@
 //! `lib/protoparser/datadogutil`: helpers shared by the DataDog protocols.
-use anyhow::{Result, anyhow, bail};
-use serde_json::{Map, Value};
 use vm_runtime::flag;
 use vm_runtime::flagutil::Bytes;
 
@@ -43,71 +41,6 @@ pub fn sanitize_name(name: &str) -> String {
         after_dot = false;
     }
     out
-}
-
-/// Field access with the semantics of Go's `encoding/json`: names match case-insensitively,
-/// unknown fields are ignored and `null` leaves the zero value.
-pub(crate) fn object<'v>(v: &'v Value, what: &str) -> Result<&'v Map<String, Value>> {
-    match v {
-        Value::Object(m) => Ok(m),
-        _ => bail!("json: cannot unmarshal {} into {what}", kind(v)),
-    }
-}
-
-pub(crate) fn field<'v>(m: &'v Map<String, Value>, name: &str) -> Option<&'v Value> {
-    m.get(name)
-        .or_else(|| m.iter().find(|(k, _)| k.eq_ignore_ascii_case(name)).map(|(_, v)| v))
-        .filter(|v| !v.is_null())
-}
-
-fn kind(v: &Value) -> &'static str {
-    match v {
-        Value::Null => "null",
-        Value::Bool(_) => "bool",
-        Value::Number(_) => "number",
-        Value::String(_) => "string",
-        Value::Array(_) => "array",
-        Value::Object(_) => "object",
-    }
-}
-
-fn mismatch(v: &Value, what: &str) -> anyhow::Error {
-    anyhow!("json: cannot unmarshal {} into Go value of type {what}", kind(v))
-}
-
-pub(crate) fn string(m: &Map<String, Value>, name: &str) -> Result<String> {
-    match field(m, name) {
-        None => Ok(String::new()),
-        Some(Value::String(s)) => Ok(s.clone()),
-        Some(v) => Err(mismatch(v, "string")),
-    }
-}
-
-pub(crate) fn array<'v>(m: &'v Map<String, Value>, name: &str) -> Result<&'v [Value]> {
-    match field(m, name) {
-        None => Ok(&[]),
-        Some(Value::Array(a)) => Ok(a),
-        Some(v) => Err(mismatch(v, "slice")),
-    }
-}
-
-pub(crate) fn strings(m: &Map<String, Value>, name: &str) -> Result<Vec<String>> {
-    array(m, name)?
-        .iter()
-        .map(|v| match v {
-            Value::String(s) => Ok(s.clone()),
-            Value::Null => Ok(String::new()),
-            v => Err(mismatch(v, "string")),
-        })
-        .collect()
-}
-
-pub(crate) fn float(v: &Value) -> Result<f64> {
-    match v {
-        Value::Null => Ok(0.0),
-        Value::Number(n) => n.as_f64().ok_or_else(|| mismatch(v, "float64")),
-        v => Err(mismatch(v, "float64")),
-    }
 }
 
 /// Declares the metrics of a DataDog stream parser and its `read` of the request body.

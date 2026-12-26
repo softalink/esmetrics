@@ -27,7 +27,7 @@ pub type InsertHandler = Arc<dyn Fn(&mut dyn Read) -> anyhow::Result<()> + Send 
 #[derive(Default)]
 pub struct ConnsMap {
     client_name: &'static str,
-    inner: Mutex<(HashMap<u64, TcpStream>, bool)>,
+    inner: Mutex<(HashMap<u64, Arc<TcpStream>>, bool)>,
     next_id: AtomicU64,
 }
 
@@ -37,14 +37,15 @@ impl ConnsMap {
     }
 
     /// Registers the connection; `None` after [`ConnsMap::close_all`].
-    pub fn add(&self, c: &TcpStream) -> Option<u64> {
-        let handle = c.try_clone().ok()?;
+    ///
+    /// The descriptor is shared rather than duplicated, so this can't fail when descriptors run out.
+    pub fn add(&self, c: &Arc<TcpStream>) -> Option<u64> {
         let mut inner = self.inner.lock();
         if inner.1 {
             return None;
         }
         let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        inner.0.insert(id, handle);
+        inner.0.insert(id, Arc::clone(c));
         Some(id)
     }
 
@@ -54,17 +55,17 @@ impl ConnsMap {
 
     /// Closes all connections, spreading the client IPs over `shutdown_duration`.
     pub fn close_all(&self, shutdown_duration: Duration) {
-        let conns: Vec<TcpStream> = {
+        let conns: Vec<Arc<TcpStream>> = {
             let mut inner = self.inner.lock();
             inner.1 = true;
             inner.0.drain().map(|(_, c)| c).collect()
         };
-        let mut by_ip: BTreeMap<Option<IpAddr>, Vec<TcpStream>> = BTreeMap::new();
+        let mut by_ip: BTreeMap<Option<IpAddr>, Vec<Arc<TcpStream>>> = BTreeMap::new();
         for c in conns {
             by_ip.entry(c.peer_addr().ok().map(|a| a.ip())).or_default().push(c);
         }
         let name = self.client_name;
-        let close = |conns: &[TcpStream]| {
+        let close = |conns: &[Arc<TcpStream>]| {
             for c in conns {
                 let addr = c.peer_addr().map(|a| a.to_string()).unwrap_or_default();
                 // The connection may already be closed by the peer.
@@ -114,14 +115,11 @@ impl Counters {
     }
 }
 
+/// Serves one TCP connection.
+type ServeConn = Arc<dyn Fn(&TcpStream) + Send + Sync>;
+
 /// Accepts connections until the listener is shut down, serving each in its own thread.
-fn accept_loop(
-    ln: TcpListener,
-    conns: &Arc<ConnsMap>,
-    stopping: &AtomicBool,
-    name: &'static str,
-    serve: Arc<dyn Fn(TcpStream) + Send + Sync>,
-) {
+fn accept_loop(ln: TcpListener, conns: &Arc<ConnsMap>, stopping: &AtomicBool, name: &'static str, serve: ServeConn) {
     let mut threads: Vec<JoinHandle<()>> = Vec::new();
     for c in ln.incoming() {
         if stopping.load(Ordering::SeqCst) {
@@ -135,13 +133,22 @@ fn accept_loop(
                 continue;
             }
         };
+        let c = Arc::new(c);
         let Some(id) = conns.add(&c) else { break };
-        let (conns, serve) = (Arc::clone(conns), Arc::clone(&serve));
+        let (map, serve) = (Arc::clone(conns), Arc::clone(&serve));
         threads.retain(|t| !t.is_finished());
-        threads.push(std::thread::spawn(move || {
-            serve(c);
-            conns.delete(id);
-        }));
+        let thread = std::thread::Builder::new().spawn(move || {
+            serve(&c);
+            map.delete(id);
+        });
+        match thread {
+            Ok(t) => threads.push(t),
+            Err(e) => {
+                // The closure holding the connection is gone; dropping the map entry closes it.
+                conns.delete(id);
+                errorf!("{}: cannot start a thread for the TCP connection: {}", name, e);
+            }
+        }
     }
     for t in threads {
         // A panic in a connection thread has already been reported by the panic hook.
@@ -192,7 +199,7 @@ impl Server {
         name: &'static str,
         protocol: &'static str,
         addr: &str,
-        serve_conn: Arc<dyn Fn(TcpStream) + Send + Sync>,
+        serve_conn: ServeConn,
         udp_handler: InsertHandler,
     ) -> Server {
         infof!("starting TCP {} server at {}", name, addr);
@@ -271,7 +278,7 @@ fn counted_conn(
 /// A server of a line protocol.
 fn must_start_lines(name: &'static str, protocol: &'static str, addr: &str, handler: InsertHandler) -> Server {
     let serve = counted_conn(name, protocol, Arc::clone(&handler));
-    let serve_conn = Arc::new(move |c: TcpStream| serve(&mut &c, &c));
+    let serve_conn = Arc::new(move |c: &TcpStream| serve(&mut { c }, c));
     Server::must_start(name, protocol, addr, serve_conn, handler)
 }
 

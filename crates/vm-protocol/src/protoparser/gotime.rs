@@ -27,6 +27,9 @@ const ELEMENTS: &[&str] = &[
     "Mon",
     "MST",
     "2006",
+    // Day of the year.
+    "002",
+    "__2",
     "01",
     "02",
     "_2",
@@ -57,8 +60,9 @@ const ELEMENTS: &[&str] = &[
 #[derive(Default)]
 struct Time {
     year: i64,
-    month: i64,
-    day: i64,
+    month: Option<i64>,
+    day: Option<i64>,
+    yday: Option<i64>,
     hour: i64,
     minute: i64,
     second: i64,
@@ -124,27 +128,48 @@ fn element(value: &mut &str, el: &str, t: &mut Time) -> Result<()> {
             let y = number(value, 2, 2)?;
             t.year = if y >= 69 { 1900 + y } else { 2000 + y };
         }
-        "January" => t.month = name(value, &MONTHS, false)? + 1,
-        "Jan" => t.month = name(value, &MONTHS, true)? + 1,
-        "01" => t.month = number(value, 2, 2)?,
-        "1" => t.month = number(value, 1, 2)?,
+        "January" => t.month = Some(name(value, &MONTHS, false)? + 1),
+        "Jan" => t.month = Some(name(value, &MONTHS, true)? + 1),
+        "01" => t.month = Some(number(value, 2, 2)?),
+        "1" => t.month = Some(number(value, 1, 2)?),
         "Monday" => drop(name(value, &DAYS, false)?),
         "Mon" => drop(name(value, &DAYS, true)?),
-        "02" => t.day = number(value, 2, 2)?,
+        "02" => t.day = Some(number(value, 2, 2)?),
         "_2" => {
             *value = value.strip_prefix(' ').unwrap_or(value);
-            t.day = number(value, 1, 2)?;
+            t.day = Some(number(value, 1, 2)?);
         }
-        "2" => t.day = number(value, 1, 2)?,
+        "2" => t.day = Some(number(value, 1, 2)?),
+        "002" => t.yday = Some(number(value, 3, 3)?),
+        "__2" => {
+            for _ in 0..2 {
+                *value = value.strip_prefix(' ').unwrap_or(value);
+            }
+            t.yday = Some(number(value, 1, 3)?);
+        }
         "15" => t.hour = number(value, 1, 2)?,
-        "03" => t.hour = number(value, 2, 2)?,
-        "3" => t.hour = number(value, 1, 2)?,
+        "03" | "3" => {
+            t.hour = number(value, if el == "03" { 2 } else { 1 }, 2)?;
+            if t.hour > 12 {
+                bail!("hour out of range");
+            }
+        }
         "04" => t.minute = number(value, 2, 2)?,
         "4" => t.minute = number(value, 1, 2)?,
         "05" | "5" => {
             t.second = number(value, if el == "05" { 2 } else { 1 }, 2)?;
         }
-        "PM" | "pm" => t.pm = Some(name(value, &["AM", "PM"], false)? == 1),
+        // Unlike names, these must have the case of the layout.
+        "PM" | "pm" => {
+            let (am, pm) = if el == "PM" { ("AM", "PM") } else { ("am", "pm") };
+            if let Some(rest) = value.strip_prefix(am) {
+                (t.pm, *value) = (Some(false), rest);
+            } else if let Some(rest) = value.strip_prefix(pm) {
+                (t.pm, *value) = (Some(true), rest);
+            } else {
+                bail!("cannot parse {value:?} as {el}");
+            }
+        }
         // Zone abbreviations other than UTC carry no offset.
         "MST" => {
             let n = value.bytes().take(5).take_while(u8::is_ascii_uppercase).count();
@@ -171,6 +196,41 @@ fn fraction(value: &mut &str, t: &mut Time) -> Result<()> {
     Ok(())
 }
 
+/// The month and the day of the month, from the day of the year if the value has one.
+fn date(t: &Time) -> Result<(i64, i64)> {
+    let leap = t.year % 4 == 0 && (t.year % 100 != 0 || t.year % 400 == 0);
+    let month_days = [31, 28 + i64::from(leap), 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
+    if t.month.is_some_and(|m| !(1..=12).contains(&m)) {
+        bail!("month out of range");
+    }
+    let (month, day) = match t.yday {
+        None => (t.month.unwrap_or(1), t.day.unwrap_or(1)),
+        Some(yday) => {
+            let (mut month, mut day) = (1, yday);
+            for days in month_days {
+                if day <= days {
+                    break;
+                }
+                (month, day) = (month + 1, day - days);
+            }
+            if yday < 1 || month > 12 {
+                bail!("day-of-year out of range");
+            }
+            if t.month.is_some_and(|m| m != month) {
+                bail!("day-of-year does not match month");
+            }
+            if t.day.is_some_and(|d| d != day) {
+                bail!("day-of-year does not match day");
+            }
+            (month, day)
+        }
+    };
+    if day < 1 || day > month_days[month as usize - 1] {
+        bail!("day out of range");
+    }
+    Ok((month, day))
+}
+
 /// Days since 1970-01-01 of a proleptic Gregorian date.
 fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     let y = if m <= 2 { y - 1 } else { y };
@@ -182,10 +242,12 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
 }
 
 pub(crate) fn parse_millis(layout: &str, value: &str) -> Result<i64> {
-    let mut t = Time { month: 1, day: 1, ..Time::default() };
+    let mut t = Time::default();
     let (mut layout, mut value) = (layout, value);
     while !layout.is_empty() {
-        if let Some(el) = ELEMENTS.iter().find(|el| layout.starts_with(**el)) {
+        // Go reads `_2006` as a literal `_` and a year, not as `_2` and `006`.
+        let element_at_start = ELEMENTS.iter().find(|el| layout.starts_with(**el));
+        if let Some(el) = element_at_start.filter(|_| !layout.starts_with("_2006")) {
             element(&mut value, el, &mut t)?;
             layout = &layout[el.len()..];
             if matches!(*el, "05" | "5") {
@@ -212,18 +274,11 @@ pub(crate) fn parse_millis(layout: &str, value: &str) -> Result<i64> {
     if let Some(pm) = t.pm {
         t.hour = t.hour % 12 + if pm { 12 } else { 0 };
     }
-    let leap = t.year % 4 == 0 && (t.year % 100 != 0 || t.year % 400 == 0);
-    let month_days = [31, 28 + i64::from(leap), 31, 30, 31, 30, 31, 31, 30, 31, 30, 31];
-    if !(1..=12).contains(&t.month) {
-        bail!("month out of range");
-    }
-    if t.day < 1 || t.day > month_days[t.month as usize - 1] {
-        bail!("day out of range");
-    }
+    let (month, day) = date(&t)?;
     if t.hour > 23 || t.minute > 59 || t.second > 59 {
         bail!("time out of range");
     }
-    let secs = days_from_civil(t.year, t.month, t.day) * 86_400 + t.hour * 3600 + t.minute * 60 + t.second - t.offset;
+    let secs = days_from_civil(t.year, month, day) * 86_400 + t.hour * 3600 + t.minute * 60 + t.second - t.offset;
     // Go truncates `UnixNano() / 1e6` towards zero.
     let nanos = i128::from(secs) * 1_000_000_000 + i128::from(t.nanos);
     Ok((nanos / 1_000_000) as i64)

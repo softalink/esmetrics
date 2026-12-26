@@ -1,6 +1,7 @@
 //! `lib/protoparser/graphite`: the Graphite plaintext protocol.
 pub mod stream;
 
+use crate::protoparser::go_int64;
 use std::borrow::Cow;
 use std::sync::{Arc, LazyLock};
 
@@ -128,7 +129,7 @@ impl<'a> Rows<'a> {
         if !timestamp_str.is_empty() {
             let ts = fastfloat::parse(timestamp_str)
                 .with_context(|| format!("cannot unmarshal timestamp from {}", q(timestamp_str)))?;
-            timestamp = ts as i64;
+            timestamp = go_int64(ts);
         }
         let value = fastfloat::parse(value_str)
             .with_context(|| format!("cannot unmarshal metric value from {}", q(value_str)))?;

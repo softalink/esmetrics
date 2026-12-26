@@ -1,36 +1,43 @@
 //! `lib/protoparser/opentelemetry/firehose`: AWS Data Firehose requests carrying OTLP metrics.
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::{Context, Result, bail};
 use base64::Engine;
-use serde_json::Value;
 
+use crate::gojson::{Decoder, is_field};
 use crate::promutil::json_string;
 use crate::protobuf::read_varint;
-use crate::protoparser::datadogutil::{array, field, object};
+
+/// The `data` of every record.
+fn records(b: &[u8]) -> Result<Vec<Vec<u8>>> {
+    let mut d = Decoder::new(b)?;
+    let mut records: Vec<Vec<u8>> = Vec::new();
+    d.object("firehose request", |d, key| {
+        if !is_field(key, "Records") {
+            d.skip();
+            return Ok(());
+        }
+        d.slice(&mut records, |d, data| {
+            d.object("firehose record", |d, key| {
+                if !is_field(key, "Data") {
+                    d.skip();
+                } else if let Some(s) = d.str()? {
+                    // Go's base64 decoder skips line breaks.
+                    let s: Vec<u8> = s.bytes().filter(|c| !matches!(c, b'\r' | b'\n')).collect();
+                    *data = base64::engine::general_purpose::STANDARD.decode(s)?;
+                } else {
+                    data.clear();
+                }
+                Ok(())
+            })?;
+            Ok(())
+        })
+    })?;
+    Ok(records)
+}
 
 /// Concatenates the length-prefixed OTLP messages of the records into one.
 pub fn process_request_body(b: &[u8]) -> Result<Vec<u8>> {
-    let records = || -> Result<Vec<Vec<u8>>> {
-        let v: Value = serde_json::from_slice(b)?;
-        if v.is_null() {
-            return Ok(Vec::new());
-        }
-        let m = object(&v, "firehose request")?;
-        array(m, "Records")?
-            .iter()
-            .map(|r| {
-                if r.is_null() {
-                    return Ok(Vec::new());
-                }
-                match field(object(r, "firehose record")?, "Data") {
-                    None => Ok(Vec::new()),
-                    Some(Value::String(s)) => Ok(base64::engine::general_purpose::STANDARD.decode(s)?),
-                    Some(_) => Err(anyhow!("json: cannot unmarshal into []byte")),
-                }
-            })
-            .collect()
-    };
     let mut dst = Vec::new();
-    for record in records().context("cannot unmarshal Firehose JSON in request body")? {
+    for record in records(b).context("cannot unmarshal Firehose JSON in request body")? {
         let mut data = &record[..];
         while !data.is_empty() {
             let len_before = data.len();

@@ -2,10 +2,9 @@
 pub mod stream;
 
 use anyhow::{Context, Result, anyhow, bail};
-use serde_json::Value;
 use vm_util::fasttime;
 
-use super::datadogutil::{array, field, float, object, string, strings};
+use crate::gojson::{Decoder, is_field};
 use crate::protobuf::{Field, next_field};
 use crate::quote_bytes;
 
@@ -36,51 +35,72 @@ pub struct Request {
     pub series: Vec<Series>,
 }
 
-fn json_point(v: &Value) -> Result<Point> {
-    if v.is_null() {
-        return Ok(Point::default());
-    }
-    let m = object(v, "datadogv2.Point")?;
-    let timestamp = match field(m, "timestamp") {
-        None => 0,
-        Some(v) => v.as_i64().ok_or_else(|| anyhow!("json: cannot unmarshal into Go value of type int64"))?,
-    };
-    Ok(Point { timestamp, value: field(m, "value").map_or(Ok(0.0), float)? })
+fn json_point(d: &mut Decoder, p: &mut Point) -> Result<()> {
+    d.object("datadogv2.Point", |d, key| {
+        if is_field(key, "timestamp") {
+            d.int64(&mut p.timestamp)
+        } else if is_field(key, "value") {
+            d.float64(&mut p.value)
+        } else {
+            d.skip();
+            Ok(())
+        }
+    })?;
+    Ok(())
 }
 
-fn json_series(v: &Value) -> Result<Series> {
-    if v.is_null() {
-        return Ok(Series::default());
-    }
-    let m = object(v, "datadogv2.Series")?;
-    let resource = |v: &Value| -> Result<Resource> {
-        if v.is_null() {
-            return Ok(Resource::default());
+fn json_resource(d: &mut Decoder, r: &mut Resource) -> Result<()> {
+    d.object("datadogv2.Resource", |d, key| {
+        if is_field(key, "name") {
+            d.string(&mut r.name)
+        } else if is_field(key, "type") {
+            d.string(&mut r.r#type)
+        } else {
+            d.skip();
+            Ok(())
         }
-        let m = object(v, "datadogv2.Resource")?;
-        Ok(Resource { name: string(m, "name")?, r#type: string(m, "type")? })
-    };
-    Ok(Series {
-        metric: string(m, "metric")?,
-        points: array(m, "points")?.iter().map(json_point).collect::<Result<_>>()?,
-        resources: array(m, "resources")?.iter().map(resource).collect::<Result<_>>()?,
-        source_type_name: string(m, "source_type_name")?,
-        tags: strings(m, "Tags")?,
-    })
+    })?;
+    Ok(())
+}
+
+fn json_series(d: &mut Decoder, s: &mut Series) -> Result<()> {
+    d.object("datadogv2.Series", |d, key| {
+        if is_field(key, "metric") {
+            d.string(&mut s.metric)
+        } else if is_field(key, "points") {
+            d.slice(&mut s.points, json_point)
+        } else if is_field(key, "resources") {
+            d.slice(&mut s.resources, json_resource)
+        } else if is_field(key, "source_type_name") {
+            d.string(&mut s.source_type_name)
+        } else if is_field(key, "Tags") {
+            d.slice(&mut s.tags, |d, tag| d.string(tag))
+        } else {
+            d.skip();
+            Ok(())
+        }
+    })?;
+    Ok(())
+}
+
+fn json_request(b: &[u8]) -> Result<Request> {
+    let mut d = Decoder::new(b)?;
+    let mut req = Request::default();
+    d.object("datadogv2.Request", |d, key| {
+        if is_field(key, "series") {
+            d.slice(&mut req.series, json_series)
+        } else {
+            d.skip();
+            Ok(())
+        }
+    })?;
+    Ok(req)
 }
 
 impl Request {
     /// Parses a JSON body. Points without a positive timestamp get the current time.
     pub fn unmarshal_json(b: &[u8]) -> Result<Request> {
-        let parse = || -> Result<Request> {
-            let v: Value = serde_json::from_slice(b)?;
-            if v.is_null() {
-                return Ok(Request::default());
-            }
-            let m = object(&v, "datadogv2.Request")?;
-            Ok(Request { series: array(m, "series")?.iter().map(json_series).collect::<Result<_>>()? })
-        };
-        let mut req = parse().map_err(|e| anyhow!("cannot unmarshal {}: {e:#}", quote_bytes(b)))?;
+        let mut req = json_request(b).map_err(|e| anyhow!("cannot unmarshal {}: {e:#}", quote_bytes(b)))?;
         let now = fasttime::unix_timestamp() as i64;
         for p in req.series.iter_mut().flat_map(|s| &mut s.points) {
             if p.timestamp <= 0 {

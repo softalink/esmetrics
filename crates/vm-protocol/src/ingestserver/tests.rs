@@ -32,7 +32,9 @@ fn opentsdb_serves_telnet_http_and_udp() {
     let requests = Arc::new(Mutex::new(Vec::new()));
     let dst = Arc::clone(&requests);
     let http: opentsdbhttp::HttpHandler = Arc::new(move |req| {
-        dst.lock().push(format!("{} {}", req.uri, String::from_utf8_lossy(&req.body)));
+        let mut body = String::new();
+        req.body.read_to_string(&mut body)?;
+        dst.lock().push(format!("{} {body}", req.uri));
         Ok(())
     });
     let server = opentsdb::must_start("127.0.0.1:0", telnet, http);

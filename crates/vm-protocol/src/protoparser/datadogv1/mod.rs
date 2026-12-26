@@ -1,11 +1,11 @@
 //! `lib/protoparser/datadogv1`: DataDog `/api/v1/series`.
 pub mod stream;
 
-use anyhow::{Result, anyhow, bail};
-use serde_json::Value;
+use crate::protoparser::go_int64;
+use anyhow::{Result, anyhow};
 use vm_util::fasttime;
 
-use super::datadogutil::{array, float, object, string, strings};
+use crate::gojson::{Decoder, is_field};
 use crate::quote_bytes;
 
 /// A `[seconds, value]` pair.
@@ -15,7 +15,7 @@ pub struct Point(pub f64, pub f64);
 impl Point {
     /// The timestamp in milliseconds.
     pub fn timestamp(&self) -> i64 {
-        (self.0 * 1000.0) as i64
+        go_int64(self.0 * 1000.0)
     }
 
     pub fn value(&self) -> f64 {
@@ -37,43 +37,63 @@ pub struct Request {
     pub series: Vec<Series>,
 }
 
-fn point(v: &Value) -> Result<Point> {
-    match v {
-        Value::Null => Ok(Point::default()),
-        Value::Array(a) => {
-            let at = |i: usize| a.get(i).map_or(Ok(0.0), float);
-            Ok(Point(at(0)?, at(1)?))
+fn point(d: &mut Decoder, p: &mut Point) -> Result<()> {
+    let n = d.array("datadogv1.Point", |d, i| match i {
+        0 => d.float64(&mut p.0),
+        1 => d.float64(&mut p.1),
+        _ => {
+            d.skip();
+            Ok(())
         }
-        _ => bail!("json: cannot unmarshal into Go value of type datadogv1.Point"),
+    })?;
+    // Go zeroes the elements of a fixed size array that the JSON array lacks.
+    if n.is_some_and(|n| n < 2) {
+        p.1 = 0.0;
     }
+    if n == Some(0) {
+        p.0 = 0.0;
+    }
+    Ok(())
 }
 
-fn series(v: &Value) -> Result<Series> {
-    if v.is_null() {
-        return Ok(Series::default());
-    }
-    let m = object(v, "datadogv1.Series")?;
-    Ok(Series {
-        metric: string(m, "metric")?,
-        host: string(m, "host")?,
-        device: string(m, "device")?,
-        points: array(m, "points")?.iter().map(point).collect::<Result<_>>()?,
-        tags: strings(m, "tags")?,
-    })
+fn series(d: &mut Decoder, s: &mut Series) -> Result<()> {
+    d.object("datadogv1.Series", |d, key| {
+        if is_field(key, "metric") {
+            d.string(&mut s.metric)
+        } else if is_field(key, "host") {
+            d.string(&mut s.host)
+        } else if is_field(key, "device") {
+            d.string(&mut s.device)
+        } else if is_field(key, "points") {
+            d.slice(&mut s.points, point)
+        } else if is_field(key, "tags") {
+            d.slice(&mut s.tags, |d, tag| d.string(tag))
+        } else {
+            d.skip();
+            Ok(())
+        }
+    })?;
+    Ok(())
+}
+
+fn request(b: &[u8]) -> Result<Request> {
+    let mut d = Decoder::new(b)?;
+    let mut req = Request::default();
+    d.object("datadogv1.Request", |d, key| {
+        if is_field(key, "series") {
+            d.slice(&mut req.series, series)
+        } else {
+            d.skip();
+            Ok(())
+        }
+    })?;
+    Ok(req)
 }
 
 impl Request {
     /// Parses the JSON request body. Points without a positive timestamp get the current time.
     pub fn unmarshal(b: &[u8]) -> Result<Request> {
-        let parse = || -> Result<Request> {
-            let v: Value = serde_json::from_slice(b)?;
-            if v.is_null() {
-                return Ok(Request::default());
-            }
-            let m = object(&v, "datadogv1.Request")?;
-            Ok(Request { series: array(m, "series")?.iter().map(series).collect::<Result<_>>()? })
-        };
-        let mut req = parse().map_err(|e| anyhow!("cannot unmarshal {}: {e:#}", quote_bytes(b)))?;
+        let mut req = request(b).map_err(|e| anyhow!("cannot unmarshal {}: {e:#}", quote_bytes(b)))?;
         let now = fasttime::unix_timestamp() as f64;
         for p in req.series.iter_mut().flat_map(|s| &mut s.points) {
             if p.0 <= 0.0 {

@@ -3,6 +3,7 @@ mod diff;
 pub mod stream;
 mod util;
 
+use crate::protoparser::go_int64;
 use std::borrow::Cow;
 use std::sync::{Arc, LazyLock};
 
@@ -256,7 +257,7 @@ fn parse_row<'a>(
         // It looks like OpenMetrics, which uses seconds; the Prometheus format uses milliseconds.
         ts *= 1000.0;
     }
-    Ok((metric, value, ts as i64))
+    Ok((metric, value, go_int64(ts)))
 }
 
 fn unmarshal_quoted_string<'a>(s: &'a [u8], arena: &mut Arena<'a>, no_escapes: bool) -> Result<(&'a [u8], &'a [u8])> {
