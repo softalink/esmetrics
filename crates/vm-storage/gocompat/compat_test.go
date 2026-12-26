@@ -9,6 +9,7 @@ import (
 	"os"
 	"path/filepath"
 	"sync/atomic"
+	"syscall"
 	"testing"
 
 	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
@@ -279,11 +280,21 @@ func benchCompatRows() [][]rawRow {
 	return rowss
 }
 
+// cpuNanos returns the CPU time of the process including GC. Other processes affect it less than the wall time.
+func cpuNanos() int64 {
+	var ru syscall.Rusage
+	if err := syscall.Getrusage(syscall.RUSAGE_SELF, &ru); err != nil {
+		panic(err)
+	}
+	return ru.Utime.Nano() + ru.Stime.Nano()
+}
+
 func BenchmarkGoCompatInitFromRows(b *testing.B) {
 	rowss := benchCompatRows()
 	b.ReportAllocs()
 	buf := make([]rawRow, benchRows)
 	var size uint64
+	startCPU := cpuNanos()
 	for i := 0; b.Loop(); i++ {
 		// InitFromRows sorts the rows in place.
 		copy(buf, rowss[i%benchParts])
@@ -292,7 +303,7 @@ func BenchmarkGoCompatInitFromRows(b *testing.B) {
 		size = mp.size()
 		putInmemoryPart(mp)
 	}
-	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*benchRows), "ns/sample")
+	b.ReportMetric(float64(cpuNanos()-startCPU)/float64(b.N*benchRows), "cpu-ns/sample")
 	b.ReportMetric(float64(size), "part-bytes")
 }
 
@@ -301,9 +312,42 @@ func BenchmarkGoCompatMerge(b *testing.B) {
 	for _, rows := range benchCompatRows() {
 		mps = append(mps, newTestInmemoryPart(rows))
 	}
+	benchmarkGoCompatMerge(b, mps, 2.5)
+}
+
+// BenchmarkGoCompatMergeMedium merges 15 parts with 100 rows per block.
+func BenchmarkGoCompatMergeMedium(b *testing.B) {
+	r := compatRand(1)
+	values := make([]int64, 4000)
+	var mps []*inmemoryPart
+	for part := range benchParts {
+		var rows []rawRow
+		for id := range values {
+			for i := range 100 {
+				v := min(max(values[id]+int64(r.next(3))-1, 0), 100)
+				values[id] = v
+				rows = append(rows, rawRow{
+					TSID:          TSID{MetricID: uint64(id)},
+					Timestamp:     compatStart + int64(part*100+i)*10000,
+					Value:         float64(v),
+					PrecisionBits: 64,
+				})
+			}
+		}
+		mps = append(mps, newTestInmemoryPart(rows))
+	}
+	benchmarkGoCompatMerge(b, mps, 100)
+}
+
+func benchmarkGoCompatMerge(b *testing.B, mps []*inmemoryPart, rowsPerBlock float64) {
+	rowsCount := 0
+	for _, mp := range mps {
+		rowsCount += int(mp.ph.RowsCount)
+	}
 	b.ReportAllocs()
 	var rowsMerged, rowsDeleted atomic.Uint64
 	var size uint64
+	startCPU := cpuNanos()
 	for b.Loop() {
 		var bsrs []*blockStreamReader
 		for _, mp := range mps {
@@ -313,7 +357,7 @@ func BenchmarkGoCompatMerge(b *testing.B) {
 		}
 		mpOut := getInmemoryPart()
 		bsw := getBlockStreamWriter()
-		bsw.MustInitFromInmemoryPart(mpOut, getCompressLevel(2.5))
+		bsw.MustInitFromInmemoryPart(mpOut, getCompressLevel(rowsPerBlock))
 		if err := mergeBlockStreams(&mpOut.ph, bsw, bsrs, nil, &uint64set.Set{}, 0, &rowsMerged, &rowsDeleted); err != nil {
 			panic(err)
 		}
@@ -324,6 +368,6 @@ func BenchmarkGoCompatMerge(b *testing.B) {
 			putBlockStreamReader(bsr)
 		}
 	}
-	b.ReportMetric(float64(b.Elapsed().Nanoseconds())/float64(b.N*benchRows*benchParts), "ns/sample")
+	b.ReportMetric(float64(cpuNanos()-startCPU)/float64(b.N*rowsCount), "cpu-ns/sample")
 	b.ReportMetric(float64(size), "part-bytes")
 }

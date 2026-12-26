@@ -73,8 +73,8 @@ fn sorted(rows: impl IntoIterator<Item = RawRow>) -> Vec<(Tsid, i64, i64)> {
     rows
 }
 
-fn read_rows(rows: &mut RawRows) -> Vec<RawRow> {
-    let mut bsr = BlockStreamReader::from_inmemory_part(Arc::new(InmemoryPart::from_raw_rows(rows)));
+fn read_rows(rowss: &mut [RawRows]) -> Vec<RawRow> {
+    let mut bsr = BlockStreamReader::from_inmemory_part(Arc::new(InmemoryPart::from_raw_rowss(rowss, None)));
     let mut result = Vec::new();
     while bsr.next_block().unwrap() {
         let b = bsr.block();
@@ -100,12 +100,13 @@ fn shards_keep_all_the_rows() {
         for batch in [1, 100, 3 * MAX_RAW_ROWS_PER_SHARD + 7] {
             let rows = random_rows(&mut rng, batch, series);
             let got = std::cell::RefCell::new(Vec::new());
-            let flush = |rowss: Vec<RawRows>| {
-                for mut rows in rowss {
-                    assert!(rows.len() <= MAX_RAW_ROWS_PER_SHARD);
-                    got.borrow_mut().extend(read_rows(&mut rows));
-                    rows.recycle();
+            let flush = |mut rowss: Vec<RawRows>| {
+                if rowss.is_empty() {
+                    return;
                 }
+                assert!(rowss.iter().all(|rows| rows.len() <= MAX_RAW_ROWS_PER_SHARD));
+                got.borrow_mut().extend(read_rows(&mut rowss));
+                rowss.into_iter().for_each(RawRows::recycle);
             };
             for rows in rows.chunks(10_000) {
                 shards.add_rows(rows, flush);
@@ -115,5 +116,75 @@ fn shards_keep_all_the_rows() {
             assert_eq!(shards.len(), 0);
             assert!(sorted(got.into_inner()) == sorted(rows), "rows mismatch; series={series}, batch={batch}");
         }
+    }
+}
+
+/// A part built directly from multiple buffers must be the same as the one built by merging separate parts.
+#[test]
+fn direct_conversion_equals_to_merge() {
+    use std::sync::atomic::{AtomicBool, AtomicU64};
+
+    use crate::storage::block_stream_writer::BlockStreamWriter;
+    use crate::storage::merge::merge_block_streams;
+
+    let mut rng = Rand::new(3);
+    let mut deleted = vm_util::uint64set::Set::default();
+    deleted.add(5);
+    for retention_deadline in [0, 400_000] {
+        // Unique timestamps make the order of samples deterministic; a single series has several blocks.
+        let mut rowss = vec![Vec::new(); 6];
+        for i in 0..100_000 {
+            let series = if i % 4 == 0 { 7 } else { rng.intn(2000) as u64 };
+            let r =
+                RawRow { tsid: metric_id(series), timestamp: i * 10, value: rng.intn(100) as f64, precision_bits: 64 };
+            // Neighbour buffers overlap in time.
+            rowss[(i / 20_000) as usize + rng.intn(2)].push(r);
+        }
+
+        let mut buffers: Vec<_> = rowss
+            .iter()
+            .map(|rows| {
+                let mut buffer = RawRows::default();
+                buffer.extend(rows);
+                buffer
+            })
+            .collect();
+        let filter = RowsFilter { deleted_metric_ids: &deleted, retention_deadline };
+        let direct = InmemoryPart::from_raw_rowss(&mut buffers, Some(filter));
+
+        let mut bsrs: Vec<_> = rowss
+            .iter()
+            .map(|rows| BlockStreamReader::from_inmemory_part(Arc::new(InmemoryPart::from_rows(rows))))
+            .collect();
+        let mut merged = InmemoryPart::default();
+        let bsw = BlockStreamWriter::from_inmemory_part(&mut merged, -5);
+        let (rows_merged, rows_deleted) = (AtomicU64::new(0), AtomicU64::new(0));
+        let stop = AtomicBool::new(false);
+        let deadline = retention_deadline;
+        let ph =
+            merge_block_streams(bsw, &mut bsrs, Some(&stop), &deleted, deadline, &rows_merged, &rows_deleted).unwrap();
+        merged.ph = ph;
+
+        let rows = |mp: InmemoryPart| {
+            let mut bsr = BlockStreamReader::from_inmemory_part(Arc::new(mp));
+            let mut rows = Vec::new();
+            while bsr.next_block().unwrap() {
+                let b = bsr.block();
+                b.unmarshal_data().unwrap();
+                let bh = *b.header();
+                let (timestamps, values) = b.rows();
+                assert!(values.len() <= crate::storage::block::MAX_ROWS_PER_BLOCK);
+                rows.extend(timestamps.iter().zip(values).map(|(&timestamp, &v)| RawRow {
+                    tsid: bh.tsid,
+                    timestamp,
+                    value: vm_encoding::decimal::to_float(v, bh.scale),
+                    precision_bits: bh.precision_bits,
+                }));
+            }
+            // Merges keep outdated samples in the blocks, which aren't merged with others.
+            rows.retain(|r| r.timestamp >= retention_deadline);
+            sorted(rows)
+        };
+        assert!(rows(direct) == rows(merged), "retention_deadline={retention_deadline}");
     }
 }

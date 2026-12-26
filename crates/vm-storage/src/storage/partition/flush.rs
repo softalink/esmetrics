@@ -1,21 +1,22 @@
 //! Conversion of pending rows to in-memory parts, and flushing of in-memory parts to disk.
 use std::sync::Arc;
-use std::sync::atomic::AtomicBool;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
 use vm_fs::fs;
 use vm_runtime::{clock, panicf, throttled_warnf};
 
 use super::concurrency::{BIG_PARTS, INMEMORY_PARTS, Semaphore, run_concurrently};
-use super::merger::{get_flush_to_disk_deadline, get_max_inmemory_part_size};
+use super::merger::{get_compress_level_for_parts, get_flush_to_disk_deadline, get_max_inmemory_part_size};
 use super::select::{get_parts_for_optimal_merge, get_parts_size};
-use super::{PartType, PartWrapper, PartWrappers, Partition, PartitionIndex};
+use super::{DEFAULT_PARTS_TO_MERGE, PartType, PartWrapper, PartWrappers, Partition, PartitionIndex};
 use crate::storage::block_stream_reader::BlockStreamReader;
 use crate::storage::block_stream_writer::BlockStreamWriter;
+use crate::storage::dedup::is_dedup_enabled;
 use crate::storage::inmemory_part::InmemoryPart;
 use crate::storage::merge::is_forcibly_stopped;
 use crate::storage::part::Part;
-use crate::storage::raw_row::RawRows;
+use crate::storage::raw_row::{RawRows, RowsFilter};
 
 impl<I: PartitionIndex> Partition<I> {
     /// Converts `rowss` to in-memory parts and merges them into the minimum number of parts.
@@ -24,7 +25,14 @@ impl<I: PartitionIndex> Partition<I> {
         if rowss.is_empty() {
             return;
         }
-        let mut pws = run_concurrently(rowss, &INMEMORY_PARTS, |rows| self.must_create_inmemory_part(rows));
+        // Convert the buffers, which Go would merge right after converting them to separate parts, to a single part.
+        let mut groups = Vec::new();
+        while !rowss.is_empty() {
+            let remaining = rowss.split_off(rowss.len().min(DEFAULT_PARTS_TO_MERGE));
+            groups.push(std::mem::replace(&mut rowss, remaining));
+        }
+        let pws = run_concurrently(groups, &INMEMORY_PARTS, |rowss| self.must_create_inmemory_part(rowss));
+        let mut pws: PartWrappers = pws.into_iter().flatten().collect();
 
         // Merge pws into a single in-memory part.
         let max_part_size = get_max_inmemory_part_size();
@@ -45,10 +53,35 @@ impl<I: PartitionIndex> Partition<I> {
         self.start_merger_locked(&parts, PartType::Inmemory);
     }
 
-    /// Creates a new in-memory part from `rows`, which cannot be empty.
-    fn must_create_inmemory_part(&self, mut rows: RawRows) -> Arc<PartWrapper> {
-        let mp = InmemoryPart::from_raw_rows(&mut rows);
-        rows.recycle();
+    /// Creates a new in-memory part from `rowss`, which cannot be empty.
+    ///
+    /// Like merges do, it drops deleted and outdated rows if there are multiple buffers.
+    /// Returns `None` if nothing is left.
+    fn must_create_inmemory_part(&self, mut rowss: Vec<RawRows>) -> Option<Arc<PartWrapper>> {
+        let mp = if rowss.len() == 1 {
+            InmemoryPart::from_raw_rowss(&mut rowss, None)
+        } else {
+            let rows_count: usize = rowss.iter().map(RawRows::len).sum();
+            let filter = RowsFilter {
+                deleted_metric_ids: &self.idb.deleted_metric_ids(),
+                retention_deadline: self.get_retention_deadline(),
+            };
+            let counters = self.counters.get(PartType::Inmemory);
+            counters.active_merges.fetch_add(1, Ordering::Relaxed);
+            let mp = InmemoryPart::from_raw_rowss(&mut rowss, Some(filter));
+            counters.active_merges.fetch_sub(1, Ordering::Relaxed);
+            counters.merges_count.fetch_add(1, Ordering::Relaxed);
+            counters.rows_merged.fetch_add(mp.ph.rows_count, Ordering::Relaxed);
+            if !is_dedup_enabled() {
+                // De-duplicated rows aren't counted as deleted.
+                counters.rows_deleted.fetch_add(rows_count as u64 - mp.ph.rows_count, Ordering::Relaxed);
+            }
+            mp
+        };
+        rowss.into_iter().for_each(RawRows::recycle);
+        if mp.ph.rows_count == 0 {
+            return None;
+        }
 
         // Make sure the part may be added.
         let ph = &mp.ph;
@@ -77,7 +110,7 @@ impl<I: PartitionIndex> Partition<I> {
                 self.tr.max_timestamp
             );
         }
-        PartWrapper::new(Part::from_inmemory_part(Arc::new(mp)), get_flush_to_disk_deadline(&[]))
+        Some(PartWrapper::new(Part::from_inmemory_part(Arc::new(mp)), get_flush_to_disk_deadline(&[])))
     }
 
     /// Merges in-memory parts, which aren't registered in the partition, in batches of optimal size.
@@ -119,7 +152,7 @@ impl<I: PartitionIndex> Partition<I> {
         let flush_to_disk_deadline = get_flush_to_disk_deadline(&pws);
 
         let mut mp = InmemoryPart::default();
-        let bsw = BlockStreamWriter::from_inmemory_part(&mut mp, super::merger::get_compress_level(&pws));
+        let bsw = BlockStreamWriter::from_inmemory_part(&mut mp, get_compress_level_for_parts(&pws));
         // The merge shouldn't be interrupted on stop.
         let ph = self
             .merge_parts_internal(None, bsw, &mut bsrs, PartType::Inmemory, None)

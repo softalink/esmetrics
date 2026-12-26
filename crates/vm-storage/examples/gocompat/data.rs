@@ -100,3 +100,29 @@ pub fn bench_rows() -> Vec<Vec<RawRow>> {
     }
     rowss
 }
+
+/// Generates parts with 100 rows for each of 4000 series.
+pub struct MediumRows {
+    r: Rand,
+    values: Vec<i64>,
+}
+
+impl MediumRows {
+    pub fn new() -> Self {
+        Self { r: Rand(1), values: vec![0; 4000] }
+    }
+
+    /// Returns rows for the part with the given index. The parts must be generated in order.
+    pub fn next_part(&mut self, part: i64) -> Vec<RawRow> {
+        let mut rows = Vec::new();
+        for (id, v) in self.values.iter_mut().enumerate() {
+            for i in 0..100 {
+                *v = (*v + self.r.next(3) as i64 - 1).clamp(0, 100);
+                let timestamp = START + (part * 100 + i) * 10000;
+                let tsid = Tsid { metric_id: id as u64, ..Tsid::default() };
+                rows.push(RawRow { tsid, timestamp, value: *v as f64, precision_bits: 64 });
+            }
+        }
+        rows
+    }
+}

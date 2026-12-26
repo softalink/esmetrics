@@ -47,7 +47,8 @@ check)
     done
     ;;
 bench)
-    taskset -c 2 "$dir/go.test" -test.run '^$' -test.bench GoCompat -test.benchtime 2s
+    # Take the best of a few runs on a busy machine.
+    taskset -c 2 "$dir/go.test" -test.run '^$' -test.bench GoCompat -test.benchtime 1s -test.count 4
     taskset -c 2 "$rust" bench
     ;;
 esac

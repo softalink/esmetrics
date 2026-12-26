@@ -8,7 +8,7 @@ use vm_util::fasttime;
 
 use super::filenames::{INDEX_FILENAME, METAINDEX_FILENAME, TIMESTAMPS_FILENAME, VALUES_FILENAME};
 use super::part_header::PartHeader;
-use super::raw_row::{RawRow, RawRows};
+use super::raw_row::{RawRow, RawRows, RowsFilter, marshal_to_inmemory_part};
 
 /// An in-memory part. It isn't modified after it has been built, so it is shared via `Arc`.
 ///
@@ -29,13 +29,18 @@ impl InmemoryPart {
     pub fn from_rows(rows: &[RawRow]) -> Self {
         let mut raw_rows = RawRows::default();
         raw_rows.extend(rows);
-        Self::from_raw_rows(&mut raw_rows)
+        Self::from_raw_rowss(&mut [raw_rows], None)
     }
 
-    /// Builds a part from `rows`, which cannot be empty.
+    /// Builds a part from `rows`, which cannot be empty. The rows may be only recycled after that.
     pub fn from_raw_rows(rows: &mut RawRows) -> Self {
+        Self::from_raw_rowss(std::slice::from_mut(rows), None)
+    }
+
+    /// Builds a part from all the rows in `rowss`, which cannot be empty. The rows may be only recycled after that.
+    pub fn from_raw_rowss(rowss: &mut [RawRows], filter: Option<RowsFilter<'_>>) -> Self {
         let mut mp = Self::default();
-        mp.ph = rows.marshal_to_inmemory_part(&mut mp);
+        mp.ph = marshal_to_inmemory_part(&mut mp, rowss, filter);
         mp.creation_time = fasttime::unix_timestamp();
         mp
     }

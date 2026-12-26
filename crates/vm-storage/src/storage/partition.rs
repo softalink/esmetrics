@@ -27,6 +27,7 @@ mod select;
 mod snapshot;
 mod workers;
 
+pub(super) use merger::get_compress_level;
 use metrics::MergeCounters;
 pub use metrics::PartitionMetrics;
 use part_names::{must_open_parts, must_read_part_names, must_write_part_names};

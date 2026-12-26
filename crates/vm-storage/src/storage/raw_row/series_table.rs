@@ -10,7 +10,7 @@ pub(super) struct SeriesTable {
     tsids: Vec<Tsid>,
     /// Open-addressing hash table with `slot+1` items; zero means an empty item. The size is a power of two.
     index: Vec<u32>,
-    /// Slots ordered by series ids. Newly added series are missing here until [`Self::sorted_slots`] is called.
+    /// Slots ordered by series ids. Newly added series are missing here until [`Self::take_sorted_slots`] is called.
     sorted: Vec<u32>,
     /// The slot expected for the next lookup.
     next: u32,
@@ -81,8 +81,8 @@ impl SeriesTable {
         }
     }
 
-    /// Returns all the slots ordered by series ids.
-    pub(super) fn sorted_slots(&mut self) -> &[u32] {
+    /// Takes the list of all the slots ordered by series ids. It should be returned via [`Self::put_sorted_slots`].
+    pub(super) fn take_sorted_slots(&mut self) -> Vec<u32> {
         if self.sorted.len() < self.tsids.len() {
             let new_slots = self.sorted.len() as u32..self.tsids.len() as u32;
             let mut items: Vec<(Tsid, u32)> =
@@ -92,7 +92,11 @@ impl SeriesTable {
             self.sorted.clear();
             self.sorted.extend(items.iter().map(|item| item.1));
         }
-        &self.sorted
+        std::mem::take(&mut self.sorted)
+    }
+
+    pub(super) fn put_sorted_slots(&mut self, sorted: Vec<u32>) {
+        self.sorted = sorted;
     }
 
     /// Drops all the series if most of them weren't used by the last rows.

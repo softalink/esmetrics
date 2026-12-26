@@ -112,7 +112,7 @@ impl<I: PartitionIndex> Partition<I> {
 
     /// Removes parts, which contain only samples outside the retention.
     pub(super) fn remove_stale_parts(self: &Arc<Self>) {
-        let retention_deadline = clock::now_millis() - self.env.retention_msecs;
+        let retention_deadline = self.get_retention_deadline();
         let mut pws = PartWrappers::new();
         let parts = self.parts.lock();
         for part_type in [PartType::Inmemory, PartType::Small, PartType::Big] {

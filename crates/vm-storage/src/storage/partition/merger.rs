@@ -47,13 +47,14 @@ pub(super) fn get_max_out_bytes(path: &Path, workers_count: usize) -> u64 {
 }
 
 /// Returns the compression level for the part obtained by merging `pws`.
-pub(super) fn get_compress_level(pws: &[Arc<PartWrapper>]) -> i32 {
+pub(super) fn get_compress_level_for_parts(pws: &[Arc<PartWrapper>]) -> i32 {
     let rows_count: u64 = pws.iter().map(|pw| pw.p.ph.rows_count).sum();
     let blocks_count: u64 = pws.iter().map(|pw| pw.p.ph.blocks_count).sum();
-    compress_level_for_rows_per_block(rows_count as f64 / blocks_count as f64)
+    get_compress_level(rows_count as f64 / blocks_count as f64)
 }
 
-fn compress_level_for_rows_per_block(rows_per_block: f64) -> i32 {
+/// Returns the compression level for the part obtained by merging parts with the given average block size.
+pub(in crate::storage) fn get_compress_level(rows_per_block: f64) -> i32 {
     // See https://github.com/facebook/zstd/releases/tag/v1.3.4 about negative compression levels.
     const LEVELS: [(f64, i32); 5] = [(10.0, -5), (50.0, -2), (200.0, -1), (500.0, 1), (1000.0, 2)];
     LEVELS.iter().find(|(max_rows, _)| rows_per_block <= *max_rows).map_or(3, |&(_, level)| level)
@@ -78,6 +79,11 @@ impl<I: PartitionIndex> Drop for MergeGuard<'_, I> {
 }
 
 impl<I: PartitionIndex> Partition<I> {
+    /// Returns the timestamp in milliseconds; older samples are outside the retention.
+    pub(super) fn get_retention_deadline(&self) -> i64 {
+        clock::now_millis() - self.env.retention_msecs
+    }
+
     pub(super) fn get_max_big_part_size(&self) -> u64 {
         // Always use 4 workers for big merges due to historical reasons.
         // See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/4915#issuecomment-1733922830
@@ -148,7 +154,7 @@ impl<I: PartitionIndex> Partition<I> {
                 None => BlockStreamReader::from_file_part(pw.p.path()),
             })
             .collect::<Vec<_>>();
-        let compress_level = get_compress_level(&pws);
+        let compress_level = get_compress_level_for_parts(&pws);
         let pw_new = if let Some(path) = &dst_part_path {
             let nocache = dst_part_type == PartType::Big;
             let bsw = BlockStreamWriter::from_file_part(path, nocache, compress_level);
@@ -229,7 +235,7 @@ impl<I: PartitionIndex> Partition<I> {
         stop: Option<&AtomicBool>,
     ) -> Result<PartHeader> {
         let counters = self.counters.get(dst_part_type);
-        let retention_deadline = clock::now_millis() - self.env.retention_msecs;
+        let retention_deadline = self.get_retention_deadline();
         let dmis = self.idb.deleted_metric_ids();
         let n = bsrs.len();
 
