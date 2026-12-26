@@ -1,10 +1,9 @@
 //! Error responses and their log messages.
 use std::borrow::Cow;
 use std::io::Write;
-use std::panic::Location;
 
 use vm_runtime::gofmt::Quoted;
-use vm_runtime::logger::{self, Level};
+use vm_runtime::logger;
 use vm_runtime::redact;
 
 use super::prometheus::UserReadableError;
@@ -105,18 +104,15 @@ pub fn get_request_uri(r: &mut Request) -> String {
     uri + &args
 }
 
-#[track_caller]
-fn log_at_caller(level: Level, message: &str) {
-    let at = Location::caller();
-    logger::log(level, at.file(), at.line(), "{}", format_args!("{message}"));
-}
-
 /// Logs `message` with the client address and the request URI.
 #[track_caller]
 pub fn log_http_error(r: &mut Request, message: &str) {
     let addr = get_quoted_remote_addr(r);
     let uri = get_request_uri(r);
-    log_at_caller(Level::Warn, &format!("remoteAddr: {addr}; requestURI: {uri}; {message}"));
+    logger::warnf_skipframes(
+        "remoteAddr: {}; requestURI: {}; {}",
+        format_args!("remoteAddr: {addr}; requestURI: {uri}; {message}"),
+    );
 }
 
 /// `LogError`
@@ -124,7 +120,10 @@ pub fn log_http_error(r: &mut Request, message: &str) {
 pub fn log_error(r: &mut Request, message: &str) {
     let uri = get_request_uri(r);
     let addr = get_quoted_remote_addr(r);
-    log_at_caller(Level::Error, &format!("uri: {uri}, remote address: {}: {message}", Quoted(&addr)));
+    logger::errorf_skipframes(
+        "uri: {}, remote address: {}: {}",
+        format_args!("uri: {uri}, remote address: {}: {message}", Quoted(&addr)),
+    );
 }
 
 /// Logs `err` and sends it to the client, like Go's `httpserver.Errorf`.

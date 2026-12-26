@@ -8,7 +8,7 @@ use std::borrow::Cow;
 use std::sync::{Arc, LazyLock};
 
 use anyhow::{Context, Result, anyhow, bail};
-use vm_runtime::errorf;
+use vm_runtime::logger;
 use vm_runtime::metrics::{Counter, get_or_create_counter};
 
 pub use diff::{are_identical_series_fast, get_rows_diff};
@@ -67,8 +67,14 @@ inventory::submit! {
 /// Receives the message of every invalid line. `None` logs it.
 pub type ErrLogger<'f> = Option<&'f dyn Fn(&str)>;
 
-fn std_err_logger(s: &str) {
-    errorf!("{}", s);
+/// Passes `message` to `err_logger`, or logs it with the caller's location, as Go's `stdErrLogger`
+/// does with `ErrorfSkipframes(1, ..)`.
+#[track_caller]
+fn report(err_logger: ErrLogger, message: String) {
+    match err_logger {
+        Some(f) => f(&message),
+        None => logger::errorf_skipframes("{}", format_args!("{message}")),
+    }
 }
 
 /// The rows and tags of one block of lines. Reuse it with [`Rows::recycle`].
@@ -138,7 +144,6 @@ impl<'a> Rows<'a> {
     ) {
         self.rows.clear();
         self.tags.clear();
-        let err_logger: &dyn Fn(&str) = err_logger.unwrap_or(&std_err_logger);
         let no_escapes = find(s, b'\\').is_none();
         let mut arena = Arena::new(scratch, if no_escapes { 0 } else { s.len() });
         while !s.is_empty() {
@@ -146,9 +151,9 @@ impl<'a> Rows<'a> {
             let line = &s[..n.unwrap_or(s.len())];
             match &mut metadata {
                 Some(mds) if skip_leading_whitespace(line).first() == Some(&b'#') => {
-                    unmarshal_metadata(mds, line, &mut arena, Some(err_logger));
+                    unmarshal_metadata(mds, line, &mut arena, err_logger);
                 }
-                _ => self.unmarshal_row(line, &mut arena, no_escapes, Some(err_logger)),
+                _ => self.unmarshal_row(line, &mut arena, no_escapes, err_logger),
             }
             s = &s[n.map_or(s.len(), |n| n + 1)..];
         }
@@ -170,9 +175,7 @@ impl<'a> Rows<'a> {
             }
             Err(e) => {
                 self.tags.truncate(tags_len);
-                if let Some(err_logger) = err_logger {
-                    err_logger(&format!("cannot unmarshal Prometheus line {}: {e:#}", q(s)));
-                }
+                report(err_logger, format!("cannot unmarshal Prometheus line {}: {e:#}", q(s)));
                 INVALID_LINES.inc();
             }
         }
@@ -413,10 +416,8 @@ fn unmarshal_metadata<'a>(dst: &mut Vec<Metadata<'a>>, line: &'a [u8], arena: &m
     let s = &s[idx + 1..];
     let Some(idx) = next_whitespace(s) else {
         // HELP may be empty.
-        if !(is_help && !s.is_empty())
-            && let Some(err_logger) = err_logger
-        {
-            err_logger(&format!("cannot unmarshal metadata line {}: wrong exposition format", q(line)));
+        if !(is_help && !s.is_empty()) {
+            report(err_logger, format!("cannot unmarshal metadata line {}: wrong exposition format", q(line)));
         }
         return;
     };
@@ -439,9 +440,7 @@ fn unmarshal_metadata<'a>(dst: &mut Vec<Metadata<'a>>, line: &'a [u8], arena: &m
             b"gaugehistogram" => MetricType::GAUGE_HISTOGRAM,
             b"stateset" => MetricType::STATESET,
             _ => {
-                if let Some(err_logger) = err_logger {
-                    err_logger(&format!("cannot unmarshal metadata line {}: TYPE is invalid", q(line)));
-                }
+                report(err_logger, format!("cannot unmarshal metadata line {}: TYPE is invalid", q(line)));
                 dst.pop();
                 return;
             }

@@ -1,5 +1,6 @@
 //! The response writer: buffering, chunked encoding and gzip compression.
 use std::io::{self, Write};
+use vm_runtime::logger;
 
 use flate2::{Compress, Compression, FlushCompress};
 use parking_lot::Mutex;
@@ -159,13 +160,20 @@ impl ResponseWriter {
     }
 
     /// Sets the status code of the response.
+    #[track_caller]
     pub fn write_header(&mut self, status: u16) {
         if self.aborted {
-            vm_runtime::warnf!(
-                "cannot write response headers with statusCode={status}, since the response connection has been aborted"
+            logger::warnf_skipframes(
+                "cannot write response headers with statusCode={status}, since the response connection has been aborted",
+                format_args!(
+                    "cannot write response headers with statusCode={status}, since the response connection has been aborted"
+                ),
             );
         } else if self.started {
-            vm_runtime::warnf!("cannot write response headers with statusCode={status}, since they were already sent");
+            logger::warnf_skipframes(
+                "{}",
+                format_args!("cannot write response headers with statusCode={status}, since they were already sent"),
+            );
         } else {
             self.status = status;
             self.started = true;

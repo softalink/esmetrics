@@ -10,7 +10,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, anyhow, bail};
 use crossbeam_channel::{Receiver, Sender};
 use parking_lot::{Condvar, Mutex};
-use vm_runtime::{clock, counter, errorf, fatalf, infof, panicf, warnf};
+use vm_runtime::{clock, counter, errorf, fatalf, infof, logger, panicf, warnf};
 
 use super::request::{Body, ConnBody, Request};
 use super::response::{MAX_DRAIN_BYTES, ResponseWriter, status_text};
@@ -274,7 +274,7 @@ fn log_tls_error(remote_addr: &str, err: &io::Error) {
     let noise = ["reset by peer", "Connection reset", "close_notify"].iter().any(|s| msg.contains(s));
     let tls = err.get_ref().is_some_and(|e| e.is::<rustls::Error>()) || msg == "TLS handshake timeout";
     if tls && !noise {
-        warnf!("http: TLS handshake error from {remote_addr}: {msg}");
+        logger::std_error_logger().print(&format!("http: TLS handshake error from {remote_addr}: {msg}"));
     }
 }
 
@@ -631,3 +631,6 @@ fn stop_one(addr: &str) -> Result<()> {
         state.conn_closed.wait_for(&mut conns, Duration::from_millis(20));
     }
 }
+
+#[cfg(test)]
+mod log_tests;

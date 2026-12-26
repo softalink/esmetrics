@@ -63,7 +63,11 @@ fn https_password_sources() {
     // Keeps the linker from dropping vm-http, and with it the fetcher.
     let _ = vm_http::client::default_transport();
 
-    let (tls, server) = serve_tls(vec![ok("s3cr3t \n"), ok("redirected"), "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned()]);
+    let (tls, server) = serve_tls(vec![
+        ok("s3cr3t \n"),
+        ok("redirected"),
+        "HTTP/1.1 403 Forbidden\r\nContent-Length: 0\r\nConnection: close\r\n\r\n".to_owned(),
+    ]);
 
     let password = Password::parse(&format!("https://u:p@{tls}/secret")).unwrap();
     assert_eq!(password.get_password(), "s3cr3t");

@@ -2,6 +2,7 @@
 use std::collections::HashMap;
 use std::fmt::{Arguments, Write as _};
 use std::io::Write;
+use std::panic::Location;
 
 use parking_lot::{Mutex, RwLock};
 
@@ -104,6 +105,42 @@ fn count_message(level: Level, location: &str, printed: bool) {
         crate::gofmt::quote(location),
     );
     crate::metrics::get_or_create_counter(&name).inc();
+}
+
+/// `logger.WarnfSkipframes`. Instead of counting frames, the location is the caller's, or with a
+/// chain of `#[track_caller]` functions the caller of the outermost one. `format` is the format
+/// string of `args`.
+#[track_caller]
+pub fn warnf_skipframes(format: &str, args: Arguments<'_>) {
+    log_at_caller(Level::Warn, format, args);
+}
+
+/// `logger.ErrorfSkipframes`, see [`warnf_skipframes`].
+#[track_caller]
+pub fn errorf_skipframes(format: &str, args: Arguments<'_>) {
+    log_at_caller(Level::Error, format, args);
+}
+
+#[track_caller]
+fn log_at_caller(level: Level, format: &str, args: Arguments<'_>) {
+    let at = Location::caller();
+    log(level, at.file(), at.line(), format, args);
+}
+
+/// The logger handed to code which takes a ready message, such as the HTTP server.
+pub struct StdErrorLogger;
+
+/// `logger.StdErrorLogger()`.
+pub fn std_error_logger() -> StdErrorLogger {
+    StdErrorLogger
+}
+
+impl StdErrorLogger {
+    /// Logs `message` as an error, with the location of the caller.
+    #[track_caller]
+    pub fn print(&self, message: &str) {
+        errorf_skipframes("{}", format_args!("{message}"));
+    }
 }
 
 /// `LimitStringLen`: the head and the tail of a string which is too long.

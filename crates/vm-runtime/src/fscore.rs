@@ -103,11 +103,12 @@ fn resolve_location(base: &str, location: &str) -> String {
     let is_absolute = location.split_once("://").is_some_and(|(s, _)| !s.contains(['/', '?', '#']));
     if is_absolute {
         // Like Go, credentials follow an upgrade to https on the same host.
-        let upgraded = authority.rsplit_once('@').zip(location.split_once("://")).and_then(|((userinfo, host), (to, rest))| {
-            let same = scheme.eq_ignore_ascii_case("http") && to.eq_ignore_ascii_case("https");
-            let target_host = rest.split(['/', '?', '#']).next().unwrap_or("");
-            (same && target_host == host).then(|| format!("{to}://{userinfo}@{rest}"))
-        });
+        let upgraded =
+            authority.rsplit_once('@').zip(location.split_once("://")).and_then(|((userinfo, host), (to, rest))| {
+                let same = scheme.eq_ignore_ascii_case("http") && to.eq_ignore_ascii_case("https");
+                let target_host = rest.split(['/', '?', '#']).next().unwrap_or("");
+                (same && target_host == host).then(|| format!("{to}://{userinfo}@{rest}"))
+            });
         return upgraded.unwrap_or_else(|| location.to_owned());
     }
     if location.starts_with("//") {
