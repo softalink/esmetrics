@@ -167,7 +167,9 @@ name = "metricsql"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "parking_lot",
  "regex",
+ "vm-runtime",
 ]
 
 [[package]]
