@@ -47,3 +47,24 @@ settled / 130 MB merged. `values.bin` is 82-94% of storage; `double-groupby-*` i
   Influx rows share tags across fields: hash the tags once per row. Avoid comparison-sorting whole rows.
 - **Memory:** over half of Go's heap is buffered MetricNameRaw copies and parsed tag/field arrays; raw rows are 64 B each.
 - **Query CPU:** zstd 28%, varint decode ~23%, decimal->float 10%. Use literal-only frames and SIMD varint paths.
+
+## Storage and ingest hot path (wave 2)
+Go does the following for every *field* of an Influx line: copies the marshaled labels (~200 bytes), hashes them, probes
+fastcache, compares the key, copies a 56-byte rawRow twice, and comparison-sorts whole rows. The port keeps the
+observable behaviour (index contents, counters, limits, log messages, per-day index, cardinality limiter), but:
+1. **Series lookup.** Insert handlers pass rows as (shared marshaled label prefix, metric-group suffix, timestamp, value),
+   not as one owned name per sample. The TSID cache has two levels: label set -> entry holding the label bytes once,
+   then metric group -> TSID with a "same position as in the previous line" guess verified by comparison. Label
+   bytes are hashed and compared once per line. Keys are always compared in full; a hash match alone is never enough.
+   Protocols without shared prefixes use the same API with one sample per prefix.
+2. **Raw rows.** A pending row is a compact (series slot, timestamp, value) record plus a per-shard slot -> TSID table.
+   Group rows by slot with a counting sort, then order only the distinct TSIDs. Timestamps within a series are sorted
+   only when out of order. Keep Go's shard sizing, 2 s pending flush and 5 s data flush semantics.
+3. **Buffers.** Parse request bodies in place in bounded chunks. No parsed-row arrays bigger than one chunk; pooled buffers
+   have a size cap, so one large request does not raise RSS for good.
+4. **Blocks.** First-level in-memory parts and merges use `vm-encoding`'s per-block choice of literal-only or matched frames.
+   A merge that would only concatenate unchanged full blocks copies the bytes, as Go does.
+5. **On-disk layout must stay readable by Go.** Before changing where a block's data lives (for example, sharing
+   timestamps blocks that are not adjacent), check the offset validation in Go's `blockStreamReader`.
+6. **Query path.** `search` -> packed blocks -> unpack -> rollup without boxing. Reuse per-worker buffers, share the decoded
+   timestamps when consecutive blocks point to the same timestamps block, and bound the number of unpacked series in memory.
