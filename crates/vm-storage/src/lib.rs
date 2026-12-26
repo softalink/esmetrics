@@ -1,5 +1,6 @@
 //! Port of `lib/storage` and its subpackages.
 pub mod backupnames;
+mod parallel;
 mod periodic;
 pub mod snapshotutil;
 pub mod storage;

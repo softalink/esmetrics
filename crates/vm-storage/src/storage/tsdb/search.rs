@@ -10,6 +10,7 @@ use vm_runtime::querytracer::Tracer;
 use vm_runtime::{cgroup, clock, gofmt};
 
 use super::Storage;
+use crate::parallel;
 use crate::storage::index_db::{Filters, IndexDb, Span, StringSet, TsdbStatus};
 use crate::storage::index_db_legacy::LegacyIndexDb;
 use crate::storage::metric_name_search::MetricNameSearch;
@@ -82,15 +83,11 @@ impl Storage {
                 let qt = Span::new(&qt, format_args!("search {} indexDBs in parallel", idbs.len()));
                 let results: Vec<_> = idbs.iter().map(|_| Mutex::new(None)).collect();
                 let next = AtomicUsize::new(0);
-                std::thread::scope(|s| {
-                    for _ in 0..idbs.len().min(cgroup::available_cpus()) {
-                        s.spawn(|| {
-                            loop {
-                                let i = next.fetch_add(1, Ordering::Relaxed);
-                                let Some(idb) = idbs.get(i) else { return };
-                                *results[i].lock() = Some(search(&qt, idb));
-                            }
-                        });
+                parallel::run(idbs.len().min(cgroup::available_cpus()) - 1, || {
+                    loop {
+                        let i = next.fetch_add(1, Ordering::Relaxed);
+                        let Some(idb) = idbs.get(i) else { return };
+                        *results[i].lock() = Some(search(&qt, idb));
                     }
                 });
                 results.into_iter().filter_map(Mutex::into_inner).collect()
