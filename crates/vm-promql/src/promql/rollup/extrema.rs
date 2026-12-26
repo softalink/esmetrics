@@ -19,8 +19,7 @@ fn extremum(values: &[f64], is_better: impl Fn(f64, f64) -> bool) -> f64 {
     }
     let pick = |best: f64, v: f64| if is_better(v, best) { v } else { best };
     let mut lanes = [first; LANES];
-    let chunks = values.chunks_exact(LANES);
-    let rest = chunks.remainder();
+    let (chunks, rest) = values.as_chunks::<LANES>();
     for chunk in chunks {
         for (best, &v) in lanes.iter_mut().zip(chunk) {
             *best = pick(*best, v);
