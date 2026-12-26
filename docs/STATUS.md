@@ -57,3 +57,12 @@
 - 2026-12-26: At the user's request, all benchmark and audit work runs on the host agent-2.home (same CPU and RAM as the first host). The repo is the
   git remote `agent-2`; sources, tools, datasets and earlier results are in `~/esmetrics-ref` there; `. ~/esmetrics-ref/env.sh` sets up cargo and go.
   The first audit run was interrupted without results and was restarted there. Go baselines must be re-run on agent-2.home for the final comparison.
+- 2026-12-26: Final audit on agent-2.home: tests, completeness and benchmark audits finished; robustness is running. The SECURITY audit did NOT
+  finish (stopped by a safety classifier), so items (14)-(16) and the promscrape wiring still have no fresh security review. Its saved logs
+  (`~/esmetrics-ref/review/final-security-work/run`) show crashes; each kills the whole process. OPEN, fix before the final benchmark:
+  (17) CRITICAL: very long regexes in label filters overflow the stack of an `http-conn` thread (`dp/log`). Go stays up or returns an
+  error; compare. Bound the recursion in parsing, simplification, compilation and drop, and return an ordinary error.
+  (18) HIGH: rows from the vmselect RPC test with extreme timestamps reach partition creation with a saturated month name (`small/-292275055_05`)
+  and panic in `must_mkdir_fail_if_exist` (`T1/log-crash-rpc-2`). Check what Go does with the same timestamps, on every ingestion path.
+  (19) HIGH: running out of threads (`fl/log`, `failed to spawn thread`) or of file descriptors (`fl3/log`, `cannot create file`) under
+  many connections aborts the process. Raise RLIMIT_NOFILE as Go does, cap connections below the limits, and shed load instead of panicking.
