@@ -834,11 +834,14 @@ dependencies = [
  "anyhow",
  "metricsql",
  "parking_lot",
+ "serde_json",
  "vm-cache",
  "vm-encoding",
+ "vm-fs",
  "vm-runtime",
  "vm-storage",
  "vm-util",
+ "xxhash-rust",
 ]
 
 [[package]]

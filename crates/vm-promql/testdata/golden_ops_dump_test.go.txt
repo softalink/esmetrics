@@ -1,0 +1,224 @@
+package promql
+
+import (
+	"bufio"
+	"fmt"
+	"math"
+	"math/rand"
+	"os"
+	"sort"
+	"strings"
+	"testing"
+
+	"github.com/VictoriaMetrics/metricsql"
+
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/storage"
+)
+
+const opsPoints = 12
+
+func opsData(r *rand.Rand, ec *EvalConfig) map[string][]*timeseries {
+	ts := ec.getSharedTimestamps()
+	mk := func(group string, tags []string, gen func(i int) float64) *timeseries {
+		var t timeseries
+		t.MetricName.MetricGroup = []byte(group)
+		for i := 0; i < len(tags); i += 2 {
+			t.MetricName.AddTag(tags[i], tags[i+1])
+		}
+		t.Timestamps = ts
+		t.Values = make([]float64, len(ts))
+		for i := range t.Values {
+			t.Values[i] = gen(i)
+		}
+		return &t
+	}
+	val := func(i int) float64 {
+		switch r.Intn(8) {
+		case 0:
+			return nan
+		case 1:
+			return float64(r.Intn(5))
+		case 2:
+			return -r.Float64() * 100
+		default:
+			return r.Float64() * 1000
+		}
+	}
+	m := map[string][]*timeseries{}
+	for i := 0; i < 17; i++ {
+		m["a"] = append(m["a"], mk("a", []string{"job", fmt.Sprintf("j%d", i%3), "instance", fmt.Sprintf("host-%d.dc%d", i, i%2)}, val))
+	}
+	for i := 0; i < 11; i++ {
+		m["b"] = append(m["b"], mk("b", []string{"instance", fmt.Sprintf("host-%d.dc%d", i*2, (i*2)%2), "job", fmt.Sprintf("j%d", (i*2)%3)}, val))
+	}
+	for i := 0; i < 3; i++ {
+		m["c"] = append(m["c"], mk("c", []string{"job", fmt.Sprintf("j%d", i)}, val))
+	}
+	for j := 0; j < 2; j++ {
+		cum := make([]float64, len(ts))
+		for k, le := range []string{"0.1", "0.5", "1", "2.5", "+Inf"} {
+			_ = k
+			m["h"] = append(m["h"], mk("h", []string{"job", fmt.Sprintf("j%d", j), "le", le}, func(i int) float64 {
+				cum[i] += float64(r.Intn(20))
+				if r.Intn(15) == 0 {
+					return nan
+				}
+				if r.Intn(15) == 0 {
+					return cum[i] / 2
+				}
+				return cum[i]
+			}))
+		}
+		bounds := []string{"0...1.000e-09", "1.000e-01...1.136e-01", "1.136e-01...1.292e-01", "1.000e+00...1.136e+00", "4.084e+00...4.642e+00", "5.995e+00...6.813e+00"}
+		for _, b := range bounds {
+			m["v"] = append(m["v"], mk("v", []string{"job", fmt.Sprintf("j%d", j), "vmrange", b}, func(i int) float64 {
+				if r.Intn(4) == 0 {
+					return 0
+				}
+				return float64(r.Intn(30))
+			}))
+		}
+	}
+	return m
+}
+
+func opsEval(ec *EvalConfig, data map[string][]*timeseries, e metricsql.Expr) ([]*timeseries, error) {
+	evalArgs := func(args []metricsql.Expr) ([][]*timeseries, error) {
+		var rvs [][]*timeseries
+		for _, a := range args {
+			v, err := opsEval(ec, data, a)
+			if err != nil {
+				return nil, err
+			}
+			rvs = append(rvs, v)
+		}
+		return rvs, nil
+	}
+	switch e := e.(type) {
+	case *metricsql.NumberExpr:
+		return evalNumber(ec, e.N), nil
+	case *metricsql.StringExpr:
+		return evalString(ec, e.S), nil
+	case *metricsql.MetricExpr:
+		var rvs []*timeseries
+		for _, src := range data[e.LabelFilterss[0][0].Value] {
+			var t timeseries
+			t.CopyFromShallowTimestamps(src)
+			rvs = append(rvs, &t)
+		}
+		return rvs, nil
+	case *metricsql.FuncExpr:
+		args, err := evalArgs(e.Args)
+		if err != nil {
+			return nil, err
+		}
+		return getTransformFunc(e.Name)(&transformFuncArg{ec: ec, fe: e, args: args})
+	case *metricsql.AggrFuncExpr:
+		args, err := evalArgs(e.Args)
+		if err != nil {
+			return nil, err
+		}
+		return getAggrFunc(e.Name)(&aggrFuncArg{args: args, ae: e, ec: ec})
+	case *metricsql.BinaryOpExpr:
+		args, err := evalArgs([]metricsql.Expr{e.Left, e.Right})
+		if err != nil {
+			return nil, err
+		}
+		return getBinaryOpFunc(e.Op)(&binaryOpFuncArg{be: e, left: args[0], right: args[1]})
+	}
+	return nil, fmt.Errorf("unsupported %T", e)
+}
+
+func opsDump(tss []*timeseries, ordered bool) string {
+	lines := make([]string, len(tss))
+	for i, t := range tss {
+		sortMetricTags(&t.MetricName)
+		s := string(t.MetricName.MetricGroup) + "{"
+		for _, tag := range t.MetricName.Tags {
+			s += string(tag.Key) + "=" + string(tag.Value) + ";"
+		}
+		vals := make([]string, len(t.Values))
+		for j, v := range t.Values {
+			if math.IsNaN(v) {
+				vals[j] = "n"
+			} else {
+				vals[j] = fmt.Sprintf("%x", math.Float64bits(v))
+			}
+		}
+		lines[i] = s + "}" + strings.Join(vals, ",")
+	}
+	if !ordered {
+		sort.Strings(lines)
+	}
+	return strings.Join(lines, "\t")
+}
+
+func TestDumpOps(t *testing.T) {
+	f, err := os.Create(os.Getenv("GOLDEN_OUT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := bufio.NewWriter(f)
+	defer func() { w.Flush(); f.Close() }()
+	ec := &EvalConfig{Start: 1600000000000, End: 1600000000000 + 3600000*(opsPoints-1), Step: 3600000, MaxPointsPerSeries: 1000}
+	data := opsData(rand.New(rand.NewSource(3)), ec)
+	for _, name := range []string{"a", "b", "c", "h", "v"} {
+		fmt.Fprintf(w, "I\t%s\t%s\n", name, opsDump(data[name], true))
+	}
+	var qs []string
+	aggr := []string{"any", "avg", "count", "distinct", "geomean", "group", "histogram", "mad", "max", "median", "min", "mode", "share", "stddev", "stdvar", "sum", "sum2", "zscore"}
+	for _, f := range aggr {
+		qs = append(qs, f+"(a)", f+"(a) by (job)", f+"(a) without (instance)", f+"(c) by (job)")
+	}
+	for _, f := range []string{"bottomk", "topk", "outliersk", "limitk"} {
+		qs = append(qs, f+"(3, a)", f+"(5, a) by (job)")
+	}
+	for _, f := range []string{"bottomk_avg", "bottomk_max", "bottomk_median", "bottomk_last", "bottomk_min", "topk_avg", "topk_max", "topk_median", "topk_last", "topk_min"} {
+		qs = append(qs, f+"(3, a)", f+`(2, a, "other=rest") by (job)`)
+	}
+	qs = append(qs, `count_values("v", c)`, `count_values("job", a) by (job)`, "outliers_iqr(a)", "outliers_mad(1, a) by (job)", "quantile(0.3, a)", "quantile(0.9, a) by (job)", `quantiles("phi", 0.1, 0.99, a)`, "sum(a) limit 1", "sum(a) by (job) limit 2")
+	one := []string{"abs", "absent", "acos", "acosh", "asin", "asinh", "atan", "atanh", "ceil", "cos", "cosh", "deg", "exp", "floor", "ln", "log2", "log10", "rad", "sgn", "sin", "sinh", "sqrt", "tan", "tanh",
+		"day_of_month", "day_of_week", "day_of_year", "days_in_month", "hour", "minute", "month", "year", "interpolate", "keep_last_value", "keep_next_value",
+		"range_avg", "range_first", "range_last", "range_linear_regression", "range_mad", "range_max", "range_min", "range_normalize", "range_stddev", "range_stdvar", "range_sum", "range_zscore",
+		"remove_resets", "round", "running_avg", "running_max", "running_min", "running_sum", "drop_common_labels", "drop_empty_series", "vector"}
+	for _, f := range one {
+		qs = append(qs, f+"(a)")
+	}
+	qs = append(qs, "asin(a / 1000)", "atanh(a / 1000)", "exp(a / 100)", "clamp(a, 2, 500)", "clamp_max(a, 3)", "clamp_min(a, 3)", "round(a, 0.3)", "round(a / 7, 0.001)",
+		"bitmap_and(a, 12)", "bitmap_or(a, 5)", "bitmap_xor(a, 255)", "range_quantile(0.4, a)", "range_trim_outliers(1, a)", "range_trim_spikes(0.2, a)", "range_trim_zscore(1, a)",
+		"smooth_exponential(a, 0.3)", "scalar(c)", `scalar("12.5")`, "end()", "start()", "step()", "time()", "pi()", "rand(7)", "rand_normal(8)", "rand_exponential(9)",
+		`timezone_offset("America/New_York")`, "union(a, b, c)", `label_set(a, "x", "y", "job", "")`, `label_del(a, "job")`, `label_keep(a, "job")`, `label_copy(a, "job", "j2")`,
+		`label_move(a, "job", "j2")`, `label_join(a, "dst", "-", "job", "instance", "nope")`, `label_replace(a, "h", "$2-${1}x$$", "instance", "(\\w+)-(\\d+).*")`,
+		`label_replace(a, "h", "$1x", "instance", "(\\w+).*")`, `label_transform(a, "instance", "[.-]", "_")`, `label_uppercase(a, "instance")`, `label_lowercase(a, "job")`,
+		`label_map(a, "job", "j0", "zero", "j1", "")`, `label_value(a, "instance")`, `label_match(a, "job", "j[01]")`, `label_mismatch(a, "job", "j[01]")`,
+		`label_graphite_group(label_set(a, "__name__", "x.y.z"), 2, 0, 7)`, `labels_equal(label_copy(a, "job", "k"), "job", "k")`, "limit_offset(3, 2, a)",
+		"sort(a)", "sort_desc(a)", `sort_by_label(a, "job", "instance")`, `sort_by_label_desc(a, "job")`, `sort_by_label_numeric(a, "instance")`, `sort_by_label_numeric_desc(a, "job", "instance")`,
+		"prometheus_buckets(v)", "buckets_limit(3, v)", "buckets_limit(4, h)")
+	for _, src := range []string{"h", "v"} {
+		qs = append(qs, "histogram_quantile(0.9, "+src+")", `histogram_quantile(0.5, `+src+`, "bound")`, `histogram_quantiles("phi", 0.2, 0.99, `+src+`)`, "histogram_share(1, "+src+")",
+			`histogram_share(0.7, `+src+`, "bound")`, "histogram_fraction(0.2, 3, "+src+")", "histogram_avg("+src+")", "histogram_stddev("+src+")", "histogram_stdvar("+src+")")
+	}
+	for _, op := range []string{"+", "-", "*", "/", "%", "^", "atan2", "==", "!=", ">", "<", ">=", "<=", "and", "or", "unless", "if", "ifnot", "default"} {
+		qs = append(qs, "a "+op+" b", "a "+op+" 3", "a "+op+" on(job) c", "3 "+op+" a")
+		if op != "and" && op != "or" && op != "unless" && op != "if" && op != "ifnot" && op != "default" {
+			qs = append(qs, "a "+op+" on(job) group_left() c", "c "+op+" ignoring(instance) group_right() a", "a "+op+" on(instance) fill(2) b")
+		}
+	}
+	qs = append(qs, "a > bool b", "a == (1, 2)", "a != (1, 2)", "a > (b > 500)", "a + on(job) group_left(instance) prefix \"c_\" label_set(c, \"instance\", \"z\")", "a or on(job) c", "a default c")
+	for _, q := range qs {
+		e, err := metricsql.Parse(q)
+		if err != nil {
+			t.Fatalf("%s: %s", q, err)
+		}
+		ordered := strings.HasPrefix(q, "sort")
+		tss, err := opsEval(ec, data, e)
+		res := ""
+		if err != nil {
+			res = "E " + err.Error()
+		} else {
+			res = opsDump(tss, ordered)
+		}
+		fmt.Fprintf(w, "Q\t%s\t%s\n", q, res)
+	}
+	var _ = storage.MetricName{}
+}
