@@ -2,9 +2,9 @@
 use std::io::Write as _;
 
 use vm_graphite::graphite::{function_details_handler, functions_handler};
-use vm_http::httpserver::{Request, ResponseWriter, enable_cors, errorf, redirect, send_error, with_status_code};
+use vm_http::httpserver::{Request, ResponseWriter, enable_cors, redirect, send_error};
 use vm_promql::promql::active_queries::write_active_queries_json;
-use vm_protocol::promrelabel::{write_metric_relabel_debug, write_target_relabel_debug};
+use vm_promscrape::{write_metric_relabel_debug, write_target_relabel_debug};
 
 use super::{State, counters, record_request_error};
 use crate::prometheus::{expand_with_exprs, prettify_query, query_stats_handler};
@@ -41,29 +41,6 @@ fn handle_vmui(state: &State, w: &mut ResponseWriter, r: &mut Request, path: &st
         _ => return false,
     }
     true
-}
-
-/// `WriteMetricRelabelDebug` and `WriteTargetRelabelDebug`. There are no scrape targets to take
-/// the rules from, and only the JSON format is available.
-fn handle_relabel_debug(w: &mut ResponseWriter, r: &mut Request, is_target_relabel: bool) {
-    let target_id = r.form_value("id").to_owned();
-    let metric = r.form_value("metric").to_owned();
-    let relabel_configs = r.form_value("relabel_configs").to_owned();
-    let reload = !is_target_relabel && !r.form_value("reload_url_relabel_configs").is_empty();
-    let load = (metric.is_empty() && relabel_configs.is_empty()) || reload;
-    let err = (load && !target_id.is_empty()).then(|| format!("cannot find target for id={target_id}"));
-    if r.form_value("format") != "json" {
-        let err = anyhow::anyhow!("only format=json is supported by {}", r.path());
-        errorf(w, r, &with_status_code(err, 501));
-        return;
-    }
-    enable_cors(w, r);
-    let mut body = String::new();
-    let write = if is_target_relabel { write_target_relabel_debug } else { write_metric_relabel_debug };
-    // The rules of a reloaded page come from the configs, which there are none of.
-    let relabel_configs = if reload { "" } else { &relabel_configs };
-    write(&mut body, &metric, relabel_configs, err.as_deref());
-    write_json(w, &body);
 }
 
 /// Forwards to vmalert if it is configured, and sends the placeholder otherwise.
@@ -151,11 +128,12 @@ pub(super) fn handle(state: &State, w: &mut ResponseWriter, r: &mut Request, pat
         }
         "/metric-relabel-debug" => {
             counters::PROMSCRAPE_METRIC_RELABEL_DEBUG_REQUESTS.inc();
-            handle_relabel_debug(w, r, false);
+            // A single node has no remote write rules. A failed write means the client is gone.
+            let _ = write_metric_relabel_debug(w, r, "", &[]);
         }
         "/target-relabel-debug" => {
             counters::PROMSCRAPE_TARGET_RELABEL_DEBUG_REQUESTS.inc();
-            handle_relabel_debug(w, r, true);
+            let _ = write_target_relabel_debug(w, r);
         }
         "/expand-with-exprs" => {
             counters::EXPAND_WITH_EXPRS_REQUESTS.inc();

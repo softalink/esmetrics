@@ -97,6 +97,13 @@ fn check_routes(addr: &str) {
     assert_eq!(status, 400);
     assert!(got.contains("cannot query status endpoint: cannot parse `topN` arg"), "{got}");
     assert_eq!(get("/tags/tagSeries").0, 501);
+    for page in ["/metric-relabel-debug", "/target-relabel-debug"] {
+        let (_, w) = call("GET", page, &[]);
+        assert_eq!((w.status(), w.headers().value("Content-Type")), (200, "text/html; charset=utf-8"), "{page}");
+        let (status, got) = get(&format!("{page}?format=json&id=42"));
+        assert_eq!(status, 200);
+        assert!(got.contains("cannot find target for id=42"), "{got}");
+    }
     assert_eq!(get("/graphite/tags/autoComplete/tags"), (200, "[]".to_owned()));
     assert_eq!(get("/graphite/tags/foo").0, 200);
 
