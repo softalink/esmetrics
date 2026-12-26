@@ -163,6 +163,15 @@ impl Drop for Permit {
     }
 }
 
+#[cfg(test)]
+pub(crate) fn with_no_search_threads<T>(f: impl FnOnce() -> T) -> T {
+    // Other tests running meanwhile search on their own threads, with the same results.
+    let permits: Vec<Permit> = std::iter::from_fn(Permit::try_acquire).collect();
+    let rv = f();
+    drop(permits);
+    rv
+}
+
 /// What a search needs besides the config.
 struct Search {
     sq: SearchQuery,

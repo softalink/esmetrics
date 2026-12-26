@@ -9,7 +9,7 @@ use super::{
 };
 use crate::graphite::series::EvalConfig;
 use crate::graphite::series::Series;
-use crate::graphite::source::{fetch_all_series, for_each_series};
+use crate::graphite::source::{fetch_all_series, for_each_series, with_no_search_threads};
 use crate::graphite::test_storage::TestStorage;
 use crate::graphite::time::Location;
 use crate::graphiteql::{ArgExpr, Expr, FuncExpr, parse, quote_string};
@@ -282,4 +282,25 @@ fn search_threads_are_bounded() {
     // At most one thread per CPU, and the caller for the other searches.
     let threads = storage.search_threads.lock().expect("lock").len();
     assert!(threads <= vm_runtime::cgroup::available_cpus() + 1, "{threads} threads");
+}
+
+#[test]
+fn the_deepest_searches_on_the_caller_fit_the_stack() {
+    let chained = format!("a{}", "|absolute".repeat(498));
+    let nested = format!("{}a{}", "sumSeries(".repeat(498), ")".repeat(498));
+    let grouped = format!("{}a{}", "groupByNode(".repeat(498), ",0)".repeat(498));
+    for query in [chained, nested, grouped] {
+        let got = std::thread::Builder::new()
+            .stack_size(2 << 20)
+            .spawn(move || {
+                let mut storage = TestStorage::with_series(&[("a", &[(120_000, 1.0)])]);
+                Arc::get_mut(&mut storage).expect("unshared").stack_pad = true;
+                let ec = config(storage, 120_000, 210_000, 30_000);
+                with_no_search_threads(|| exec_expr(&ec, &query).and_then(fetch_all_series)).map(|s| s.len())
+            })
+            .expect("spawn")
+            .join()
+            .expect("join");
+        assert_eq!(got.unwrap_or_else(|e| panic!("{e:#}")), 1);
+    }
 }

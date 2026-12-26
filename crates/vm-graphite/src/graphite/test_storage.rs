@@ -20,6 +20,14 @@ pub(crate) struct TestStorage {
     pub calls: Mutex<Vec<String>>,
     /// The threads which have searched.
     pub search_threads: Mutex<HashSet<ThreadId>>,
+    /// The stack which `search` and the series callbacks need, like a real storage.
+    pub stack_pad: bool,
+}
+
+/// Fails with a stack overflow unless there is this much stack left.
+#[inline(never)]
+fn use_stack() {
+    std::hint::black_box(&mut [0u8; 256 << 10]);
 }
 
 impl TestStorage {
@@ -53,7 +61,7 @@ impl TestStorage {
     }
 }
 
-struct Found(Vec<(MetricName, Vec<i64>, Vec<f64>)>);
+struct Found(Vec<(MetricName, Vec<i64>, Vec<f64>)>, bool);
 
 impl SeriesSet for Found {
     fn len(&self) -> usize {
@@ -66,6 +74,9 @@ impl SeriesSet for Found {
             series.metric_name = mn;
             series.timestamps = ts;
             series.values = values;
+            if self.1 {
+                use_stack();
+            }
             f(&mut series, 0)?;
         }
         Ok(())
@@ -77,7 +88,10 @@ impl QueryStorage for TestStorage {
         let filters: Vec<String> = sq.tag_filterss.iter().flatten().map(ToString::to_string).collect();
         self.search_threads.lock().expect("lock").insert(std::thread::current().id());
         self.record(format!("search {}", filters.join(",")));
-        Ok(Box::new(Found(self.series.clone())))
+        if self.stack_pad {
+            use_stack();
+        }
+        Ok(Box::new(Found(self.series.clone(), self.stack_pad)))
     }
 
     fn max_workers(&self) -> usize {
