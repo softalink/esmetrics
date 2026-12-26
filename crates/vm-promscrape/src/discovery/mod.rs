@@ -32,12 +32,14 @@ mod linode;
 mod marathon;
 mod nomad;
 mod openstack;
+mod ovhcloud;
 mod puppetdb;
 mod raw;
 #[cfg(test)]
 mod testutil;
 mod vultr;
 mod watch;
+mod yandexcloud;
 
 use std::any::Any;
 use std::sync::Arc;
