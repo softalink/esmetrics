@@ -1,10 +1,15 @@
 //! `lib/protoparser/opentelemetry/firehose`: AWS Data Firehose requests carrying OTLP metrics.
 use anyhow::{Context, Result, bail};
-use base64::Engine;
+use base64::engine::{GeneralPurpose, GeneralPurposeConfig};
+use base64::{Engine, alphabet};
 
 use crate::gojson::{Decoder, is_field};
 use crate::promutil::json_string;
 use crate::protobuf::read_varint;
+
+/// Go's `base64.StdEncoding`, which ignores the unused bits of the last character.
+const GO_BASE64: GeneralPurpose =
+    GeneralPurpose::new(&alphabet::STANDARD, GeneralPurposeConfig::new().with_decode_allow_trailing_bits(true));
 
 /// The `data` of every record.
 fn records(b: &[u8]) -> Result<Vec<Vec<u8>>> {
@@ -22,7 +27,7 @@ fn records(b: &[u8]) -> Result<Vec<Vec<u8>>> {
                 } else if let Some(s) = d.str()? {
                     // Go's base64 decoder skips line breaks.
                     let s: Vec<u8> = s.bytes().filter(|c| !matches!(c, b'\r' | b'\n')).collect();
-                    *data = base64::engine::general_purpose::STANDARD.decode(s)?;
+                    *data = GO_BASE64.decode(s)?;
                 } else {
                     data.clear();
                 }

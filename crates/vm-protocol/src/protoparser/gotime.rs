@@ -68,7 +68,10 @@ struct Time {
     second: i64,
     nanos: i64,
     offset: i64,
-    pm: Option<bool>,
+    /// The value says it is UTC, whatever offset it also has.
+    utc: bool,
+    am: bool,
+    pm: bool,
 }
 
 fn number(value: &mut &str, min: usize, max: usize) -> Result<i64> {
@@ -97,6 +100,7 @@ fn zone(value: &mut &str, element: &str, t: &mut Time) -> Result<()> {
         && let Some(rest) = value.strip_prefix('Z')
     {
         *value = rest;
+        t.utc = true;
         return Ok(());
     }
     let sign = match value.as_bytes().first() {
@@ -121,6 +125,38 @@ fn zone(value: &mut &str, element: &str, t: &mut Time) -> Result<()> {
     Ok(())
 }
 
+/// The length of the zone abbreviation at the start of `value`, as Go's `parseTimeZone` reads it.
+fn zone_name_len(value: &str) -> Option<usize> {
+    let b = value.as_bytes();
+    // The length of a signed hour offset.
+    let offset_len = |s: &[u8]| {
+        let digits = s.get(1..).unwrap_or_default().iter().take_while(|c| c.is_ascii_digit()).count();
+        let hours = std::str::from_utf8(&s[1..1 + digits]).ok()?.parse::<u32>().ok()?;
+        (matches!(s[0], b'+' | b'-') && hours <= 23).then_some(1 + digits)
+    };
+    if value.starts_with("UTC") {
+        return Some(3);
+    }
+    if b.len() < 3 {
+        return None;
+    }
+    if value.starts_with("ChST") || value.starts_with("MeST") {
+        return Some(4);
+    }
+    if value.starts_with("GMT") {
+        return Some(3 + if b.len() > 3 { offset_len(&b[3..]).unwrap_or(0) } else { 0 });
+    }
+    if matches!(b[0], b'+' | b'-') {
+        return offset_len(b);
+    }
+    match b.iter().take(6).take_while(|c| c.is_ascii_uppercase()).count() {
+        3 => Some(3),
+        4 if b[3] == b'T' || value.starts_with("WITA") => Some(4),
+        5 if b[4] == b'T' => Some(5),
+        _ => None,
+    }
+}
+
 fn element(value: &mut &str, el: &str, t: &mut Time) -> Result<()> {
     match el {
         "2006" => t.year = number(value, 4, 4)?,
@@ -130,8 +166,8 @@ fn element(value: &mut &str, el: &str, t: &mut Time) -> Result<()> {
         }
         "January" => t.month = Some(name(value, &MONTHS, false)? + 1),
         "Jan" => t.month = Some(name(value, &MONTHS, true)? + 1),
-        "01" => t.month = Some(number(value, 2, 2)?),
-        "1" => t.month = Some(number(value, 1, 2)?),
+        "01" => t.month = Some(below(number(value, 2, 2)?, 1, 13)?),
+        "1" => t.month = Some(below(number(value, 1, 2)?, 1, 13)?),
         "Monday" => drop(name(value, &DAYS, false)?),
         "Mon" => drop(name(value, &DAYS, true)?),
         "02" => t.day = Some(number(value, 2, 2)?),
@@ -147,49 +183,70 @@ fn element(value: &mut &str, el: &str, t: &mut Time) -> Result<()> {
             }
             t.yday = Some(number(value, 1, 3)?);
         }
-        "15" => t.hour = number(value, 1, 2)?,
+        "15" => t.hour = below(number(value, 1, 2)?, 0, 24)?,
         "03" | "3" => {
             t.hour = number(value, if el == "03" { 2 } else { 1 }, 2)?;
             if t.hour > 12 {
                 bail!("hour out of range");
             }
         }
-        "04" => t.minute = number(value, 2, 2)?,
-        "4" => t.minute = number(value, 1, 2)?,
+        "04" => t.minute = below(number(value, 2, 2)?, 0, 60)?,
+        "4" => t.minute = below(number(value, 1, 2)?, 0, 60)?,
         "05" | "5" => {
-            t.second = number(value, if el == "05" { 2 } else { 1 }, 2)?;
+            t.second = below(number(value, if el == "05" { 2 } else { 1 }, 2)?, 0, 60)?;
         }
         // Unlike names, these must have the case of the layout.
         "PM" | "pm" => {
             let (am, pm) = if el == "PM" { ("AM", "PM") } else { ("am", "pm") };
             if let Some(rest) = value.strip_prefix(am) {
-                (t.pm, *value) = (Some(false), rest);
+                (t.am, *value) = (true, rest);
             } else if let Some(rest) = value.strip_prefix(pm) {
-                (t.pm, *value) = (Some(true), rest);
+                (t.pm, *value) = (true, rest);
             } else {
                 bail!("cannot parse {value:?} as {el}");
             }
         }
-        // Zone abbreviations other than UTC carry no offset.
-        "MST" => {
-            let n = value.bytes().take(5).take_while(u8::is_ascii_uppercase).count();
-            if n < 3 {
-                bail!("cannot parse {value:?} as time zone");
+        // Zone abbreviations don't move the time, as the local zone is taken to be UTC.
+        "MST" => match zone_name_len(value) {
+            Some(n) => {
+                t.utc |= value.starts_with("UTC");
+                *value = &value[n..];
             }
-            *value = &value[n..];
-        }
+            None => bail!("cannot parse {value:?} as time zone"),
+        },
         _ => zone(value, el, t)?,
     }
     Ok(())
 }
 
-/// Consumes an optional fraction of a second.
-fn fraction(value: &mut &str, t: &mut Time) -> Result<()> {
-    let Some(rest) = value.strip_prefix(['.', ',']) else { return Ok(()) };
-    let n = rest.bytes().take_while(u8::is_ascii_digit).count();
-    if n == 0 {
-        return Ok(());
+/// `v`, which must be in `min..end`.
+fn below(v: i64, min: i64, end: i64) -> Result<i64> {
+    if !(min..end).contains(&v) {
+        bail!("{v} is out of range");
     }
+    Ok(v)
+}
+
+/// The length of the fraction element (`.000`, `,999`) at the start of `layout`, and whether
+/// it needs exactly that many digits.
+fn fraction_element(layout: &str) -> Option<(usize, bool)> {
+    let rest = layout.strip_prefix(['.', ','])?;
+    let digit = rest.chars().next().filter(|&c| c == '0' || c == '9')?;
+    let n = rest.len() - rest.trim_start_matches(digit).len();
+    // Followed by another digit, it isn't a fraction.
+    (!rest[n..].starts_with(|c: char| c.is_ascii_digit())).then_some((n + 1, digit == '0'))
+}
+
+/// Consumes a fraction of a second: `fixed` digits, or if `None` any number of them or nothing.
+fn fraction(value: &mut &str, fixed: Option<usize>, t: &mut Time) -> Result<()> {
+    let rest = value.strip_prefix(['.', ',']);
+    let n = rest.map_or(0, |r| r.bytes().take(fixed.unwrap_or(usize::MAX)).take_while(u8::is_ascii_digit).count());
+    let Some(rest) = rest.filter(|_| n > 0 && fixed.is_none_or(|f| n == f)) else {
+        if fixed.is_some() {
+            bail!("cannot parse {value:?} as a fraction of a second");
+        }
+        return Ok(());
+    };
     let digits = &rest[..n.min(9)];
     t.nanos = digits.parse::<i64>()? * 10i64.pow(9 - digits.len() as u32);
     *value = &rest[n..];
@@ -241,24 +298,49 @@ fn days_from_civil(y: i64, m: i64, d: i64) -> i64 {
     era * 146_097 + doe - 719_468
 }
 
+/// The element at the start of `layout`, if it isn't literal text.
+fn element_at(layout: &str) -> Option<&'static str> {
+    // Go reads `_2006` as a literal `_` and a year, not as `_2` and `006`.
+    if layout.starts_with("_2006") {
+        return None;
+    }
+    ELEMENTS.iter().copied().find(|el| {
+        let short_name = matches!(*el, "Jan" | "Mon");
+        layout.strip_prefix(el).is_some_and(|r| !short_name || !r.starts_with(|c: char| c.is_ascii_lowercase()))
+    })
+}
+
+/// Whether the next element of `layout`, after any literal text, is a fraction.
+fn next_is_fraction(layout: &str) -> bool {
+    let mut starts = layout.char_indices().map(|(i, _)| &layout[i..]);
+    starts
+        .find_map(|rest| fraction_element(rest).map(|_| true).or_else(|| element_at(rest).map(|_| false)))
+        .unwrap_or(false)
+}
+
 pub(crate) fn parse_millis(layout: &str, value: &str) -> Result<i64> {
     let mut t = Time::default();
     let (mut layout, mut value) = (layout, value);
     while !layout.is_empty() {
-        // Go reads `_2006` as a literal `_` and a year, not as `_2` and `006`.
-        let element_at_start = ELEMENTS.iter().find(|el| layout.starts_with(**el));
-        if let Some(el) = element_at_start.filter(|_| !layout.starts_with("_2006")) {
+        if let Some((len, exact)) = fraction_element(layout) {
+            fraction(&mut value, exact.then_some(len - 1), &mut t)?;
+            layout = &layout[len..];
+            continue;
+        }
+        if let Some(el) = element_at(layout) {
             element(&mut value, el, &mut t)?;
             layout = &layout[el.len()..];
-            if matches!(*el, "05" | "5") {
-                // An explicit fraction in the layout, or an implicit one in the value.
-                let frac = layout.strip_prefix(['.', ',']).filter(|r| r.starts_with(['0', '9']));
-                if let Some(rest) = frac {
-                    let digit = if rest.starts_with('0') { '0' } else { '9' };
-                    layout = rest.trim_start_matches(digit);
-                }
-                fraction(&mut value, &mut t)?;
+            // A fraction the layout doesn't have may follow the seconds.
+            if matches!(el, "05" | "5") && !next_is_fraction(layout) {
+                fraction(&mut value, None, &mut t)?;
             }
+            continue;
+        }
+        if layout.starts_with(' ') {
+            if !value.is_empty() && !value.starts_with(' ') {
+                bail!("cannot parse {value:?} as {layout:?}");
+            }
+            (layout, value) = (layout.trim_start_matches(' '), value.trim_start_matches(' '));
             continue;
         }
         let c = layout.chars().next().map_or(0, char::len_utf8);
@@ -271,15 +353,17 @@ pub(crate) fn parse_millis(layout: &str, value: &str) -> Result<i64> {
     if !value.is_empty() {
         bail!("extra text: {value:?}");
     }
-    if let Some(pm) = t.pm {
-        t.hour = t.hour % 12 + if pm { 12 } else { 0 };
+    if t.pm && t.hour < 12 {
+        t.hour += 12;
+    } else if t.am && t.hour == 12 {
+        t.hour = 0;
     }
     let (month, day) = date(&t)?;
     if t.hour > 23 || t.minute > 59 || t.second > 59 {
         bail!("time out of range");
     }
-    let secs = days_from_civil(t.year, month, day) * 86_400 + t.hour * 3600 + t.minute * 60 + t.second - t.offset;
-    // Go truncates `UnixNano() / 1e6` towards zero.
-    let nanos = i128::from(secs) * 1_000_000_000 + i128::from(t.nanos);
-    Ok((nanos / 1_000_000) as i64)
+    let secs = days_from_civil(t.year, month, day) * 86_400 + t.hour * 3600 + t.minute * 60 + t.second
+        - if t.utc { 0 } else { t.offset };
+    // Go computes `UnixNano() / 1e6`: it wraps outside 1678..2262 and truncates towards zero.
+    Ok(secs.wrapping_mul(1_000_000_000).wrapping_add(t.nanos) / 1_000_000)
 }

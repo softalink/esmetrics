@@ -19,7 +19,7 @@ pub struct DebugStep {
 
 impl ParsedConfigs {
     /// Applies the rules to `labels[offset..]`, then removes the labels with empty names or values.
-    pub fn apply<'a>(&self, labels: &mut Vec<Label<'a>>, offset: usize) {
+    pub fn apply<'a>(&'a self, labels: &mut Vec<Label<'a>>, offset: usize) {
         for rule in &self.rules {
             rule.apply(labels, offset);
             if labels.len() == offset {
@@ -30,7 +30,7 @@ impl ParsedConfigs {
     }
 
     /// Like [`ParsedConfigs::apply`], recording every step.
-    pub fn apply_debug(&self, labels: &mut Vec<Label>) -> Vec<DebugStep> {
+    pub fn apply_debug<'a>(&'a self, labels: &mut Vec<Label<'a>>) -> Vec<DebugStep> {
         let mut input = labels_to_string(labels);
         let mut steps = Vec::new();
         for rule in &self.rules {
@@ -72,10 +72,10 @@ pub(super) fn get_label_value<'l>(labels: &'l [Label], name: &[u8]) -> &'l [u8] 
     labels.iter().find(|l| *l.name == *name).map_or(b"", |l| &l.value)
 }
 
-fn set_label_value<'a>(labels: &mut Vec<Label<'a>>, offset: usize, name: &[u8], value: Cow<'a, [u8]>) {
+fn set_label_value<'a>(labels: &mut Vec<Label<'a>>, offset: usize, name: &'a [u8], value: Cow<'a, [u8]>) {
     match labels[offset..].iter_mut().find(|l| *l.name == *name) {
         Some(l) => l.value = value,
-        None => labels.push(Label { name: Cow::Owned(name.to_vec()), value }),
+        None => labels.push(Label { name: Cow::Borrowed(name), value }),
     }
 }
 
@@ -259,8 +259,8 @@ impl ParsedRule {
         Cow::Owned(concat_label_values(src, &self.source_labels, &self.separator))
     }
 
-    fn replace<'a>(&self, labels: &mut Vec<Label<'a>>, offset: usize) {
-        let replacement: Cow<str> = if self.has_label_reference_in_replacement {
+    fn replace<'a>(&'a self, labels: &mut Vec<Label<'a>>, offset: usize) {
+        let replacement: Cow<'a, str> = if self.has_label_reference_in_replacement {
             let mut dst = Vec::new();
             fill_label_references(&mut dst, &self.replacement, &labels[offset..]);
             Cow::Owned(String::from_utf8_lossy(&dst).into_owned())
@@ -273,7 +273,10 @@ impl ParsedRule {
                 return set_label_value(labels, offset, self.target_label.as_bytes(), source);
             }
             if !self.has_capture_group_in_replacement {
-                let value = Cow::Owned(replacement.into_owned().into_bytes());
+                let value = match replacement {
+                    Cow::Borrowed(s) => Cow::Borrowed(s.as_bytes()),
+                    Cow::Owned(s) => Cow::Owned(s.into_bytes()),
+                };
                 return set_label_value(labels, offset, self.target_label.as_bytes(), value);
             }
         }
@@ -295,7 +298,14 @@ impl ParsedRule {
         } else {
             Cow::Owned(self.expand_capture_groups(&replacement, &text).into_bytes())
         };
-        set_label_value(labels, offset, name.as_bytes(), value);
+        match name {
+            Cow::Borrowed(name) => set_label_value(labels, offset, name.as_bytes(), value),
+            // The name comes from capture groups.
+            Cow::Owned(name) => match labels[offset..].iter_mut().find(|l| *l.name == *name.as_bytes()) {
+                Some(l) => l.value = value,
+                None => labels.push(Label { name: Cow::Owned(name.into_bytes()), value }),
+            },
+        }
     }
 
     /// The new name `labelmap` gives to a label, if it differs.
@@ -320,7 +330,7 @@ impl ParsedRule {
         })
     }
 
-    pub(super) fn apply<'a>(&self, labels: &mut Vec<Label<'a>>, offset: usize) {
+    pub(super) fn apply<'a>(&'a self, labels: &mut Vec<Label<'a>>, offset: usize) {
         if let Some(e) = &self.if_expr
             && !e.matches(&labels[offset..])
         {

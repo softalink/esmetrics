@@ -2,7 +2,8 @@
 use parking_lot::Mutex;
 use std::sync::Arc;
 
-use super::{datadogv1, gotime, graphite, newrelic, opentsdb, opentsdbhttp, prometheus};
+use super::opentelemetry::firehose;
+use super::{datadogv1, gotime, graphite, newrelic, opentsdb, opentsdbhttp, prometheus, vmimport};
 
 /// `int64(f)` on amd64 for NaN and values out of range.
 const MIN: i64 = i64::MIN;
@@ -83,9 +84,62 @@ fn custom_time_layouts() {
         ("02/01/2006 03:04 pm", "05/02/2024 07:15 PM", None),
         ("02/01/2006 03:04 PM", "05/02/2024 12:15 AM", Some(1_707_092_100_000)),
         ("03:04 PM", "13:15 PM", None),
+        // A fraction element later in the layout takes the one after the seconds.
+        ("/05-.999", "/09.5-.5", None),
+        // `UTC` and `Z` win over a numeric offset.
+        ("MST-07", "UTC+07", Some(-6_826_986_978_871)),
+        ("-07Z0700", "+07Z", Some(-6_826_986_978_871)),
+        // A space in the layout matches any run of spaces, including none at the end.
+        ("055 ", "366", Some(-6_826_986_972_871)),
+        // Both of AM and PM count, and PM wins.
+        ("PMPM", "PMAM", Some(-6_826_943_778_871)),
+        // `Jan` and `Mon` followed by a lower case letter are literal text.
+        ("Janx", "febx", None),
+        ("MSTT", "UTCT", Some(-6_826_986_978_871)),
+        // Every element is range checked, even if a later one overrides it.
+        ("2006 11", "2024 312", None),
+        ("2006 04 04", "2024 99 05", None),
+        // Fractions are elements of their own, not only after the seconds.
+        ("2006.999", "2024.5", Some(1_704_067_200_500)),
+        ("2006.999", "2024", Some(1_704_067_200_000)),
+        ("2006,000", "2024.500", Some(1_704_067_200_500)),
+        ("2006.000", "2024.5", None),
+        ("2006.000", "2024", None),
+        ("2006 05.000", "2024 09.5", None),
         ("_2006", "_2024", Some(1_704_067_200_000)),
         ("Jan _2 2006", "FEB  5 2024", Some(1_707_091_200_000)),
     ] {
         assert_eq!(gotime::parse_millis(layout, value).ok(), want, "{layout:?} {value:?}");
     }
+}
+
+#[test]
+fn times_outside_the_unix_nano_range_wrap() {
+    // Go computes `t.UnixNano() / 1e6`, which overflows for year 0.
+    assert_eq!(gotime::parse_millis("5", "9").ok(), Some(-6_826_986_969_871));
+    assert_eq!(gotime::parse_millis("-", "-").ok(), Some(-6_826_986_978_871));
+}
+
+#[test]
+fn surrogate_escapes_are_kept_as_fastjson_keeps_them() {
+    for (escaped, want) in [
+        (r"\ud800b", r"\ud800b"),
+        (r"\udc00", r"\udc00"),
+        (r"\ud800\u12", r"\ud800\u12"),
+        (r"\ud800\u0041", "\u{FFFD}"),
+        (r"\ud83d\ude00", "\u{1F600}"),
+        (r"\u+123", r"\u+123"),
+    ] {
+        let line = format!(r#"{{"metric":{{"a":"{escaped}"}},"values":[1],"timestamps":[1]}}"#);
+        let mut rows = vmimport::Rows::default();
+        rows.unmarshal(line.as_bytes());
+        let value = rows.iter().next().unwrap().tags[0].value.clone();
+        assert_eq!(String::from_utf8_lossy(&value), want, "{escaped}");
+    }
+}
+
+#[test]
+fn firehose_base64_may_have_trailing_bits() {
+    let body = br#"{"records":[{"data":"A2NkZD=="}]}"#;
+    assert_eq!(firehose::process_request_body(body).unwrap(), b"cdd");
 }

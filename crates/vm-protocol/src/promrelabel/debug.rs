@@ -43,7 +43,11 @@ fn debug_steps(is_target_relabel: bool, metric: &str, relabel_configs: &str) -> 
     Ok(new_debug_relabel_steps(&pcs, labels, is_target_relabel))
 }
 
-fn new_debug_relabel_steps(pcs: &ParsedConfigs, mut labels: Labels, is_target_relabel: bool) -> Vec<DebugStep> {
+fn new_debug_relabel_steps<'a>(
+    pcs: &'a ParsedConfigs,
+    mut labels: Labels<'a>,
+    is_target_relabel: bool,
+) -> Vec<DebugStep> {
     let mut steps = pcs.apply_debug(&mut labels.labels);
     let mut output = labels_to_string(&labels.labels);
     let mut step = |rule: &str, labels: &Labels, steps: &mut Vec<DebugStep>| {

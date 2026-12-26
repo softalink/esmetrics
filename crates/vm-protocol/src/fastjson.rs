@@ -38,6 +38,11 @@ impl<'a> Cache<'a> {
 
     /// Empties the arrays, so they can hold values of another buffer.
     pub fn recycle<'b>(self) -> Cache<'b> {
+        // One line with very many containers must not stay in a pool for good.
+        const MAX_RETAINED_ARRAYS: usize = 1024;
+        if self.arrays.len() + self.objects.len() > MAX_RETAINED_ARRAYS {
+            return Cache::default();
+        }
         Cache {
             arrays: self.arrays.into_iter().map(recycle_vec).collect(),
             objects: self.objects.into_iter().map(recycle_vec).collect(),
@@ -292,13 +297,6 @@ impl<'a> Parser<'a, '_> {
         Ok(Value::Number(raw))
     }
 
-    fn hex4(&mut self) -> Option<u32> {
-        let h = std::str::from_utf8(self.s.get(..4)?).ok()?;
-        let v = u32::from_str_radix(h, 16).ok()?;
-        self.s = &self.s[4..];
-        Some(v)
-    }
-
     fn string(&mut self) -> Result<Cow<'a, [u8]>> {
         self.s = &self.s[1..];
         let s = self.s;
@@ -340,23 +338,31 @@ impl<'a> Parser<'a, '_> {
         }
     }
 
+    /// Decodes a `\uXXXX` escape as fastjson does, keeping the ones it can't decode.
     fn unicode_escape(&mut self, out: &mut Vec<u8>) {
-        let Some(mut x) = self.hex4() else {
+        // `strconv.ParseUint` takes no sign, unlike `from_str_radix`.
+        let hex4 = |s: &[u8]| {
+            let h = s.get(..4).filter(|h| h.iter().all(u8::is_ascii_hexdigit))?;
+            u32::from_str_radix(std::str::from_utf8(h).ok()?, 16).ok()
+        };
+        let digits = self.s;
+        let Some(mut x) = hex4(digits) else {
             out.extend_from_slice(b"\\u");
             return;
         };
+        self.s = &digits[4..];
         if (0xD800..0xE000).contains(&x) {
-            let rest = self.s;
-            let low = self.literal(b"\\u").then(|| self.hex4()).flatten();
-            match low {
-                Some(low) if x < 0xDC00 && (0xDC00..0xE000).contains(&low) => {
-                    x = 0x10000 + ((x - 0xD800) << 10) + (low - 0xDC00);
-                }
-                _ => {
-                    self.s = rest;
-                    x = 0xFFFD;
-                }
-            }
+            let Some(low) = self.s.strip_prefix(b"\\u").and_then(hex4) else {
+                out.extend_from_slice(b"\\u");
+                out.extend_from_slice(&digits[..4]);
+                return;
+            };
+            self.s = &self.s[6..];
+            x = if x < 0xDC00 && (0xDC00..0xE000).contains(&low) {
+                0x10000 + ((x - 0xD800) << 10) + (low - 0xDC00)
+            } else {
+                0xFFFD
+            };
         }
         let c = char::from_u32(x).unwrap_or('\u{FFFD}');
         out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
