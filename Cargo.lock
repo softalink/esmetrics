@@ -761,10 +761,16 @@ dependencies = [
  "flate2",
  "inventory",
  "libc",
+ "metricsql",
  "parking_lot",
+ "regex",
+ "serde_json",
  "snap",
  "vm-encoding",
  "vm-runtime",
+ "vm-util",
+ "xxhash-rust",
+ "yaml-rust2",
 ]
 
 [[package]]

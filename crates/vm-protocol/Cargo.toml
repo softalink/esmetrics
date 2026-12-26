@@ -14,9 +14,15 @@ crossbeam-channel = { workspace = true }
 flate2 = { workspace = true }
 inventory = { workspace = true }
 libc = { workspace = true }
+metricsql = { workspace = true }
 parking_lot = { workspace = true }
+regex = { workspace = true }
+serde_json = { workspace = true }
 vm-encoding = { workspace = true }
 vm-runtime = { workspace = true }
+vm-util = { workspace = true }
+xxhash-rust = { workspace = true }
+yaml-rust2 = { workspace = true }
 
 [dev-dependencies]
 snap = { workspace = true }
