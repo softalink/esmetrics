@@ -143,9 +143,8 @@ pub(super) fn handle(state: &State, w: &mut ResponseWriter, r: &mut Request, pat
         "/api/v1/status/top_queries" => {
             counters::TOP_QUERIES_REQUESTS.inc();
             enable_cors(w, r);
-            if let Err(err) = query_stats_handler(w, r)
-                && record_request_error(r, &err, &counters::TOP_QUERIES_ERRORS)
-            {
+            if let Err(err) = query_stats_handler(w, r) {
+                record_request_error(r, &err, &counters::TOP_QUERIES_ERRORS);
                 let err = err.context("cannot query status endpoint");
                 vm_http::httpserver::send_prometheus_error(w, r, &err);
             }

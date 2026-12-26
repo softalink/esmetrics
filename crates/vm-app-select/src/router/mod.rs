@@ -181,15 +181,15 @@ fn log_if_slow(start: i64, r: &mut Request) {
     counters::SLOW_QUERIES.inc();
 }
 
-/// Counts and logs the error of a request. Canceled requests are neither counted nor logged.
-/// Returns false for those.
-fn record_request_error(r: &mut Request, err: &anyhow::Error, counter: &Counter) -> bool {
+/// Counts and logs the error of a request. Canceled requests are neither counted nor logged,
+/// but the error must be sent for them too: otherwise the response looks successful to clients
+/// which are still there, as during a shutdown.
+fn record_request_error(r: &mut Request, err: &anyhow::Error, counter: &Counter) {
     if is_canceled(err) {
-        return false;
+        return;
     }
     counter.inc();
     log_http_error(r, &format!("{err:#}"));
-    true
 }
 
 /// Updates the histogram of the request durations when dropped.

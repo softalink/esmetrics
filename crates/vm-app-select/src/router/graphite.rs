@@ -93,9 +93,8 @@ pub(super) fn serve(
     errors: &Counter,
 ) {
     let storage: Arc<dyn GraphiteStorage> = state.ns.clone();
-    if let Err(err) = run(r, start, |deadline, r| handler(&storage, deadline, start.nanos, w, r))
-        && record_request_error(r, &err, errors)
-    {
+    if let Err(err) = run(r, start, |deadline, r| handler(&storage, deadline, start.nanos, w, r)) {
+        record_request_error(r, &err, errors);
         vm_http::httpserver::send_error(w, &err);
     }
 }

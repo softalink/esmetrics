@@ -1,15 +1,16 @@
 //! The router over a real storage, HTTP server and fake vmalert. The storage and the flags are
 //! process-wide, so this is the only test of the binary.
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 
 use vm_app_select::vmselectapi::start_vmselect_server;
-use vm_app_storage::InitOptions;
+use vm_app_storage::{InitOptions, Sample};
 use vm_http::handshake::{self, Conn as _, SocketConn};
 use vm_http::httpserver::{self, Request, ResponseWriter, ServeOptions};
 use vm_runtime::metrics;
+use vm_storage::storage::metric_name::marshal_metric_name_raw;
 
 fn call(method: &str, target: &str, headers: &[(&str, &str)]) -> (bool, ResponseWriter) {
     let mut r = Request::new(method, target).unwrap();
@@ -153,6 +154,31 @@ fn check_routes(addr: &str) {
     assert_eq!(metric(r#"vm_http_request_errors_total{path="/render"}"#), "1");
 }
 
+/// A client which closes only its sending side gets the error of its canceled query.
+fn check_canceled(addr: &str) {
+    let vms = vm_app_storage::storage();
+    for i in 0..200 {
+        let mut labels = Vec::new();
+        marshal_metric_name_raw(&mut labels, [(&b"i"[..], i.to_string().as_bytes())]);
+        let sample =
+            |i: i64| Sample { metric_group: b"m", timestamp: 1_767_225_600_000 + i * 1000, value: i as f64 / 2.0 };
+        vms.rows_inserter().unwrap().add(&labels, &(0..20_000).map(sample).collect::<Vec<_>>());
+    }
+    vm_app_storage::debug_flush();
+
+    // It takes many seconds.
+    let query = "quantile_over_time(0.5,m[2h])&start=1767225600&end=1767245600&step=2&nocache=1";
+    let mut conn = TcpStream::connect(addr).unwrap();
+    write!(conn, "GET /api/v1/query_range?query={query} HTTP/1.1\r\nHost: h\r\n\r\n").unwrap();
+    conn.shutdown(Shutdown::Write).unwrap();
+    let mut got = String::new();
+    conn.read_to_string(&mut got).unwrap();
+    assert!(got.starts_with("HTTP/1.1 422 "), "{got}");
+    assert!(got.contains(r#"{"status":"error","errorType":"422","error":"error when executing query="#), "{got}");
+    assert!(got.ends_with(r#": context canceled"}"#), "{got}");
+    assert_eq!(metric(r#"vm_http_request_errors_total{path="/api/v1/query_range"}"#), "0");
+}
+
 /// Calls the RPC server of the storage with compression in both directions.
 fn check_rpc(addr: &str) {
     let conn = SocketConn::new(TcpStream::connect(addr).unwrap());
@@ -208,6 +234,7 @@ fn serves_the_paths_of_vmselect() {
     let flags = [
         format!("-vmselectAddr={vmselect_addr}"),
         format!("-storageDataPath={}", dir.path().display()),
+        "-retentionPeriod=100y".to_owned(),
         "-deleteAuthKey=top-secret".to_owned(),
         format!("-vmalert.proxyURL=http://user:password@{}", vmalert.local_addr().unwrap()),
         "-search.logSlowQueryDuration=1ns".to_owned(),
@@ -228,7 +255,9 @@ fn serves_the_paths_of_vmselect() {
     let addrs = vec!["127.0.0.1:0".to_owned()];
     let handler = httpserver::handler(vm_app_select::request_handler);
     httpserver::serve(&addrs, handler, ServeOptions::default());
-    check_routes(&httpserver::local_addr(&addrs[0]).unwrap().to_string());
+    let addr = httpserver::local_addr(&addrs[0]).unwrap().to_string();
+    check_routes(&addr);
+    check_canceled(&addr);
     httpserver::stop(&addrs).unwrap();
     assert_ne!(metric("vm_slow_queries_total"), "0");
 

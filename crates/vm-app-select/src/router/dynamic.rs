@@ -23,12 +23,10 @@ enum ErrorFormat {
     Text,
 }
 
-/// Counts, logs and sends the error of a request, unless it was canceled.
+/// Records and sends the error of a request.
 fn finish(w: &mut ResponseWriter, r: &mut Request, result: Result<()>, errors: &Counter, format: ErrorFormat) {
     let Err(err) = result else { return };
-    if !record_request_error(r, &err, errors) {
-        return;
-    }
+    record_request_error(r, &err, errors);
     match format {
         ErrorFormat::Prometheus => send_prometheus_error(w, r, &err),
         ErrorFormat::Text => send_error(w, &err),
@@ -199,9 +197,8 @@ fn handle_graphite(state: &State, start: StartTime, w: &mut ResponseWriter, r: &
             let result = super::graphite::run(r, start, |deadline, r| {
                 graphite::render_handler(&storage, deadline, start.nanos, w, r)
             });
-            if let Err(err) = result
-                && record_request_error(r, &err, &c::GRAPHITE_RENDER_ERRORS)
-            {
+            if let Err(err) = result {
+                record_request_error(r, &err, &c::GRAPHITE_RENDER_ERRORS);
                 let err = err.context(format!("error in {}", vm_runtime::gofmt::Quoted(r.path())));
                 send_error(w, &err);
             }
@@ -238,4 +235,36 @@ pub(super) fn handle(
     handle_prometheus(state, qt, start, w, r, path)
         || handle_admin(state, qt, start, w, r, path)
         || handle_graphite(state, start, w, r, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use std::io::Write;
+
+    use vm_promql::promql::CanceledError;
+
+    use super::*;
+
+    /// Go sends the error of a canceled request, although it neither counts nor logs it.
+    #[test]
+    fn sends_the_errors_of_canceled_requests() {
+        let errors = Counter::default();
+        let send = |w: &mut ResponseWriter, format| {
+            let result = Err(anyhow::Error::new(CanceledError).context("foo"));
+            finish(w, &mut Request::new("GET", "/").unwrap(), result, &errors, format);
+            (w.status(), String::from_utf8(w.body().to_vec()).unwrap())
+        };
+        let json = r#"{"status":"error","errorType":"422","error":"foo: context canceled"}"#;
+        assert_eq!(send(&mut ResponseWriter::recorder(), ErrorFormat::Prometheus), (422, json.to_owned()));
+        let text = "foo: context canceled\n".to_owned();
+        assert_eq!(send(&mut ResponseWriter::recorder(), ErrorFormat::Text), (400, text));
+
+        // The connection is broken if a part of the response has been sent.
+        let mut w = ResponseWriter::recorder();
+        w.write_all(b"partial").unwrap();
+        let (status, body) = send(&mut w, ErrorFormat::Text);
+        assert!(status == 200 && body.starts_with("partial\nfoo: context canceled\n"), "{status} {body}");
+        assert!(w.is_aborted());
+        assert_eq!(errors.get(), 0);
+    }
 }

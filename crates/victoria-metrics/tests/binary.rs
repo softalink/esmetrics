@@ -3,6 +3,8 @@ use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpStream;
 use std::path::Path;
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
+use std::thread;
+use std::time::{Duration, Instant};
 
 fn command(args: &[&str]) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_victoria-metrics"));
@@ -134,4 +136,47 @@ fn stores_own_metrics() {
     assert!(response.contains(series), "{response}");
     let (code, log) = s.stop("-INT");
     assert!(code == Some(0) && log.contains("stopped self-scraping `/metrics` page"), "{log}");
+}
+
+/// An export canceled by the shutdown must not look complete to its client.
+#[test]
+fn shutdown_breaks_unfinished_exports() {
+    let dir = tempfile::tempdir().unwrap();
+    // The queries are canceled 0.8s before the end.
+    let s = Server::start(dir.path(), &["-http.maxGracefulShutdownDuration=4s"]);
+    // The export repeats the long label for every sample, so it's about 160 MB.
+    let label = "x".repeat(4000);
+    let timestamps: Vec<String> = (0..2000).map(|i| (1_700_000_000_000_i64 + i * 1000).to_string()).collect();
+    let (timestamps, values) = (timestamps.join(","), vec!["1"; 2000].join(","));
+    let line = |i| {
+        format!(
+            r#"{{"metric":{{"__name__":"foo","i":"{i}","l":"{label}"}},"values":[{values}],"timestamps":[{timestamps}]}}"#
+        ) + "\n"
+    };
+    let response = s.request("POST", "/api/v1/import", &(0..20).map(line).collect::<String>());
+    assert!(response.starts_with("HTTP/1.1 204"), "{response}");
+    s.request("POST", "/internal/force_flush", "");
+
+    let mut c = TcpStream::connect(&s.addr).unwrap();
+    write!(c, "GET /api/v1/export?match[]=foo&max_rows_per_line=1 HTTP/1.1\r\nHost: h\r\n\r\n").unwrap();
+    let client = thread::spawn(move || {
+        // Reads slowly until the query has been canceled.
+        let slow_until = Instant::now() + Duration::from_millis(3700);
+        let (mut buf, mut size, mut tail) = (vec![0; 64 << 10], 0, Vec::new());
+        while let Ok(n @ 1..) = c.read(&mut buf) {
+            size += n;
+            tail.extend_from_slice(&buf[..n]);
+            tail.drain(..tail.len().saturating_sub(300));
+            if Instant::now() < slow_until {
+                thread::sleep(Duration::from_millis(5));
+            }
+        }
+        (size, String::from_utf8_lossy(&tail).into_owned())
+    });
+    thread::sleep(Duration::from_millis(200));
+    let (_, log) = s.stop("-TERM");
+    let (size, tail) = client.join().unwrap();
+    assert!((1 << 20..150 << 20).contains(&size), "the export wasn't canceled: {size} bytes; {log}");
+    assert!(!tail.ends_with("\r\n0\r\n\r\n"), "the export looks complete: {tail}");
+    assert!(tail.contains("context canceled") && tail.contains("the connection has been aborted"), "{tail}");
 }
