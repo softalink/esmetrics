@@ -1,0 +1,125 @@
+use std::io::{Read, Write};
+
+use super::*;
+use crate::go_rand::{Rand, unhex};
+
+fn compressed(src: &[u8], level: i32) -> Vec<u8> {
+    let mut dst = vec![];
+    super::compress_level(&mut dst, src, level);
+    dst
+}
+
+fn big_text() -> Vec<u8> {
+    let mut s = String::new();
+    while s.len() < 12 * 128 * 1024 {
+        s += &format!("compress/decompress big data {}, ", s.len());
+    }
+    s.into_bytes()
+}
+
+fn random_bytes() -> Vec<u8> {
+    let mut r = Rand::new(1);
+    (0..64 * 1024).map(|_| r.int31n_pow2(256) as u8).collect()
+}
+
+#[test]
+fn compress_level_empty() {
+    assert!(compressed(&[], 5).is_empty());
+}
+
+#[test]
+fn decomrpess_limited_ok() {
+    let data = big_text();
+    let cd = compressed(&data, 0);
+    // decompressed size matches the limit; unlimited
+    for limit in [data.len(), 0] {
+        let mut got = vec![];
+        decompress_limited(&mut got, &cd, limit).unwrap();
+        assert_eq!(got, data);
+    }
+}
+
+#[test]
+fn decompress_limited_fail() {
+    fn f(input: &[u8], limit: usize) {
+        let mut dst = vec![1, 2];
+        assert!(decompress_limited(&mut dst, input, limit).is_err(), "limit={limit}");
+        assert_eq!(dst, [1, 2]);
+    }
+    // valid input bigger than limit
+    f(&big_text(), 1024);
+    // input with frame content bigger than actual payload
+    f(&unhex("28b52ffd8400005ed0b209000030ecaf4412"), 512);
+    // input with stream window size bigger than limit
+    f(&unhex("28b52ffd04981900003030304e8da22b"), 80_000_000);
+    // compressed input bigger than limit
+    f(&compressed(&big_text(), 1), 1024);
+}
+
+#[test]
+fn compress_decompress() {
+    for b in [b"a".to_vec(), b"foobarbaz".to_vec(), random_bytes()] {
+        let bc = compressed(&b, 5);
+        let mut b_new = vec![];
+        decompress(&mut b_new, &bc).unwrap();
+        assert_eq!(b_new, b);
+
+        let mut prefixed = vec![1, 2, 33];
+        super::compress_level(&mut prefixed, &b, 5);
+        assert_eq!(prefixed[..3], [1, 2, 33]);
+        assert_eq!(prefixed[3..], bc);
+
+        let mut prefixed = vec![1, 2, 33];
+        decompress(&mut prefixed, &bc).unwrap();
+        assert_eq!(prefixed[..3], [1, 2, 33]);
+        assert_eq!(prefixed[3..], b);
+    }
+}
+
+#[test]
+fn literal_frames_roundtrip() {
+    for b in [vec![7u8; 1], b"foobarbaz".repeat(20), random_bytes(), vec![0; 128 * 1024]] {
+        let mut frame = vec![9];
+        let size = compress_literals(&mut frame, &b).unwrap();
+        assert_eq!(size, frame.len() - 1);
+        let mut got = vec![];
+        decompress(&mut got, &frame[1..]).unwrap();
+        assert_eq!(got, b);
+    }
+    assert!(compress_literals(&mut vec![], &[]).is_none());
+    assert!(compress_literals(&mut vec![], &vec![0; 128 * 1024 + 1]).is_none());
+}
+
+#[test]
+fn stream_roundtrip_with_flush() {
+    let data = big_text();
+    let mut w = Writer::new(vec![], 3).unwrap();
+    for chunk in data.chunks(100_000) {
+        w.write_all(chunk).unwrap();
+        w.flush().unwrap();
+    }
+    let stream = w.finish().unwrap();
+
+    let mut got = vec![];
+    let mut r = Reader::new(&stream[..]);
+    r.read_to_end(&mut got).unwrap();
+    assert_eq!(got, data);
+
+    // The reader may be reused, and small reads see the same data.
+    r.reset(&stream[..]).unwrap();
+    let small: Vec<u8> = r.bytes().map(|b| b.unwrap()).collect();
+    assert_eq!(small, data);
+
+    // Streams have no content size in the header, so they take the slow path in one-shot decompression.
+    let mut got = vec![];
+    decompress(&mut got, &stream).unwrap();
+    assert_eq!(got, data);
+    assert!(decompress_limited(&mut vec![], &stream, data.len() - 1).is_err());
+    assert!(decompress(&mut vec![], &stream[..stream.len() - 10]).is_err());
+}
+
+#[test]
+fn stream_reader_reports_garbage() {
+    let mut got = vec![];
+    assert!(Reader::new(&b"definitely not zstd"[..]).read_to_end(&mut got).is_err());
+}
