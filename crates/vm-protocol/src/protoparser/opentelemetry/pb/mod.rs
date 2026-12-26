@@ -89,6 +89,8 @@ fn sub_field_name<'a>(prefix: &[u8], suffix: &'a [u8]) -> Cow<'a, [u8]> {
     Cow::Owned([prefix, b".", suffix].concat())
 }
 
+// Cloning the key keeps borrowed names borrowed.
+#[allow(clippy::ptr_arg)]
 fn decode_any_value<'a>(src: &'a [u8], labels: &mut Vec<Label<'a>>, key: &Cow<'a, [u8]>) -> Result<()> {
     fields(src, |f| {
         let value: Cow<'a, [u8]> = match f.num {
