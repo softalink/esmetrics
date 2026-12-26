@@ -18,7 +18,7 @@ const MAX_PRETTIFIED_LINE_LEN: usize = 80;
 
 /// Returns prettified representation of MetricsQL query `q`.
 pub fn prettify(q: &str) -> Result<String> {
-    with_stack_for(q, || {
+    with_stack_for(|| {
         let mut e = parse_internal(q)?;
         remove_parens_expr(&mut e);
         let mut dst = String::new();

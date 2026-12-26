@@ -2,6 +2,7 @@
 //!
 //! Every `parse_*` function expects the current token to be the first token to parse and leaves
 //! the token following the parsed one current.
+use std::cell::Cell;
 use std::sync::Arc;
 
 use anyhow::{Result, anyhow};
@@ -28,33 +29,59 @@ use crate::with::check_duplicate_with_arg_names;
 /// a hostile query must be rejected instead.
 pub(crate) const MAX_DEPTH: usize = 2000;
 
-/// Longer queries, and those using `WITH` templates, may nest deeply enough to need more than a
-/// default thread stack.
-const BIG_STACK_QUERY_LEN: usize = 256;
+/// The depth limit while parsing on the calling thread, whose stack may be small.
+const INLINE_MAX_DEPTH: usize = 100;
 const BIG_STACK_SIZE: usize = 64 << 20;
 
-/// Runs `f` on a thread with a stack big enough for [`MAX_DEPTH`] if `q` may be deeply nested.
-pub(crate) fn with_stack_for<T: Send>(q: &str, f: impl FnOnce() -> Result<T> + Send) -> Result<T> {
-    let has_with = q.as_bytes().windows(4).any(|w| w.eq_ignore_ascii_case(b"with"));
-    if q.len() <= BIG_STACK_QUERY_LEN && !has_with {
-        return f();
+thread_local! {
+    static DEPTH_LIMIT: Cell<usize> = const { Cell::new(MAX_DEPTH) };
+    static DEPTH_LIMIT_HIT: Cell<bool> = const { Cell::new(false) };
+}
+
+#[cfg(test)]
+thread_local! {
+    /// The number of parsing threads started by the current thread.
+    pub(crate) static THREADS_STARTED: Cell<usize> = const { Cell::new(0) };
+}
+
+/// The maximum depth of the tree being parsed or expanded by the current thread.
+pub(crate) fn depth_limit() -> usize {
+    DEPTH_LIMIT.get()
+}
+
+/// Runs `f`, which parses a query, on the calling thread. Only if that hits
+/// [`INLINE_MAX_DEPTH`], `f` is run again on a thread with a stack big enough for [`MAX_DEPTH`].
+///
+/// Starting a thread costs much more than parsing an ordinary query.
+pub(crate) fn with_stack_for<T: Send>(f: impl Fn() -> Result<T> + Sync) -> Result<T> {
+    DEPTH_LIMIT.set(INLINE_MAX_DEPTH);
+    DEPTH_LIMIT_HIT.set(false);
+    let result = f();
+    DEPTH_LIMIT.set(MAX_DEPTH);
+    if !DEPTH_LIMIT_HIT.get() {
+        return result;
     }
+    #[cfg(test)]
+    THREADS_STARTED.set(THREADS_STARTED.get() + 1);
     std::thread::scope(|scope| {
         let handle = std::thread::Builder::new()
             .stack_size(BIG_STACK_SIZE)
-            .spawn_scoped(scope, f)
+            .spawn_scoped(scope, &f)
             .map_err(|err| anyhow!("cannot start a thread for parsing the query: {err}"))?;
         handle.join().unwrap_or_else(|panic| std::panic::resume_unwind(panic))
     })
 }
 
 pub(crate) fn too_deep() -> anyhow::Error {
+    DEPTH_LIMIT_HIT.set(true);
     anyhow!("too deeply nested expression; the maximum depth is {MAX_DEPTH}")
 }
 
 pub(crate) struct Parser {
     pub(crate) lex: Lexer,
     depth: usize,
+    /// The number of binary operations seen so far.
+    binary_ops: usize,
 }
 
 /// Parses `s` without expanding `WITH` expressions.
@@ -103,7 +130,7 @@ fn balance_binary_op(mut be: BinaryOpExpr) -> BinaryOpExpr {
 
 impl Parser {
     pub(crate) fn new(s: &str) -> Self {
-        Self { lex: Lexer::new(s), depth: 0 }
+        Self { lex: Lexer::new(s), depth: 0, binary_ops: 0 }
     }
 
     pub(crate) fn parse_expr(&mut self) -> Result<Expr> {
@@ -119,7 +146,7 @@ impl Parser {
             if !is_binary_op(&self.lex.token) {
                 return Ok(e);
             }
-            self.enter()?;
+            self.enter_binary_op()?;
             let mut be = BinaryOpExpr::new(to_lower(&self.lex.token), e, Expr::Number(NumberExpr::new(0.0)));
             self.lex.next()?;
             if is_binary_op_bool_modifier(&self.lex.token) {
@@ -165,10 +192,21 @@ impl Parser {
     /// Accounts for one more level of the tree.
     fn enter(&mut self) -> Result<()> {
         self.depth += 1;
-        if self.depth > MAX_DEPTH {
+        if self.depth > depth_limit() {
             return Err(too_deep());
         }
         Ok(())
+    }
+
+    /// Like [`Self::enter`] for a binary operation.
+    fn enter_binary_op(&mut self) -> Result<()> {
+        // Chains nested in each other make the tree deeper than `depth`, but never deeper than
+        // `depth` plus the number of operations. The latter is limited on a small stack, too.
+        self.binary_ops += 1;
+        if depth_limit() < MAX_DEPTH && self.binary_ops > depth_limit() {
+            return Err(too_deep());
+        }
+        self.enter()
     }
 
     /// Parses non-binaryOp expressions.

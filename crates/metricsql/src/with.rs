@@ -9,7 +9,7 @@ use crate::ast::{ParensExpr, RollupExpr, StringExpr, WithArgExpr};
 use crate::gostr::{quote, unquote};
 use crate::lexer::is_string_prefix;
 use crate::metric_expr::MetricExpr;
-use crate::parser::{MAX_DEPTH, Parser, too_deep};
+use crate::parser::{Parser, depth_limit, too_deep};
 use crate::with_metric::expand_metric_expr;
 
 /// The templates in scope. Later entries override earlier ones.
@@ -83,7 +83,7 @@ impl Expander {
     }
 
     pub(crate) fn expand(&mut self, was: &Templates, e: &Expr) -> Result<Expr> {
-        if self.depth >= MAX_DEPTH {
+        if self.depth >= depth_limit() {
             return Err(too_deep());
         }
         self.budget =

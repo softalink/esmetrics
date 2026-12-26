@@ -8,6 +8,7 @@ mod go_regex_classes;
 mod lexer_table;
 mod optimizer_table1;
 mod optimizer_table2;
+mod parse_threads;
 mod parser_table1;
 mod parser_table2;
 mod parser_table3;

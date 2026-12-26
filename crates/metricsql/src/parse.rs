@@ -18,7 +18,7 @@ use crate::with::{Expander, default_with_arg_exprs};
 /// assert_eq!(e.to_string(), r#"sum(rate(foo{bar="baz"}[5m])) by(x)"#);
 /// ```
 pub fn parse(s: &str) -> Result<Expr> {
-    with_stack_for(s, || {
+    with_stack_for(|| {
         let e = parse_internal(s)?;
         let mut e = Expander::new()
             .expand(default_with_arg_exprs(), &e)
