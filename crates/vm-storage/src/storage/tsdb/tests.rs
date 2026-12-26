@@ -1,7 +1,11 @@
 //! Ports of tests from `storage_test.go`.
+use std::collections::HashSet;
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
+
+use parking_lot::Mutex;
+use vm_runtime::cgroup;
 
 use super::*;
 use crate::go_rand::Rand;
@@ -36,4 +40,27 @@ fn run_concurrently(f: impl Fn(i64) + Sync) {
             s.spawn(move || f(i));
         }
     });
+}
+
+/// Starting a thread is more expensive than a small search.
+#[test]
+fn threads_are_reused_by_searches_in_multiple_indexes() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    let tr = time_range(date(2024, 1, 1), date(2024, 4, 30));
+    s.add_rows(&generate_metric_rows(&mut Rand::new(1), 100, "metric", tr), DEFAULT_PRECISION_BITS);
+    let ids = Mutex::new(HashSet::new());
+    for _ in 0..300 {
+        let names = s.search_index_dbs(&no_trace(), tr, |_, idb, _| {
+            ids.lock().insert(std::thread::current().id());
+            std::thread::sleep(Duration::from_micros(100));
+            Ok(idb.name().to_string())
+        });
+        let mut names = names.unwrap();
+        names.sort_unstable();
+        assert_eq!(names, ["2024_01", "2024_02", "2024_03", "2024_04"]);
+    }
+    let threads_count = ids.into_inner().len();
+    assert!(threads_count <= 4 * cgroup::available_cpus() + 1, "{threads_count}");
+    s.must_close();
 }

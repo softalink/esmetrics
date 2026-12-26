@@ -11,6 +11,7 @@ use vm_runtime::cgroup;
 use vm_runtime::querytracer::Tracer;
 
 use super::filters::{Filters, Span};
+use crate::parallel;
 use crate::storage::partition::CancelCheck;
 use crate::storage::quote::quote_bytes;
 use crate::storage::tag_filters::TagFilters;
@@ -55,7 +56,7 @@ pub(super) fn search_per_day<R: Send>(
     let days = (max_date - min_date + 1) as usize;
     let results = Mutex::new((0..days).map(|_| None).collect::<Vec<_>>());
     let next_day = AtomicU64::new(0);
-    let work = || {
+    parallel::run(days.min(cgroup::available_cpus()) - 1, || {
         loop {
             let day = next_day.fetch_add(1, Ordering::Relaxed);
             if day >= days as u64 {
@@ -70,12 +71,6 @@ pub(super) fn search_per_day<R: Send>(
             }
             results.lock()[day as usize] = Some(result);
         }
-    };
-    std::thread::scope(|s| {
-        for _ in 1..days.min(cgroup::available_cpus()) {
-            s.spawn(work);
-        }
-        work();
     });
     ctx()?;
     // Dates are skipped only after an error, but it may be stored after the skipped date.
@@ -154,6 +149,7 @@ impl Display for Args<'_> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::HashSet;
     use std::sync::atomic::AtomicBool;
 
     use anyhow::{bail, ensure};
@@ -170,6 +166,22 @@ mod tests {
             Ok(())
         });
         assert_eq!(err.unwrap_err().to_string(), "cannot search");
+    }
+
+    /// Starting a thread is more expensive than a small search.
+    #[test]
+    fn threads_are_reused() {
+        let ids = Mutex::new(HashSet::new());
+        for _ in 0..300 {
+            search_per_day(&|| Ok(()), (1, 20), |_| {
+                ids.lock().insert(std::thread::current().id());
+                std::thread::sleep(Duration::from_micros(100));
+                Ok(())
+            })
+            .unwrap();
+        }
+        let threads_count = ids.into_inner().len();
+        assert!(threads_count <= 4 * cgroup::available_cpus() + 1, "{threads_count}");
     }
 
     #[test]

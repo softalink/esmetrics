@@ -94,8 +94,9 @@ fn run_timer() {
         let next = tickers.list.iter().map(|t| Arc::clone(t).tick(now)).min().unwrap_or(now);
         drop(tickers);
         let wait = Duration::from_nanos(u64::try_from(next.saturating_sub(now)).unwrap_or(0));
-        // The lower bound prevents from a busy loop on bogus intervals.
-        clock::sleep(wait.clamp(Duration::from_millis(1), MAX_TIMER_SLEEP));
+        // The lower bound prevents from a busy loop on bogus intervals. This is a sleep in real time, since a fake
+        // clock may be replaced by another one with an earlier time, which never reaches the end of the sleep.
+        std::thread::sleep(wait.clamp(Duration::from_millis(1), MAX_TIMER_SLEEP));
     }
 }
 
