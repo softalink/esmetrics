@@ -48,8 +48,21 @@ fn resolves_to_non_string(s: &str) -> bool {
         && s.as_bytes()[..4].iter().all(u8::is_ascii_digit)
         && s.as_bytes()[4] == b'-'
         && s.chars().all(|c| c.is_ascii_digit() || " -:.TtZz+".contains(c));
-    let base60 = digits.contains(':') && digits.chars().all(|c| c.is_ascii_digit() || c == ':' || c == '.');
-    number || date || base60 || radix("0x", 16) || radix("0o", 8) || radix("0b", 2)
+    number || date || is_base60_float(s) || radix("0x", 16) || radix("0o", 8) || radix("0b", 2)
+}
+
+/// yaml.v2's `^[-+]?[0-9][0-9_]*(?::[0-5]?[0-9])+(?:\.[0-9_]*)?$`.
+fn is_base60_float(s: &str) -> bool {
+    let digits_or_underscore = |c: char| c.is_ascii_digit() || c == '_';
+    let s = s.strip_prefix(['+', '-']).unwrap_or(s);
+    if !s.starts_with(|c: char| c.is_ascii_digit()) {
+        return false;
+    }
+    let (s, fraction) = s.split_once('.').unwrap_or((s, ""));
+    let mut parts = s.split(':');
+    let whole = parts.next().is_some_and(|p| p.chars().all(digits_or_underscore));
+    let sixtieth = |p: &str| matches!(p.as_bytes(), [b'0'..=b'9'] | [b'0'..=b'5', b'0'..=b'9']);
+    whole && s.contains(':') && parts.all(sixtieth) && fraction.chars().all(digits_or_underscore)
 }
 
 fn needs_quotes(s: &str, flow: bool) -> bool {

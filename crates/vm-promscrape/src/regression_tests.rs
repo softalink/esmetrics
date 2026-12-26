@@ -243,3 +243,14 @@ fn scrape_errors_do_not_echo_the_response_body() {
     assert!(!err.contains("S3CRET_TOKEN"), "{err}");
     assert!(err.contains("401") && err.contains("response body: 19 bytes"), "{err}");
 }
+
+/// yaml.v2 quotes a string which looks like a base 60 float; a target address doesn't.
+#[test]
+fn marshals_target_addresses_unquoted() {
+    let yaml = "targets: ['127.0.0.1:80', 'host:80', '1:20', '-1_0:59.5', '1:60']";
+    let parsed = vm_http::promauth::yaml::parse(yaml).unwrap();
+    assert_eq!(
+        crate::yamlconv::emit(&parsed),
+        "targets:\n- 127.0.0.1:80\n- host:80\n- \"1:20\"\n- \"-1_0:59.5\"\n- 1:60\n"
+    );
+}

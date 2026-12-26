@@ -56,6 +56,23 @@ struct Metrics {
     count: Arc<Counter>,
 }
 
+impl Metrics {
+    fn of(package: &str) -> Metrics {
+        let counter =
+            |name: &str| get_or_create_counter(&format!("vm_promscrape_discovery_{package}_service_watchers{name}"));
+        Metrics { created: counter("_created_total"), stopped: counter("_stopped_total"), count: counter("") }
+    }
+}
+
+// Go registers the counters when the packages are initialized.
+vm_runtime::inventory::submit! {
+    vm_runtime::metrics::Init(|| {
+        for package in ["consul", "consulagent", "nomad"] {
+            Metrics::of(package);
+        }
+    })
+}
+
 struct Shared<S: Source> {
     source: S,
     state: Mutex<State<S::Instances>>,
@@ -70,12 +87,7 @@ pub(crate) struct Watcher<S: Source> {
 impl<S: Source> Watcher<S> {
     /// Returns once the services and their instances are known.
     pub fn new(source: S) -> Watcher<S> {
-        let metrics: Box<dyn FnOnce() -> Metrics + Send> = Box::new(|| {
-            let counter = |name: &str| {
-                get_or_create_counter(&format!("vm_promscrape_discovery_{}_service_watchers{name}", S::PACKAGE))
-            };
-            Metrics { created: counter("_created_total"), stopped: counter("_stopped_total"), count: counter("") }
-        });
+        let metrics: Box<dyn FnOnce() -> Metrics + Send> = Box::new(|| Metrics::of(S::PACKAGE));
         let state = State { services: BTreeMap::new(), removed: Vec::new(), stopped: false };
         let shared = Arc::new(Shared { source, state: Mutex::new(state), metrics: LazyLock::new(metrics) });
         let api_server = redact_url(shared.source.client().api_server()).into_owned();
