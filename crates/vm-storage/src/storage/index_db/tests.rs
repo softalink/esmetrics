@@ -513,3 +513,49 @@ fn metrics_and_snapshot() {
     drop(is);
     db.must_close();
 }
+
+/// The index must work as a part of a partition: it is opened, flushed, closed and queried via the partition.
+#[test]
+fn partition_with_index() {
+    use crate::storage::partition::{Partition, PartitionEnv, PartitionMetrics};
+    use crate::storage::partition_search::PartitionSearch;
+    use crate::storage::raw_row::RawRow;
+
+    let dir = tempfile::tempdir().unwrap();
+    let paths = ["small", "big", "indexdb"].map(|name| dir.path().join(name));
+    let index_env = Arc::new(new_test_env(false));
+    let retention_msecs = clock::now_millis();
+    let env = Arc::new(PartitionEnv { retention_msecs, is_read_only: Arc::clone(&index_env.is_read_only) });
+    let opener = || IndexDb::opener(&index_env);
+    let pt = Partition::must_create(TIMESTAMP, &paths[0], &paths[1], &paths[2], Arc::clone(&env), opener());
+    assert_eq!((pt.idb().id(), pt.idb().name()), (pt.time_range().min_timestamp as u64, "2019_10"));
+    for i in 0..10 {
+        let mut mn = MetricName { metric_group: b"metric".to_vec(), ..MetricName::default() };
+        mn.add_tag("i", format!("{i}"));
+        let tsid = get_or_create_tsid(&mut pt.idb().index_search(), &mn, BASE_DATE);
+        pt.add_rows(&[RawRow { tsid, timestamp: TIMESTAMP, value: 1.0, precision_bits: 64 }]);
+    }
+    pt.debug_flush();
+    let tr = TimeRange { min_timestamp: TIMESTAMP, max_timestamp: TIMESTAMP };
+    let all = [new_tfs(&[(b"", b"metric", false, false)])];
+    let count_blocks = |pt: &Partition<IndexDb>, tsids: Vec<Tsid>| {
+        let mut pts = PartitionSearch::new(pt, &Arc::new(tsids), tr).unwrap();
+        std::iter::from_fn(|| pts.next_block().unwrap().then_some(())).count()
+    };
+    let tsids = pt.idb().search_tsids(NO_DEADLINE, &no_trace(), &all, tr, 100).unwrap();
+    assert_eq!(count_blocks(&pt, tsids.clone()), 10);
+
+    // Samples of deleted series aren't visible.
+    pt.idb().delete_series(NO_DEADLINE, &no_trace(), &[new_tfs(&[(b"i", b"[0-2]", false, true)])], 100).unwrap();
+    assert_eq!(count_blocks(&pt, tsids.clone()), 7);
+    let mut m = PartitionMetrics::default();
+    pt.update_metrics(&mut m);
+    assert!(m.index_db_metrics.table_metrics.items_added > 0);
+    pt.must_close();
+
+    let paths = [pt.small_parts_path(), pt.big_parts_path(), pt.index_db_parts_path()];
+    let pt = Partition::must_open(paths[0], paths[1], paths[2], env, opener());
+    assert_eq!(count_blocks(&pt, tsids), 7);
+    assert_eq!(pt.idb().search_tsids(NO_DEADLINE, &no_trace(), &all, tr, 100).unwrap().len(), 7);
+    pt.must_close();
+}
