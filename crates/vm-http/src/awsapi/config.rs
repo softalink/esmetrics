@@ -16,13 +16,22 @@ use crate::url::query_escape;
 /// Credentials are renewed this long before they expire.
 const EXPIRY_DELTA_MILLIS: i64 = 10_000;
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub(super) struct Credentials {
     pub access_key_id: String,
     pub secret_access_key: String,
     pub token: String,
     /// Unix milliseconds; `None` if they don't expire.
     pub expiration: Option<i64>,
+}
+
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credentials")
+            .field("access_key_id", &self.access_key_id)
+            .field("expiration", &self.expiration)
+            .finish_non_exhaustive()
+    }
 }
 
 #[cfg(test)]
@@ -41,7 +50,7 @@ pub(super) fn getenv(name: &str) -> String {
 }
 
 /// The settings given to [`Config::new`]; empty values take the defaults.
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct ConfigOptions {
     pub ec2_endpoint: String,
     pub sts_endpoint: String,
@@ -53,6 +62,20 @@ pub struct ConfigOptions {
     pub service: String,
     /// A named profile of the shared credentials and config files.
     pub profile: String,
+}
+
+impl std::fmt::Debug for ConfigOptions {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("ConfigOptions")
+            .field("ec2_endpoint", &redact::url(&self.ec2_endpoint))
+            .field("sts_endpoint", &redact::url(&self.sts_endpoint))
+            .field("region", &self.region)
+            .field("role_arn", &self.role_arn)
+            .field("access_key", &self.access_key)
+            .field("service", &self.service)
+            .field("profile", &self.profile)
+            .finish_non_exhaustive()
+    }
 }
 
 /// AWS access settings with cached credentials.
@@ -110,9 +133,23 @@ fn read_response_body(response: Response, api_url: &str) -> Result<Vec<u8>> {
     let api_url = redact::url(api_url);
     let data = response.bytes().with_context(|| format!("cannot read response from {api_url:?}"))?;
     if status != 200 {
-        bail!("unexpected status code for {api_url:?}; got {status}; want 200; response body: {} bytes", data.len());
+        let (len, code) = (data.len(), error_code(&data));
+        bail!("unexpected status code for {api_url:?}; got {status}; want 200; response body: {len} bytes{code}");
     }
     Ok(data)
+}
+
+/// `, error code: X` for the code of an AWS error response, if it is a plain identifier.
+fn error_code(body: &[u8]) -> String {
+    let Ok(root) = xml::parse(body) else { return String::new() };
+    // The EC2 API nests its errors once more than STS does.
+    let code = [&["Errors", "Error", "Code"][..], &["Error", "Code"]]
+        .iter()
+        .map(|path| root.text_at(path))
+        .find(|c| !c.is_empty())
+        .unwrap_or("");
+    let plain = code.len() <= 64 && code.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'));
+    if code.is_empty() || !plain { String::new() } else { format!(", error code: {code}") }
 }
 
 /// Sends `request`. The transport may name the URL in its errors, so it is redacted there.
@@ -213,7 +250,7 @@ fn get_instance_role_credentials(client: &Client) -> Result<Credentials> {
         get_metadata_by_path(client, "meta-data/iam/security-credentials/").context("cannot get instanceRoleName")?;
     let role = String::from_utf8_lossy(&role);
     let data = get_metadata_by_path(client, &format!("meta-data/iam/security-credentials/{role}"))
-        .with_context(|| format!("cannot get security credentials for instanceRoleName of {} bytes", role.len()))?;
+        .with_context(|| format!("cannot get security credentials for instanceRoleName {role:?}"))?;
     parse_metadata_security_credentials(&data)
 }
 

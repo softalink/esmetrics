@@ -17,7 +17,7 @@ use yaml_rust2::Yaml;
 use yaml_rust2::yaml::Hash;
 
 use self::auth::{build_auth_request_body, get_compute_endpoint_url, parse_auth_response};
-use super::common::{finish, int, opt_bool, opt_secret, opt_string, put_num, put_str, register};
+use super::common::{error_code, finish, int, opt_bool, opt_secret, opt_string, put_num, put_str, register};
 use super::lazy::Lazy;
 use super::raw::RawClient;
 use crate::discoveryutil::ConfigKey;
@@ -137,9 +137,10 @@ impl ApiConfig {
         let resp = self.client.send(req).map_err(|e| anyhow!("cannot query openstack api url {shown}: {e:#}"))?;
         if resp.status != 200 {
             bail!(
-                "unexpected status code for {shown:?}; got {}; want 200; response body: {} bytes",
+                "unexpected status code for {shown:?}; got {}; want 200; response body: {} bytes{}",
                 resp.status,
-                resp.body.len()
+                resp.body.len(),
+                error_code(&resp.body)
             );
         }
         Ok(resp.body)

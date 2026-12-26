@@ -8,7 +8,7 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
 use metricsql::{Regexp, compile_regexp};
-use vm_http::httpserver::{Request, ResponseWriter};
+use vm_http::httpserver::{Request, ResponseWriter, with_status_code};
 use vm_http::httputil::{get_bool, get_time};
 use vm_promql::promql::SearchQuery;
 use vm_promql::searchutil::Deadline;
@@ -23,13 +23,39 @@ super::request_duration!(METRICS_FIND_DURATION, "/metrics/find");
 super::request_duration!(METRICS_EXPAND_DURATION, "/metrics/expand");
 super::request_duration!(METRICS_INDEX_DURATION, "/metrics/index.json");
 
-pub(crate) fn get_content_type(jsonp: &str) -> &'static str {
-    if jsonp.is_empty() { "application/json" } else { "text/javascript; charset=utf-8" }
+/// The longest accepted `jsonp` callback.
+const MAX_JSONP_LEN: usize = 128;
+
+/// Whether `s` is a dot-separated chain of JavaScript identifiers in ASCII.
+fn is_callback(s: &str) -> bool {
+    let start = |b: u8| b.is_ascii_alphabetic() || matches!(b, b'_' | b'$');
+    s.split('.')
+        .all(|name| name.bytes().next().is_some_and(start) && name.bytes().all(|b| start(b) || b.is_ascii_digit()))
+}
+
+/// The `jsonp` arg, empty if missing. It becomes a part of a script which any page may load,
+/// so nothing but the name of a callback is accepted; Go takes any text.
+pub(crate) fn jsonp_arg(r: &mut Request) -> Result<String> {
+    let jsonp = r.form_value("jsonp");
+    if !jsonp.is_empty() && (jsonp.len() > MAX_JSONP_LEN || !is_callback(jsonp)) {
+        let err = anyhow!(
+            "invalid `jsonp` query arg; it must be a JavaScript callback name of at most {MAX_JSONP_LEN} bytes"
+        );
+        return Err(with_status_code(err, 400));
+    }
+    Ok(jsonp.to_owned())
+}
+
+/// Sets the headers of a response which is wrapped into `jsonp(..)` if `jsonp` isn't empty.
+pub(crate) fn set_json_headers(w: &mut ResponseWriter, jsonp: &str) {
+    let content_type = if jsonp.is_empty() { "application/json" } else { "text/javascript; charset=utf-8" };
+    w.set_header("Content-Type", content_type);
+    w.set_header("X-Content-Type-Options", "nosniff");
 }
 
 /// Writes `body` as the JSON response, wrapped into `jsonp(..)` if `jsonp` isn't empty.
 pub(crate) fn write_response(w: &mut ResponseWriter, jsonp: &str, body: &str) -> Result<()> {
-    w.set_header("Content-Type", get_content_type(jsonp));
+    set_json_headers(w, jsonp);
     if jsonp.is_empty() {
         w.write_all(body.as_bytes())?;
     } else {
@@ -80,6 +106,7 @@ pub fn metrics_find_handler(
     w: &mut ResponseWriter,
     r: &mut Request,
 ) -> Result<()> {
+    let jsonp = jsonp_arg(r)?;
     let mut format = r.form_value("format").to_owned();
     if format.is_empty() {
         format = "treejson".to_owned();
@@ -104,7 +131,6 @@ pub fn metrics_find_handler(
     let leaves_only = get_bool(r, "leavesOnly");
     let wildcards = get_bool(r, "wildcards");
     let label = get_label(r);
-    let jsonp = r.form_value("jsonp").to_owned();
     let time_range = get_time_range(r, start_nanos)?;
 
     let finder = Finder::new(storage, deadline, time_range, &label, &delimiter, false);
@@ -133,13 +159,13 @@ pub fn metrics_expand_handler(
     w: &mut ResponseWriter,
     r: &mut Request,
 ) -> Result<()> {
+    let jsonp = jsonp_arg(r)?;
     let queries = Args::new(r).all("query");
     let Some(first) = queries.first() else { bail!("missing `query` arg") };
     let group_by_expr = get_bool(r, "groupByExpr");
     let leaves_only = get_bool(r, "leavesOnly");
     let label = get_label(r);
     let delimiter = get_delimiter(r)?;
-    let jsonp = r.form_value("jsonp").to_owned();
     let time_range = get_time_range(r, start_nanos)?;
 
     let finder = Finder::new(storage, deadline, time_range, &label, &delimiter, true);
@@ -180,7 +206,7 @@ pub fn metrics_index_handler(
     w: &mut ResponseWriter,
     r: &mut Request,
 ) -> Result<()> {
-    let jsonp = r.form_value("jsonp").to_owned();
+    let jsonp = jsonp_arg(r)?;
     let sq = SearchQuery::new(0, i64::MAX, Vec::new(), 0);
     let qt = Tracer::new(false, format_args!(""));
     let names = storage.label_values(&qt, "__name__", &sq, 0, deadline).context("cannot obtain metric names")?;

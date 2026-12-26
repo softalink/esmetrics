@@ -1,6 +1,8 @@
 //! The rendered status pages.
 use std::sync::Arc;
 
+use vm_http::httpserver::{Request, ResponseWriter};
+
 use vm_protocol::promrelabel::ParsedConfigs;
 use vm_protocol::promutil::Labels;
 
@@ -68,6 +70,11 @@ fn pages_contain_every_literal_of_the_go_template() {
     html::incomplete_list_warning(&mut pages, 2, 1);
     html::exists_at(&mut pages, &[1, 2], "http://vmagent-%d:8429/targets");
     for literal in include_str!("../../testdata/targetstatus_html_literals.txt").lines() {
+        // The link to another shard has `rel`, unlike Go's.
+        let literal = match literal {
+            r#"" target="_blank">shard-"# => r#"" target="_blank" rel="noopener noreferrer">shard-"#,
+            other => other,
+        };
         assert!(pages.contains(literal), "missing {literal:?}");
     }
     for part in [
@@ -144,7 +151,8 @@ fn hostile_filters_and_texts_stay_inert() {
                 assert!(!script.contains("alert(1)") || !script.contains("&#39;);"), "{script}");
                 assert!(!script.contains("&#39;);") && !script.contains('<'), "{script}");
             }
-            assert!(page.contains("endpoint_search=%27%29%3Balert") || !value.starts_with('\''), "{page}");
+            let encoded = format!("endpoint_search={}&amp;", vm_http::url::query_escape(value));
+            assert!(page.contains(&encoded), "{encoded}: {page}");
         }
     }
 }
@@ -169,4 +177,44 @@ fn only_http_endpoints_are_links() {
     let mut cell = String::new();
     html::exists_at(&mut cell, &[1], "javascript:alert(%d)");
     assert!(!cell.contains("href="), "{cell}");
+}
+
+#[test]
+fn shard_links_are_local_paths_or_web_urls() {
+    let cell = |template: &str| {
+        let mut o = String::new();
+        html::exists_at(&mut o, &[1], template);
+        o
+    };
+    for template in ["http://vmagent-%d/targets", "/vmagent-%d/targets", "vmagent-%d/targets", "../%d?a=b:c"] {
+        let url = template.replace("%d", "1");
+        let link = format!("<a href=\"{url}\" target=\"_blank\" rel=\"noopener noreferrer\">shard-1</a>");
+        assert!(cell(template).contains(&link), "{template}: {}", cell(template));
+    }
+    for template in [
+        "javascript:alert(%d)",
+        "vmagent-%d:8429/targets",
+        "//evil-%d/x",
+        "/\\evil-%d/x",
+        "\\\\evil-%d/x",
+        " //evil-%d",
+        "/\t/evil-%d",
+        "java\nscript:alert(%d)",
+    ] {
+        assert!(!cell(template).contains("href="), "{template:?}: {}", cell(template));
+    }
+}
+
+#[test]
+fn target_responses_are_not_sniffed() {
+    let sw = worker("sniff:1");
+    let tsm = super::tsm_global();
+    tsm.register(&sw);
+    let id = sw.config().original_labels.as_ref().unwrap().target_id.clone();
+    let mut r = Request::new("GET", &format!("/target_response?id={id}")).unwrap();
+    let mut w = ResponseWriter::recorder();
+    let res = super::handlers::write_target_response(&mut w, &mut r);
+    tsm.unregister(&sw);
+    res.unwrap();
+    assert_eq!(w.headers().value("X-Content-Type-Options"), "nosniff");
 }

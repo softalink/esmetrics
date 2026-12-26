@@ -367,6 +367,15 @@ fn discovered_job_targets(o: &mut String, num: usize, name: &str, job: &Discover
     o.push_str("</tbody></table></div>");
 }
 
+/// Whether `url` leads to a path on this server. A `:` in the first segment would make it a
+/// scheme, two slashes of either kind a host, and browsers drop tabs and newlines first.
+fn is_local_path(url: &str) -> bool {
+    let first_segment = url.split(['/', '?', '#']).next().unwrap_or("");
+    let other_host = url.starts_with("//") || url.starts_with("/\\") || url.starts_with('\\');
+    let trimmed = url.trim_matches(' ').len() == url.len();
+    !url.is_empty() && !first_segment.contains(':') && !other_host && trimmed && !url.contains(char::is_control)
+}
+
 pub(super) fn exists_at(o: &mut String, member_nums: &[i64], template: &str) {
     if member_nums.is_empty() {
         return;
@@ -375,11 +384,10 @@ pub(super) fn exists_at(o: &mut String, member_nums: &[i64], template: &str) {
     for (i, n) in member_nums.iter().enumerate() {
         let url = template.replace("%d", &n.to_string());
         let url = crate::redact::redact_url(&url);
-        // A path keeps the link on this server.
-        if !(is_web_url(&url) || url.starts_with('/')) {
-            let _ = write!(o, "shard-{n}");
+        if is_web_url(&url) || is_local_path(&url) {
+            let _ = write!(o, r#"<a href="{}" target="_blank" rel="noopener noreferrer">shard-{n}</a>"#, esc(&url));
         } else {
-            let _ = write!(o, r#"<a href="{}" target="_blank">shard-{n}</a>"#, esc(&url));
+            let _ = write!(o, "shard-{n}");
         }
         if i + 1 < member_nums.len() {
             o.push_str(", ");

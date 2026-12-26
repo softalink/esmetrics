@@ -187,12 +187,12 @@ impl Pusher {
         };
         let status = response.status;
         if status / 100 != 2 {
-            let body = response.bytes().unwrap_or_default();
+            // The body may echo the request, credentials included, so only its size is told.
+            let len = response.bytes().map_or_else(|_| "unreadable".to_owned(), |b| format!("{} bytes", b.len()));
             errors.inc();
             bail!(
-                "unexpected status code in response from {}: {status}; expecting 2xx; response body: {}",
-                Quoted(&self.redacted),
-                Quoted(&String::from_utf8_lossy(&body))
+                "unexpected status code in response from {}: {status}; expecting 2xx; response body: {len}",
+                Quoted(&self.redacted)
             );
         }
         Ok(())
@@ -375,5 +375,24 @@ mod tests {
         }
         let options = PushOptions { extra_labels: "a=b".to_owned(), ..PushOptions::default() };
         assert!(Pusher::new("http://x", &options).is_err());
+    }
+
+    #[test]
+    fn push_errors_do_not_echo_the_response_body() {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/api", listener.local_addr().unwrap());
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            assert!(conn.read(&mut [0; 4096]).unwrap() > 0);
+            let response =
+                "HTTP/1.1 401 Unauthorized\r\nContent-Length: 19\r\nConnection: close\r\n\r\nBearer S3CRET_TOKEN";
+            conn.write_all(response.as_bytes()).unwrap();
+        });
+        let options = PushOptions { disable_compression: true, ..PushOptions::default() };
+        let pusher = Pusher::new(&url, &options).unwrap();
+        let err = format!("{:#}", pusher.push(|page| page.push_str("m 1\n"), Duration::from_secs(5)).unwrap_err());
+        server.join().unwrap();
+        assert!(!err.contains("S3CRET_TOKEN"), "{err}");
+        assert!(err.contains("401") && err.contains("response body: 19 bytes"), "{err}");
     }
 }

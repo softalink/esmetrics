@@ -23,7 +23,7 @@ use super::types::{Kind, ListMeta, Object, ObjectsByKey, parse_list, parse_objec
 use super::watcher::{GroupWatcher, Transport};
 #[cfg(test)]
 use crate::discovery::common::from_json;
-use crate::discovery::common::{JsonError, from_value};
+use crate::discovery::common::{JsonError, from_value, is_plain_identifier};
 use crate::redact::redact_url;
 
 #[derive(Default, Deserialize)]
@@ -327,14 +327,28 @@ impl UrlWatcher {
                         self.resource_version.clear();
                         return Ok(());
                     }
-                    bail!("unexpected error message of {} bytes", object.to_string().len());
+                    bail!("unexpected error message of {} bytes{}", object.to_string().len(), error_details(&object));
                 }
                 other => bail!(
-                    "unexpected WatchEvent type of {} bytes: object of {} bytes",
+                    "unexpected WatchEvent type of {} bytes: object of {} bytes{}",
                     other.len(),
-                    object.to_string().len()
+                    object.to_string().len(),
+                    error_details(&object)
                 ),
             }
         }
     }
+}
+
+/// The numeric `code` and the `reason` of a Kubernetes `Status`, which say what went wrong
+/// without quoting anything else of it.
+pub(super) fn error_details(object: &Value) -> String {
+    let mut out = String::new();
+    if let Some(code) = object.get("code").and_then(Value::as_i64) {
+        out.push_str(&format!(", code={code}"));
+    }
+    if let Some(reason) = object.get("reason").and_then(Value::as_str).filter(|r| is_plain_identifier(r)) {
+        out.push_str(&format!(", reason={reason}"));
+    }
+    out
 }

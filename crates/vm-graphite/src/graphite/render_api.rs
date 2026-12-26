@@ -15,7 +15,7 @@ use vm_util::stringsutil::append_json_string;
 
 use super::aggr::AggrFunc;
 use super::eval::exec_expr;
-use super::metrics_api::get_content_type;
+use super::metrics_api::{jsonp_arg, set_json_headers};
 use super::request::Args;
 use super::series::{EvalConfig, Series, go_int};
 use super::source::{NextSeries, fetch_all_series, filter_series, map_series, series_group};
@@ -75,6 +75,7 @@ pub fn render_handler(
     w: &mut ResponseWriter,
     r: &mut Request,
 ) -> Result<()> {
+    let jsonp = jsonp_arg(r)?;
     let format = r.form_value("format");
     if format != "json" {
         bail!("unsupported format={}; supported values: json", gofmt::quote(format));
@@ -145,8 +146,7 @@ pub fn render_handler(
         streams.push(next);
     }
     let next = series_group(streams, None);
-    let jsonp = r.form_value("jsonp").to_owned();
-    w.set_header("Content-Type", get_content_type(&jsonp));
+    set_json_headers(w, &jsonp);
     w.write_all(render_json_response(next, &jsonp).as_bytes())?;
     RENDER_DURATION.update_duration(start_nanos);
     Ok(())
@@ -175,10 +175,13 @@ fn render_json_response(next: NextSeries, jsonp: &str) -> String {
     let mut series = match fetch_all_series(map_series(next, |_| {})) {
         Ok(series) => series,
         Err(e) => {
-            // Go doesn't close the `jsonp(` here.
             dst.push_str("{\"error\":");
             append_json_string(&mut dst, &format!("{e:#}"), true);
             dst.push('}');
+            // Go doesn't close the `jsonp(` here, which is a syntax error for the client.
+            if !jsonp.is_empty() {
+                dst.push(')');
+            }
             return dst;
         }
     };

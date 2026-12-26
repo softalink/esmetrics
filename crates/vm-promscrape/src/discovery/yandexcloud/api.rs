@@ -16,10 +16,15 @@ use crate::redact::redact_url;
 
 const METADATA_URL: &str = "http://169.254.169.254";
 
-#[derive(Debug)]
 struct Credentials {
     token: String,
     expiration_msec: i64,
+}
+
+impl std::fmt::Debug for Credentials {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Credentials").field("expiration_msec", &self.expiration_msec).finish_non_exhaustive()
+    }
 }
 
 pub(super) struct ApiConfig {
@@ -239,5 +244,15 @@ impl ApiConfig {
             let delimiter = if url.contains('?') { '&' } else { '?' };
             next = format!("{url}{delimiter}pageToken={}", query_escape(&token));
         }
+    }
+}
+
+#[cfg(test)]
+mod debug_tests {
+    #[test]
+    fn debug_output_hides_secrets() {
+        let creds = super::Credentials { token: "S3CRET".into(), expiration_msec: 1 };
+        let out = format!("{creds:?}");
+        assert!(!out.contains("S3CRET"), "{out}");
     }
 }

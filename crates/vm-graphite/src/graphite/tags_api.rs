@@ -17,7 +17,7 @@ use vm_runtime::querytracer::Tracer;
 use vm_runtime::{flag, gofmt};
 use vm_util::stringsutil::json_string;
 
-use super::metrics_api::{json_strings, write_response};
+use super::metrics_api::{json_strings, jsonp_arg, write_response};
 use super::request::Args;
 use super::series::max_graphite_series;
 use super::source::search_query_string;
@@ -194,6 +194,7 @@ pub fn tags_auto_complete_values_handler(
     w: &mut ResponseWriter,
     r: &mut Request,
 ) -> Result<()> {
+    let jsonp = jsonp_arg(r)?;
     let limit = auto_complete_limit(r)?;
     let mut tag = r.form_value("tag").to_owned();
     if tag.is_empty() {
@@ -222,7 +223,7 @@ pub fn tags_auto_complete_values_handler(
         truncate_to(&mut values, limit);
         values
     };
-    write_response(w, r.form_value("jsonp"), &json_strings(&tag_values))?;
+    write_response(w, &jsonp, &json_strings(&tag_values))?;
     TAGS_AUTO_COMPLETE_VALUES_DURATION.update_duration(start_nanos);
     Ok(())
 }
@@ -235,6 +236,7 @@ pub fn tags_auto_complete_tags_handler(
     w: &mut ResponseWriter,
     r: &mut Request,
 ) -> Result<()> {
+    let jsonp = jsonp_arg(r)?;
     let limit = auto_complete_limit(r)?;
     let tag_prefix = r.form_value("tagPrefix").to_owned();
     let args = Args::new(r);
@@ -255,7 +257,7 @@ pub fn tags_auto_complete_tags_handler(
         truncate_to(&mut labels, limit);
         labels
     };
-    write_response(w, r.form_value("jsonp"), &json_strings(&labels))?;
+    write_response(w, &jsonp, &json_strings(&labels))?;
     TAGS_AUTO_COMPLETE_TAGS_DURATION.update_duration(start_nanos);
     Ok(())
 }

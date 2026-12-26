@@ -18,10 +18,21 @@ enum Encoding {
     Fragment,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Userinfo {
     pub username: String,
     pub password: Option<String>,
+}
+
+/// Like [`Url::redacted`], a name without a password is taken for a token.
+impl std::fmt::Debug for Userinfo {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        let username = if self.password.is_some() { self.username.as_str() } else { "xxxxx" };
+        f.debug_struct("Userinfo")
+            .field("username", &username)
+            .field("password", &self.password.as_ref().map(|_| "xxxxx"))
+            .finish()
+    }
 }
 
 impl std::fmt::Display for Userinfo {
@@ -35,7 +46,7 @@ impl std::fmt::Display for Userinfo {
 }
 
 /// Go's `url.URL`. `path` is percent-decoded, `raw_query` isn't.
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Url {
     pub scheme: String,
     pub opaque: String,
@@ -49,6 +60,19 @@ pub struct Url {
     pub omit_host: bool,
     pub raw_query: String,
     pub fragment: String,
+}
+
+impl std::fmt::Debug for Url {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Url")
+            .field("scheme", &self.scheme)
+            .field("opaque", &redact::url(&self.opaque))
+            .field("user", &self.user)
+            .field("host", &self.host)
+            .field("path", &self.path)
+            .field("raw_query", &redact::query_values(&self.raw_query, redact::is_secret_name))
+            .finish_non_exhaustive()
+    }
 }
 
 fn should_escape(c: u8, mode: Encoding) -> bool {
@@ -631,5 +655,14 @@ mod tests {
         let v = Values::parse("b=2&a=x+y&a=%26&bad=%zz&s;=1");
         assert_eq!(v.get_all("a").collect::<Vec<_>>(), ["x y", "&"]);
         assert_eq!(v.encode(), "a=x+y&a=%26&b=2");
+    }
+
+    #[test]
+    fn debug_output_hides_secrets() {
+        for raw in ["http://user:S3CRET1@h/p?token=S3CRET2&a=b", "http://S3CRET3@h/p?authKey=S3CRET4"] {
+            let url = Url::parse(raw).unwrap();
+            let out = format!("{url:?} {:?}", url.user);
+            assert!(!out.contains("S3CRET") && out.contains("host: \"h\""), "{out}");
+        }
     }
 }

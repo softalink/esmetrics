@@ -197,3 +197,12 @@ fn secrets_stay_out_of_errors_and_yaml() {
         assert!(!s.contains("SEKRET"), "{s}");
     }
 }
+
+#[test]
+fn watch_error_details_keep_the_code_and_a_plain_reason() {
+    use super::url_watcher::error_details;
+    let details = |object: serde_json::Value| error_details(&object);
+    let status = serde_json::json!({"code": 403, "reason": "Forbidden", "message": "S3CRET"});
+    assert_eq!(details(status), ", code=403, reason=Forbidden");
+    assert_eq!(details(serde_json::json!({"code": "S3CRET", "reason": "S3CRET value"})), "");
+}
