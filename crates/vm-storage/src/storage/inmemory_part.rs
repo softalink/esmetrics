@@ -33,7 +33,7 @@ impl InmemoryPart {
     }
 
     /// Builds a part from `rows`, which cannot be empty.
-    pub(super) fn from_raw_rows(rows: &mut RawRows) -> Self {
+    pub fn from_raw_rows(rows: &mut RawRows) -> Self {
         let mut mp = Self::default();
         mp.ph = rows.marshal_to_inmemory_part(&mut mp);
         mp.creation_time = fasttime::unix_timestamp();

@@ -65,19 +65,6 @@ impl Rand {
         x & i64::MAX
     }
 
-    pub fn int63n(&mut self, n: i64) -> i64 {
-        if n & (n - 1) == 0 {
-            return self.int63() & (n - 1);
-        }
-        let max = ((1u64 << 63) - 1 - (1u64 << 63) % n as u64) as i64;
-        loop {
-            let v = self.int63();
-            if v <= max {
-                return v % n;
-            }
-        }
-    }
-
     /// `Intn` for `n` which fits `i32`.
     pub fn intn(&mut self, n: usize) -> usize {
         let n = i32::try_from(n).unwrap();

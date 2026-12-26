@@ -35,7 +35,7 @@ const MAX_SERIES: usize = 1 << (32 - PRECISION_BITS_WIDTH);
 ///
 /// The table outlives the rows, since the next rows usually belong to the same series.
 #[derive(Default)]
-pub(super) struct RawRows {
+pub struct RawRows {
     /// The slot in `series` and `precision_bits - 1` in the lower bits.
     keys: Vec<u32>,
     timestamps: Vec<i64>,
@@ -46,8 +46,8 @@ pub(super) struct RawRows {
 static POOL: Pool<RawRows> = Pool::new(16);
 
 impl RawRows {
-    /// Returns an empty buffer for up to [`MAX_RAW_ROWS_PER_SHARD`] rows.
-    fn with_max_capacity() -> Self {
+    /// Returns an empty buffer for the maximum number of rows in a shard.
+    pub fn with_max_capacity() -> Self {
         let mut rows = POOL.get_or(Self::default);
         rows.keys.reserve_exact(MAX_RAW_ROWS_PER_SHARD);
         rows.timestamps.reserve_exact(MAX_RAW_ROWS_PER_SHARD);
@@ -56,7 +56,7 @@ impl RawRows {
     }
 
     /// Returns the buffer to the pool.
-    pub(super) fn recycle(mut self) {
+    pub fn recycle(mut self) {
         self.keys.clear();
         self.timestamps.clear();
         self.values.clear();
@@ -70,11 +70,11 @@ impl RawRows {
         marshal::release_pool();
     }
 
-    pub(super) fn len(&self) -> usize {
+    pub fn len(&self) -> usize {
         self.keys.len()
     }
 
-    pub(super) fn is_empty(&self) -> bool {
+    pub fn is_empty(&self) -> bool {
         self.keys.is_empty()
     }
 
@@ -86,7 +86,8 @@ impl RawRows {
         MAX_RAW_ROWS_PER_SHARD.saturating_sub(self.len())
     }
 
-    pub(super) fn extend(&mut self, rows: &[RawRow]) {
+    /// Appends `rows` to the buffer.
+    pub fn extend(&mut self, rows: &[RawRow]) {
         for r in rows {
             let slot = self.series.get_or_insert(&r.tsid);
             self.keys.push(slot << PRECISION_BITS_WIDTH | (u32::from(r.precision_bits).wrapping_sub(1) & 63));
