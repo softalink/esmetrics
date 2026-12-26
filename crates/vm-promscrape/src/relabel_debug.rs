@@ -251,12 +251,10 @@ mod tests {
             for target in [false, true] {
                 let got = debug_html(page(target, "", &metric, rules), None);
                 assert!(!got.contains("<script>alert") && !got.contains("');alert"), "{got}");
-                // The value did get into the steps, escaped.
-                assert!(
-                    got.contains(if value.contains('<') { "&lt;script&gt;alert" } else { "&#39;;alert" })
-                        || got.contains("&#39;);alert"),
-                    "{got}"
-                );
+                // The value got into the labels, escaped. The editor above holds it too.
+                let (_, steps) = got.split_once("<b>Original labels:</b>").expect("no steps");
+                let escaped = if value.contains('<') { "&lt;script&gt;alert" } else { ";alert(1)//" };
+                assert!(steps.contains(escaped), "{steps}");
                 let got = debug_html(page(target, "", value, value), Some(value));
                 assert!(!got.contains("<script>alert") && !got.contains("');alert"), "{got}");
             }

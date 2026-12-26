@@ -169,7 +169,13 @@ mod debug_tests {
             server: "http://u:S3CRET1@h".into(),
             token: "S3CRET2".into(),
             token_file: "http://u:S3CRET3@h/t".into(),
-            ..KubeConfig::default()
+            basic_auth: Some(BasicAuthConfig {
+                password: Some(Secret("S3CRET4".into())),
+                password_file: "http://u:S3CRET5@h/p".into(),
+                ..Default::default()
+            }),
+            tls_config: Some(TlsConfig { key: "S3CRET6".into(), ..Default::default() }),
+            proxy_url: Some("http://u:S3CRET7@proxy:1".parse().unwrap()),
         };
         let out = format!("{config:?}");
         assert!(!out.contains("S3CRET"), "{out}");

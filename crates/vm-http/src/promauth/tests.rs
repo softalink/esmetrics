@@ -691,8 +691,34 @@ fn options_debug_output_hides_secrets() {
     let options = Options {
         bearer_token: "S3CRET1".into(),
         headers: vec!["X-Token: S3CRET2".into()],
-        basic_auth: Some(BasicAuthConfig { password: Some(Secret("S3CRET3".into())), ..Default::default() }),
+        basic_auth: Some(BasicAuthConfig {
+            password: Some(Secret("S3CRET3".into())),
+            username_file: "http://u:S3CRET17@h/u".into(),
+            password_file: "http://u:S3CRET18@h/p".into(),
+            ..Default::default()
+        }),
         bearer_token_file: "http://u:S3CRET4@h/token".into(),
+        authorization: Some(Authorization {
+            credentials: Some(Secret("S3CRET5".into())),
+            credentials_file: "http://u:S3CRET6@h/c".into(),
+            ..Default::default()
+        }),
+        oauth2: Some(OAuth2Config {
+            client_secret: Some(Secret("S3CRET7".into())),
+            client_secret_file: "http://u:S3CRET8@h/s".into(),
+            token_url: "http://u:S3CRET9@h/token".into(),
+            proxy_url: "http://u:S3CRET10@h".into(),
+            endpoint_params: [("client_secret".to_owned(), "S3CRET11".to_owned())].into(),
+            headers: vec!["Authorization: S3CRET12".into()],
+            ..Default::default()
+        }),
+        tls_config: Some(TlsConfig {
+            key: "S3CRET13".into(),
+            ca_file: "http://u:S3CRET14@h/ca".into(),
+            cert_file: "http://u:S3CRET15@h/cert".into(),
+            key_file: "http://u:S3CRET16@h/key".into(),
+            ..Default::default()
+        }),
         ..Options::default()
     };
     let out = format!("{options:?}");
