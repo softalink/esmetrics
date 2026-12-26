@@ -34,7 +34,7 @@ impl RateLimiter {
         }
         let mut s = self.state.lock();
         while s.budget <= 0 {
-            let wait = s.deadline_nanos.saturating_sub(crate::clock::now_nanos());
+            let wait = s.deadline_nanos.saturating_sub(crate::clock::monotonic_nanos());
             if wait > 0 {
                 self.limit_reached.inc();
                 match self.stop.recv_timeout(Duration::from_nanos(wait.unsigned_abs())) {
@@ -43,7 +43,7 @@ impl RateLimiter {
                 }
             }
             s.budget = s.budget.saturating_add(limit);
-            s.deadline_nanos = crate::clock::now_nanos().saturating_add(1_000_000_000);
+            s.deadline_nanos = crate::clock::monotonic_nanos().saturating_add(1_000_000_000);
         }
         s.budget = s.budget.saturating_sub(count);
     }

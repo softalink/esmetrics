@@ -18,10 +18,9 @@ fn format_log_message() {
     // Literal arguments would be folded into the format string, hence the variables.
     let (n, bar, baz, err) = (123, "bar".to_owned(), "baz".to_owned(), anyhow::anyhow!("abc"));
     f(3, "foo: {}, {}, {}, {}", format_args!("foo: {}, {}, {}, {}", n, bar, baz, err), "foo: 123, bar, baz, abc");
-    // Format args exceeding the maxArgLen. The second one stands for Go's `%q`, which quotes before shortening.
-    let quoted = crate::gofmt::quote("foo bar baz");
-    let (long, short) = ("abcde".to_owned(), "xx".to_owned());
-    f(4, "foo: {}, {}, {}", format_args!("foo: {}, {}, {}", long, quoted, short), r#"foo: a..e, "..", xx"#);
+    // Format args exceeding the maxArgLen. `{:?}` stands for Go's `%q`.
+    let (long, err, short) = ("abcde".to_owned(), "foo bar baz".to_owned(), "xx".to_owned());
+    f(4, "foo: {}, {:?}, {}", format_args!("foo: {}, {:?}, {}", long, err, short), r#"foo: a..e, "f..z", xx"#);
 }
 
 #[test]

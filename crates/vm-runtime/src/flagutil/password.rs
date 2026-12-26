@@ -38,16 +38,22 @@ impl Password {
     pub fn get_password(&self) -> String {
         let mut s = self.state.lock();
         let now = crate::clock::now_secs();
-        if !s.source_path.is_empty() && now >= s.next_refresh {
-            s.next_refresh = now + 2;
-            match crate::fscore::read_password_from_file_or_http(&s.source_path) {
-                Ok(value) => s.value = value,
-                // The logger may be uninitialized yet.
-                Err(err) => eprintln!(
-                    "flagutil: fall back to the previous password for -{}, since failed to re-read it from {:?}: {err:#}",
-                    self.name, s.source_path
-                ),
-            }
+        if s.source_path.is_empty() || now < s.next_refresh {
+            return s.value.clone();
+        }
+        s.next_refresh = now + 2;
+        let source_path = s.source_path.clone();
+        // The source may be slow, so the other callers get the previous password meanwhile.
+        drop(s);
+        let result = crate::fscore::read_password_from_file_or_http(&source_path);
+        let mut s = self.state.lock();
+        match result {
+            Ok(value) => s.value = value,
+            // The logger may be uninitialized yet.
+            Err(err) => eprintln!(
+                "flagutil: fall back to the previous password for -{}, since failed to re-read it from {source_path:?}: {err:#}",
+                self.name
+            ),
         }
         s.value.clone()
     }
@@ -141,5 +147,39 @@ mod tests {
             assert_eq!(p.get_password().len(), 64);
             assert_eq!(p.to_flag_string(), "secret");
         }
+    }
+
+    #[test]
+    fn slow_source_does_not_block_other_callers() {
+        use std::io::{Read, Write};
+        use std::sync::{Arc, mpsc};
+        use std::time::Duration;
+
+        let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+        let mut p = Password::new("foo");
+        p.set(&format!("http://{}/p", listener.local_addr().unwrap())).unwrap();
+        let p = Arc::new(p);
+        let (accepted_tx, accepted) = mpsc::channel();
+        let (release, release_rx) = mpsc::channel::<()>();
+        let server = std::thread::spawn(move || {
+            let (mut conn, _) = listener.accept().unwrap();
+            let _ = conn.read(&mut [0; 1024]).unwrap();
+            accepted_tx.send(()).unwrap();
+            // Answers once the other caller has returned, or after a timeout.
+            let _ = release_rx.recv_timeout(Duration::from_secs(5));
+            conn.write_all(b"HTTP/1.0 200 OK\r\n\r\nfetched").unwrap();
+        });
+        let refresher = std::thread::spawn({
+            let p = Arc::clone(&p);
+            move || p.get_password()
+        });
+        accepted.recv().unwrap();
+        let start = std::time::Instant::now();
+        // The previous value is the random placeholder.
+        assert_eq!(p.get_password().len(), 64);
+        assert!(start.elapsed() < Duration::from_secs(2), "blocked for {:?}", start.elapsed());
+        release.send(()).unwrap();
+        assert_eq!(refresher.join().unwrap(), "fetched");
+        server.join().unwrap();
     }
 }

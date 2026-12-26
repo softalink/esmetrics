@@ -85,3 +85,43 @@ fn buffers_across_chunk_boundaries() {
     must_read_data(&mut r, &mut got);
     assert_eq!(got, [1, b'x', b'y', 4]);
 }
+
+#[test]
+fn write_error_is_sticky() {
+    let mut w = Writer::must_create("/dev/full", false);
+    // Larger than any buffer, so it bypasses the buffer.
+    let err = w.write_all(&vec![0; 300_000]).unwrap_err();
+    assert_eq!(err.kind(), io::ErrorKind::StorageFull);
+    assert_eq!(w.write(b"x").unwrap_err().kind(), io::ErrorKind::StorageFull);
+    assert_eq!(w.flush().unwrap_err().kind(), io::ErrorKind::StorageFull);
+    let panic = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| w.must_close())).unwrap_err();
+    let msg = panic.downcast_ref::<String>().expect("a formatted panic message");
+    assert!(msg.starts_with("FATAL: cannot flush buffered data to file \"/dev/full\""), "{msg}");
+}
+
+#[test]
+fn partly_written_buffer_is_not_written_again() {
+    let (mut rx, tx) = io::pipe().unwrap();
+    let fd = tx.as_raw_fd();
+    // SAFETY: the descriptor is owned by `tx`.
+    unsafe {
+        assert!(libc::fcntl(fd, libc::F_SETPIPE_SZ, 4096) > 0);
+        assert_eq!(libc::fcntl(fd, libc::F_SETFL, libc::O_NONBLOCK), 0);
+    }
+    let mut w = Writer::new("pipe".into(), File::from(std::os::fd::OwnedFd::from(tx)), false);
+    // Stays in the buffer, which is larger than the pipe.
+    let data = vec![1; w.buf.len()];
+    assert!(data.len() > 4096);
+    w.write_all(&data).unwrap();
+    assert_eq!(w.flush().unwrap_err().kind(), io::ErrorKind::WouldBlock);
+    let mut written = vec![0; data.len()];
+    let n = rx.read(&mut written).unwrap();
+    assert!(n > 0 && n < data.len());
+    // The pipe has room again, but the writer has failed for good.
+    assert!(w.flush().is_err());
+    assert!(std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| w.must_close())).is_err());
+    // The panic left the pipe open, so read only what is there.
+    // SAFETY: the descriptor is owned by `rx`.
+    assert_eq!(unsafe { libc::fcntl(rx.as_raw_fd(), libc::F_SETFL, libc::O_NONBLOCK) }, 0);
+    assert_eq!(rx.read(&mut written).unwrap_or(0), 0, "the prefix was written twice");
+}

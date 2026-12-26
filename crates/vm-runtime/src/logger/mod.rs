@@ -76,9 +76,10 @@ pub fn reset_output_for_tests() {
 }
 
 /// Writes one log line: `<timestamp>\t<level>\t<file>:<line>\t<message>`.
+/// `format` is the format string of `args`: its text is never shortened by `-loggerMaxArgLen`.
 ///
 /// Exits for [`Level::Panic`] with JSON output; otherwise the caller panics or exits.
-pub fn log(level: Level, file: &str, line: u32, args: Arguments<'_>) {
+pub fn log(level: Level, file: &str, line: u32, format: &str, args: Arguments<'_>) {
     let location = format!("{file}:{line}");
     let cfg = CONFIG.read();
     if level < cfg.min_level {
@@ -86,7 +87,7 @@ pub fn log(level: Level, file: &str, line: u32, args: Arguments<'_>) {
         count_message(level, &location, false);
         return;
     }
-    let msg = format_log_message(cfg.max_arg_len, "", args);
+    let msg = format_log_message(cfg.max_arg_len, format, args);
     let printed = write_message(&cfg, level, &msg, &location);
     count_message(level, &location, printed);
     if level == Level::Panic && cfg.json {
@@ -118,17 +119,23 @@ fn limit_string_len(s: &str, max_len: usize) -> Option<(&str, &str)> {
 /// Formats the message, shortening long arguments.
 ///
 /// `format_args!` hides the arguments, but a string argument arrives in a single write, so
-/// writes longer than `max_arg_len` are shortened. Writes which are a part of `literal` are kept.
-fn format_log_message(max_arg_len: usize, literal: &str, args: Arguments<'_>) -> String {
+/// writes longer than `max_arg_len` are shortened. Writes which are a part of the text of
+/// `format` are constant, so they are kept.
+fn format_log_message(max_arg_len: usize, format: &str, args: Arguments<'_>) -> String {
     struct Limiter<'a> {
         out: String,
         max: usize,
-        literal: &'a str,
+        format: &'a str,
+    }
+    impl Limiter<'_> {
+        fn is_constant(&self, s: &str) -> bool {
+            self.format.contains(s) || self.format.replace("{{", "{").replace("}}", "}").contains(s)
+        }
     }
     impl std::fmt::Write for Limiter<'_> {
         fn write_str(&mut self, s: &str) -> std::fmt::Result {
             match limit_string_len(s, self.max) {
-                Some((head, tail)) if !self.literal.contains(s) => {
+                Some((head, tail)) if !self.is_constant(s) => {
                     self.out.push_str(head);
                     self.out.push_str("..");
                     self.out.push_str(tail);
@@ -141,7 +148,7 @@ fn format_log_message(max_arg_len: usize, literal: &str, args: Arguments<'_>) ->
     if let Some(s) = args.as_str() {
         return s.to_owned();
     }
-    let mut w = Limiter { out: String::new(), max: max_arg_len, literal };
+    let mut w = Limiter { out: String::new(), max: max_arg_len, format };
     // Only a broken Display impl fails; keep what it has written.
     let _ = w.write_fmt(args);
     w.out
@@ -234,19 +241,55 @@ pub fn format_utc_millis(ts: i64) -> String {
 
 /// `logger.Infof`
 #[macro_export]
-macro_rules! infof { ($($a:tt)*) => { $crate::logger::log($crate::logger::Level::Info, file!(), line!(), format_args!($($a)*)) } }
+macro_rules! infof {
+    ($fmt:expr $(, $($a:tt)*)?) => {
+        $crate::logger::log($crate::logger::Level::Info, file!(), line!(), $fmt, format_args!($fmt $(, $($a)*)?))
+    };
+}
 /// `logger.Warnf`
 #[macro_export]
-macro_rules! warnf { ($($a:tt)*) => { $crate::logger::log($crate::logger::Level::Warn, file!(), line!(), format_args!($($a)*)) } }
+macro_rules! warnf {
+    ($fmt:expr $(, $($a:tt)*)?) => {
+        $crate::logger::log($crate::logger::Level::Warn, file!(), line!(), $fmt, format_args!($fmt $(, $($a)*)?))
+    };
+}
 /// `logger.Errorf`
 #[macro_export]
-macro_rules! errorf { ($($a:tt)*) => { $crate::logger::log($crate::logger::Level::Error, file!(), line!(), format_args!($($a)*)) } }
+macro_rules! errorf {
+    ($fmt:expr $(, $($a:tt)*)?) => {
+        $crate::logger::log($crate::logger::Level::Error, file!(), line!(), $fmt, format_args!($fmt $(, $($a)*)?))
+    };
+}
 /// `logger.Fatalf`: logs and exits with a non-zero code.
 #[macro_export]
-macro_rules! fatalf { ($($a:tt)*) => {{ $crate::logger::log($crate::logger::Level::Fatal, file!(), line!(), format_args!($($a)*)); std::process::exit(255) }} }
+macro_rules! fatalf {
+    ($fmt:expr $(, $($a:tt)*)?) => {{
+        $crate::logger::log($crate::logger::Level::Fatal, file!(), line!(), $fmt, format_args!($fmt $(, $($a)*)?));
+        std::process::exit(255)
+    }};
+}
 /// `logger.Panicf`: logs and panics. For broken invariants only.
 #[macro_export]
-macro_rules! panicf { ($($a:tt)*) => {{ $crate::logger::log($crate::logger::Level::Panic, file!(), line!(), format_args!($($a)*)); panic!($($a)*) }} }
+macro_rules! panicf {
+    ($fmt:expr $(, $($a:tt)*)?) => {{
+        $crate::logger::log($crate::logger::Level::Panic, file!(), line!(), $fmt, format_args!($fmt $(, $($a)*)?));
+        panic!($fmt $(, $($a)*)?)
+    }};
+}
+/// `LogThrottler.Errorf`
+#[macro_export]
+macro_rules! throttled_errorf {
+    ($throttler:expr, $fmt:expr $(, $($a:tt)*)?) => {
+        $throttler.errorf($fmt, format_args!($fmt $(, $($a)*)?))
+    };
+}
+/// `LogThrottler.Warnf`
+#[macro_export]
+macro_rules! throttled_warnf {
+    ($throttler:expr, $fmt:expr $(, $($a:tt)*)?) => {
+        $throttler.warnf($fmt, format_args!($fmt $(, $($a)*)?))
+    };
+}
 
 #[cfg(test)]
 mod tests;

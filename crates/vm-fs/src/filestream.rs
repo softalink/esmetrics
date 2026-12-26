@@ -221,16 +221,21 @@ pub struct Writer {
     file: Option<File>,
     buf: Vec<u8>,
     len: usize,
+    /// The first write error. Like `bufio.Writer`, the writer fails from then on, since
+    /// it is unknown how much of the data has reached the file.
+    error: Option<(io::ErrorKind, String)>,
     tracker: StreamTracker,
 }
 
-fn write_real(mut file: &File, data: &[u8]) -> io::Result<()> {
+/// Writes `data` to `file`, recording a failure in `error`.
+fn write_real(mut file: &File, data: &[u8], error: &mut Option<(io::ErrorKind, String)>) -> io::Result<()> {
     let start = clock::now_nanos();
     WRITE_CALLS_REAL.inc();
     let result = file.write_all(data);
     WRITE_DURATION.add((clock::now_nanos() - start) as f64 / 1e9);
-    if result.is_ok() {
-        WRITTEN_BYTES_REAL.add(data.len() as u64);
+    match &result {
+        Ok(()) => WRITTEN_BYTES_REAL.add(data.len() as u64),
+        Err(e) => *error = Some((e.kind(), e.to_string())),
     }
     result
 }
@@ -238,7 +243,8 @@ fn write_real(mut file: &File, data: &[u8]) -> io::Result<()> {
 impl Writer {
     fn new(path: PathBuf, file: File, nocache: bool) -> Self {
         WRITERS.inc();
-        Self { path, file: Some(file), buf: WRITE_BUFFERS.get(), len: 0, tracker: StreamTracker::new(nocache) }
+        let tracker = StreamTracker::new(nocache);
+        Self { path, file: Some(file), buf: WRITE_BUFFERS.get(), len: 0, error: None, tracker }
     }
 
     /// Creates or truncates the file at `path`. With `nocache` it doesn't pollute the OS page cache.
@@ -258,11 +264,20 @@ impl Writer {
         Ok(Self::new(path, file, nocache))
     }
 
+    /// Returns the error which has broken the writer, if any.
+    fn check_error(&self) -> io::Result<()> {
+        match &self.error {
+            Some((kind, message)) => Err(io::Error::new(*kind, message.clone())),
+            None => Ok(()),
+        }
+    }
+
     fn flush_buffer(&mut self) -> io::Result<()> {
+        self.check_error()?;
         if let Some(file) = &self.file
             && self.len > 0
         {
-            write_real(file, &self.buf[..self.len])?;
+            write_real(file, &self.buf[..self.len], &mut self.error)?;
             self.len = 0;
         }
         Ok(())
@@ -296,12 +311,13 @@ impl Write for Writer {
     /// Buffers `p` or writes it out; always consumes all of it.
     fn write(&mut self, p: &[u8]) -> io::Result<usize> {
         WRITE_CALLS_BUFFERED.inc();
+        self.check_error()?;
         let mut rest = p;
         while rest.len() > self.buf.len() - self.len {
             if self.len == 0 {
                 // Large writes bypass the buffer.
                 if let Some(file) = &self.file {
-                    write_real(file, rest)?;
+                    write_real(file, rest, &mut self.error)?;
                 }
                 rest = &[];
             } else {

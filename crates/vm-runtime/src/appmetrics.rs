@@ -21,13 +21,14 @@ flag!(
 /// The page, regenerated at most once per second.
 static CACHE: Mutex<(i64, String)> = Mutex::new((i64::MIN, String::new()));
 
-static START_NANOS: LazyLock<i64> = LazyLock::new(clock::now_nanos);
+/// The start time on the wall clock and on the monotonic one.
+static START_NANOS: LazyLock<(i64, i64)> = LazyLock::new(|| (clock::now_nanos(), clock::monotonic_nanos()));
 
 /// Appends all the registered metrics to `out` in Prometheus exposition format.
 pub fn write_prometheus_metrics(out: &mut String) {
     static INIT: std::sync::Once = std::sync::Once::new();
     INIT.call_once(|| metrics::expose_metadata(*EXPOSE_METADATA.get()));
-    let now = clock::now_nanos();
+    let now = clock::monotonic_nanos();
     let mut cache = CACHE.lock();
     if now.saturating_sub(cache.0) > 1_000_000_000 {
         let mut page = String::new();
@@ -39,7 +40,7 @@ pub fn write_prometheus_metrics(out: &mut String) {
 }
 
 fn write_all_metrics(out: &mut String) {
-    let start_nanos = *START_NANOS;
+    let (start_nanos, start_monotonic_nanos) = *START_NANOS;
     metrics::write_prometheus(out);
     metrics::write_process_metrics(out);
     metrics::write_fd_metrics(out);
@@ -63,7 +64,7 @@ fn write_all_metrics(out: &mut String) {
         "vm_app_start_timestamp"
     };
     metrics::write_gauge_u64(out, start_name, (start_nanos / 1_000_000_000).unsigned_abs());
-    let uptime = clock::now_nanos().saturating_sub(start_nanos) / 1_000_000_000;
+    let uptime = clock::monotonic_nanos().saturating_sub(start_monotonic_nanos) / 1_000_000_000;
     metrics::write_gauge_u64(out, "vm_app_uptime_seconds", uptime.unsigned_abs());
     if enabled {
         metrics::write_gauge_u64(out, "vm_app_prev_shutdown_unclean", unclean);

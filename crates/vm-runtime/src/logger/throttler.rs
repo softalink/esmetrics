@@ -39,7 +39,7 @@ impl LogThrottler {
     ///
     /// Like the one-slot channel of the Go version, it lets two messages through after a quiet period.
     fn admit(&self) -> Option<u64> {
-        let now = crate::clock::now_nanos();
+        let now = crate::clock::monotonic_nanos();
         let mut s = self.state.lock();
         if s.next > now.saturating_add(self.throttle_nanos) {
             s.dropped += 1;
@@ -50,26 +50,29 @@ impl LogThrottler {
     }
 
     #[track_caller]
-    fn emit(&self, level: Level, args: Arguments<'_>) {
+    fn emit(&self, level: Level, format: &str, args: Arguments<'_>) {
         let caller = Location::caller();
         if let Some(dropped) = self.admit() {
             log(
                 level,
                 caller.file(),
                 caller.line(),
+                &format!("{format}. (Similar {{dropped}} log messages were dropped due to throttling)"),
                 format_args!("{args}. (Similar {dropped} log messages were dropped due to throttling)"),
             );
         }
     }
 
+    /// Use [`crate::throttled_errorf!`], which passes the format string of `args` as `format`.
     #[track_caller]
-    pub fn errorf(&self, args: Arguments<'_>) {
-        self.emit(Level::Error, args);
+    pub fn errorf(&self, format: &str, args: Arguments<'_>) {
+        self.emit(Level::Error, format, args);
     }
 
+    /// Use [`crate::throttled_warnf!`], which passes the format string of `args` as `format`.
     #[track_caller]
-    pub fn warnf(&self, args: Arguments<'_>) {
-        self.emit(Level::Warn, args);
+    pub fn warnf(&self, format: &str, args: Arguments<'_>) {
+        self.emit(Level::Warn, format, args);
     }
 }
 

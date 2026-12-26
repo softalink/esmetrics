@@ -1,20 +1,40 @@
 //! The only source of time for production code, so tests can control it.
+use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::sync::{Condvar, Mutex, MutexGuard, PoisonError};
-use std::time::{Duration, SystemTime, UNIX_EPOCH};
+use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
 static FAKE: AtomicBool = AtomicBool::new(false);
 static FAKE_NANOS: AtomicI64 = AtomicI64::new(0);
+/// How far the fake wall clock is from the fake monotonic clock.
+static FAKE_WALL_STEP: AtomicI64 = AtomicI64::new(0);
 static TICK: (Mutex<()>, Condvar) = (Mutex::new(()), Condvar::new());
 static FAKE_OWNER: Mutex<()> = Mutex::new(());
 
 /// Nanoseconds since the Unix epoch.
 pub fn now_nanos() -> i64 {
     if FAKE.load(Ordering::Relaxed) {
-        return FAKE_NANOS.load(Ordering::Acquire);
+        return FAKE_NANOS.load(Ordering::Acquire).saturating_add(FAKE_WALL_STEP.load(Ordering::Acquire));
     }
+    system_nanos()
+}
+
+fn system_nanos() -> i64 {
     let elapsed = SystemTime::now().duration_since(UNIX_EPOCH).unwrap_or_default();
     i64::try_from(elapsed.as_nanos()).unwrap_or(i64::MAX)
+}
+
+/// Nanoseconds on a clock which never steps, for deadlines and elapsed time.
+///
+/// Only differences are meaningful: it starts at the wall time of the first call and then
+/// ignores all the changes of the system clock.
+pub fn monotonic_nanos() -> i64 {
+    static ANCHOR: LazyLock<(i64, Instant)> = LazyLock::new(|| (system_nanos(), Instant::now()));
+    if FAKE.load(Ordering::Relaxed) {
+        return FAKE_NANOS.load(Ordering::Acquire);
+    }
+    let elapsed = i64::try_from(ANCHOR.1.elapsed().as_nanos()).unwrap_or(i64::MAX);
+    ANCHOR.0.saturating_add(elapsed)
 }
 
 /// Milliseconds since the Unix epoch.
@@ -33,9 +53,9 @@ pub fn sleep(d: Duration) {
         std::thread::sleep(d);
         return;
     }
-    let deadline = now_nanos().saturating_add(i64::try_from(d.as_nanos()).unwrap_or(i64::MAX));
+    let deadline = monotonic_nanos().saturating_add(i64::try_from(d.as_nanos()).unwrap_or(i64::MAX));
     let mut guard = TICK.0.lock().unwrap_or_else(PoisonError::into_inner);
-    while FAKE.load(Ordering::Relaxed) && now_nanos() < deadline {
+    while FAKE.load(Ordering::Relaxed) && monotonic_nanos() < deadline {
         guard = TICK.1.wait(guard).unwrap_or_else(PoisonError::into_inner);
     }
 }
@@ -50,8 +70,14 @@ impl FakeClock {
     pub fn install(start_nanos: i64) -> Self {
         let owner = FAKE_OWNER.lock().unwrap_or_else(PoisonError::into_inner);
         FAKE_NANOS.store(start_nanos, Ordering::Release);
+        FAKE_WALL_STEP.store(0, Ordering::Release);
         FAKE.store(true, Ordering::SeqCst);
         Self { _owner: owner }
+    }
+
+    /// Steps the wall clock by `nanos`, as setting the system time does. The monotonic clock stays.
+    pub fn step_wall(&self, nanos: i64) {
+        FAKE_WALL_STEP.fetch_add(nanos, Ordering::AcqRel);
     }
 
     /// Moves time forward and wakes every sleeper whose deadline has passed.
