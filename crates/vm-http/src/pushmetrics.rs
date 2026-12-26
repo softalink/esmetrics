@@ -126,7 +126,7 @@ impl Pusher {
             };
             headers.add(name.trim(), value.trim());
         }
-        Ok(Self {
+        let pusher = Self {
             redacted: url.redacted(),
             url,
             method: if options.method.is_empty() { "GET".to_owned() } else { options.method.clone() },
@@ -134,7 +134,12 @@ impl Pusher {
             headers,
             disable_compression: options.disable_compression,
             client: Client::default(),
-        })
+        };
+        // As in Go, the counters are there before the first push.
+        for name in ["metrics_push_total", "metrics_push_bytes_pushed_total", "metrics_push_errors_total"] {
+            push_set().get_or_create_counter(&pusher.metric(name));
+        }
+        Ok(pusher)
     }
 
     fn metric(&self, name: &str) -> String {
@@ -339,6 +344,17 @@ mod tests {
     fn adds_extra_labels() {
         let got = add_extra_labels("# HELP a\n a 1\nb{x=\"y\"} 2\n\n", "i=\"f\"");
         assert_eq!(got, "# HELP a\na{i=\"f\"} 1\nb{i=\"f\",x=\"y\"} 2\n");
+    }
+
+    #[test]
+    fn counters_exist_before_the_first_push() {
+        Pusher::new("http://u:p@startup.invalid/x", &PushOptions::default()).unwrap();
+        let mut page = String::new();
+        push_set().write_prometheus(&mut page);
+        for name in ["metrics_push_total", "metrics_push_bytes_pushed_total", "metrics_push_errors_total"] {
+            let want = format!("{name}{{url=\"http://u:xxxxx@startup.invalid/x\"}} 0\n");
+            assert!(page.contains(&want), "missing {want} in {page}");
+        }
     }
 
     #[test]

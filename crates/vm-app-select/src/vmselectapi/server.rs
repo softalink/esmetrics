@@ -3,7 +3,7 @@ use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
 use std::os::fd::AsRawFd;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
@@ -100,7 +100,8 @@ pub(super) struct Shared {
     limit_tx: Sender<()>,
     limit_rx: Receiver<()>,
     conns: Arc<ConnsMap>,
-    open_conns: Arc<AtomicUsize>,
+    /// The open connections, which Go declares as a counter.
+    open_conns: Arc<Counter>,
     stopping: AtomicBool,
 }
 
@@ -256,7 +257,7 @@ fn accept_loop(ln: &TcpListener, shared: &Arc<Shared>) {
         };
         // Accepted connections aren't logged, since `vmselect` re-establishes idle ones often.
         let Some(guard) = shared.conns.add(conn.socket().as_raw_fd(), peer) else { break };
-        shared.open_conns.fetch_add(1, Ordering::Relaxed);
+        shared.open_conns.inc();
         let thread_shared = Arc::clone(shared);
         threads.retain(|t| !t.is_finished());
         // Kept until the guard is gone, also when the thread can't start.
@@ -264,12 +265,12 @@ fn accept_loop(ln: &TcpListener, shared: &Arc<Shared>) {
         let thread = std::thread::Builder::new().name("vmselect-conn".to_owned()).spawn(move || {
             thread_shared.serve_conn(&conn);
             drop(guard);
-            thread_shared.open_conns.fetch_sub(1, Ordering::Relaxed);
+            thread_shared.open_conns.dec();
         });
         match thread {
             Ok(t) => threads.push(t),
             Err(e) => {
-                shared.open_conns.fetch_sub(1, Ordering::Relaxed);
+                shared.open_conns.dec();
                 errorf!("cannot start a thread for the vmselect connection: {}", e);
             }
         }
@@ -298,11 +299,7 @@ impl Server {
         metrics::register_gauge("vm_vmselect_concurrent_requests_capacity", move || capacity as f64);
         let current = limit_rx.clone();
         metrics::register_gauge("vm_vmselect_concurrent_requests_current", move || current.len() as f64);
-        let open_conns = Arc::new(AtomicUsize::new(0));
-        let conns = Arc::clone(&open_conns);
-        metrics::register_gauge(&format!("vm_vmselect_conns{{addr={addr:?}}}"), move || {
-            conns.load(Ordering::Relaxed) as f64
-        });
+        let open_conns = get_or_create_counter(&format!("vm_vmselect_conns{{addr={addr:?}}}"));
         let shared = Arc::new(Shared {
             api,
             metrics: Metrics::new(addr),

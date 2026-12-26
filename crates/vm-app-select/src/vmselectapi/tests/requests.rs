@@ -509,3 +509,12 @@ fn search_metadata_v1() {
     c.close();
     s.must_stop();
 }
+
+/// Go's `vm_vmselect_conns` is a counter which goes up and down.
+#[test]
+fn conns_metric_is_a_counter() {
+    let (_fake, _server, _client) = start_fake();
+    // Panics if the metric has another type. The other metrics of the page can't be written
+    // here, as some belong to the storages of the other tests.
+    vm_runtime::metrics::get_or_create_counter(r#"vm_vmselect_conns{addr="localhost:0"}"#);
+}
