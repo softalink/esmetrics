@@ -9,8 +9,8 @@ use parking_lot::Mutex;
 use vm_http::auth::Token;
 use vm_http::promauth::Config as AuthConfig;
 use vm_http::proxy::ProxyUrl;
-use vm_protocol::promrelabel::ParsedConfigs;
 use vm_protocol::prompb::WriteRequest;
+use vm_protocol::promrelabel::ParsedConfigs;
 use vm_protocol::promutil::Labels;
 use vm_protocol::protoparser::protoparserutil::get_uncompressed_reader;
 use vm_runtime::gofmt::{Quoted, format_duration};
@@ -356,7 +356,12 @@ impl ScrapeWorker {
         Ok(())
     }
 
-    pub(crate) fn scrape_and_log_error(&self, self_arc: &Arc<ScrapeWorker>, scrape_timestamp: i64, real_timestamp: i64) {
+    pub(crate) fn scrape_and_log_error(
+        &self,
+        self_arc: &Arc<ScrapeWorker>,
+        scrape_timestamp: i64,
+        real_timestamp: i64,
+    ) {
         let err = scrape_internal(self_arc, scrape_timestamp, real_timestamp).err();
         if *SUPPRESS_SCRAPE_ERRORS.get() || self.is_cancelled() {
             return;

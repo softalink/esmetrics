@@ -9,8 +9,8 @@ use vm_http::auth::Token;
 use vm_http::promauth::Config as AuthConfig;
 use vm_http::proxy::ProxyUrl;
 use vm_http::url::Url;
-use vm_protocol::promrelabel::{ParsedConfigs, RelabelConfig, get_scrape_url, parse_relabel_configs, sort_labels};
 use vm_protocol::prompb::Label;
+use vm_protocol::promrelabel::{ParsedConfigs, RelabelConfig, get_scrape_url, parse_relabel_configs, sort_labels};
 use vm_protocol::promutil::Labels;
 use vm_runtime::flagutil::parse_bytes;
 use vm_runtime::gofmt::{Quoted, format_duration};
@@ -56,7 +56,7 @@ pub(crate) struct ScrapeWorkConfig {
     pub scrape_offset: Duration,
     pub series_limit: i64,
     pub no_stale_markers: bool,
-    target_scrape_timeout_limit_warned: AtomicBool,
+    pub(crate) target_scrape_timeout_limit_warned: AtomicBool,
 }
 
 fn positive(d: Option<vm_protocol::promutil::Duration>) -> Option<Duration> {
@@ -136,9 +136,8 @@ pub(super) fn get_scrape_work_config(
         .with_context(|| format!("cannot parse proxy auth config for `job_name` {}", Quoted(job_name)))?;
     let relabel_configs = parsed_relabel_configs(&global.relabel_configs, &sc.relabel_configs)
         .with_context(|| format!("cannot parse `relabel_configs` for `job_name` {}", Quoted(job_name)))?;
-    let metric_relabel_configs =
-        parsed_relabel_configs(&global.metric_relabel_configs, &sc.metric_relabel_configs)
-            .with_context(|| format!("cannot parse `metric_relabel_configs` for `job_name` {}", Quoted(job_name)))?;
+    let metric_relabel_configs = parsed_relabel_configs(&global.metric_relabel_configs, &sc.metric_relabel_configs)
+        .with_context(|| format!("cannot parse `metric_relabel_configs` for `job_name` {}", Quoted(job_name)))?;
     Ok(ScrapeWorkConfig {
         scrape_interval,
         scrape_interval_string: format_duration(scrape_interval),
@@ -231,8 +230,7 @@ impl ScrapeWorkConfig {
         merge_labels(&mut labels, self, target, extra_labels, meta_labels);
         let discovered_interval = get(&labels, "__scrape_interval__");
         let discovered_timeout = get(&labels, "__scrape_timeout__");
-        let original_labels =
-            (!*DROP_ORIGINAL_LABELS.get()).then(|| Arc::new(CompressedLabels::new(&mut labels)));
+        let original_labels = (!*DROP_ORIGINAL_LABELS.get()).then(|| Arc::new(CompressedLabels::new(&mut labels)));
         // The rules lend their strings to the labels.
         let mut labels: Labels<'_> = labels;
         self.relabel_configs.apply(&mut labels.labels, 0);
@@ -350,9 +348,7 @@ impl ScrapeWorkConfig {
             labels.add(member_label, member_num);
         }
         sort_labels(&mut labels.labels);
-        let labels = Labels {
-            labels: labels.labels.iter().map(|l| Label::owned(&*l.name, &*l.value)).collect(),
-        };
+        let labels = Labels { labels: labels.labels.iter().map(|l| Label::owned(&*l.name, &*l.value)).collect() };
 
         Ok(Some(Arc::new(ScrapeWork {
             scrape_url,

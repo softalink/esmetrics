@@ -1,6 +1,7 @@
 //! Turning a response into pushed series, at once or in blocks, and the stale markers.
 use std::borrow::Cow;
 use std::cell::RefCell;
+use std::io::BufReader;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
@@ -17,6 +18,12 @@ use super::{METRICS, STALE_LIMIT, ScrapeWork, ScrapeWorker, State, Target, updat
 thread_local! {
     /// The parsed rows and the buffer of their unescaped values, reused between scrapes.
     static ROWS: RefCell<(Rows<'static>, Vec<u8>)> = RefCell::default();
+}
+
+/// Go's stream parser reads through a 64 KiB `bufio.Reader`, which shapes the blocks and so
+/// the number of pushes.
+fn go_reader(data: &[u8]) -> BufReader<&[u8]> {
+    BufReader::with_capacity(64 * 1024, data)
 }
 
 fn are_identical_series(cfg: &ScrapeWork, prev: &str, curr: &str) -> bool {
@@ -240,7 +247,8 @@ impl ScrapeWorker {
             Some(Arc::new(move |s: &str| target.log_parse_error(s)))
         };
         let err =
-            stream::parse(body, scrape_timestamp, "", false, prommetadata::is_enabled(), callback, log).err();
+            stream::parse(go_reader(body), scrape_timestamp, "", false, prommetadata::is_enabled(), callback, log)
+                .err();
 
         let samples_scraped = totals.scraped.load(Ordering::Relaxed);
         METRICS.scraped_samples.update(samples_scraped as f64);
@@ -321,7 +329,7 @@ impl Target {
                 let target = Arc::clone(self);
                 Some(Arc::new(move |s: &str| target.log_error(s)))
             };
-            if let Err(e) = stream::parse(diff.as_bytes(), timestamp, "", false, false, callback, log) {
+            if let Err(e) = stream::parse(go_reader(diff.as_bytes()), timestamp, "", false, false, callback, log) {
                 self.log_error(&format!("cannot send stale markers: {e:#}"));
             }
         }

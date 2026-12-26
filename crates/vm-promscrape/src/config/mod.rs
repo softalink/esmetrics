@@ -13,7 +13,7 @@ use vm_protocol::promutil::{Duration, Labels};
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::{envtemplate, errorf, fscore, infof};
 
-use crate::discovery::{SdConfig, ScrapeWorkFunc};
+use crate::discovery::{ScrapeWorkFunc, SdConfig};
 use crate::flags::{DRY_RUN, PROMSCRAPE_CONFIG_FILE, STRICT_PARSE};
 use crate::glob::glob;
 use crate::redact::redact_url;

@@ -31,12 +31,7 @@ fn rfc3339_nano(msecs: i64, offset_secs: i64) -> String {
     let day = doy - (153 * mp + 2) / 5 + 1;
     let month = if mp < 10 { mp + 3 } else { mp - 9 };
     let year = yoe + era * 400 + i64::from(month <= 2);
-    let mut out = format!(
-        "{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}",
-        secs / 3600,
-        secs / 60 % 60,
-        secs % 60
-    );
+    let mut out = format!("{year:04}-{month:02}-{day:02}T{:02}:{:02}:{:02}", secs / 3600, secs / 60 % 60, secs % 60);
     let millis = msecs.rem_euclid(1000);
     if millis > 0 {
         let _ = write!(out, ".{}", format!("{millis:03}").trim_end_matches('0'));
@@ -273,16 +268,13 @@ pub fn write_target_response(w: &mut ResponseWriter, r: &mut Request) -> Result<
 
 /// The metric relabeling rules and the target labels of an active target.
 pub(crate) fn get_metric_relabel_context_by_target_id(id: &str) -> Option<(Arc<ParsedConfigs>, String)> {
-    let sw =
-        tsm_global().find(|sw| sw.config().original_labels.as_ref().is_some_and(|l| l.target_id == id))?;
+    let sw = tsm_global().find(|sw| sw.config().original_labels.as_ref().is_some_and(|l| l.target_id == id))?;
     let cfg = sw.config();
     Some((Arc::clone(&cfg.metric_relabel_configs), cfg.shown_labels()))
 }
 
 /// The target relabeling rules and the original labels of an active or dropped target.
-pub(crate) fn get_target_relabel_context_by_target_id(
-    id: &str,
-) -> Option<(Arc<ParsedConfigs>, Arc<CompressedLabels>)> {
+pub(crate) fn get_target_relabel_context_by_target_id(id: &str) -> Option<(Arc<ParsedConfigs>, Arc<CompressedLabels>)> {
     let active = tsm_global().find(|sw| sw.config().original_labels.as_ref().is_some_and(|l| l.target_id == id));
     if let Some(sw) = active {
         let cfg = sw.config();

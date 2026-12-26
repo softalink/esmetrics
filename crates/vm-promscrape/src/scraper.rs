@@ -1,8 +1,8 @@
 //! Keeps the scraped targets in line with the config and the service discovery.
 use std::collections::HashMap;
 use std::io::Write;
-use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, Instant};
 
@@ -336,9 +336,8 @@ impl ScraperGroup {
             let key = sw.key();
             if let Some(first) = keys.get(&key) {
                 if !*SUPPRESS_DUPLICATE_SCRAPE_TARGET_ERRORS.get() {
-                    let original = |sw: &ScrapeWork| {
-                        sw.original_labels.as_ref().map_or_else(String::new, |l| l.labels_string())
-                    };
+                    let original =
+                        |sw: &ScrapeWork| sw.original_labels.as_ref().map_or_else(String::new, |l| l.labels_string());
                     errorf!(
                         "skipping duplicate scrape target with identical labels; endpoint={}, labels={}; \
                          make sure service discovery and relabeling is set up properly; \
@@ -381,17 +380,11 @@ impl ScraperGroup {
             let client = match Client::new(Arc::clone(&sw)) {
                 Ok(client) => client,
                 Err(e) => {
-                    errorf!(
-                        "skipping scraper for url={}, job={} because of error: {:#}",
-                        sw.shown_url(),
-                        self.name,
-                        e
-                    );
+                    errorf!("skipping scraper for url={}, job={} because of error: {:#}", sw.shown_url(), self.name, e);
                     continue;
                 }
             };
-            let worker =
-                ScrapeWorker::new(sw, &self.name, client.into_read_data(), Arc::clone(&self.push_data));
+            let worker = ScrapeWorker::new(sw, &self.name, client.into_read_data(), Arc::clone(&self.push_data));
             self.active_scrapers.inc();
             self.scrapers_started.inc();
             tsm_global().register(&worker);

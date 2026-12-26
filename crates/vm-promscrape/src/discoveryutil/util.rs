@@ -39,10 +39,7 @@ pub fn test_equal_labelss(got: &[Labels], want: &[Labels]) {
 /// each tag, so that relabeling can `labelmap` them.
 pub fn add_tags_to_labels(labels: &mut Labels, tags: &[impl AsRef<str>], prefix: &str, tag_separator: &str) {
     let joined: Vec<&str> = tags.iter().map(AsRef::as_ref).collect();
-    labels.add(
-        format!("{prefix}tags"),
-        format!("{tag_separator}{}{tag_separator}", joined.join(tag_separator)),
-    );
+    labels.add(format!("{prefix}tags"), format!("{tag_separator}{}{tag_separator}", joined.join(tag_separator)));
     for tag in joined {
         let (k, v) = tag.split_once('=').unwrap_or((tag, ""));
         labels.add(sanitize_label_name(&format!("{prefix}tag_{k}")), v);

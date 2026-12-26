@@ -36,7 +36,11 @@ fn restore_prev_targets(
 ) {
     dst.drain(start..);
     let Some(sws) = prev.get(job).filter(|v| !v.is_empty()) else { return };
-    errorf!("preserving the previous {} targets for job_name={} because of temporary discovery error", discovery_type, job);
+    errorf!(
+        "preserving the previous {} targets for job_name={} because of temporary discovery error",
+        discovery_type,
+        job
+    );
     dst.extend(sws.iter().cloned());
 }
 

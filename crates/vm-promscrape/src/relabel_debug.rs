@@ -21,10 +21,7 @@ fn compose_relabel_configs(scrape: &str, rw_global: &str, rw_url: &str, rw_url_i
         out.push_str(&format!("\n# -remoteWrite.relabelConfig\n{}\n", rw_global.trim()));
     }
     if !rw_url.is_empty() {
-        out.push_str(&format!(
-            "\n# -remoteWrite.urlRelabelConfig=remote-write-url-{rw_url_idx}\n{}\n",
-            rw_url.trim()
-        ));
+        out.push_str(&format!("\n# -remoteWrite.urlRelabelConfig=remote-write-url-{rw_url_idx}\n{}\n", rw_url.trim()));
     }
     out
 }

@@ -332,8 +332,7 @@ impl Client {
         let mut req = Request::get(&request_url).map_err(|_| anyhow!("cannot parse {shown}"))?;
         req.deadline = Some(Instant::now() + client.read_timeout);
         if let Some(ac) = &self.auth {
-            ac.set_headers(&mut req, true)
-                .map_err(|e| anyhow!("cannot set request headers for {shown}: {e:#}"))?;
+            ac.set_headers(&mut req, true).map_err(|e| anyhow!("cannot set request headers for {shown}: {e:#}"))?;
         }
         if let (Some(proxy), Some(ac)) = (&self.proxy, &self.proxy_auth) {
             proxy

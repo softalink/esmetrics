@@ -48,8 +48,18 @@ fn list<T>(v: &Yaml, type_name: &str, parse: impl Fn(&Yaml) -> Result<T>) -> Res
     }
 }
 
-const RELABEL_KEYS: [&str; 10] =
-    ["if", "action", "source_labels", "separator", "target_label", "regex", "modulus", "replacement", "match", "labels"];
+const RELABEL_KEYS: [&str; 10] = [
+    "if",
+    "action",
+    "source_labels",
+    "separator",
+    "target_label",
+    "regex",
+    "modulus",
+    "replacement",
+    "match",
+    "labels",
+];
 
 /// The rules are read by `vm_protocol`, which takes YAML text.
 fn relabel_configs(v: &Yaml, strict: bool) -> Result<Vec<RelabelConfig>> {

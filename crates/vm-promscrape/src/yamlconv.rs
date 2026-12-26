@@ -27,9 +27,9 @@ pub(crate) fn put(h: &mut Hash, key: &str, value: Yaml) {
 /// Whether yaml.v2 would read the plain scalar `s` as something other than a string.
 fn resolves_to_non_string(s: &str) -> bool {
     const WORDS: [&str; 34] = [
-        "~", "null", "Null", "NULL", "y", "Y", "yes", "Yes", "YES", "true", "True", "TRUE", "on", "On", "ON", "n",
-        "N", "no", "No", "NO", "false", "False", "FALSE", "off", "Off", "OFF", ".nan", ".NaN", ".NAN", ".inf",
-        ".Inf", ".INF", "-.inf", "+.inf",
+        "~", "null", "Null", "NULL", "y", "Y", "yes", "Yes", "YES", "true", "True", "TRUE", "on", "On", "ON", "n", "N",
+        "no", "No", "NO", "false", "False", "FALSE", "off", "Off", "OFF", ".nan", ".NaN", ".NAN", ".inf", ".Inf",
+        ".INF", "-.inf", "+.inf",
     ];
     if s.is_empty() || WORDS.contains(&s) || matches!(s, "-.Inf" | "-.INF" | "+.Inf" | "+.INF" | "<<") {
         return true;
@@ -157,7 +157,8 @@ fn emit_block(out: &mut String, v: &Yaml, indent: usize, mut inline: bool) {
                 out.push_str(&scalar(k, indent, false));
                 out.push(':');
                 // Go declares `source_labels` with the `flow` tag.
-                let flow = k.as_str() == Some("source_labels") && matches!(v, Yaml::Array(_));
+                let is_source_labels = matches!(k, Yaml::String(k) | Yaml::Real(k) if k == "source_labels");
+                let flow = is_source_labels && matches!(v, Yaml::Array(_));
                 if flow {
                     let items: Vec<String> =
                         v.as_vec().into_iter().flatten().map(|v| scalar(v, indent, true)).collect();

@@ -862,12 +862,14 @@ name = "vm-promscrape"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64",
  "crossbeam-channel",
  "flate2",
  "inventory",
  "libc",
  "parking_lot",
  "rustls",
+ "rustls-pemfile",
  "serde_json",
  "tempfile",
  "vm-encoding",

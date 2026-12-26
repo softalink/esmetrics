@@ -69,11 +69,7 @@ pub(crate) fn append_scrape_work_key(dst: &mut Vec<u8>, labels: &Labels) {
     }
 }
 
-pub(crate) fn get_cluster_member_nums_for_scrape_work(
-    key: &[u8],
-    members_count: i64,
-    replicas_count: i64,
-) -> Vec<i64> {
+pub(crate) fn get_cluster_member_nums_for_scrape_work(key: &[u8], members_count: i64, replicas_count: i64) -> Vec<i64> {
     if members_count <= 1 {
         return vec![0];
     }

@@ -50,7 +50,8 @@ pub(crate) struct AutoMetrics {
 pub(crate) fn is_auto_metric(s: &[u8]) -> bool {
     matches!(
         s,
-        b"up" | b"scrape_duration_seconds"
+        b"up"
+            | b"scrape_duration_seconds"
             | b"scrape_response_size_bytes"
             | b"scrape_samples_limit"
             | b"scrape_samples_post_metric_relabeling"

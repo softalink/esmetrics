@@ -85,10 +85,7 @@ impl Client {
             } else {
                 // A CONNECT or SOCKS5 tunnel keeps the TLS settings of proxy and target apart.
                 let dial = proxy_url.new_dial_func(sw.proxy_auth_config.clone()).with_context(|| {
-                    format!(
-                        "cannot create dialer for proxy_url={} connection",
-                        Quoted(&redact_url(&url.to_string()))
-                    )
+                    format!("cannot create dialer for proxy_url={} connection", Quoted(&redact_url(&url.to_string())))
                 })?;
                 transport.dial = new_stat_dial_func("vm_promscrape", dial);
                 transport.proxy = Proxy::None;
@@ -113,8 +110,8 @@ impl Client {
     fn request(&self) -> Result<Request> {
         let sw = &self.config;
         let shown = sw.shown_url();
-        let mut req = Request::get(&sw.scrape_url)
-            .map_err(|_| anyhow!("cannot create request for {}", Quoted(&shown)))?;
+        let mut req =
+            Request::get(&sw.scrape_url).map_err(|_| anyhow!("cannot create request for {}", Quoted(&shown)))?;
         // Copied from Prometheus, for servers such as Spring Boot.
         req.headers.set("Accept", "text/plain;version=0.0.4;q=1,*/*;q=0.1");
         req.headers.set("X-Prometheus-Scrape-Timeout-Seconds", &format!("{:.3}", sw.scrape_timeout.as_secs_f64()));

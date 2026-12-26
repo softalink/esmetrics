@@ -3,7 +3,7 @@
 //! A mechanism lives in its own submodule (`discovery::ec2` for Go's
 //! `lib/promscrape/discovery/ec2`) and registers itself:
 //!
-//! ```ignore
+//! ```text
 //! inventory::submit! {
 //!     SdProvider { key: "ec2_sd_configs", parse: |v| Ok(Arc::new(SdConfig::from_yaml(v)?)),
 //!                  check_interval: || *SD_CHECK_INTERVAL.get() }

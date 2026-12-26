@@ -92,8 +92,7 @@ pub(crate) fn glob(pattern: &str) -> Result<Vec<String>> {
     for d in dirs {
         matches(file, "")?;
         let Ok(entries) = std::fs::read_dir(if d.is_empty() { "." } else { d.as_str() }) else { continue };
-        let mut names: Vec<String> =
-            entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
+        let mut names: Vec<String> = entries.filter_map(|e| e.ok()?.file_name().into_string().ok()).collect();
         names.sort();
         for name in names {
             if matches(file, &name)? {
