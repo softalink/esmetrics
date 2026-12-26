@@ -500,3 +500,165 @@ Requests to other crates:
 - vm-http: a configurable response-header size limit on Transport.
 - vm-http: redact token_url and proxy_url in OAuth2 errors at the source.
 - vm-protocol: quote highlighted label values as Go's quicktemplate %q does. The HTML renderer could also move there next to the JSON one.
+
+## app layer
+Crate vm_app_storage.
+
+LIFECYCLE
+- init(InitOptions { vmselect_max_concurrent_requests: isize, reset_cache_if_needed: ResetCacheFn, start_vmselect_server: Option<StartVmselectServer> }), then stop().
+- storage() -> Arc<VMStorage>, debug_flush(), data_path(), vmselect_addr(), rpc_disable_compression().
+- Call stop() after the HTTP servers have stopped. Storage calls made after stop() block forever.
+- InitOptions has no max queue duration, so the server starter builds its own limits from -search.maxQueueDuration.
+- The starter receives VmselectServerOptions { addr, api: VMStorageWithTenantID, disable_response_compression } and returns a stop closure, which stop() runs before closing the storage.
+- vm-app-select can define the lib/vmselectapi API trait and implement it for VMStorageWithTenantID.
+
+HTTP
+- request_handler(&mut ResponseWriter, &mut Request) -> bool handles the storage paths.
+- The vm_* storage metrics are registered by init().
+
+INGESTION (insert layer)
+- let mut ins = storage().rows_inserter()?; ins.add(labels, &[Sample { metric_group, timestamp, value }]).
+- labels = vm_storage::storage::metric_name::marshal_metric_name_raw output without the metric group. Sample is re-exported by vm_app_storage.
+- Use one inserter per request or chunk, and limit concurrent inserters to the CPU count.
+- Also write_rows(&[MetricRow]), write_metadata(&[metricsmetadata::Row]) and is_read_only().
+- Writes return ReadOnlyError, a std Error whose text matches Go's.
+
+RESET CACHE CALLBACK
+- ResetCacheFn = Arc<dyn Fn(i64 oldest_timestamp, &dyn Fn() -> String /* MetricRow text */) + Send + Sync>.
+- It runs once per Inserter (on drop) or once per write_rows call.
+- vm_promql's reset_rollup_result_cache_if_needed takes a slice of IngestedRow, so the binary needs a one-element adapter.
+
+SEARCH (select layer)
+- ctx is &dyn Fn() -> Result<()> + Sync.
+- get_search(ctx, qt, sq) -> SearchGuard, which derefs to vm_storage Search; series_count() is Go's maxSeriesCount. It returns Err where Go returns a search holding the error.
+- SearchGuard::into_hold() (or storage().hold()) returns a StorageHold that keeps the storage open while BlockRefs are read. Do not call other storage methods while holding it, or stop() can deadlock.
+- init_search returns BlockIterator: next_block(ctx, &mut Vec<u8>) -> Result<bool>.
+- Also search_metric_names, label_values, label_names, tag_value_suffixes, series_count, tsdb_status, delete_series, register_metric_names, metric_names_usage_stats, reset_metric_names_usage_stats and metadata_records.
+- A limit of 0 means unset.
+
+CARGO
+- Cargo.lock changed: vm-app-storage gained libc, vm-mergeset and a tempfile dev-dependency, and dropped vm-protocol.
+
+## app layer
+Crate vm_app_select
+
+STARTUP / SHUTDOWN
+- After vm_app_storage::init(): empty <data_path>/tmp as Go does, call netstorage::init_tmp_blocks_dir("<data_path>/tmp"), then vm_promql's init_rollup_result_cache("<data_path>/cache/rollupResult").
+- let ns = Arc::new(netstorage::NetStorage::new(vm_app_storage::storage())). It is Send + Sync and can be shared by all requests. Drop it and all results before or while stopping the HTTP servers, then call vm_app_storage::stop().
+- ns.clone() coerces to Arc<dyn QueryStorage> and Arc<dyn GraphiteStorage> (for the vm-graphite handlers).
+
+HANDLERS (vm_app_select::prometheus)
+- let start = StartTime::now() per request. start.nanos is unix time (also usable for vm-graphite's query_deadline); start.monotonic_nanos is for durations.
+- (&Arc<NetStorage>, &Tracer, StartTime, &mut ResponseWriter, &mut Request) -> anyhow::Result<()>: query_handler, query_range_handler.
+- Same arguments, but &NetStorage: labels_handler, series_handler, tsdb_status_handler, metadata_handler. label_values_handler(ns, qt, start, label_name, w, r).
+- (&NetStorage, StartTime, w, r): export_handler, export_csv_handler, export_native_handler, federate_handler, series_count_handler.
+- delete_handler(ns, start, r): the router checks deleteAuthKey and CSRF, and sends 204 on success.
+- query_stats_handler(w, r) -> Result; expand_with_exprs(w, r) and prettify_query(w, r) send everything themselves.
+- The handlers create their own Deadline and cancel it on client disconnect. They finish the tracer on success; the router creates it with Tracer::new(get_bool(r, "trace"), path).
+
+ERRORS
+- Send with vm_http send_prometheus_error (the /api/v1 query, label, series, status and metadata APIs) or send_error (export, federate, delete, graphite), as main.go does. Errors of the query engine are already converted to vm_http's UserReadableError and ErrorWithStatusCode.
+- prometheus::is_canceled(&err): if true, neither count nor log the request.
+- prometheus::with_cancel(&mut r, &deadline, || ..) runs a closure and cancels the deadline if the client disconnects. The Request is lent to a watcher thread meanwhile, so the closure can't use it.
+
+NETSTORAGE
+- new_search_query(start, end, &[Vec<vm_promql::storage::TagFilter>], max_metrics) -> vm_storage SearchQuery.
+- NetStorage: process_search_query -> Results (use Box::new(rss).run_parallel(&qt, &f) from vm_promql's SeriesSet), export_blocks(qt, sq, deadline, f(metric_name, &mut Block, worker_id)), label_names, label_values, search_metric_names (sorted, marshaled), tag_value_suffixes, tsdb_status, series_count, delete_series, metrics_metadata, metric_names_stats(limit, le: Option<u64>, pattern), reset_metric_names_stats. Label names and values are bytes. A limit of 0 means unset.
+- Per-worker state for export_blocks needs NetStorage::max_export_workers() items; run_parallel uses worker ids below netstorage::max_workers().
+
+FLAGS registered here: search.maxSamplesPerSeries, search.maxSamplesPerQuery, search.maxWorkersPerQuery, search.inmemoryBufSizeBytes, search.latencyOffset, search.maxLookback, search.maxStalenessInterval, search.setLookbackToStep, search.maxStepForPointsAdjustment, search.maxFederateSeries, search.maxExportSeries, search.maxTSDBStatusSeries, search.maxSeries, search.maxDeleteSeries, search.maxTSDBStatusTopNSeries, search.maxLabelsAPISeries, search.maxPointsPerTimeseries, search.ignoreExtraFiltersAtLabelsAPI.
+
+CARGO: vm-app-select gained libc, xxhash-rust and dev-dependencies serde_json and tempfile. It dropped crossbeam-channel and vm-cache; add them back if the router needs them. Cargo.lock is up to date (checked with --locked).
+
+## app layer
+Crate vm_app_select. New public surface: init_secret_flags(), init(max_concurrent_requests: usize, max_queue_duration: Duration), request_handler(&mut ResponseWriter, &mut Request) -> bool, stop(), vmselectapi::{Api, BlockIterator, Context, ContextError, Limits, Server, start_vmselect_server}, stats::{metric_names_stats_handler, reset_metric_names_stats_handler}.
+
+STARTUP ORDER
+1. vm_app_select::init_secret_flags() before the flags are logged.
+2. vm_app_storage::init(InitOptions { start_vmselect_server: Some(vm_app_select::vmselectapi::start_vmselect_server(max_concurrent, max_queue)), .. }).
+3. vm_app_select::init(max_concurrent, max_queue). It empties <data>/tmp, initializes the tmp blocks dir, the rollup result cache, NetStorage, vmui config and the vmalert proxy. This replaces the previous agent's manual startup steps.
+
+SHUTDOWN: stop the HTTP servers, then vm_app_select::stop(), then vm_app_storage::stop().
+
+THE BINARY MUST
+- declare -search.maxConcurrentRequests (default: 2x CPU cores, capped at 16) and -search.maxQueueDuration (10s); this crate does not declare them.
+- call the HTTP handlers in the order of Go's app/victoria-metrics/main.go (vminsert, vmselect, vmstorage). As in Go, vmselect's request_handler puts unknown paths through the concurrency limiter and parses their form before returning false.
+- still adapt vm_promql's reset_rollup_result_cache_if_needed to ResetCacheFn.
+
+New flags here: deleteAuthKey, metricNamesStatsResetAuthKey, search.resetCacheAuthKey, search.logSlowQueryDuration, vmalert.proxyURL (secret), vmui.customDashboardsPath, vmui.defaultTimezone.
+
+Changed: NetStorage::metric_names_stats now takes le: i64 (negative means no filtering) instead of Option<u64>.
+
+CARGO: vm-app-select gained crossbeam-channel, and serde_json moved from dev-dependencies to dependencies. Cargo.lock changed by one line and builds with --locked. The vmui files are copied to crates/vm-app-select/vmui (15 files, identical to the Go tree).
+
+docs/API.md was not edited.
+
+## app layer
+Crate `vm_app_insert`.
+
+**Startup and shutdown**
+- Order: `vm_app_storage::init`, then `common::start_ingestion_rate_limiter(-maxIngestionRate)`, then `vm_app_insert::init(InitOptions { start_promscrape })`.
+- Shutdown: stop the HTTP server, then `common::stop_ingestion_rate_limiter()`, then `vm_app_insert::stop()`, then `vm_app_storage::stop()`.
+- `-maxIngestionRate` is not registered here; the binary owns it.
+- `init` starts the protoparser unmarshal workers, decode options, relabeling, stream aggregation, ingest servers and label limits.
+
+**HTTP**
+- `request_handler(w, r) -> bool` covers Go's vminsert routes. Call it before select and storage, as in Go.
+- `main` still owns `/` and the authKey-protected path list, which includes `/config`, `/api/v1/status/config` and `/-/reload`.
+
+**Dry run**
+- `relabel::check_relabel_config()` and `common::check_stream_aggr_config()`.
+
+**Promscrape**
+- `StartPromscrape = Box<dyn FnOnce() -> Arc<dyn Promscrape>>`.
+- The `Promscrape` trait provides the pending config count, the targets, service discovery, API targets, target response and config pages, and `stop()`.
+- The scraper must push to `vm_app_insert::prompush::push(&prompb::WriteRequest)`.
+- With no scraper wired, `/targets`, `/service-discovery`, `/api/v1/targets` and `/target_response` return false (unsupported path). `/ready`, `/config` and `/-/reload` still work.
+
+**Deliberate differences from Go**
+- With `-influxSkipMeasurement` and `-influxSkipSingleField`, a line that has no labels and no metric name is skipped. Go panics on it.
+- Series with a label longer than 65535 bytes are dropped with a warning on paths where Go does not check limits (zabbix, aggregation output).
+- `-relabelConfig` and `-streamAggr.config` URLs are redacted in messages.
+
+**Cargo**
+- `vm-app-insert` gained a `tempfile` dev-dependency.
+- Commit 107d4db's Cargo.lock also carried vm-app-select's then-uncommitted dependency changes; that crate has since been committed in 23d069d.
+- `docs/API.md` was not edited.
+
+## app layer
+BINARY (crates/victoria-metrics)
+- Startup order: envflag::parse(USAGE), init_secret_flags of pushmetrics and vm_app_select, buildinfo::init, logger::init, vm_app_storage::init, unclean-shutdown marker, vm_app_select::init, rate limiter, vm_app_insert::init, self-scraper, httpserver::serve, pushmetrics::init.
+- Shutdown: pushmetrics, self-scraper, HTTP, rate limiter, vm_app_insert, vm_app_select, vm_app_storage, marker. Select stops before storage (Go does the reverse), because it holds references to the storage.
+- The version is 'victoria-metrics-esmetrics-0.1.0-tags-v1.159.0' unless VM_BUILD_VERSION is set at build time.
+
+PLUGGING IN PROMSCRAPE
+- Edit only src/promscrape.rs: is_dry_run(), check_config() and starter() -> Option<StartPromscrape>. Add vm-promscrape to the crate's Cargo.toml. It must register the -promscrape.* flags itself.
+
+CHANGES OUTSIDE crates/victoria-metrics
+- vm-runtime:
+  - envflag::parse now takes the usage text. Help and flag errors go to stdout with Go's exit codes and texts.
+  - flagutil::usage returns a String.
+  - -version prints to stdout.
+  - usize flags show as 'int' in -help, and the two logger limits are usize now.
+- vm-http: new public netutil::{listen_udp, shutdown_fd, shutdown_write}, TcpListener::shutdown and Accepted::peer_addr.
+- vm-protocol:
+  - It now depends on vm-http. vm-http still dev-depends on vm-protocol, for an integration test only.
+  - ingestserver uses netutil listeners, which was blocking: apptest waits for Go's 'started TCP ...' log lines. This also adds the proxy protocol, -enableTCP6 and the vm_tcplistener_* metrics.
+  - The OpenTSDB HTTP server now checks -httpAuth.*, which it skipped before, and waits up to 5 s for active requests on stop.
+  - New signatures: {graphite,influx}::must_start(addr, use_proxy_protocol, handler), opentsdb::must_start(addr, use_proxy_protocol, &telnet, http), opentsdbhttp::must_start(addr, use_proxy_protocol, handler). local_addr() returns SocketAddr, and udp_local_addr() is new.
+  - ConnsMap::new returns an Arc. add(fd, peer) returns an Option<ConnGuard>, which must be dropped before the socket closes; delete() is gone.
+- vm-app-insert: the four *.useProxyProtocol flags work instead of failing at startup.
+- vm-app-select:
+  - vmselectapi uses the new ConnsMap.
+  - A lone query thread processes the last worker's queue first, to match Go's usual first series. I updated the Rust-only test that pinned the old order.
+  - Small query responses are sent with Content-Length instead of chunked.
+  - The -search.maxWorkersPerQuery default is computed, so -help and /metrics match Go.
+
+CARGO
+- Cargo.lock changed for vm-protocol and victoria-metrics only. No new external crates.
+
+TOOLS
+- tools/apptest.sh <binary> [regexp]: creates the Go copy and builds the helper apps on first use, prints one line per test, and keeps logs in ~/esmetrics-ref/apptest-copy.out.
+- tools/compare_responses.py --rust <binary> [--go <binary>] [--work DIR] [--skip-tsbs] [--keep]: takes about a minute. Pass the Go binary as --rust to check the masks.
+
+docs/API.md and docs/STATUS.md were not edited.
