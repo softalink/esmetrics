@@ -1,8 +1,4 @@
 //! Port of `app/victoria-metrics`: the single-node VictoriaMetrics binary.
-//!
-//! It uses the system allocator. On TSBS cpu-only with 100 hosts (medians of 3 runs, load CPU /
-//! query CPU / peak anonymous memory) glibc needs 2.3 s / 17.4 s / 240 MB, jemalloc 2.3 s /
-//! 17.3 s / 244 MB, and mimalloc 2.1 s / 17.4 s / 492 MB. `MALLOC_ARENA_MAX=2` doesn't help: 269 MB.
 use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
@@ -15,6 +11,7 @@ use vm_promql::promql::rollup_result_cache::{IngestedRow, reset_rollup_result_ca
 use vm_runtime::flagutil::{ArrayBool, ArrayString};
 use vm_runtime::{appmetrics, buildinfo, cgroup, clock, envflag, fatalf, flag, infof, logger, procutil};
 
+mod allocator;
 mod handler;
 mod promscrape;
 mod self_scraper;
