@@ -389,3 +389,70 @@ TESTS
 - With FakeClock: advance the clock in steps and call s.run_due_tasks() after each step; see Clock::sleep in tests/storage_synctest.rs. Flushing of parts to files is not covered by it, so poll for that.
 - Hidden hooks (#[doc(hidden)]): curr_hour_metric_ids, next_day_metric_ids, pending_next_day_metric_ids_len, update_curr_hour_metric_ids, reset_and_save_tsid_cache, legacy_index_dbs, legacy_must_rotate_index_db, search_index_dbs. s.table() is a regular public method.
 - Compatibility and benchmarks: crates/vm-storage/gocompat/run.sh check | bench | bench-index | bench-ingest (GOCOMPAT_STEPS sets the samples per series, 1000 by default).
+
+## impl:streamaggr
+vm-streamaggr (items are re-exported at the crate root from `vm_streamaggr::streamaggr`):
+- `PushFunc = Arc<dyn Fn(&[prompb::TimeSeries]) + Send + Sync>`. It may be called concurrently.
+- `load_from_file(path, push_func, Option<Options>, alias)` and `load_from_data(data, ..)` return `Result<Aggregators>`.
+- `Aggregators::push(&self, &[TimeSeries], &mut Vec<u32>)` sets match_idxs[i] to 1 for series that were used.
+- `Aggregators::reload()` returns `Result<Option<Aggregators>>`. `None` means the config is unchanged. On `Some`, swap it in and then call `must_stop()` on the old value, which leaves reused aggregators running.
+- Also `is_enabled()`, `must_stop(&self)` (also run on drop) and `file_path()`, which is already redacted. Go's nil `*Aggregators` is `Option<Aggregators>` at the caller.
+- `Deduplicator::new(push_func, enable_windows, interval, drop_labels, alias)`, `push(&[TimeSeries])`, `must_stop()`. The interval must be positive.
+- `Options` has Go's fields in snake_case: `dedup_interval` is a std Duration, `ignore_first_intervals` is i64.
+- The app layer must pass an `alias` free of secrets, because it becomes the `url` metric label.
+- The crate registers the flag `streamAggr.labelsCleanupWindow`, so do not register it again. All other streamAggr.* flags belong to the app.
+
+Requests for vm-protocol: a public YAML node-level API for `IfExpression` and `RelabelConfig`. Today this crate re-emits sub-nodes as flow YAML and passes them to the byte parsers.
+
+## impl:graphite
+vm_graphite::graphite
+
+Storage: netstorage implements `GraphiteStorage: vm_promql::promql::QueryStorage` with label_values, graphite_tags, graphite_tag_values, tag_value_suffixes, search_metric_names, delete_series and register_metric_names(&[MetricNameRow { labels, timestamp }]). Each keeps the sorting, regexp filtering (GraphiteTags/GraphiteTagValues, applyGraphiteRegexpFilter), error texts and tracing of the Go netstorage function of the same name. Render queries pass the path as a TagFilter with key `__graphite__`.
+
+IMPORTANT for netstorage: graphite pulls series lazily. It calls search() and then run_parallel() on a thread of its own, and the SeriesFn callback BLOCKS until the consumer takes the series. run_parallel must therefore run callbacks on per-call threads, not on a shared bounded pool, or queries can deadlock. It must return the callback's error and stop (that is how unused searches are cancelled).
+
+Handlers: render_handler, metrics_find_handler, metrics_expand_handler, metrics_index_handler, tags_del_series_handler, tags_tag_series_handler, tags_tag_multi_series_handler, tags_auto_complete_values_handler, tags_auto_complete_tags_handler, tags_find_series_handler, tags_handler all take (&Arc<dyn GraphiteStorage>, &Deadline, start_nanos, &mut ResponseWriter, &mut Request) -> anyhow::Result<()>; tag_values_handler also takes tag_name before the writer. functions_handler(w, r) and function_details_handler(name, w, r). The app creates the deadline with query_deadline(r, start_nanos) and must call Deadline::cancel on client disconnect.
+
+App router (vmselect main.go, not part of this crate): path routing and the /graphite prefix, the vm_http_requests_total / vm_http_request_errors_total counters, the 'graphite tag registration has been disabled' response for /tags/tagSeries and /tags/tagMultiSeries, and errorf on handler errors. The vm_request_duration_seconds summaries are registered here.
+
+Flags registered here: search.maxGraphiteSeries, search.maxGraphitePathExpressionLen, search.graphiteStorageStep, search.graphiteMaxPointsPerSeries, search.maxGraphiteTagKeys, search.maxGraphiteTagValues.
+
+Small local helpers that may duplicate other crates: a RequestArgs adapter for vm_http::Request (graphite/request.rs), go_int, time.Parse layouts and calendar math (graphite/time.rs, uses libc::localtime_r in one unsafe block), QuoteMeta, and Regexp replacement expansion.
+
+Workspace: vm-graphite now also depends on crossbeam-channel, inventory, libc, metricsql, rand, vm-protocol, plus dev-deps serde_json and xxhash-rust (the latter is unused and can be removed), all from [workspace.dependencies]; Cargo.lock changed.
+
+## impl:hardening
+- `vm_util::httperror::ErrorWithStatusCode { err: anyhow::Error, status_code }` is the one status error. vm-http and vm-protocol re-export it; vm-protocol's `err` was a String before.
+- `vm_util::writeconcurrencylimiter` is the one limiter, re-exported as `vm_http::writeconcurrencylimiter` and `vm_protocol::writeconcurrencylimiter`.
+- `Histogram::update_duration` and `Summary::update_duration` now expect a `clock::monotonic_nanos()` start. Update docs/API.md, which says now_nanos.
+- New in vm-runtime: `redact::{url, query_values, is_secret_name, is_secret_header}`, `clock::coarse_secs`, `fscore::{HttpsFetcher, FetchFn}` (registered with `inventory::submit!`), `logger::{warnf_skipframes, errorf_skipframes, std_error_logger}`. `HttpServer`-style callers that warn on the caller's behalf should be `#[track_caller]`.
+- New: `vm_util::bytesutil::index(haystack, needle)`.
+- For the vm-promscrape owner: marshaled configs now mask secrets (inline TLS key, secret headers and params, URL credentials), so detect config changes by comparing parsed structs or raw file data, never masked YAML. `ProxyUrl`'s `Display` is redacted too.
+- `Url::redacted()` also masks a username without a password and secret query parameters. promauth `Config`'s Display string holds `sha256:` digests in place of secrets.
+- `promauth::yaml::mapping` and `fill` expand merge keys; `fill` may set a field more than once, and nested structs must be filled in place.
+- vm-http has a new dev-dependency on vm-protocol (Cargo.lock changed).
+
+## fix:streamaggr
+New hidden public helper vm_streamaggr::testutil::cleanup_labels(). Every cleanup of the shared compressor in this crate must go through cleanup::cleanup_labels (not LC.cleanup()), otherwise cached label indexes become stale. Aggregators, Deduplicator, load_from_data and load_from_file keep their signatures.
+
+## fix:graphite
+No public API change: parse() is unchanged, and parse_nested and EvalConfig.depth are crate-internal. For the netstorage implementer: GraphiteStorage search() and SeriesSet::run_parallel() may now be called on the HTTP request thread (2 MiB stack) below up to 500 evaluation levels. 256 KiB of stack use in each is tested and fits, so keep them within that. Suggestion for vm-promql: if SeriesSet were Send, a search could run on the request thread and get its streaming thread only at first pull, which would make the hold-everything path much rarer.
+
+## fix:hardening
+New public items:
+- vm_runtime::flagutil::redact_args(&[String]) -> Vec<String>; it was moved from vm-http pprof.
+- vm_runtime::flagutil::shown_flag_value(name, value) -> Cow<str>; use it wherever a flag value is printed.
+- vm_util::bytesutil::FastStringTransformer::transform_with(s, |&S| -> R): reads the cached result without an Arc clone. The closure runs under a shard lock and must not use the same transformer.
+
+Behaviour changes:
+- is_secret_flag is now always true for pushmetrics.url and pushmetrics.header.
+- redact::url also masks secret parameters in fragments and in further URLs of a list.
+- redact::is_secret_name and is_secret_header use one broader list (access/private key, signature, pass, pwd, auth, authentication, authorization, cookie, code, key and others).
+- envflag::parse_flags registers the -secret.flags names before parsing.
+
+Changed texts:
+- OAuth2 errors say "Response: N bytes".
+- Invalid flag or env values that get masked omit the parse reason.
+- Logged request URIs also mask the `p` parameter.
+
+docs/API.md was not edited, as it is outside my crates.

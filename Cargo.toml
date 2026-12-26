@@ -22,6 +22,9 @@ vm-promql = { path = "crates/vm-promql" }
 vm-streamaggr = { path = "crates/vm-streamaggr" }
 vm-promscrape = { path = "crates/vm-promscrape" }
 vm-graphite = { path = "crates/vm-graphite" }
+vm-app-storage = { path = "crates/vm-app-storage" }
+vm-app-select = { path = "crates/vm-app-select" }
+vm-app-insert = { path = "crates/vm-app-insert" }
 anyhow = "1"
 base64 = "0.22"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }
