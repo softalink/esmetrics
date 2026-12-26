@@ -29,3 +29,5 @@
 - 2026-12-26: Check when merging vm-promscrape: (8) config masking must match secret names by pattern (`*_token`, `*_secret`, `*_password`, e.g.
   `application_credential_secret`, `yandex_passport_oauth_token`), not only by list; (9) redact userinfo in every string value that
   contains `://` (`files`, `scrape_config_files`, `api_server`, ...).
+- 2026-12-26: Check when merging vm-promscrape: (10) no discovery package may echo API response bodies in errors (Vultr returns `default_password`);
+  report the size instead; (11) ec2 availability-zone warnings must redact configured endpoints.
