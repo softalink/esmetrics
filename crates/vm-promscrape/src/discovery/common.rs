@@ -266,9 +266,16 @@ impl From<serde_json::Error> for JsonError {
                 ];
                 let text = e.to_string();
                 let kind = KINDS.into_iter().find(|k| text.starts_with(k)).unwrap_or("unexpected data");
+                // What was expected is a text of the program, after the last value.
+                let expected = ["invalid type", "invalid value", "invalid length"]
+                    .contains(&kind)
+                    .then(|| text.rsplit_once(", expected "))
+                    .flatten()
+                    .map(|(_, tail)| tail.split(" at line ").next().unwrap_or(tail));
+                let what = expected.map_or_else(|| kind.to_owned(), |x| format!("{kind}, expected {x}"));
                 match e.line() {
-                    0 => format!("{kind} in the JSON document"),
-                    line => format!("{kind} at line {line} column {}", e.column()),
+                    0 => format!("{what} in the JSON document"),
+                    line => format!("{what} at line {line} column {}", e.column()),
                 }
             }
         };
@@ -294,4 +301,21 @@ pub(crate) fn from_json<T: DeserializeOwned>(data: &[u8]) -> Result<T, JsonError
 pub(crate) fn from_value<T: DeserializeOwned>(v: &mut Value) -> Result<T, JsonError> {
     remove_nulls(v);
     Ok(T::deserialize(&*v)?)
+}
+
+/// Whether `s` is a short name such as an error code, which may be shown.
+pub(crate) fn is_plain_identifier(s: &str) -> bool {
+    !s.is_empty() && s.len() <= 64 && s.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b'_' | b'.' | b'-'))
+}
+
+/// `, error code: X` for the `code` of an OpenStack error, such as `{"error": {"code": 401}}`,
+/// or nothing.
+pub(crate) fn error_code(body: &[u8]) -> String {
+    let Ok(Value::Object(body)) = serde_json::from_slice(body) else { return String::new() };
+    let code = body.values().find_map(|v| match v.get("code")? {
+        Value::Number(n) => Some(n.to_string()),
+        Value::String(s) if is_plain_identifier(s) => Some(s.clone()),
+        _ => None,
+    });
+    code.map_or_else(String::new, |c| format!(", error code: {c}"))
 }

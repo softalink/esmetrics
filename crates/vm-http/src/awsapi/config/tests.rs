@@ -550,3 +550,75 @@ fn ec2_errors_of_an_unparsable_endpoint_hide_its_credentials() {
     let err = format!("{:#}", config.get_ec2_api_response("DescribeAvailabilityZones", "", "").unwrap_err());
     assert!(!err.contains("hunter2"), "{err}");
 }
+
+struct BodyRoundTripper(u16, &'static str);
+
+impl RoundTripper for BodyRoundTripper {
+    fn round_trip(&self, _: &Request) -> Result<Response> {
+        Ok(Response::new(self.0, self.1))
+    }
+}
+
+#[test]
+fn ec2_errors_keep_a_plain_error_code() {
+    for (body, code) in [
+        (
+            "<Response><Errors><Error><Code>AuthFailure</Code><Message>S3CRET</Message></Error></Errors></Response>",
+            Some("AuthFailure"),
+        ),
+        ("<ErrorResponse><Error><Code>Client.Unsupported</Code></Error></ErrorResponse>", Some("Client.Unsupported")),
+        ("<ErrorResponse><Error><Code>S3CRET and more</Code></Error></ErrorResponse>", None),
+    ] {
+        let config = Config {
+            ec2_endpoint: "http://ec2endpoint/".to_owned(),
+            default_access_key: "ak".to_owned(),
+            default_secret_key: "sk".to_owned(),
+            client: Client::new(Arc::new(BodyRoundTripper(403, body))),
+            ..Config::default()
+        };
+        let err = format!("{:#}", config.get_ec2_api_response("DescribeInstances", "", "").unwrap_err());
+        assert!(!err.contains("S3CRET"), "{err}");
+        match code {
+            Some(code) => assert!(err.ends_with(&format!("bytes, error code: {code}")), "{err}"),
+            None => assert!(err.ends_with("bytes"), "{err}"),
+        }
+    }
+}
+
+struct NoRoleCredentialsRoundTripper;
+
+impl RoundTripper for NoRoleCredentialsRoundTripper {
+    fn round_trip(&self, request: &Request) -> Result<Response> {
+        Ok(match request.url.path.as_str() {
+            path if path.ends_with("/api/token") => Response::new(200, "fake-imds-token"),
+            path if path.ends_with("/security-credentials/") => Response::new(200, "test-role"),
+            _ => Response::new(404, "S3CRET"),
+        })
+    }
+}
+
+#[test]
+fn instance_role_errors_name_the_role() {
+    clear_env();
+    let config = Config { client: Client::new(Arc::new(NoRoleCredentialsRoundTripper)), ..Config::default() };
+    let err = format!("{:#}", config.fresh_credentials().unwrap_err());
+    assert!(err.contains("instanceRoleName \"test-role\"") && !err.contains("S3CRET"), "{err}");
+}
+
+#[test]
+fn debug_output_hides_secrets() {
+    let creds = Credentials {
+        access_key_id: "id".into(),
+        secret_access_key: "S3CRET1".into(),
+        token: "S3CRET2".into(),
+        expiration: None,
+    };
+    let options = ConfigOptions {
+        ec2_endpoint: "http://u:S3CRET3@h".into(),
+        sts_endpoint: "http://u:S3CRET4@h".into(),
+        secret_key: "S3CRET5".into(),
+        ..ConfigOptions::default()
+    };
+    let out = format!("{creds:?} {options:?}");
+    assert!(!out.contains("S3CRET"), "{out}");
+}
