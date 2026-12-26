@@ -70,8 +70,7 @@ fn regexp_cache_concurrent() {
         let (rc, tx) = (Arc::clone(&rc), tx.clone());
         std::thread::spawn(move || tx.send(run_regexp_cache(&rc)));
     }
-    // Go allows 5s; unoptimized regexp compilation on a loaded machine gets more here.
-    let deadline = Instant::now() + Duration::from_secs(60);
+    let deadline = Instant::now() + Duration::from_secs(5);
     for _ in 0..THREADS {
         let result = rx.recv_timeout(deadline.saturating_duration_since(Instant::now())).expect("timeout");
         result.expect("unexpected error");
@@ -115,6 +114,8 @@ fn go_regexp_syntax() {
 fn go_compatible_folding_and_optimizing() {
     let parse = |q: &str| crate::parse(q).expect("cannot parse");
     assert_eq!(parse("78e6^-6").to_string(), "4.4405052090407106e-48");
+    assert_eq!(parse("2^9.522444552911937").to_string(), "735.4301704201533");
+    assert_eq!(parse("53.4315258295924 atan2 -46.73388790854809").to_string(), "2.2894281026773022");
     assert_eq!(crate::optimize(&parse("1 / 0 + time")).to_string(), "Inf + time");
     assert_eq!(crate::optimize(&parse("(-1) ^ x")).to_string(), "0 - (1 ^ x)");
     // Go panics here; the expression is kept.
@@ -133,6 +134,10 @@ fn deeply_nested_queries() {
         nested("a^", "", 100_000),
         nested("WITH (x = 1) ", "", 100_000),
         format!("WITH (f(a) = a{}) {}", "+1".repeat(1000), nested("f(", ")", 100)),
+        // Short, but expands to a huge tree. Go dies of a stack overflow on it.
+        "with(f(x)=x+m,g(x)=f(f(f(f(x)))),h(x)=g(g(g(g(x)))),i(x)=h(h(h(h(x)))),j(x)=i(i(i(i(x)))),\
+         k(x)=j(j(j(j(x)))))k(k(m))"
+            .to_owned(),
     ] {
         assert!(crate::parse(&q).is_err(), "expecting an error for {}...", &q[..20]);
         // Prettify doesn't expand templates, so it only has to survive the query.

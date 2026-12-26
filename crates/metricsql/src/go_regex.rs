@@ -13,7 +13,12 @@ impl Regexp {
     /// and `{` which doesn't start a valid repetition is a literal.
     pub fn new(expr: &str) -> Result<Self> {
         let translated = translate(expr)?;
-        let re = regex::Regex::new(&translated).map_err(|err| anyhow!("error parsing regexp: {err}"))?;
+        let re = regex::Regex::new(&translated).map_err(|err| {
+            // The errors of `regex` span several lines, the last one describing the problem.
+            let message = err.to_string();
+            let cause = message.lines().last().unwrap_or_default().trim_start_matches("error: ");
+            anyhow!("error parsing regexp: {cause}: `{expr}`")
+        })?;
         Ok(Self { re, expr: expr.to_owned() })
     }
 
@@ -47,6 +52,18 @@ struct Translator<'a> {
     repeated_end: usize,
 }
 
+/// The general categories Go accepts in `\p{name}`, besides script names.
+const CATEGORIES: [&str; 38] = [
+    "Any", "C", "Cc", "Cf", "Co", "Cs", "L", "Ll", "Lm", "Lo", "Lt", "Lu", "M", "Mc", "Me", "Mn", "N", "Nd", "Nl",
+    "No", "P", "Pc", "Pd", "Pe", "Pf", "Pi", "Po", "Ps", "S", "Sc", "Sk", "Sm", "So", "Z", "Zl", "Zp", "Zs", "Cn",
+];
+
+/// The names Go accepts in `[[:name:]]`.
+const POSIX_CLASSES: [&str; 14] = [
+    "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph", "lower", "print", "punct", "space", "upper", "word",
+    "xdigit",
+];
+
 fn translate(expr: &str) -> Result<String> {
     let mut t = Translator { expr, rest: expr.chars(), out: String::with_capacity(expr.len() + 8), repeated_end: 0 };
     t.run()?;
@@ -56,6 +73,16 @@ fn translate(expr: &str) -> Result<String> {
 impl Translator<'_> {
     fn error(&self, code: &str, arg: &str) -> anyhow::Error {
         anyhow!("error parsing regexp: {code}: `{arg}`")
+    }
+
+    /// The offset of the not yet translated tail of `expr`.
+    fn pos(&self) -> usize {
+        self.expr.len() - self.rest.as_str().len()
+    }
+
+    /// The part of `expr` from `start` up to the current position, which Go names in errors.
+    fn since(&self, start: usize) -> &str {
+        &self.expr[start..self.pos()]
     }
 
     fn peek(&self) -> Option<char> {
@@ -72,42 +99,48 @@ impl Translator<'_> {
 
     fn run(&mut self) -> Result<()> {
         let mut open_groups = 0usize;
-        // Whether the previous item was a repetition operator, which can't be repeated.
-        let mut repeated = false;
+        // Where the previous item starts if it was a repetition operator, which can't be repeated.
+        let mut repeated = None;
         // The end of the last repeatable item in `out`. Go lets an operator skip over `(?flags)`,
         // so it may precede the end of `out`.
         let mut atom_end = 0;
         while let Some(c) = self.rest.next() {
+            let start = self.pos() - c.len_utf8();
             let mut is_repeat = false;
             let mut is_flags = false;
+            // Whether the next item has nothing to repeat.
+            let mut is_opening = false;
             match c {
                 '\\' => self.escape()?,
                 '[' => self.class()?,
                 '(' => {
-                    let start = self.out.len();
+                    let out_start = self.out.len();
                     if self.group()? {
                         open_groups += 1;
+                        is_opening = true;
                     } else {
                         is_flags = true;
                         // `regex` rejects the empty `(?)`.
-                        if self.out[start..] == *"(?)" {
-                            self.out.truncate(start);
+                        if self.out[out_start..] == *"(?)" {
+                            self.out.truncate(out_start);
                         }
                     }
+                }
+                '|' => {
+                    self.out.push('|');
+                    is_opening = true;
                 }
                 ')' => {
                     open_groups = open_groups.checked_sub(1).ok_or_else(|| self.error("unexpected )", self.expr))?;
                     self.out.push(')');
                 }
                 '*' | '+' | '?' => {
-                    self.check_nested(repeated, c)?;
-                    self.push_repetition(atom_end, c.to_string())?;
+                    self.push_repetition(atom_end, c.to_string(), start, repeated)?;
                     is_repeat = true;
                 }
                 '{' => match self.repetition()? {
                     Some(rep) => {
-                        self.check_nested(repeated, c)?;
-                        self.push_repetition(atom_end, rep)?;
+                        self.push_repetition(atom_end, rep, start, repeated)?;
                         is_repeat = true;
                     }
                     None => self.out.push_str("\\{"),
@@ -117,10 +150,12 @@ impl Translator<'_> {
             // A repetition may have been inserted before flags, which don't move the end of the item.
             if is_repeat {
                 atom_end = self.repeated_end;
+            } else if is_opening {
+                atom_end = 0;
             } else if !is_flags {
                 atom_end = self.out.len();
             }
-            repeated = is_repeat;
+            repeated = is_repeat.then_some(start);
         }
         if open_groups > 0 {
             return Err(self.error("missing closing )", self.expr));
@@ -128,19 +163,23 @@ impl Translator<'_> {
         Ok(())
     }
 
-    fn check_nested(&self, repeated: bool, op: char) -> Result<()> {
-        if repeated {
-            return Err(self.error("invalid nested repetition operator", &op.to_string()));
+    /// Writes the repetition operator, which starts at `start` of `expr`, with its optional lazy
+    /// marker after the item it applies to.
+    fn push_repetition(
+        &mut self,
+        atom_end: usize,
+        mut op: String,
+        start: usize,
+        repeated: Option<usize>,
+    ) -> Result<()> {
+        let lazy = self.eat('?');
+        if let Some(previous) = repeated {
+            return Err(self.error("invalid nested repetition operator", self.since(previous)));
         }
-        Ok(())
-    }
-
-    /// Writes the repetition operator, with its optional lazy marker, after the item it applies to.
-    fn push_repetition(&mut self, atom_end: usize, mut op: String) -> Result<()> {
         if atom_end == 0 {
-            return Err(self.error("missing argument to repetition operator", &op));
+            return Err(self.error("missing argument to repetition operator", self.since(start)));
         }
-        if self.eat('?') {
+        if lazy {
             op.push('?');
         }
         self.out.insert_str(atom_end, &op);
@@ -183,25 +222,37 @@ impl Translator<'_> {
     ///
     /// Returns false if the group doesn't stay open, as in `(?i)`.
     fn group(&mut self) -> Result<bool> {
+        let start = self.pos() - 1;
         self.out.push('(');
         if !self.eat('?') {
             return Ok(true);
         }
         self.out.push('?');
         if matches!(self.peek(), Some('P' | '<')) {
+            // Copy the group name, so that it isn't taken for something repeatable.
+            let rest = self.rest.as_str();
+            let len = rest.find('>').map_or(rest.len(), |i| i + 1);
+            self.out.push_str(&rest[..len]);
+            self.rest = rest[len..].chars();
             return Ok(true);
         }
+        // Go requires a flag after `-`, which may appear only once.
+        let mut minus = false;
+        let mut flag_after_minus = false;
         for c in self.rest.by_ref() {
-            if !matches!(c, 'i' | 'm' | 's' | 'U' | '-' | ':' | ')') {
-                break;
+            match c {
+                'i' | 'm' | 's' | 'U' => flag_after_minus = minus,
+                '-' if !minus => minus = true,
+                // `(?flags)` is complete, while `(?flags:` opens a group.
+                ':' | ')' if !minus || flag_after_minus => {
+                    self.out.push(c);
+                    return Ok(c == ':');
+                }
+                _ => break,
             }
             self.out.push(c);
-            // `(?flags)` is complete, while `(?flags:` opens a group.
-            if matches!(c, ':' | ')') {
-                return Ok(c == ':');
-            }
         }
-        Err(self.error("invalid or unsupported Perl syntax", self.expr))
+        Err(self.error("invalid or unsupported Perl syntax", self.since(start)))
     }
 
     fn escape(&mut self) -> Result<()> {
@@ -252,30 +303,35 @@ impl Translator<'_> {
     }
 
     fn unicode_class(&mut self, p: char) -> Result<()> {
-        self.out.push('\\');
-        self.out.push(p);
-        match self.rest.next() {
-            Some('{') => {
-                self.out.push('{');
-                for c in self.rest.by_ref() {
-                    self.out.push(c);
-                    if c == '}' {
-                        return Ok(());
-                    }
-                }
-                Err(self.error("invalid character class range", self.expr))
-            }
-            Some(c) => {
-                self.out.push(c);
-                Ok(())
-            }
-            None => Err(self.error("invalid character class range", self.expr)),
+        let start = self.pos() - 2;
+        let rest = self.rest.as_str();
+        let (name, len) = match rest.strip_prefix('{') {
+            Some(braced) => braced.find('}').map_or(("", rest.len()), |i| (&braced[..i], i + 2)),
+            None => rest.chars().next().map_or(("", 0), |c| (&rest[..c.len_utf8()], c.len_utf8())),
+        };
+        self.rest = rest[len..].chars();
+        let bare = name.strip_prefix('^').unwrap_or(name);
+        let is_script = || {
+            bare.len() > 2
+                && bare.starts_with(|c: char| c.is_ascii_uppercase())
+                && bare.bytes().all(|b| b.is_ascii_alphabetic() || b == b'_')
+                && regex::Regex::new(&format!(r"\p{{sc={bare}}}")).is_ok()
+        };
+        if !CATEGORIES.contains(&bare) && !is_script() {
+            return Err(self.error("invalid character class range", self.since(start)));
         }
+        // `\p{^name}` is the negation.
+        let negated = (p == 'P') != (bare.len() != name.len());
+        self.out.push_str(if negated { r"\P{" } else { r"\p{" });
+        self.out.push_str(bare);
+        self.out.push('}');
+        Ok(())
     }
 
     /// Returns the code point of the escape sequence, which starts with `\c`.
     fn escaped_char(&mut self, c: char) -> Result<u32> {
-        let invalid = |t: &Self| t.error("invalid escape sequence", &format!("\\{c}"));
+        let start = self.pos() - c.len_utf8() - 1;
+        let invalid = |t: &Self| t.error("invalid escape sequence", t.since(start));
         let octal = |t: &Self| t.peek().and_then(|c| c.to_digit(8));
         Ok(match c {
             'a' => 7,
@@ -330,6 +386,7 @@ impl Translator<'_> {
     /// Translates a bracketed class. Every literal is written as `\x{..}`, so that none of the
     /// set operators of `regex` can be formed.
     fn class(&mut self) -> Result<()> {
+        let class_start = self.pos() - 1;
         self.out.push('[');
         if self.eat('^') {
             self.out.push('^');
@@ -341,11 +398,12 @@ impl Translator<'_> {
                 return Ok(());
             }
             first = false;
-            if self.posix_class() {
+            if self.posix_class()? {
                 continue;
             }
+            let item_start = self.pos();
             let Some(c) = self.rest.next() else {
-                return Err(self.error("missing closing ]", self.expr));
+                return Err(self.error("missing closing ]", &self.expr[class_start..]));
             };
             let lo = if c == '\\' {
                 match self.rest.next() {
@@ -377,14 +435,15 @@ impl Translator<'_> {
             self.rest.next();
             let hi = match self.rest.next() {
                 Some('\\') => {
-                    let c = self.rest.next().ok_or_else(|| self.error("missing closing ]", self.expr))?;
+                    let c =
+                        self.rest.next().ok_or_else(|| self.error("missing closing ]", &self.expr[class_start..]))?;
                     self.escaped_char(c)?
                 }
                 Some(c) => u32::from(c),
-                None => return Err(self.error("missing closing ]", self.expr)),
+                None => return Err(self.error("missing closing ]", &self.expr[class_start..])),
             };
             if hi < lo {
-                return Err(self.error("invalid character class range", self.expr));
+                return Err(self.error("invalid character class range", self.since(item_start)));
             }
             self.out.push('-');
             self.push_literal(hi);
@@ -392,14 +451,18 @@ impl Translator<'_> {
     }
 
     /// Copies `[:name:]` if the input starts with it.
-    fn posix_class(&mut self) -> bool {
+    fn posix_class(&mut self) -> Result<bool> {
         let rest = self.rest.as_str();
         let Some(end) = rest.strip_prefix("[:").and_then(|r| r.find(":]")) else {
-            return false;
+            return Ok(false);
         };
         let len = end + 4;
+        let name = &rest[2..2 + end];
+        if !POSIX_CLASSES.contains(&name.strip_prefix('^').unwrap_or(name)) {
+            return Err(self.error("invalid character class range", &rest[..len]));
+        }
         self.out.push_str(&rest[..len]);
         self.rest = rest[len..].chars();
-        true
+        Ok(true)
     }
 }

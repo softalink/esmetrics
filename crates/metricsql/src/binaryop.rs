@@ -1,5 +1,5 @@
 //! Functions implementing the binary operators (the `binaryop` package).
-use crate::go_math::pow as go_pow;
+use crate::go_math;
 
 /// Returns true of left == right.
 pub fn eq(left: f64, right: f64) -> bool {
@@ -76,12 +76,12 @@ pub fn pow(left: f64, right: f64) -> f64 {
     if left.is_nan() {
         return f64::NAN;
     }
-    go_pow(left, right)
+    go_math::pow(left, right)
 }
 
 /// Returns atan2(left, right)
 pub fn atan2(left: f64, right: f64) -> f64 {
-    left.atan2(right)
+    go_math::atan2(left, right)
 }
 
 /// Returns left or right if left is NaN.

@@ -28,13 +28,15 @@ use crate::with::check_duplicate_with_arg_names;
 /// a hostile query must be rejected instead.
 pub(crate) const MAX_DEPTH: usize = 2000;
 
-/// Longer queries may nest deeply enough to need more than a default thread stack.
+/// Longer queries, and those using `WITH` templates, may nest deeply enough to need more than a
+/// default thread stack.
 const BIG_STACK_QUERY_LEN: usize = 256;
 const BIG_STACK_SIZE: usize = 64 << 20;
 
 /// Runs `f` on a thread with a stack big enough for [`MAX_DEPTH`] if `q` may be deeply nested.
 pub(crate) fn with_stack_for<T: Send>(q: &str, f: impl FnOnce() -> Result<T> + Send) -> Result<T> {
-    if q.len() <= BIG_STACK_QUERY_LEN {
+    let has_with = q.as_bytes().windows(4).any(|w| w.eq_ignore_ascii_case(b"with"));
+    if q.len() <= BIG_STACK_QUERY_LEN && !has_with {
         return f();
     }
     std::thread::scope(|scope| {
