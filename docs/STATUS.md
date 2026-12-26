@@ -36,3 +36,5 @@
   other HTML pages (targets, service discovery, graphite, expand-with-exprs) for values in JS or URL contexts.
 - 2026-12-26: Wave 2b (storage core) and wave 3a (hardening, streamaggr, promscrape, graphite) merged. Verified in code: items (1)-(9) done;
   (10)-(13) still OPEN after the merge, assigned to a focused fix agent.
+- 2026-12-26: Items (10)-(13) done, reviewed independently and merged. New items from that review: (14) scrape errors (vm-promscrape client.rs) and
+  (15) pushmetrics errors echo response bodies, which can reflect our own credentials; (16) validate `jsonp` callbacks in vm-graphite, add nosniff.
