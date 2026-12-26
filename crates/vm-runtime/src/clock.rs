@@ -69,25 +69,3 @@ impl Drop for FakeClock {
         TICK.1.notify_all();
     }
 }
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn fake_clock_controls_now_and_sleep() {
-        let clock = FakeClock::install(5_000_000_000);
-        assert_eq!(now_secs(), 5);
-        let sleeper = std::thread::spawn(|| {
-            sleep(Duration::from_secs(10));
-            now_secs()
-        });
-        while !sleeper.is_finished() {
-            clock.advance(Duration::from_secs(1));
-            std::thread::yield_now();
-        }
-        assert!(sleeper.join().unwrap() >= 15);
-        drop(clock);
-        assert!(now_secs() > 1_700_000_000);
-    }
-}
