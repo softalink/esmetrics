@@ -537,3 +537,16 @@ fn ec2_errors_hide_the_body_and_the_endpoint_credentials() {
     }
     assert!(ec2_error(500).contains("response body: 11 bytes"));
 }
+
+#[test]
+fn ec2_errors_of_an_unparsable_endpoint_hide_its_credentials() {
+    let config = Config {
+        ec2_endpoint: "http://user:hunter2@bad host/".to_owned(),
+        default_access_key: "ak".to_owned(),
+        default_secret_key: "sk".to_owned(),
+        client: fake_client(&[]),
+        ..Config::default()
+    };
+    let err = format!("{:#}", config.get_ec2_api_response("DescribeAvailabilityZones", "", "").unwrap_err());
+    assert!(!err.contains("hunter2"), "{err}");
+}

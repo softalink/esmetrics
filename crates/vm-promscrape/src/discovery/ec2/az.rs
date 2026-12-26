@@ -59,3 +59,35 @@ pub(super) fn get_az_map(api: &ApiConfig) -> Arc<HashMap<String, String>> {
     };
     Arc::clone(az_map.get_or_insert_with(load))
 }
+
+#[cfg(test)]
+mod tests {
+    use vm_http::awsapi::{Config, ConfigOptions};
+
+    use super::*;
+
+    /// The warning about the zones map prints this error.
+    #[test]
+    fn zone_errors_hide_the_endpoint_credentials() {
+        for endpoint in ["http://user:hunter2@127.0.0.1:1", "http://user:hunter2@bad host"] {
+            let aws = Config::new(ConfigOptions {
+                ec2_endpoint: endpoint.to_owned(),
+                region: "us-east-1".to_owned(),
+                access_key: "ak".to_owned(),
+                secret_key: "sk".to_owned(),
+                service: "ec2".to_owned(),
+                ..ConfigOptions::default()
+            })
+            .unwrap();
+            let api = ApiConfig {
+                aws,
+                instance_filters: Vec::new(),
+                az_filters: Vec::new(),
+                port: 80,
+                az_map: Default::default(),
+            };
+            let err = format!("{:#}", get_availability_zones(&api).unwrap_err());
+            assert!(!err.contains("hunter2"), "{err}");
+        }
+    }
+}
