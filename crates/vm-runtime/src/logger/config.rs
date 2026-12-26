@@ -1,5 +1,5 @@
 //! Logger flags and their application, see `logger.Init`.
-use crate::flagutil::{self, is_secret_flag};
+use crate::flagutil;
 use crate::gofmt::Quoted;
 use crate::{buildinfo, flag};
 
@@ -155,8 +155,8 @@ fn log_all_flags() {
     crate::infof!("command-line flags");
     for (name, flag) in flagutil::all_flags() {
         if flag.is_set() {
-            let value = if is_secret_flag(&name.to_lowercase()) { "secret".to_owned() } else { flag.value_string() };
-            crate::infof!("  -{name}={}", Quoted(&value));
+            let value = flag.value_string();
+            crate::infof!("  -{name}={}", Quoted(&flagutil::shown_flag_value(name, &value)));
         }
     }
 }

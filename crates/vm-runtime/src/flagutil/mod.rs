@@ -20,7 +20,7 @@ pub use bytes::{Bytes, parse_bytes};
 pub use dict::{DictInt, parse_json_map};
 pub use duration::{ExtendedDuration, RetentionDuration};
 pub use password::Password;
-pub use secret::{is_secret_flag, register_secret_flag, unregister_all_secret_flags};
+pub use secret::{is_secret_flag, redact_args, register_secret_flag, shown_flag_value, unregister_all_secret_flags};
 pub use usage::{has_help_flag, print_defaults, usage, write_flags};
 pub use value::FlagValue;
 
@@ -187,7 +187,12 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Vec<String>,
             None if flag.is_bool() => "true".to_owned(),
             None => args.next().ok_or_else(|| format!("flag needs an argument: -{name}"))?,
         };
-        flag.set(&value).map_err(|e| format!("invalid value {value:?} for flag -{name}: {e}"))?;
+        flag.set(&value).map_err(|e| {
+            let shown = shown_flag_value(name, &value);
+            // The reason may quote the value, so it is left out for a masked one.
+            let reason = if shown == value { format!(": {e}") } else { String::new() };
+            format!("invalid value {shown:?} for flag -{name}{reason}")
+        })?;
     }
     Ok(Vec::new())
 }

@@ -7,7 +7,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 use parking_lot::Mutex;
 
-use crate::flagutil::{all_flags, is_secret_flag};
+use crate::flagutil::{all_flags, shown_flag_value};
 use crate::gofmt::quote;
 use crate::{buildinfo, cgroup, clock, flag, memory, metrics};
 
@@ -84,8 +84,8 @@ fn write_all_metrics(out: &mut String) {
     // Flags as metrics.
     metrics::write_metadata_if_needed(out, "flag", "gauge");
     for (name, flag) in all_flags() {
-        let secret = is_secret_flag(&name.to_lowercase());
-        let value = if secret { "secret".to_owned() } else { flag.value_string() };
+        let value = flag.value_string();
+        let value = shown_flag_value(name, &value);
         let is_set = flag.is_set();
         out.push_str(&format!("flag{{name={}, value={}, is_set=\"{is_set}\"}} 1\n", quote(name), quote(&value)));
     }

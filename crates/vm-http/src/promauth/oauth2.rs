@@ -201,20 +201,40 @@ impl OAuth2TokenSource {
         let mut body = Vec::new();
         std::io::Read::read_to_end(&mut std::io::Read::take(response.body, 1 << 20), &mut body)
             .context("oauth2: cannot fetch token")?;
-        parse_token(status, &content_type, &body)
+        parse_token(status, &content_type, &body, &self.secrets_sent(secret))
+    }
+
+    /// The secrets of a token request, in the forms an endpoint may send them back.
+    fn secrets_sent(&self, client_secret: &str) -> Vec<String> {
+        let params = self.config.endpoint_params.iter().filter(|(k, _)| redact::is_secret_name(k.as_bytes()));
+        let headers = self.token_url_headers.iter().filter(|(k, _)| redact::is_secret_header(k));
+        let basic = format!("{}:{}", query_escape(&self.config.client_id), query_escape(client_secret));
+        let values = params.map(|(_, v)| v.as_str()).chain(headers.map(|(_, v)| v.as_str()));
+        values
+            .chain([client_secret])
+            .filter(|v| !v.is_empty())
+            .flat_map(|v| [v.to_owned(), query_escape(v)])
+            .chain([STANDARD.encode(basic)])
+            .collect()
     }
 }
 
-fn parse_token(status: u16, content_type: &str, body: &[u8]) -> Result<Token> {
+fn parse_token(status: u16, content_type: &str, body: &[u8], secrets: &[String]) -> Result<Token> {
     let failed = !(200..300).contains(&status);
+    // Unlike Go, nothing from the response which may hold a secret is echoed: the body is only
+    // measured, and the error fields are hidden if the endpoint reflects the request there.
+    let shown = |s: &str| {
+        let text = if secrets.iter().any(|secret| s.contains(secret.as_str())) { "<secret>" } else { s };
+        Quoted(text).to_string()
+    };
     let retrieve_error = |code: &str, description: &str| {
         if code.is_empty() {
             let text = crate::httpserver::status_text(status);
-            anyhow!("oauth2: cannot fetch token: {status} {text}\nResponse: {}", String::from_utf8_lossy(body))
+            anyhow!("oauth2: cannot fetch token: {status} {text}\nResponse: {} bytes", body.len())
         } else if description.is_empty() {
-            anyhow!("oauth2: {}", Quoted(code))
+            anyhow!("oauth2: {}", shown(code))
         } else {
-            anyhow!("oauth2: {} {}", Quoted(code), Quoted(description))
+            anyhow!("oauth2: {} {}", shown(code), shown(description))
         }
     };
     let (access_token, token_type, expires_in, code, description) =

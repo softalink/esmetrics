@@ -69,7 +69,7 @@ impl std::fmt::Debug for TlsConfig {
     }
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct Authorization {
     /// `Bearer` if empty.
     pub auth_type: String,
@@ -77,7 +77,7 @@ pub struct Authorization {
     pub credentials_file: String,
 }
 
-#[derive(Clone, Debug, Default, PartialEq)]
+#[derive(Clone, Default, PartialEq)]
 pub struct BasicAuthConfig {
     pub username: String,
     pub username_file: String,
@@ -121,6 +121,27 @@ pub struct ProxyClientConfig {
     pub tls_config: Option<TlsConfig>,
     /// `Name: value` headers sent to the proxy.
     pub headers: Vec<String>,
+}
+
+impl std::fmt::Debug for Authorization {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Authorization")
+            .field("auth_type", &self.auth_type)
+            .field("credentials", &self.credentials)
+            .field("credentials_file", &redact::url(&self.credentials_file))
+            .finish()
+    }
+}
+
+impl std::fmt::Debug for BasicAuthConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BasicAuthConfig")
+            .field("username", &self.username)
+            .field("username_file", &redact::url(&self.username_file))
+            .field("password", &self.password)
+            .field("password_file", &redact::url(&self.password_file))
+            .finish()
+    }
 }
 
 impl std::fmt::Debug for OAuth2Config {
@@ -193,6 +214,11 @@ fn put(h: &mut Hash, key: &str, value: Yaml) {
     h.insert(Yaml::String(key.to_owned()), value);
 }
 
+/// Writes a file path or URL, without the credentials of the latter.
+fn put_path(h: &mut Hash, key: &str, value: &str) {
+    put_str(h, key, &redact::url(value));
+}
+
 /// Writes a string unless it is empty (`omitempty`).
 fn put_str(h: &mut Hash, key: &str, value: &str) {
     if !value.is_empty() {
@@ -252,13 +278,13 @@ impl TlsConfig {
 
     pub fn to_yaml(&self, h: &mut Hash) {
         put_str(h, "ca", &self.ca);
-        put_str(h, "ca_file", &self.ca_file);
+        put_path(h, "ca_file", &self.ca_file);
         put_str(h, "cert", &self.cert);
-        put_str(h, "cert_file", &self.cert_file);
+        put_path(h, "cert_file", &self.cert_file);
         if !self.key.is_empty() {
             put(h, "key", Yaml::String(MASKED.to_owned()));
         }
-        put_str(h, "key_file", &self.key_file);
+        put_path(h, "key_file", &self.key_file);
         put_str(h, "server_name", &self.server_name);
         if self.insecure_skip_verify {
             put(h, "insecure_skip_verify", Yaml::Boolean(true));
@@ -290,7 +316,7 @@ impl Authorization {
     pub fn to_yaml(&self, h: &mut Hash) {
         put_str(h, "type", &self.auth_type);
         put_secret(h, "credentials", &self.credentials);
-        put_str(h, "credentials_file", &self.credentials_file);
+        put_path(h, "credentials_file", &self.credentials_file);
     }
 }
 
@@ -317,9 +343,9 @@ impl BasicAuthConfig {
 
     pub fn to_yaml(&self, h: &mut Hash) {
         put_str(h, "username", &self.username);
-        put_str(h, "username_file", &self.username_file);
+        put_path(h, "username_file", &self.username_file);
         put_secret(h, "password", &self.password);
-        put_str(h, "password_file", &self.password_file);
+        put_path(h, "password_file", &self.password_file);
     }
 
     pub fn new_config(&self, base_dir: &str) -> Result<Config> {
@@ -363,7 +389,7 @@ impl OAuth2Config {
     pub fn to_yaml(&self, h: &mut Hash) {
         put(h, "client_id", Yaml::String(self.client_id.clone()));
         put_secret(h, "client_secret", &self.client_secret);
-        put_str(h, "client_secret_file", &self.client_secret_file);
+        put_path(h, "client_secret_file", &self.client_secret_file);
         put_list(h, "scopes", &self.scopes);
         put(h, "token_url", Yaml::String(redact::url(&self.token_url).into_owned()));
         if !self.endpoint_params.is_empty() {
@@ -406,7 +432,7 @@ impl HttpClientConfig {
         put_struct(h, "authorization", &self.authorization, Authorization::to_yaml);
         put_struct(h, "basic_auth", &self.basic_auth, BasicAuthConfig::to_yaml);
         put_secret(h, "bearer_token", &self.bearer_token);
-        put_str(h, "bearer_token_file", &self.bearer_token_file);
+        put_path(h, "bearer_token_file", &self.bearer_token_file);
         put_struct(h, "oauth2", &self.oauth2, OAuth2Config::to_yaml);
         put_struct(h, "tls_config", &self.tls_config, TlsConfig::to_yaml);
         put_list(h, "headers", &masked_headers(&self.headers));
@@ -456,7 +482,7 @@ impl ProxyClientConfig {
         put_struct(h, "proxy_authorization", &self.authorization, Authorization::to_yaml);
         put_struct(h, "proxy_basic_auth", &self.basic_auth, BasicAuthConfig::to_yaml);
         put_secret(h, "proxy_bearer_token", &self.bearer_token);
-        put_str(h, "proxy_bearer_token_file", &self.bearer_token_file);
+        put_path(h, "proxy_bearer_token_file", &self.bearer_token_file);
         put_struct(h, "proxy_oauth2", &self.oauth2, OAuth2Config::to_yaml);
         put_struct(h, "proxy_tls_config", &self.tls_config, TlsConfig::to_yaml);
         put_list(h, "proxy_headers", &masked_headers(&self.headers));

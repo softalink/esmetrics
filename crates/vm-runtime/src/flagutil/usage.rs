@@ -1,14 +1,15 @@
 //! `/flags` output and the `-help` text.
 use std::fmt::Write;
 
-use super::{all_flags, is_secret_flag};
+use super::{all_flags, shown_flag_value};
 use crate::gofmt::quote;
 
 /// `WriteFlags`: appends `-name="value"` lines for all the explicitly set flags.
 pub fn write_flags(out: &mut String) {
     for (name, flag) in all_flags() {
         if flag.is_set() {
-            let value = if is_secret_flag(&name.to_lowercase()) { "secret".to_owned() } else { flag.value_string() };
+            let value = flag.value_string();
+            let value = shown_flag_value(name, &value);
             // Writing to a String cannot fail.
             let _ = writeln!(out, "-{name}={}", quote(&value));
         }

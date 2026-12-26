@@ -1,5 +1,5 @@
 //! `lib/envflag`: flags from the command line and, optionally, from environment variables.
-use crate::flagutil::{self, ArrayString};
+use crate::flagutil::{self, ArrayString, FlagValue};
 use crate::{envtemplate, flag};
 
 flag!(
@@ -40,8 +40,12 @@ pub fn parse() {
 /// `ParseFlagSet`: parses `args`, then fills the flags absent there from the environment.
 pub fn parse_flags(args: impl IntoIterator<Item = String>) -> Result<(), String> {
     let args = expand_args(args);
-    let rest = flagutil::parse_args(args)?;
+    // Before anything can fail, so that error messages hide the flags listed there.
+    register_listed_secret_flags(&args);
+    let rest = flagutil::parse_args(args.clone())?;
     if !rest.is_empty() {
+        let shown = flagutil::redact_args(&args);
+        let rest = &shown[shown.len() - rest.len()..];
         return Err(format!(
             "unprocessed command-line args left: {rest:?}; the most likely reason is missing `=` between boolean flag \
              name and value; see https://pkg.go.dev/flag#hdr-Command_line_flag_syntax"
@@ -51,6 +55,9 @@ pub fn parse_flags(args: impl IntoIterator<Item = String>) -> Result<(), String>
         return Ok(());
     }
     let prefix = PREFIX.get();
+    if let Some(list) = envtemplate::lookup_env(&env_flag_name(prefix, SECRET_FLAGS.name)) {
+        register_secret_flag_list(list);
+    }
     for (name, flag) in flagutil::all_flags() {
         // The two envflag flags are read above, so they can't be set from the environment any more.
         if flag.is_set() || name == ENABLE.name || name == PREFIX.name {
@@ -58,8 +65,11 @@ pub fn parse_flags(args: impl IntoIterator<Item = String>) -> Result<(), String>
         }
         let var = env_flag_name(prefix, name);
         if let Some(v) = envtemplate::lookup_env(&var) {
-            flag.set(v)
-                .map_err(|e| format!("cannot set flag {name} to {v:?}, which is read from env var {var:?}: {e}"))?;
+            flag.set(v).map_err(|e| {
+                let shown = flagutil::shown_flag_value(name, v);
+                let reason = if shown == v { format!(": {e}") } else { String::new() };
+                format!("cannot set flag {name} to {shown:?}, which is read from env var {var:?}{reason}")
+            })?;
         }
     }
     Ok(())
@@ -75,6 +85,29 @@ fn env_flag_name(prefix: &str, name: &str) -> String {
     format!("{prefix}{}", name.replace('.', "_"))
 }
 
+/// Registers the flags listed by `-secret.flags` in `args`, which may not be parsable.
+fn register_listed_secret_flags(args: &[String]) {
+    let mut args = args.iter();
+    while let Some(arg) = args.next() {
+        let Some(body) = arg.strip_prefix("--").or_else(|| arg.strip_prefix('-')) else { continue };
+        let value = match body.split_once('=') {
+            Some((name, value)) => (name == SECRET_FLAGS.name).then_some(value),
+            None if body == SECRET_FLAGS.name => args.next().map(String::as_str),
+            None => None,
+        };
+        if let Some(list) = value {
+            register_secret_flag_list(list);
+        }
+    }
+}
+
+fn register_secret_flag_list(list: &str) {
+    // An invalid list is reported when the flag is set.
+    if let Ok(list) = ArrayString::parse(list) {
+        apply_secret_flags(&list);
+    }
+}
+
 /// Registers the flags listed in `-secret.flags`.
 fn apply_secret_flags(list: &ArrayString) {
     for name in list.iter() {
@@ -85,7 +118,7 @@ fn apply_secret_flags(list: &ArrayString) {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::flagutil::{FlagValue, is_secret_flag, unregister_all_secret_flags};
+    use crate::flagutil::{is_secret_flag, unregister_all_secret_flags};
 
     #[test]
     fn apply_secret_flags() {

@@ -52,22 +52,24 @@ pub fn get_quoted_remote_addr(r: &Request) -> String {
     vm_util::stringsutil::json_string(&addr)
 }
 
-fn is_auth_key(name: &[u8]) -> bool {
-    name.eq_ignore_ascii_case(b"authKey")
+/// Whether the request parameter `name` holds a credential: `authKey`, the `api_key` of DataDog
+/// agents, the password `p` of InfluxDB v1 clients, a token and the like.
+fn is_secret_param(name: &[u8]) -> bool {
+    name.eq_ignore_ascii_case(b"p") || redact::is_secret_name(name)
 }
 
-/// `uri` with URL credentials and the `authKey` of its query hidden.
+/// `uri` with URL credentials and the secrets of its query hidden.
 fn mask_request_uri(uri: &str) -> String {
     // A request for a proxy has an absolute URI, which may carry userinfo.
     let uri = if uri.starts_with('/') { Cow::Borrowed(uri) } else { redact::url(uri) };
     match uri.split_once('?') {
-        Some((path, query)) => format!("{path}?{}", redact::query_values(query, is_auth_key)),
+        Some((path, query)) => format!("{path}?{}", redact::query_values(query, is_secret_param)),
         None => uri.into_owned(),
     }
 }
 
-/// The request URI, with the body parameters of a `POST` appended. `authKey` is masked in both,
-/// for every method; Go only masks it in the body.
+/// The request URI, with the body parameters of a `POST` appended. Secrets are masked in both,
+/// for every method; Go only masks `authKey` in the body.
 /// Consumes a form body which wasn't parsed yet.
 pub fn get_request_uri(r: &mut Request) -> String {
     let mut uri = mask_request_uri(&r.request_uri);
@@ -79,7 +81,7 @@ pub fn get_request_uri(r: &mut Request) -> String {
         if !args.is_empty() {
             args.push('&');
         }
-        let v = if is_auth_key(k) { &b"secret"[..] } else { v };
+        let v = if is_secret_param(k) { &b"secret"[..] } else { v };
         args.push_str(&query_escape_bytes(k));
         args.push('=');
         args.push_str(&query_escape_bytes(v));
