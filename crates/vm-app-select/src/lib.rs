@@ -6,3 +6,4 @@
 mod metric;
 pub mod netstorage;
 pub mod prometheus;
+pub mod vmselectapi;

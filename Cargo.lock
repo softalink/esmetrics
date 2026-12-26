@@ -790,6 +790,7 @@ name = "vm-app-select"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "crossbeam-channel",
  "libc",
  "metricsql",
  "parking_lot",

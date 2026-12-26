@@ -9,9 +9,11 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+crossbeam-channel = { workspace = true }
 libc = { workspace = true }
 metricsql = { workspace = true }
 parking_lot = { workspace = true }
+serde_json = { workspace = true }
 vm-app-storage = { workspace = true }
 vm-encoding = { workspace = true }
 vm-fs = { workspace = true }
@@ -25,5 +27,4 @@ vm-util = { workspace = true }
 xxhash-rust = { workspace = true }
 
 [dev-dependencies]
-serde_json = { workspace = true }
 tempfile = { workspace = true }
