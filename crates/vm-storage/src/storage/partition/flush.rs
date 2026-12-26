@@ -12,7 +12,6 @@ use super::select::{get_parts_for_optimal_merge, get_parts_size};
 use super::{DEFAULT_PARTS_TO_MERGE, PartType, PartWrapper, PartWrappers, Partition, PartitionIndex};
 use crate::storage::block_stream_reader::BlockStreamReader;
 use crate::storage::block_stream_writer::BlockStreamWriter;
-use crate::storage::dedup::is_dedup_enabled;
 use crate::storage::inmemory_part::InmemoryPart;
 use crate::storage::merge::is_forcibly_stopped;
 use crate::storage::part::Part;
@@ -62,20 +61,19 @@ impl<I: PartitionIndex> Partition<I> {
             InmemoryPart::from_raw_rowss(&mut rowss, None)
         } else {
             let rows_count: usize = rowss.iter().map(RawRows::len).sum();
-            let filter = RowsFilter {
+            let mut filter = RowsFilter {
                 deleted_metric_ids: &self.idb.deleted_metric_ids(),
                 retention_deadline: self.get_retention_deadline(),
+                rows_deleted: 0,
             };
             let counters = self.counters.get(PartType::Inmemory);
             counters.active_merges.fetch_add(1, Ordering::Relaxed);
-            let mp = InmemoryPart::from_raw_rowss(&mut rowss, Some(filter));
+            let mp = InmemoryPart::from_raw_rowss(&mut rowss, Some(&mut filter));
             counters.active_merges.fetch_sub(1, Ordering::Relaxed);
             counters.merges_count.fetch_add(1, Ordering::Relaxed);
-            counters.rows_merged.fetch_add(mp.ph.rows_count, Ordering::Relaxed);
-            if !is_dedup_enabled() {
-                // De-duplicated rows aren't counted as deleted.
-                counters.rows_deleted.fetch_add(rows_count as u64 - mp.ph.rows_count, Ordering::Relaxed);
-            }
+            // Rows are counted as merged before the de-duplication, like regular merges do.
+            counters.rows_merged.fetch_add(rows_count as u64 - filter.rows_deleted, Ordering::Relaxed);
+            counters.rows_deleted.fetch_add(filter.rows_deleted, Ordering::Relaxed);
             mp
         };
         rowss.into_iter().for_each(RawRows::recycle);

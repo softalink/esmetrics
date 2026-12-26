@@ -149,8 +149,8 @@ fn direct_conversion_equals_to_merge() {
                 buffer
             })
             .collect();
-        let filter = RowsFilter { deleted_metric_ids: &deleted, retention_deadline };
-        let direct = InmemoryPart::from_raw_rowss(&mut buffers, Some(filter));
+        let mut filter = RowsFilter { deleted_metric_ids: &deleted, retention_deadline, rows_deleted: 0 };
+        let direct = InmemoryPart::from_raw_rowss(&mut buffers, Some(&mut filter));
 
         let mut bsrs: Vec<_> = rowss
             .iter()

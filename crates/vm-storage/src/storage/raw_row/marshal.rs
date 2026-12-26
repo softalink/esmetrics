@@ -22,6 +22,8 @@ const COMPRESS_LEVEL: i32 = -5;
 pub struct RowsFilter<'a> {
     pub deleted_metric_ids: &'a uint64set::Set,
     pub retention_deadline: i64,
+    /// The number of dropped rows. It is updated by the conversion. De-duplicated rows aren't counted.
+    pub rows_deleted: u64,
 }
 
 /// Reusable memory for the conversion.
@@ -64,7 +66,7 @@ impl Scratch {
 pub(in crate::storage) fn marshal_to_inmemory_part(
     mp: &mut InmemoryPart,
     rowss: &mut [RawRows],
-    filter: Option<RowsFilter<'_>>,
+    mut filter: Option<&mut RowsFilter<'_>>,
 ) -> PartHeader {
     let rows_count: usize = rowss.iter().map(RawRows::len).sum();
     if rows_count == 0 {
@@ -97,7 +99,10 @@ pub(in crate::storage) fn marshal_to_inmemory_part(
         start = end;
         let Some(&first) = series_rows.first() else { continue };
         let tsid = *rowss[0].series.get(slot);
-        if filter.as_ref().is_some_and(|f| f.deleted_metric_ids.has(tsid.metric_id)) {
+        if let Some(f) = &mut filter
+            && f.deleted_metric_ids.has(tsid.metric_id)
+        {
+            f.rows_deleted += series_rows.len() as u64;
             continue;
         }
 
@@ -111,7 +116,10 @@ pub(in crate::storage) fn marshal_to_inmemory_part(
         let (i, j) = position(first);
         let precision_bits = (rowss[i].keys[j] & PRECISION_BITS_MASK) as u8 + 1;
         let retention_deadline = filter.as_ref().map_or(i64::MIN, |f| f.retention_deadline);
-        scratch.write_series(&mut bsw, tsid, precision_bits, retention_deadline);
+        let outdated = scratch.write_series(&mut bsw, tsid, precision_bits, retention_deadline);
+        if let Some(f) = &mut filter {
+            f.rows_deleted += outdated as u64;
+        }
     }
 
     rowss[0].series.put_sorted_slots(sorted_slots);
@@ -191,14 +199,14 @@ fn group_rows(
 }
 
 impl Scratch {
-    /// Writes `self.samples` as blocks of the given series.
+    /// Writes `self.samples` as blocks of the given series. Returns the number of dropped outdated samples.
     fn write_series(
         &mut self,
         bsw: &mut BlockStreamWriter<'_>,
         tsid: Tsid,
         precision_bits: u8,
         retention_deadline: i64,
-    ) {
+    ) -> usize {
         let Self { samples, timestamps, float_values, values, .. } = self;
         if !samples.is_sorted_by_key(|sample| sample.0) {
             samples.sort_by_key(|sample| sample.0);
@@ -219,5 +227,6 @@ impl Scratch {
             let bh = BlockHeader { tsid, scale, precision_bits, ..BlockHeader::default() };
             bsw.write_rows(&bh, timestamps, values);
         }
+        outdated
     }
 }
