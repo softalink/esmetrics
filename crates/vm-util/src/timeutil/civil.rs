@@ -89,7 +89,9 @@ pub(super) fn parse(value: &str, fields: usize, with_zone: bool) -> Result<i64> 
     // year, month, day, hour, minute, second
     let mut v = [0, 1, 1, 0, 0, 0];
     let mut nsec = 0;
-    for (i, sep) in [None, Some(b'-'), Some(b'-'), Some(b'T'), Some(b':'), Some(b':')].into_iter().take(fields).enumerate() {
+    for (i, sep) in
+        [None, Some(b'-'), Some(b'-'), Some(b'T'), Some(b':'), Some(b':')].into_iter().take(fields).enumerate()
+    {
         if let Some(sep) = sep {
             c.literal(sep).ok_or_else(err)?;
         }

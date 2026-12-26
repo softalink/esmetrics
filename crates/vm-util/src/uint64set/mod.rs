@@ -31,8 +31,8 @@ impl Set {
         }
         let (items, tail) = src.split_at(len as usize * 8);
         let mut s = Self::default();
-        for e in items.chunks_exact(8) {
-            s.add(u64::from_be_bytes(e.try_into().expect("8 bytes")));
+        for e in items.as_chunks::<8>().0 {
+            s.add(u64::from_be_bytes(*e));
         }
         Ok((s, tail))
     }

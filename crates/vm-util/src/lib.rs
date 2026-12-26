@@ -10,6 +10,7 @@ mod go_rand;
 pub mod ioutil;
 pub mod leveledbytebufferpool;
 pub mod pool;
+pub mod regexutil;
 pub mod slicesutil;
 pub mod stringsutil;
 pub mod timerpool;

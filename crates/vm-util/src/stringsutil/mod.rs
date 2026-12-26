@@ -80,7 +80,7 @@ pub fn append_lowercase(dst: &mut Vec<u8>, s: &str) {
 
 #[cfg(test)]
 mod tests {
-        #[test]
+    #[test]
     fn json_string() {
         let f = |s: &str, expected: &str| assert_eq!(super::json_string(s), expected);
         f("", r#""""#);

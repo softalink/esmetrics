@@ -1,4 +1,6 @@
 //! Ports of `time_test.go`. The tables are generated from the Go file.
+// The literals keep the grouping of the Go tables: seconds, then the fraction.
+#![allow(clippy::inconsistent_digit_grouping)]
 use super::*;
 use crate::timeutil::civil::days_from_civil;
 
@@ -89,9 +91,9 @@ fn try_parse_unix_timestamp_success() {
     f("1.784144612388e9", 1784144612_388_000_000);
     f("-1.784144612388e9", -1784144612_388_000_000);
     f("1.5000000005e9", 1500000000_500_000_000); // == 1500000000.5
-    f("1.23456789e9", 1234567890_000_000_000);   // exponent consumes all frac digits (integer result)
-    f("1.23e1", 12_300_000_000);                 // == 12.3
-    f("1.234e0", 1_234_000_000);                 // == 1.234
+    f("1.23456789e9", 1234567890_000_000_000); // exponent consumes all frac digits (integer result)
+    f("1.23e1", 12_300_000_000); // == 12.3
+    f("1.234e0", 1_234_000_000); // == 1.234
     f("1234567890123456789.0e0", 1234567890_123_456_789);
 }
 
@@ -161,13 +163,13 @@ fn parse_time_at_success() {
 
     // duration relative to the current time
     f("now", now, now);
-    f("1h5s", now, now-3605 * 1_000_000_000);
+    f("1h5s", now, now - 3605 * 1_000_000_000);
 
     // negative duration relative to the current time
-    f("-5m", now, now-5*60 * 1_000_000_000);
-    f("-123", now, now-123 * 1_000_000_000);
-    f("-123.456", now, now-123_456 * 1_000_000);
-    f("now-1h5m", now, now-(3600+5*60) * 1_000_000_000);
+    f("-5m", now, now - 5 * 60 * 1_000_000_000);
+    f("-123", now, now - 123 * 1_000_000_000);
+    f("-123.456", now, now - 123_456 * 1_000_000);
+    f("now-1h5m", now, now - (3600 + 5 * 60) * 1_000_000_000);
 
     // Year
     f("2023Z", now, 1672531200000000000);

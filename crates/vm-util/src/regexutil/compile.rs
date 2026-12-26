@@ -1,0 +1,157 @@
+//! Go's `regexp` matching on top of the `regex` crate.
+//!
+//! The pattern is parsed with Go syntax and re-emitted from the parse tree with every class, anchor
+//! and flag spelled out, so both engines agree on the meaning.
+use std::fmt::Write;
+
+use anyhow::{Context, Result};
+
+use super::syntax::{self, Op, Regexp, flags};
+
+/// The limit of a compiled program. Go accepts up to 3.3M instructions.
+const SIZE_LIMIT: usize = 128 << 20;
+/// Go limits the tree height to 1000; every level may emit a couple of groups.
+const NEST_LIMIT: u32 = 5000;
+
+/// A compiled Go regexp.
+#[derive(Debug)]
+pub struct CompiledRegex {
+    re: regex::bytes::Regex,
+}
+
+impl CompiledRegex {
+    /// Reports whether `s` contains any match, like `regexp.MatchString`.
+    pub fn is_match(&self, s: &str) -> bool {
+        self.re.is_match(s.as_bytes())
+    }
+}
+
+/// Compiles `expr` like Go's `regexp.Compile`.
+pub fn compile(expr: &str) -> Result<CompiledRegex> {
+    let tree = syntax::parse(expr, syntax::flags::PERL)?;
+    let mut pattern = String::new();
+    emit(&mut pattern, &tree);
+    let re = regex::bytes::RegexBuilder::new(&pattern)
+        .size_limit(SIZE_LIMIT)
+        .nest_limit(NEST_LIMIT)
+        .build()
+        .with_context(|| format!("cannot compile regexp {expr:?}"))?;
+    Ok(CompiledRegex { re })
+}
+
+fn emit_rune(p: &mut String, r: u32) {
+    // Writing to a String cannot fail.
+    let _ = write!(p, r"\x{{{r:x}}}");
+}
+
+fn emit_class(p: &mut String, ranges: &[u32]) {
+    let start = p.len();
+    p.push('[');
+    for r in ranges.as_chunks::<2>().0.iter() {
+        // Surrogates don't occur in strings, so cut them out of the range.
+        for (lo, hi) in [(r[0], r[1].min(0xD7FF)), (r[0].max(0xE000), r[1])] {
+            if lo <= hi {
+                emit_rune(p, lo);
+                p.push('-');
+                emit_rune(p, hi);
+            }
+        }
+    }
+    if p.len() == start + 1 {
+        p.truncate(start);
+        p.push_str(NO_MATCH);
+        return;
+    }
+    p.push(']');
+}
+
+const NO_MATCH: &str = r"[^\x00-\x{10FFFF}]";
+
+fn emit(p: &mut String, re: &Regexp) {
+    match re.op {
+        Op::NoMatch => p.push_str(NO_MATCH),
+        Op::EmptyMatch => p.push_str("(?:)"),
+        Op::Literal => {
+            let fold = re.flags & flags::FOLD_CASE != 0;
+            p.push_str(if fold { "(?i:" } else { "(?:" });
+            for &r in &re.rune {
+                if char::from_u32(r).is_some() {
+                    emit_rune(p, r);
+                } else {
+                    p.push_str(NO_MATCH);
+                }
+            }
+            p.push(')');
+        }
+        Op::CharClass => emit_class(p, &re.rune),
+        Op::AnyCharNotNL => p.push_str(r"[^\n]"),
+        Op::AnyChar => p.push_str("(?s:.)"),
+        Op::BeginLine => p.push_str("(?m:^)"),
+        Op::EndLine => p.push_str("(?m:$)"),
+        Op::BeginText => p.push_str(r"\A"),
+        Op::EndText => p.push_str(r"\z"),
+        // Go's word boundaries are ASCII-only.
+        Op::WordBoundary => p.push_str(r"(?-u:\b)"),
+        Op::NoWordBoundary => p.push_str(r"(?-u:\B)"),
+        Op::Capture => {
+            p.push_str("(?:");
+            emit(p, &re.sub[0]);
+            p.push(')');
+        }
+        Op::Star | Op::Plus | Op::Quest | Op::Repeat => {
+            p.push_str("(?:");
+            emit(p, &re.sub[0]);
+            p.push(')');
+            match re.op {
+                Op::Star => p.push('*'),
+                Op::Plus => p.push('+'),
+                Op::Quest => p.push('?'),
+                _ if re.max < 0 => {
+                    let _ = write!(p, "{{{},}}", re.min);
+                }
+                _ => {
+                    let _ = write!(p, "{{{},{}}}", re.min, re.max);
+                }
+            }
+        }
+        Op::Concat => re.sub.iter().for_each(|sub| emit(p, sub)),
+        Op::Alternate => {
+            p.push_str("(?:");
+            for (i, sub) in re.sub.iter().enumerate() {
+                if i > 0 {
+                    p.push('|');
+                }
+                emit(p, sub);
+            }
+            p.push(')');
+        }
+        // The parser never leaves pseudo operators in a tree.
+        Op::LeftParen | Op::VerticalBar => {}
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::compile;
+
+    /// The expectations are the results of Go's `regexp.MatchString`.
+    #[test]
+    fn matches_like_go() {
+        let f = |expr: &str, s: &str, expected: bool| {
+            assert_eq!(compile(expr).unwrap().is_match(s), expected, "{expr:?} {s:?}");
+        };
+        f("a.b", "a\nb", false);
+        f("(?s)a.b", "a\nb", true);
+        f("a$", "a\n", false);
+        f("(?m)a$", "a\n", true);
+        f(r"\d", "١", false);
+        f(r"a\b", "aб", true);
+        f(r"a\Bb", "ab", true);
+        f("(?i)straße", "STRASSE", false);
+        f("(?i)k", "\u{212A}", true);
+        f(r"[^\x00-\x{10FFFF}]", "a", false);
+        f(r"\p{Greek}+", "αβγ", true);
+        f(r"\pL", "1", false);
+        f("[[:^alpha:]]", "a", false);
+    }
+}

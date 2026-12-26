@@ -58,8 +58,8 @@ mod tests {
     use std::collections::HashSet;
     use std::time::{Duration, Instant};
 
-    use crate::go_rand::GoRand;
     use super::Filter;
+    use crate::go_rand::GoRand;
 
     fn check_filter(max_items: usize) {
         let mut r = GoRand::new(0);

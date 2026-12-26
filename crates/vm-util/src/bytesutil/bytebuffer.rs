@@ -200,7 +200,8 @@ mod tests {
     #[test]
     fn byte_buffer_read() {
         let mut bb = ByteBuffer::default();
-        write!(bb, "foo, {}, baz", "bar").unwrap();
+        let bar = "bar";
+        write!(bb, "foo, {bar}, baz").unwrap();
         let n = bb.b.len();
         assert_eq!(bb.b, b"foo, bar, baz");
 

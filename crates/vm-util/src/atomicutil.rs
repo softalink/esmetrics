@@ -99,12 +99,13 @@ mod tests {
             }
         });
         let bbs = s.all();
-        for worker_id in 0..WORKERS {
+        assert_eq!(bbs.len(), WORKERS);
+        for (worker_id, bb) in bbs.iter().enumerate() {
             let mut expected = prefix.to_owned();
             for i in 0..LOOPS {
                 writeln!(expected, "item {i} at worker {worker_id}").unwrap();
             }
-            assert_eq!(*bbs[worker_id].lock(), expected, "worker {worker_id}");
+            assert_eq!(*bb.lock(), expected, "worker {worker_id}");
         }
     }
 

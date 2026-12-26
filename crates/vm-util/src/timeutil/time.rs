@@ -61,11 +61,11 @@ pub fn parse_time_at(s_orig: &str, current_timestamp: i64) -> Result<i64> {
         return try_parse_unix_timestamp(s_orig).ok_or_else(|| anyhow!("cannot parse numeric timestamp {s_orig:?}"));
     }
     match s.len() {
-        7 => utc(2),  // YYYY-MM
-        10 => utc(3), // YYYY-MM-DD
-        13 => utc(4), // YYYY-MM-DDTHH
-        16 => utc(5), // YYYY-MM-DDTHH:MM
-        19 => utc(6), // YYYY-MM-DDTHH:MM:SS
+        7 => utc(2),                                    // YYYY-MM
+        10 => utc(3),                                   // YYYY-MM-DD
+        13 => utc(4),                                   // YYYY-MM-DDTHH
+        16 => utc(5),                                   // YYYY-MM-DDTHH:MM
+        19 => utc(6),                                   // YYYY-MM-DDTHH:MM:SS
         _ => civil::parse(s_orig, civil::FIELDS, true), // RFC 3339
     }
 }
