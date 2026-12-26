@@ -242,11 +242,13 @@ fn snapshot_includes_items_flushed_concurrently() {
 #[test]
 fn flush_to_files_includes_items_moved_by_other_threads() {
     let dir = TestDir::new();
+    let slow_merge: PrepareBlockCallback =
+        Arc::new(|_: &mut Vec<u8>, _: &mut Vec<Item>| std::thread::sleep(Duration::from_millis(1)));
     let options = Options {
         flush_interval: Duration::from_secs(3600),
         flush_callback: None,
         flush_callback_interval: Duration::ZERO,
-        prepare_block: None,
+        prepare_block: Some(slow_merge),
         is_read_only: Arc::default(),
         raw_items: RawItemsConfig { shards: 2, max_blocks_per_shard: 2 },
     };
@@ -256,12 +258,12 @@ fn flush_to_files_includes_items_moved_by_other_threads() {
         for n in 0..4 {
             let (tb, items_added) = (&tb, &items_added);
             s.spawn(move || {
-                for i in 0..2000 {
+                for i in 0..400 {
                     let mut item = format!("item {n} {i} ").into_bytes();
                     item.resize(MAX_INMEMORY_BLOCK_SIZE / 3, b'x');
                     tb.add_items([item.as_slice()]);
                     items_added.fetch_add(1, Ordering::Release);
-                    if n > 0 || i % 20 > 0 {
+                    if n > 0 || i % 4 > 0 {
                         continue;
                     }
                     let want = items_added.load(Ordering::Acquire) as u64;
