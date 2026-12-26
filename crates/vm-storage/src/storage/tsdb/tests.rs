@@ -6,6 +6,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use vm_runtime::cgroup;
+use vm_testutil::with_go_timeout;
 
 use super::*;
 use crate::go_rand::Rand;
@@ -33,13 +34,15 @@ fn open(dir: &Path) -> Arc<Storage> {
     Storage::must_open(dir, OpenOptions::default())
 }
 
-/// Runs `f` in 3 threads. Go also limits the time of the run by 10 seconds.
+/// Runs `f` in 3 threads.
 fn run_concurrently(f: impl Fn(i64) + Sync) {
-    std::thread::scope(|s| {
-        for i in 0..3 {
-            let f = &f;
-            s.spawn(move || f(i));
-        }
+    with_go_timeout(Duration::from_secs(10), || {
+        std::thread::scope(|s| {
+            for i in 0..3 {
+                let f = &f;
+                s.spawn(move || f(i));
+            }
+        });
     });
 }
 

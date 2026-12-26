@@ -112,7 +112,7 @@ fn check(
 ) {
     let f = || check_serial(pt, tsids, tr, expected, rows_count);
     f().unwrap_or_else(|e| panic!("{name}: error in serial partition search: {e:#}"));
-    run_concurrently(name, f);
+    run_concurrently(name, Duration::from_secs(1), f);
 }
 
 fn check_serial(

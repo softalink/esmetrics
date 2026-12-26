@@ -6,7 +6,10 @@
 
 A Go `TestFooBar_Success` in package lib/x maps to a Rust test whose path contains the
 module path of the package (last component) and whose name is the snake_case form.
-Exclusions need a written reason: <pkg>\t<GoTest>\t<reason>.
+Exclusions need a written reason: <pkg>\t<file>\t<GoTest>\t<reason>.
+
+Go files for different build tags may have tests with the same name. `check` lists the Go tests that share a Rust test, as
+the match by name doesn't show whether it covers all of them.
 """
 import collections, os, re, subprocess, sys
 
@@ -70,22 +73,37 @@ def check():
     if os.path.exists(EXCL):
         for l in open(EXCL):
             if l.strip() and not l.startswith("#"):
-                pkg, test, reason = l.rstrip("\n").split("\t", 2)
-                excl[(pkg, test)] = reason
+                pkg, file, test, reason = l.rstrip("\n").split("\t", 3)
+                excl[(pkg, file, test)] = reason
+    unknown = [k for k in excl if list(k) not in rows]
+    if unknown:
+        sys.exit(f"exclusions for unknown Go tests: {unknown}")
     tests, ignored = rust_tests()
-    have = collections.defaultdict(set)
+    have = collections.defaultdict(list)
     for t in tests:
         parts = t.split("::")
-        have[norm(parts[-1].removeprefix("test_"))].update(norm(p) for p in parts[:-1])
+        have[norm(parts[-1].removeprefix("test_"))].append({norm(p) for p in parts[:-1]})
     missing = collections.defaultdict(list)
-    for pkg, _, test in rows:
-        leaf = norm(os.path.basename(pkg))
-        if (pkg, test) not in excl and leaf not in have.get(norm(test.removeprefix("Test")), ()):
+    matched = collections.defaultdict(list)
+    for pkg, file, test in rows:
+        if (pkg, file, test) in excl:
+            continue
+        leaf, name = norm(os.path.basename(pkg)), norm(test.removeprefix("Test"))
+        if any(leaf in modules for modules in have.get(name, ())):
+            matched[(leaf, name)].append(f"{pkg}/{file}:{test}")
+        else:
             missing[pkg].append(test)
+    shared = 0
+    for (leaf, name), go_tests in sorted(matched.items()):
+        n_rust = sum(leaf in modules for modules in have[name])
+        if len(go_tests) > n_rust:
+            shared += len(go_tests) - n_rust
+            print(f"{len(go_tests)} Go tests share {n_rust} Rust test(s): {', '.join(go_tests)}")
     n = sum(map(len, missing.values()))
     for pkg, ts in sorted(missing.items(), key=lambda kv: -len(kv[1])):
         print(f"{len(ts):4} missing  {pkg}" + ("" if "-v" not in sys.argv else "\n       " + "\n       ".join(ts)))
-    print(f"ported {len(rows) - n - len(excl)}/{len(rows)}, excluded {len(excl)}, missing {n}, ignored {len(ignored)}")
+    print(f"ported {len(rows) - n - len(excl)}/{len(rows)}, excluded {len(excl)}, missing {n}, ignored {len(ignored)}, "
+          f"{shared} of the ported ones share a Rust test with another one")
     sys.exit(1 if n or ignored else 0)
 
 

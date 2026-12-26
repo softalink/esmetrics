@@ -1,3 +1,7 @@
+use std::time::Duration;
+
+use vm_testutil::with_go_timeout;
+
 use super::*;
 use crate::mergeset::block_stream_writer::BlockStreamWriter;
 use crate::mergeset::inmemory_part::InmemoryPart;
@@ -14,11 +18,13 @@ fn part_search() {
 
     // Serial test, and then a concurrent one.
     check_part_search(&mut r, &pw, &items);
-    std::thread::scope(|s| {
-        for n in 0..5 {
-            let (pw, items) = (&pw, &items);
-            s.spawn(move || check_part_search(&mut Rand::new(n), pw, items));
-        }
+    with_go_timeout(Duration::from_secs(5), || {
+        std::thread::scope(|s| {
+            for n in 0..5 {
+                let (pw, items) = (&pw, &items);
+                s.spawn(move || check_part_search(&mut Rand::new(n), pw, items));
+            }
+        });
     });
 }
 

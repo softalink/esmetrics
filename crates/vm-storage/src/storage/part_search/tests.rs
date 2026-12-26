@@ -1,7 +1,8 @@
-use std::sync::{Arc, mpsc};
+use std::sync::Arc;
 use std::time::Duration;
 
 use vm_encoding::decimal;
+use vm_testutil::with_go_timeout;
 
 use super::*;
 use crate::go_rand::Rand;
@@ -109,22 +110,16 @@ fn check_multi_rows_multi_tsids(rows_count: usize, tsids_count: usize) {
 
 fn check_part_search(name: &str, p: &PartRef, tsids: &Arc<Vec<Tsid>>, tr: TimeRange, expected: &[RawBlock]) {
     check_serial(p, tsids, tr, expected).unwrap_or_else(|e| panic!("{name}: error in serial part search: {e:#}"));
-    run_concurrently(&format!("{name}: concurrent part search"), || check_serial(p, tsids, tr, expected));
+    run_concurrently(&format!("{name}: concurrent part search"), Duration::from_secs(1), || check_serial(p, tsids, tr, expected));
 }
 
 /// Runs `f` in 5 threads and checks the results.
-pub(in crate::storage) fn run_concurrently(name: &str, f: impl Fn() -> Result<()> + Sync) {
-    std::thread::scope(|s| {
-        let (tx, rx) = mpsc::channel();
-        for _ in 0..5 {
-            let (tx, f) = (tx.clone(), &f);
-            s.spawn(move || tx.send(f()));
-        }
-        for _ in 0..5 {
-            // Go waits for a second, which isn't enough on a machine busy with other tests.
-            let result = rx.recv_timeout(Duration::from_secs(30)).unwrap_or_else(|_| panic!("{name}: timeout"));
-            result.unwrap_or_else(|e| panic!("{name}: {e:#}"));
-        }
+pub(in crate::storage) fn run_concurrently(name: &str, go_timeout: Duration, f: impl Fn() -> Result<()> + Sync) {
+    with_go_timeout(go_timeout, || {
+        std::thread::scope(|s| {
+            let threads: Vec<_> = (0..5).map(|_| s.spawn(&f)).collect();
+            threads.into_iter().for_each(|t| t.join().unwrap().unwrap_or_else(|e| panic!("{name}: {e:#}")));
+        });
     });
 }
 

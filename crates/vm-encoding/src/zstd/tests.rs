@@ -77,6 +77,50 @@ fn compress_decompress() {
     }
 }
 
+/// The inputs of `tools/zstd_cross_check`.
+fn cross_inputs() -> [(&'static str, Vec<u8>); 5] {
+    let mut r = Rand::new(1);
+    let skewed = (0..8192).map(|_| r.int31n_pow2(8) as u8).collect();
+    [
+        ("a", b"a".to_vec()),
+        ("foobarbaz", b"foobarbaz".to_vec()),
+        ("repeated", b"foobarbaz".repeat(200)),
+        ("skewed", skewed),
+        ("random", random_bytes()),
+    ]
+}
+
+fn cross_frame_path(kind: &str, name: &str) -> std::path::PathBuf {
+    format!("{}/testdata/zstd/{kind}-{name}.zst", env!("CARGO_MANIFEST_DIR")).into()
+}
+
+/// Go also decompresses the frames of its pure Go encoder with the C library.
+#[test]
+fn decompresses_frames_of_pure_go_encoder() {
+    for (name, want) in cross_inputs() {
+        let mut got = vec![];
+        decompress(&mut got, &std::fs::read(cross_frame_path("pure", name)).unwrap()).unwrap();
+        assert!(got == want, "{name}");
+    }
+}
+
+/// The stored frames are known to be readable by both Go decoders, see `tools/zstd_cross_check/run.sh`. It also updates
+/// them, which is needed if another version of the C library compresses differently.
+#[test]
+fn frames_are_the_ones_checked_with_go() {
+    for (name, data) in cross_inputs() {
+        let mut literals = vec![];
+        compress_literals(&mut literals, &data).unwrap();
+        for (kind, frame) in [("rust-level5", compressed(&data, 5)), ("rust-literals", literals)] {
+            let path = cross_frame_path(kind, name);
+            if std::env::var_os("UPDATE_ZSTD_FRAMES").is_some() {
+                std::fs::write(&path, &frame).unwrap();
+            }
+            assert!(std::fs::read(&path).unwrap() == frame, "{kind} {name}: run tools/zstd_cross_check/run.sh");
+        }
+    }
+}
+
 #[test]
 fn literal_frames_roundtrip() {
     for b in [vec![7u8; 1], b"foobarbaz".repeat(20), random_bytes(), vec![0; 128 * 1024]] {

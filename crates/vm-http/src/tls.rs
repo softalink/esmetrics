@@ -36,6 +36,12 @@ pub(crate) fn protocol_versions(min_version: u16) -> &'static [&'static rustls::
     if min_version >= VERSION_TLS13 { TLS13 } else { ALL }
 }
 
+/// Returns the warning for a minimum version which is accepted for compatibility with Go, but isn't implemented.
+pub(crate) fn unsupported_version_warning(min_version: u16) -> Option<&'static str> {
+    let is_unsupported = min_version != 0 && min_version < VERSION_TLS12;
+    is_unsupported.then_some("TLS 1.0 and TLS 1.1 aren't supported; using TLS 1.2 as the minimum version")
+}
+
 /// Parses a PEM certificate chain and its key, checking that they match (`tls.X509KeyPair`).
 pub fn x509_key_pair(cert_pem: &[u8], key_pem: &[u8]) -> Result<CertifiedKey> {
     let certs = pem_certificates(cert_pem);

@@ -1,5 +1,8 @@
 use std::path::Path;
 use std::sync::atomic::Ordering;
+use std::time::Duration;
+
+use vm_testutil::with_go_timeout;
 
 use super::*;
 use crate::mergeset::testutil::{Rand, TestDir, counting_callback, open_table};
@@ -23,10 +26,12 @@ fn table_search_serial() {
 #[test]
 fn table_search_concurrent() {
     fn check_concurrently(tb: &Table, items: &[String]) {
-        std::thread::scope(|s| {
-            for _ in 0..5 {
-                s.spawn(|| check_search(tb, items));
-            }
+        with_go_timeout(Duration::from_secs(5), || {
+            std::thread::scope(|s| {
+                for _ in 0..5 {
+                    s.spawn(|| check_search(tb, items));
+                }
+            });
         });
     }
 

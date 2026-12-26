@@ -1,3 +1,7 @@
+use std::time::Duration;
+
+use vm_testutil::with_go_timeout;
+
 use super::*;
 use crate::mergeset::part::Part;
 use crate::mergeset::testutil::{Rand, merge_test_parts, new_test_inmemory_parts};
@@ -15,10 +19,12 @@ fn merge_block_streams() {
             };
             // Serial test, and then a concurrent one.
             run(1);
-            std::thread::scope(|s| {
-                for n in 0..3 {
-                    s.spawn(move || run(n));
-                }
+            with_go_timeout(Duration::from_secs(10), || {
+                std::thread::scope(|s| {
+                    for n in 0..3 {
+                        s.spawn(move || run(n));
+                    }
+                });
             });
         }
     }

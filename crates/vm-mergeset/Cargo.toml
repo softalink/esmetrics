@@ -20,3 +20,4 @@ vm-util = { workspace = true }
 
 [dev-dependencies]
 tempfile = { workspace = true }
+vm-testutil = { workspace = true }

@@ -1,4 +1,7 @@
+use std::time::Duration;
+
 use vm_encoding::decimal::STALE_NAN;
+use vm_testutil::with_go_timeout;
 use vm_util::regexutil;
 
 use super::*;
@@ -56,8 +59,10 @@ fn search() {
     // serial
     check_search(&st, tr, &mrs);
     // concurrent
-    std::thread::scope(|s| {
-        (0..3).for_each(|_| _ = s.spawn(|| check_search(&st, tr, &mrs)));
+    with_go_timeout(Duration::from_secs(10), || {
+        std::thread::scope(|s| {
+            (0..3).for_each(|_| _ = s.spawn(|| check_search(&st, tr, &mrs)));
+        });
     });
     st.must_close();
 }

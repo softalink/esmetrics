@@ -4,6 +4,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, anyhow, bail};
 use parking_lot::Mutex;
 use rustls::ServerConfig;
+use rustls::crypto::CryptoProvider;
 use rustls::server::{ClientHello, ResolvesServerCert};
 use rustls::sign::CertifiedKey;
 use vm_runtime::clock;
@@ -43,6 +44,12 @@ pub fn get_server_tls_config(
     let ids = cipher_suites_from_names(cipher_suites)
         .with_context(|| format!("cannot use TLS cipher suites from tlsCipherSuites={cipher_suites:?}"))?;
     let mut provider = (*crate::tls::provider()).clone();
+    if let Some(warning) = crate::tls::unsupported_version_warning(version) {
+        vm_runtime::warnf!("-tlsMinVersion={}: {}", min_version, warning);
+    }
+    if let Some(warning) = unsupported_cipher_suites_warning(&ids, version, &provider) {
+        vm_runtime::warnf!("-tlsCipherSuites={:?}: {}", cipher_suites, warning);
+    }
     if !ids.is_empty() {
         // As in Go, the list doesn't restrict TLS 1.3.
         provider.cipher_suites.retain(|s| s.tls13().is_some() || ids.contains(&u16::from(s.suite())));
@@ -56,6 +63,23 @@ pub fn get_server_tls_config(
         .with_cert_resolver(Arc::new(resolver));
     config.alpn_protocols = vec![b"http/1.1".to_vec()];
     Ok(Arc::new(config))
+}
+
+/// Go implements more cipher suites than rustls. The unavailable ones are skipped, as all of them are weak.
+fn unsupported_cipher_suites_warning(ids: &[u16], min_version: u16, provider: &CryptoProvider) -> Option<String> {
+    let is_supported = |id: u16| provider.cipher_suites.iter().any(|s| u16::from(s.suite()) == id);
+    let name = |id: u16| CIPHER_SUITES.iter().find(|(i, _)| *i == id).map_or("", |(_, name)| name);
+    let unsupported: Vec<&str> = ids.iter().filter(|&&id| !is_supported(id)).map(|&id| name(id)).collect();
+    if unsupported.is_empty() {
+        return None;
+    }
+    let mut warning = format!("the following cipher suites aren't supported and are ignored: {}", unsupported.join(", "));
+    // The list restricts only TLS 1.2.
+    let is_tls12_suite = |id: u16| provider.cipher_suites.iter().any(|s| s.tls13().is_none() && u16::from(s.suite()) == id);
+    if min_version < VERSION_TLS13 && !ids.iter().any(|&id| is_tls12_suite(id)) {
+        warning += "; no cipher suites are left for TLS 1.2, so only TLS 1.3 clients can connect";
+    }
+    Some(warning)
 }
 
 #[derive(Debug)]
@@ -159,6 +183,34 @@ mod tests {
         f(&["TLS_ECDHE_ECDSA_WITH_RC4_128_SHA", "TLS_ECDHE_RSA_WITH_RC4_128_SHA"]);
         // insecure ciphersuite numbers
         f(&["0x0005", "0x000a"]);
+    }
+
+    #[test]
+    fn unsupported_cipher_suites_are_reported() {
+        const CBC: u16 = 0xc013;
+        const GCM: u16 = 0xc02f;
+        const TLS13_GCM: u16 = 0x1301;
+        let f = |ids: &[u16], min_version| {
+            unsupported_cipher_suites_warning(ids, min_version, &crate::tls::provider()).unwrap_or_default()
+        };
+        assert_eq!(f(&[], 0), "");
+        assert_eq!(f(&[GCM, TLS13_GCM], 0), "");
+        // As in Go, TLS 1.2 clients cannot connect then.
+        assert_eq!(f(&[TLS13_GCM], 0), "");
+        let ignored = "the following cipher suites aren't supported and are ignored: TLS_ECDHE_RSA_WITH_AES_128_CBC_SHA";
+        assert_eq!(f(&[CBC, GCM], 0), ignored);
+        assert_eq!(f(&[CBC], VERSION_TLS13), ignored);
+        assert_eq!(
+            f(&[CBC], 0),
+            format!("{ignored}; no cipher suites are left for TLS 1.2, so only TLS 1.3 clients can connect")
+        );
+    }
+
+    #[test]
+    fn unsupported_versions_are_reported() {
+        let f = crate::tls::unsupported_version_warning;
+        assert!([0, VERSION_TLS12, VERSION_TLS13].into_iter().all(|v| f(v).is_none()));
+        assert!([VERSION_TLS10, VERSION_TLS11].into_iter().all(|v| f(v).is_some()));
     }
 
     #[test]

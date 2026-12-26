@@ -376,6 +376,9 @@ fn tls_from_config(base_dir: &str, tc: &TlsConfig) -> Result<Tls> {
         }));
     }
     tls.min_version = parse_tls_version(&tc.min_version).context("cannot parse `min_version`")?;
+    if let Some(warning) = crate::tls::unsupported_version_warning(tls.min_version) {
+        warnf!("`min_version: {}` in TLS config: {}", tc.min_version, warning);
+    }
     Ok(tls)
 }
 

@@ -1,2 +1,4 @@
-# pkg	GoTest	reason
-lib/protoparser/opentelemetry/stream	TestPutBigWriteRequestContext	Checks what Go's sync.Pool retains for writeRequestContext.buf; the port has no such pool (reviewed: valid)
+# pkg	file	GoTest	reason
+lib/encoding	encoding_pure_test.go	TestMarshalInt64ArraySize	Pins the output of klauspost/compress in builds without cgo. The port uses the C library like the official release, and marshals like encoding_cgo_test.go, which is ported
+lib/encoding	encoding_pure_test.go	TestMarshalUnmarshalInt64Array	Pins the output of klauspost/compress in builds without cgo. The port uses the C library like the official release, and marshals like encoding_cgo_test.go, which is ported
+lib/protoparser/opentelemetry/stream	streamparser_test.go	TestPutBigWriteRequestContext	Checks what Go's sync.Pool retains for writeRequestContext.buf; the port has no such pool (reviewed: valid)

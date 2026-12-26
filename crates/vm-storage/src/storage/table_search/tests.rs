@@ -1,4 +1,3 @@
-use std::sync::mpsc::RecvTimeoutError;
 use std::time::Duration;
 
 use anyhow::ensure;
@@ -7,7 +6,7 @@ use super::*;
 use crate::go_rand::Rand;
 use crate::storage::block::Block;
 use crate::storage::inmemory_part::tests::metric_id;
-use crate::storage::part_search::tests::{check_equal_raw_blocks, get_test_expected_raw_blocks, new_test_raw_blocks};
+use crate::storage::part_search::tests::{check_equal_raw_blocks, get_test_expected_raw_blocks, new_test_raw_blocks, run_concurrently};
 use crate::storage::raw_block::RawBlock;
 use crate::storage::raw_row::RawRow;
 use crate::storage::table::TableMetrics;
@@ -116,23 +115,7 @@ fn check(
     let f = || check_serial(tb, tsids, tr, expected, rows_count);
     f().unwrap_or_else(|e| panic!("{name}: unexpected error in serial table search: {e:#}"));
 
-    std::thread::scope(|s| {
-        let (tx, rx) = std::sync::mpsc::channel();
-        for _ in 0..5 {
-            let tx = tx.clone();
-            s.spawn(move || tx.send(f()));
-        }
-        for _ in 0..5 {
-            // Go uses 1 second. It is too small for slow machines, which run other tests at the same time.
-            match rx.recv_timeout(Duration::from_secs(10)) {
-                Ok(result) => {
-                    result.unwrap_or_else(|e| panic!("{name}: unexpected error in concurrent table search: {e:#}"));
-                }
-                Err(RecvTimeoutError::Timeout) => panic!("{name}: timeout in concurrent table search"),
-                Err(e) => panic!("{name}: {e}"),
-            }
-        }
-    });
+    run_concurrently(&format!("{name}: concurrent table search"), Duration::from_secs(1), f);
 }
 
 fn check_serial(

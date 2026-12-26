@@ -1,6 +1,8 @@
 use std::collections::HashSet;
+use std::time::Duration;
 
 use anyhow::{Result, ensure};
+use vm_testutil::with_go_timeout;
 
 use super::*;
 use crate::storage::rotating_cache::Shard;
@@ -15,9 +17,11 @@ fn date_metric_id_cache_shard_serial() {
 #[test]
 fn date_metric_id_cache_shard_concurrent() {
     let c = Shard::new();
-    std::thread::scope(|s| {
-        let threads: Vec<_> = (0..5).map(|_| s.spawn(|| check_shard(&c, true))).collect();
-        threads.into_iter().for_each(|t| t.join().unwrap().unwrap());
+    with_go_timeout(Duration::from_secs(5), || {
+        std::thread::scope(|s| {
+            let threads: Vec<_> = (0..5).map(|_| s.spawn(|| check_shard(&c, true))).collect();
+            threads.into_iter().for_each(|t| t.join().unwrap().unwrap());
+        });
     });
 }
 

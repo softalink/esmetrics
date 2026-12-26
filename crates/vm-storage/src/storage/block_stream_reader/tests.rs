@@ -86,7 +86,7 @@ fn block_stream_reader_many_tsid_many_rows() {
 fn block_stream_reader_read_concurrent() {
     let rows = many_tsid_many_rows();
     let mp = Arc::new(InmemoryPart::from_rows(&rows));
-    run_concurrently("read concurrent", || {
+    run_concurrently("read concurrent", Duration::from_secs(5), || {
         let (_, rows_count) = read_all(&mut BlockStreamReader::from_inmemory_part(Arc::clone(&mp)))?;
         ensure!(rows_count == rows.len(), "unexpected number of rows read; got {rows_count}; want {}", rows.len());
         Ok(())
