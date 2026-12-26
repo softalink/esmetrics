@@ -6,6 +6,8 @@ mod bench;
 mod data;
 mod files;
 mod index;
+mod ingest;
+mod storage;
 
 fn main() {
     let dir = || PathBuf::from(std::env::var_os("GOCOMPAT_DIR").expect("GOCOMPAT_DIR must be set; use run.sh"));
@@ -13,13 +15,16 @@ fn main() {
         Some("write") => {
             files::write(&dir());
             index::write(&dir());
+            storage::write(&dir());
         }
         Some("read") => {
             files::read(&dir());
             index::read(&dir());
         }
+        Some("read-storage") => storage::read(&dir()),
         Some("bench") => bench::run(),
         Some("bench-index") => index::bench(&dir()),
-        _ => panic!("usage: gocompat write|read|bench|bench-index"),
+        Some("bench-ingest") => ingest::run(&dir(), &std::env::args().nth(2).unwrap_or_default()),
+        _ => panic!("usage: gocompat write|read|read-storage|bench|bench-index|bench-ingest"),
     }
 }
