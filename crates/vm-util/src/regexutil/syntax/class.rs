@@ -24,6 +24,12 @@ pub(super) fn covers(class: &[u32], lo: u32, hi: u32) -> bool {
     class.get(start).is_some_and(|&l| l <= lo) && class.get(start + 1).is_some_and(|&h| hi <= h)
 }
 
+/// Reports whether any rune of `lo-hi` is in the cleaned class.
+pub(super) fn intersects(class: &[u32], lo: u32, hi: u32) -> bool {
+    let i = class.partition_point(|&bound| bound < lo);
+    i % 2 == 1 || class.get(i).is_some_and(|&bound| bound <= hi)
+}
+
 pub(super) fn append_range(r: &mut Vec<u32>, lo: u32, hi: u32) {
     // Expand one of the last two ranges if it overlaps or abuts; checking two helps when appending
     // case-folded alphabets.

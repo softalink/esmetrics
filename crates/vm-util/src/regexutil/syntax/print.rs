@@ -2,7 +2,7 @@
 use std::collections::HashMap;
 use std::fmt::Write;
 
-use super::class::covers;
+use super::class::{covers, intersects};
 use super::unicode::{MAX_FOLD, MAX_RUNE, MIN_FOLD, fold_range, is_print, simple_fold};
 use super::{Op, Regexp, flags};
 
@@ -33,14 +33,11 @@ fn calc_flags(re: &Regexp, fm: &mut PrintFlags) -> (u16, u16) {
         }
         // (?i) has been compiled out of fold-sensitive classes.
         Op::CharClass => {
-            // The class is fold-sensitive if it isn't closed under case folding.
-            for p in re.rune.as_chunks::<2>().0.iter() {
-                let (lo, hi) = (MIN_FOLD.max(p[0]), MAX_FOLD.min(p[1]));
-                if lo <= hi && fold_range(lo, hi).iter().any(|&(lo, hi)| !covers(&re.rune, lo, hi)) {
-                    return (0, FLAG_I);
-                }
+            if is_closed_under_folding(&re.rune) {
+                (0, 0)
+            } else {
+                (0, FLAG_I)
             }
-            (0, 0)
         }
         Op::AnyCharNotNL => (0, FLAG_S),
         Op::AnyChar => (FLAG_S, 0),
@@ -83,6 +80,32 @@ fn calc_flags(re: &Regexp, fm: &mut PrintFlags) -> (u16, u16) {
         }
         _ => (0, 0),
     }
+}
+
+/// Reports whether the class contains all the case folding equivalents of its runes.
+fn is_closed_under_folding(class: &[u32]) -> bool {
+    // A set is closed iff its complement is, so fold the smaller side: negated classes are huge.
+    let (mut inside, mut outside) = (Vec::new(), Vec::new());
+    let mut next = MIN_FOLD;
+    for p in class.as_chunks::<2>().0.iter() {
+        let (lo, hi) = (MIN_FOLD.max(p[0]), MAX_FOLD.min(p[1]));
+        if lo <= hi {
+            if next < lo {
+                outside.push((next, lo - 1));
+            }
+            inside.push((lo, hi));
+            next = hi + 1;
+        }
+    }
+    if next <= MAX_FOLD {
+        outside.push((next, MAX_FOLD));
+    }
+    let size = |ranges: &[(u32, u32)]| ranges.iter().map(|(lo, hi)| hi - lo + 1).sum::<u32>();
+    let complement = size(&outside) < size(&inside);
+    let side = if complement { outside } else { inside };
+    side.iter()
+        .flat_map(|&(lo, hi)| fold_range(lo, hi))
+        .all(|(lo, hi)| if complement { !intersects(class, lo, hi) } else { covers(class, lo, hi) })
 }
 
 fn add_span(start: &Regexp, last: &Regexp, f: u16, fm: &mut PrintFlags) {
