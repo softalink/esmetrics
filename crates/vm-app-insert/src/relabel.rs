@@ -1,12 +1,13 @@
 //! `app/vminsert/relabel`: relabeling of all the ingested series.
 use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
 
 use anyhow::{Context, Result};
 use parking_lot::RwLock;
 use vm_protocol::prompb::Label;
 use vm_protocol::promrelabel::{self, ParsedConfigs};
 use vm_runtime::gofmt::Quoted;
-use vm_runtime::metrics::{Counter, get_or_create_counter};
+use vm_runtime::metrics::{Counter, get_or_create_counter, get_or_create_gauge};
 use vm_runtime::{counter, errorf, fatalf, flag, infof, procutil, redact};
 use vm_util::fasttime;
 
@@ -121,12 +122,15 @@ pub fn init() {
     }
     let reloads = get_or_create_counter("vm_relabel_config_reloads_total");
     let reload_errors = get_or_create_counter("vm_relabel_config_reloads_errors_total");
-    // A gauge in Go; a counter is the settable metric here and reads the same.
-    let success = get_or_create_counter("vm_relabel_config_last_reload_successful");
+    let success = Arc::new(AtomicBool::new(false));
+    let gauge_value = Arc::clone(&success);
+    get_or_create_gauge("vm_relabel_config_last_reload_successful", move || {
+        f64::from(u8::from(gauge_value.load(Ordering::Relaxed)))
+    });
     let timestamp: Arc<Counter> = get_or_create_counter("vm_relabel_config_last_reload_success_timestamp_seconds");
 
     *CONFIGS.write() = pcs;
-    success.set(1);
+    success.store(true, Ordering::Relaxed);
     timestamp.set(fasttime::unix_timestamp());
 
     let reloader = std::thread::Builder::new().name("relabel-reload".to_owned()).spawn(move || {
@@ -137,13 +141,13 @@ pub fn init() {
             match load_config() {
                 Ok(pcs) => {
                     *CONFIGS.write() = pcs;
-                    success.set(1);
+                    success.store(true, Ordering::Relaxed);
                     timestamp.set(fasttime::unix_timestamp());
                     infof!("successfully reloaded -relabelConfig={}", Quoted(&shown));
                 }
                 Err(e) => {
                     reload_errors.inc();
-                    success.set(0);
+                    success.store(false, Ordering::Relaxed);
                     errorf!("cannot load the updated relabelConfig: {:#}; preserving the previous config", e);
                 }
             }

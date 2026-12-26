@@ -13,5 +13,6 @@ fn read_only() {
     }
     let res = post("/api/v1/import/prometheus", "m 1\n");
     assert_eq!(res.status, 503, "{}", res.body);
+    assert!(res.body.contains("cannot flush metric bufs: cannot store metrics: "), "{}", res.body);
     support::stop();
 }

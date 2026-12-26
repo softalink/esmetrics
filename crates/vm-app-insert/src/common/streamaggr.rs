@@ -11,7 +11,7 @@ use vm_app_storage::Sample;
 use vm_protocol::prompb;
 use vm_runtime::flagutil::ArrayString;
 use vm_runtime::gofmt::Quoted;
-use vm_runtime::metrics::{Counter, get_or_create_counter};
+use vm_runtime::metrics::{Counter, get_or_create_counter, get_or_create_gauge};
 use vm_runtime::ratelimiter::RateLimiter;
 use vm_runtime::{errorf, fatalf, flag, infof, procutil, redact};
 use vm_storage::storage::metric_name::marshal_metric_name_raw;
@@ -224,13 +224,23 @@ pub fn check_stream_aggr_config() -> Result<()> {
 struct ReloadMetrics {
     reloads: Arc<Counter>,
     errors: Arc<Counter>,
-    success: Arc<Counter>,
+    success: Arc<AtomicBool>,
     timestamp: Arc<Counter>,
+}
+
+/// Registers the gauge of the last reload and returns the value behind it.
+fn success_gauge() -> Arc<AtomicBool> {
+    let success = Arc::new(AtomicBool::new(false));
+    let value = Arc::clone(&success);
+    get_or_create_gauge("vminsert_streamagg_config_last_reload_successful", move || {
+        f64::from(u8::from(value.load(Ordering::Relaxed)))
+    });
+    success
 }
 
 impl ReloadMetrics {
     fn succeeded(&self) {
-        self.success.set(1);
+        self.success.store(true, Ordering::Relaxed);
         self.timestamp.set(fasttime::unix_timestamp());
     }
 }
@@ -250,8 +260,7 @@ pub fn init_stream_aggr() {
     let metrics = ReloadMetrics {
         reloads: get_or_create_counter("vminsert_streamagg_config_reloads_total"),
         errors: get_or_create_counter("vminsert_streamagg_config_reloads_errors_total"),
-        // A gauge in Go; a counter is the settable metric here and reads the same.
-        success: get_or_create_counter("vminsert_streamagg_config_last_reload_successful"),
+        success: success_gauge(),
         timestamp: get_or_create_counter("vminsert_streamagg_config_last_reload_success_timestamp_seconds"),
     };
     let sighup = procutil::new_sighup_chan();
@@ -285,7 +294,7 @@ fn reload(metrics: &ReloadMetrics) {
     let Some(StreamAggr::Aggregators(old)) = STATE.read().as_ref().map(|s| s.active.clone()) else { return };
     match old.reload() {
         Err(e) => {
-            metrics.success.set(0);
+            metrics.success.store(false, Ordering::Relaxed);
             metrics.errors.inc();
             errorf!(
                 "cannot reload -streamAggr.config={}: use the previously loaded config; error: {:#}",

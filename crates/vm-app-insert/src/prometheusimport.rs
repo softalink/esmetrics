@@ -1,7 +1,7 @@
 //! `app/vminsert/prometheusimport`: `/api/v1/import/prometheus`.
 use std::sync::Arc;
 
-use anyhow::Result;
+use anyhow::{Context, Result};
 use vm_http::httpserver::{Request, get_quoted_remote_addr};
 use vm_protocol::prommetadata;
 use vm_protocol::prompb::Label;
@@ -63,7 +63,7 @@ fn insert_rows(rows: &Rows<'_>, mms: &[Metadata<'_>], extra_labels: &[Label<'_>]
         ctx.write_series([(r.timestamp, r.value)])?;
     }
     METRICS.add_rows(rows.len());
-    ctx.finish()?;
+    ctx.finish().context("cannot flush metric bufs")?;
     if prommetadata::is_enabled() {
         write_prom_metadata(mms)?;
         METRICS.add_metadata(mms.len());
