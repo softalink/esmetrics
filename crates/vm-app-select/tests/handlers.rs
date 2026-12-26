@@ -77,17 +77,20 @@ fn check_queries(ns: &Arc<NetStorage>) {
         let (head, tail) = s.rsplit_once("\"executionTimeMsec\":").unwrap();
         format!("{head}{}", tail.trim_start_matches(|c: char| c.is_ascii_digit()))
     };
-    let foo = r#"{"metric":{"__name__":"foo","a":"b"}"#;
+    let metric = r#"{"metric":{"__name__":"foo","a":"b"}"#;
     let got =
         without_duration(get(ns, "/api/v1/query_range?query=foo&start=1767225600&end=1767225602&step=1&nocache=1"));
     let values = r#""values":[[1767225600,"0"],[1767225601,"0.5"],[1767225602,"1"]]"#;
     let stats = r#""stats":{"seriesFetched": "1",}}"#;
     let head = r#"{"status":"success","data":{"resultType":"#;
-    assert_eq!(got, format!(r#"{head}"matrix","result":[{foo},{values}}}]}},{stats}"#));
+    assert_eq!(got, format!(r#"{head}"matrix","result":[{metric},{values}}}]}},{stats}"#));
     let got = without_duration(get(ns, "/api/v1/query?query=foo&time=1767225602.5"));
-    assert_eq!(got, format!(r#"{head}"vector","result":[{foo},"value":[1767225602.5,"1"]}}]}},{stats}"#));
+    assert_eq!(got, format!(r#"{head}"vector","result":[{metric},"value":[1767225602.5,"1"]}}]}},{stats}"#));
     let got = get(ns, "/api/v1/query?query=foo[2s]&time=1767225602");
-    assert_eq!(got, format!(r#"{head}"matrix","result":[{foo},"values":[[1767225601,"0.5"],[1767225602,"1"]]}}]}}}}"#));
+    assert_eq!(
+        got,
+        format!(r#"{head}"matrix","result":[{metric},"values":[[1767225601,"0.5"],[1767225602,"1"]]}}]}}}}"#)
+    );
     let got = get(ns, "/api/v1/query?query=foo[1s:1s]&time=1767225602&nocache=1");
     assert!(got.contains(r#""values":[[1767225601,"0.5"],[1767225602,"1"]]"#), "{got}");
     let got = get(ns, "/api/v1/query?query=foo&time=1767225602&trace=1");
