@@ -756,15 +756,15 @@ name = "vm-protocol"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64",
  "crossbeam-channel",
  "flate2",
+ "inventory",
+ "libc",
  "parking_lot",
- "serde_json",
+ "snap",
  "vm-encoding",
- "vm-http",
  "vm-runtime",
- "vm-util",
- "yaml-rust2",
 ]
 
 [[package]]
