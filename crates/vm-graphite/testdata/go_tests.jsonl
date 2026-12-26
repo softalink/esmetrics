@@ -1,0 +1,923 @@
+{"args":["absolute(constantLine(-1.23))",[{"Name":"absolute(-1.23)","PathExpression":"","Tags":{"absolute":"1","name":"-1.23"},"Timestamps":[120000,165000,210000],"Values":["1.23","1.23","1.23"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["add(constantLine(1.23), 4.57)",[{"Name":"add(1.23,4.57)","PathExpression":"add(1.23,4.57)","Tags":{"add":"4.57","name":"1.23"},"Timestamps":[120000,165000,210000],"Values":["5.8","5.8","5.8"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["add(constantLine(-123), constant=-457)",[{"Name":"add(-123,-457)","PathExpression":"add(-123,-457)","Tags":{"add":"-457","name":"-123"},"Timestamps":[120000,165000,210000],"Values":["-580","-580","-580"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregate(\n\t\tgroup(\n\t\t\tconstantLine(1)|alias(\"foo\"),\n\t\t\tconstantLine(2)|alias(\"bar;aa=bb\")\n\t\t),\n\t\t\"sum\"\n\t)",[{"Name":"sumSeries(constantLine(1),constantLine(2))","PathExpression":"","Tags":{"aggregatedBy":"sum","name":"sumSeries(constantLine(1),constantLine(2))"},"Timestamps":[120000,165000],"Values":["3","3"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregate(\n\t\tgroup(\n\t\t\tconstantLine(1)|alias(\"foo\"),\n\t\t\ttime(\"bar\", 10),\n\t\t),\n\t\t\"count\",\n\t\txFilesFactor = 1,\n\t)",[{"Name":"countSeries(bar,constantLine(1))","PathExpression":"","Tags":{"aggregatedBy":"count","name":"countSeries(bar,constantLine(1))"},"Timestamps":[120000,165000],"Values":["2","2"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregate(\n\t\tgroup(\n\t\t\tconstantLine(1)|alias(\"foo\"),\n\t\t\ttime(\"bar\", 10)\n\t\t),\n\t\t\"avg_zero\"\n\t)",[{"Name":"avg_zeroSeries(bar,constantLine(1))","PathExpression":"","Tags":{"aggregatedBy":"avg_zero","name":"avg_zeroSeries(bar,constantLine(1))"},"Timestamps":[120000,165000],"Values":["70.5","93"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregate(\n\t\tgroup(\n\t\t\tconstantLine(1)|alias(\"foo\"),\n\t\t\ttime(\"bar\", 10)\n\t\t),\n\t\t\"min\"\n\t)",[{"Name":"minSeries(bar,constantLine(1))","PathExpression":"","Tags":{"aggregatedBy":"min","name":"minSeries(bar,constantLine(1))"},"Timestamps":[120000,165000],"Values":["1","1"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregate(\n\t\tgroup(\n\t\t\tconstantLine(1)|alias(\"foo\"),\n\t\t\ttime(\"bar\", 10),\n\t\t),\n\t\t\"diff\",\n\t)",[{"Name":"diffSeries(constantLine(1),bar)","PathExpression":"","Tags":{"aggregatedBy":"diff","name":"diffSeries(constantLine(1),bar)"},"Timestamps":[120000,165000],"Values":["-139","-184"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregate(\n\t\tgroup(\n\t\t\tconstantLine(1)|alias(\"foo\"),\n\t\t\ttime(\"bar\", 10),\n\t\t),\n\t\t\"range\",\n\t)",[{"Name":"rangeSeries(bar,constantLine(1))","PathExpression":"","Tags":{"aggregatedBy":"range","name":"rangeSeries(bar,constantLine(1))"},"Timestamps":[120000,165000],"Values":["139","184"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregate(\n\t\tgroup(\n\t\t\tconstantLine(2)|alias(\"foo\"),\n\t\t\ttime(\"bar\", 10),\n\t\t),\n\t\t\"multiply\",\n\t)",[{"Name":"multiplySeries(bar,constantLine(2))","PathExpression":"","Tags":{"aggregatedBy":"multiply","name":"multiplySeries(bar,constantLine(2))"},"Timestamps":[120000,165000],"Values":["280","370"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregate(\n\t\tgroup(\n\t\t\tconstantLine(2)|alias(\"foo\"),\n\t\t\ttime(\"bar\", 10),\n\t\t),\n\t\t\"first\",\n\t)",[{"Name":"firstSeries(constantLine(2),bar)","PathExpression":"","Tags":{"aggregatedBy":"first","name":"firstSeries(constantLine(2),bar)"},"Timestamps":[120000,165000],"Values":["2","2"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregate(\n\t\tgroup(\n\t\t\tconstantLine(2)|alias(\"foo\"),\n\t\t\ttime(\"bar\", 10),\n\t\t),\n\t\t\"last\",\n\t)",[{"Name":"lastSeries(constantLine(2),bar)","PathExpression":"","Tags":{"aggregatedBy":"last","name":"lastSeries(constantLine(2),bar)"},"Timestamps":[120000,165000],"Values":["140","185"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregate(group(),'avg')",[]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregateLine(\n\t\tgroup(\n\t\t\ttime(\"foo\", 10),\n\t\t\ttime(\"bar\", 25),\n\t\t)\n\t)",[{"Name":"aggregateLine(foo,165)","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,165000,210000],"Values":["165","165","165"]},{"Name":"aggregateLine(bar,157.5)","PathExpression":"","Tags":{"name":"bar"},"Timestamps":[120000,165000,210000],"Values":["157.5","157.5","157.5"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregateLine(constantLine(1),\"count\")",[{"Name":"aggregateLine(1,3)","PathExpression":"","Tags":{"name":"1"},"Timestamps":[120000,165000,210000],"Values":["3","3","3"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregateLine(time('foo',10),\"median\")",[{"Name":"aggregateLine(foo,170)","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,165000,210000],"Values":["170","170","170"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregateLine(time('foo',10),\"max\")",[{"Name":"aggregateLine(foo,210)","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,165000,210000],"Values":["210","210","210"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregateLine(time('foo',10),\"diff\")",[{"Name":"aggregateLine(foo,-1410)","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,165000,210000],"Values":["-1410","-1410","-1410"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregateLine(time('foo',10),\"stddev\")",[{"Name":"aggregateLine(foo,28.722813232690143)","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,165000,210000],"Values":["28.722813232690143","28.722813232690143","28.722813232690143"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregateLine(time('foo',10),\"range\")",[{"Name":"aggregateLine(foo,90)","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,165000,210000],"Values":["90","90","90"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregateLine(time('foo',10),\"multiply\")",[{"Name":"aggregateLine(foo,1.2799358208e+22)","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,165000,210000],"Values":["1.2799358208e+22","1.2799358208e+22","1.2799358208e+22"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregateLine(time(\"foo\",20),func=\"min\",keepStep=True)",[{"Name":"aggregateLine(foo,120)","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["120","120","120","120","120"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregateWithWildcards(\n\t\tgroup(\n\t\t\ttime(\"foo.bar\", 30),\n\t\t\ttime(\"foo.baz\", 60)\n\t\t),\n\t\tfunc='max'\n\t)",[{"Name":"foo.baz","PathExpression":"","Tags":{"aggregatedBy":"max","name":"foo.baz"},"Timestamps":[120000,150000,180000],"Values":["120","NaN","180"]},{"Name":"foo.bar","PathExpression":"","Tags":{"aggregatedBy":"max","name":"foo.bar"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregateWithWildcards(\n\t\tgroup(\n\t\t\ttime(\"foo.bar\", 30),\n\t\t\ttime(\"foo.baz\", 60)\n\t\t),\n\t\tfunc='median',\n\t\t1\n\t)",[{"Name":"foo","PathExpression":"medianSeries(foo.bar,foo.baz)","Tags":{"aggregatedBy":"median","name":"medianSeries(foo.bar,foo.baz)"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregateWithWildcards(\n\t\tgroup(\n\t\t\ttime(\"foo.bar\", 30),\n\t\t\ttime(\"foo.baz\", 60)\n\t\t),\n\t\tfunc='stddev',\n\t\t1, 0, 2\n\t)",[{"Name":"","PathExpression":"stddevSeries(foo.bar,foo.baz)","Tags":{"aggregatedBy":"stddev","name":"stddevSeries(foo.bar,foo.baz)"},"Timestamps":[120000,150000,180000],"Values":["0","0","0"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["alias(constantLine(123), 'foo.bar;baz=aaa')",[{"Name":"foo.bar;baz=aaa","PathExpression":"constantLine(123)","Tags":{"name":"123"},"Timestamps":[120000,165000,210000],"Values":["123","123","123"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aliasByMetric(\n\t\tgroup(\n\t\t\ttime(\"foo.bar.baz;x=y\"),\n\t\t\ttime(\"aaa.bb\", 30),\n\t\t\tsummarize(group(time('a'),time('c.d.b')),'30s'),\n\t\t)\n\t)",[{"Name":"baz;x=y","PathExpression":"foo.bar.baz;x=y","Tags":{"name":"foo.bar.baz","x":"y"},"Timestamps":[120000,180000],"Values":["120","180"]},{"Name":"bb","PathExpression":"aaa.bb","Tags":{"name":"aaa.bb"},"Timestamps":[120000,150000,180000,210000],"Values":["120","150","180","210"]},{"Name":"a","PathExpression":"summarize(a,'30s','sum')","Tags":{"name":"a","summarize":"30s","summarizeFunction":"sum"},"Timestamps":[120000,150000,180000,210000],"Values":["120","NaN","180","NaN"]},{"Name":"b","PathExpression":"summarize(c.d.b,'30s','sum')","Tags":{"name":"c.d.b","summarize":"30s","summarizeFunction":"sum"},"Timestamps":[120000,150000,180000,210000],"Values":["120","NaN","180","NaN"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aliasByMetric(\n                 summarize(\n                  exclude(\n                    groupByNode(\n                      time(\"svc.default.first.prod.srv.1.http.returned-codes.500\"),\n                      8,\n                      'sum'), \n                 '200'),\n                '5min',\n                'sum',\n                false))",[{"Name":"500","PathExpression":"summarize(500,'5min','sum')","Tags":{"aggregatedBy":"sum","name":"svc.default.first.prod.srv.1.http.returned-codes.500","summarize":"5min","summarizeFunction":"sum"},"Timestamps":[0],"Values":["600"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aliasByNode(time(\"foo.bar.baz\"))",[{"Name":"","PathExpression":"foo.bar.baz","Tags":{"name":"foo.bar.baz"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aliasByTags(\n\t\tgroup(\n\t\t\ttime(\"foo.bar.baz;aa=bb\", 20),\n\t\t\ttime(\"foo.xx\", 50)\n\t\t),\n\t\t1, \"aa\"\n\t)",[{"Name":"bar.bb","PathExpression":"foo.bar.baz;aa=bb","Tags":{"aa":"bb","name":"foo.bar.baz"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["120","140","160","180","200"]},{"Name":"xx","PathExpression":"foo.xx","Tags":{"name":"foo.xx"},"Timestamps":[120000,170000],"Values":["120","170"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aliasQuery(\n\t\tgroup(\n\t\t\ttime(\"foo.1.2\", 20),\n\t\t\ttime(\"foo.3.4\", 50),\n\t\t),\n\t\t\"foo\\.([^.]+\\.[^.]+)\",\n\t\t\"constantLine(\\1)|alias('aaa.\\1')\",\n\t\t\"foo %d bar %g\"\n\t)",[{"Name":"foo 1 bar 1.2","PathExpression":"foo.1.2","Tags":{"name":"foo.1.2"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["120","140","160","180","200"]},{"Name":"foo 3 bar 3.4","PathExpression":"foo.3.4","Tags":{"name":"foo.3.4"},"Timestamps":[120000,170000],"Values":["120","170"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aliasSub(\n\t\tgroup(\n\t\t\ttime(\"foo.1.2\", 20),\n\t\t\ttime(\"foo.3.4\", 50),\n\t\t),\n\t\t\"foo\\.([^.]+)\\.([^.]+)\",\n\t\t\"bar\\2\\1.x\\2\"\n\t)",[{"Name":"bar21.x2","PathExpression":"foo.1.2","Tags":{"name":"foo.1.2"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["120","140","160","180","200"]},{"Name":"bar43.x4","PathExpression":"foo.3.4","Tags":{"name":"foo.3.4"},"Timestamps":[120000,170000],"Values":["120","170"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["alpha(time(\"foo\",50),0.5)",[{"Name":"foo","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,170000],"Values":["120","170"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["applyByNode(\n\t\ttime(\"foo.bar.baz\",25),\n\t\t1,\n\t\t\"time('%.abc;de=fg',50)\"\n\t)",[{"Name":"foo.bar.abc;de=fg","PathExpression":"foo.bar","Tags":{"de":"fg","name":"foo.bar.abc"},"Timestamps":[120000,170000],"Values":["120","170"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["applyByNode(\n\t\ttime(\"foo.bar.baz\",25),\n\t\t1,\n\t\t\"time('%.abc;de=fg',50)\",\n\t\t\"a.%.end\"\n\t)",[{"Name":"a.foo.bar.end","PathExpression":"foo.bar","Tags":{"de":"fg","name":"foo.bar.abc"},"Timestamps":[120000,170000],"Values":["120","170"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["areaBetween(\n\t\tgroup(\n\t\t\ttime(\"a\"),\n\t\t\ttime(\"b\"),\n\t\t)\n\t)",[{"Name":"areaBetween(a)","PathExpression":"","Tags":{"areaBetween":"1","name":"a"},"Timestamps":[120000,180000],"Values":["120","180"]},{"Name":"areaBetween(b)","PathExpression":"","Tags":{"areaBetween":"1","name":"b"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["asPercent(\n\t\tgroup(\n\t\t\ttime(\"foo\", 30),\n\t\t\ttime(\"bar\", 30),\n\t\t)\n\t)",[{"Name":"asPercent(foo,sumSeries(bar,foo))","PathExpression":"","Tags":{"name":"asPercent(foo,sumSeries(bar,foo))"},"Timestamps":[120000,150000,180000],"Values":["50","50","50"]},{"Name":"asPercent(bar,sumSeries(bar,foo))","PathExpression":"","Tags":{"name":"asPercent(bar,sumSeries(bar,foo))"},"Timestamps":[120000,150000,180000],"Values":["50","50","50"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["asPercent(\n\t\tgroup(\n\t\t\ttime(\"foo\", 17),\n\t\t\ttime(\"bar\", 23),\n\t\t),\n\t\t150\n\t)",[{"Name":"asPercent(foo,150)","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,137000,154000,171000,188000,205000],"Values":["80","91.33333333333333","102.66666666666666","113.99999999999999","125.33333333333334","136.66666666666666"]},{"Name":"asPercent(bar,150)","PathExpression":"","Tags":{"name":"bar"},"Timestamps":[120000,143000,166000,189000],"Values":["80","95.33333333333334","110.66666666666667","126"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["asPercent(\n\t\tgroup(\n\t\t\ttime(\"foo.x\", 30),\n\t\t\ttime(\"bar.x\", 30),\n\t\t\ttime(\"bar.y\", 30),\n\t\t),\n\t\tgroup(),\n\t)",[]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["asPercent(\n\t\tgroup(\n\t\t\ttime(\"foo.x\", 30),\n\t\t\ttime(\"bar.x\", 30),\n\t\t\ttime(\"bar.y\", 30),\n\t\t),\n\t\tNone,\n\t\t0\n\t)",[{"Name":"asPercent(foo.x,foo.x)","PathExpression":"","Tags":{"name":"asPercent(foo.x,foo.x)"},"Timestamps":[120000,150000,180000],"Values":["100","100","100"]},{"Name":"asPercent(bar.x,sumSeries(bar.x,bar.y))","PathExpression":"","Tags":{"name":"asPercent(bar.x,sumSeries(bar.x,bar.y))"},"Timestamps":[120000,150000,180000],"Values":["50","50","50"]},{"Name":"asPercent(bar.y,sumSeries(bar.x,bar.y))","PathExpression":"","Tags":{"name":"asPercent(bar.y,sumSeries(bar.x,bar.y))"},"Timestamps":[120000,150000,180000],"Values":["50","50","50"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["asPercent(\n\t\tgroup(\n\t\t\ttime(\"foo;a=b\", 30),\n\t\t\ttime(\"bar\", 30)\n\t\t),\n\t\tconstantLine(100)|alias(\"baz;x=y\")\n\t)",[{"Name":"asPercent(bar,baz;x=y)","PathExpression":"","Tags":{"name":"asPercent(bar,baz;x=y)"},"Timestamps":[120000,165000],"Values":["135","180"]},{"Name":"asPercent(foo;a=b,baz;x=y)","PathExpression":"","Tags":{"a":"b","name":"asPercent(foo;a=b,baz;x=y)"},"Timestamps":[120000,165000],"Values":["135","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["asPercent(\n\t\tgroup(\n\t\t\ttime(\"foo\", 30),\n\t\t\ttime(\"bar\", 30),\n\t\t),\n\t\tgroup(\n\t\t\ttime(\"x\", 30),\n\t\t\ttime(\"y\", 30),\n\t\t)\n\t)",[{"Name":"asPercent(bar,y)","PathExpression":"","Tags":{"name":"asPercent(bar,y)"},"Timestamps":[120000,150000,180000],"Values":["100","100","100"]},{"Name":"asPercent(foo,x)","PathExpression":"","Tags":{"name":"asPercent(foo,x)"},"Timestamps":[120000,150000,180000],"Values":["100","100","100"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["asPercent(\n\t\tgroup(\n\t\t\ttime(\"foo.x;c=d\", 30),\n\t\t\ttime(\"bar.b;a=b\", 30),\n\t\t\ttime(\"bar.a\", 30)\n\t\t),\n\t\tgroup(\n\t\t\ttime(\"bar.sss\", 30),\n\t\t\ttime(\"abc;e=g\", 30)\n\t\t),\n\t\t0\n\t)",[{"Name":"asPercent(bar.b;a=b,bar.sss)","PathExpression":"","Tags":{"a":"b","name":"asPercent(bar.b;a=b,bar.sss)"},"Timestamps":[120000,150000,180000],"Values":["100","100","100"]},{"Name":"asPercent(bar.a,bar.sss)","PathExpression":"","Tags":{"name":"asPercent(bar.a,bar.sss)"},"Timestamps":[120000,150000,180000],"Values":["100","100","100"]},{"Name":"asPercent(MISSING,abc;e=g)","PathExpression":"","Tags":{"name":"asPercent(MISSING,abc;e=g)"},"Timestamps":[120000,150000,180000],"Values":["NaN","NaN","NaN"]},{"Name":"asPercent(foo.x;c=d,MISSING)","PathExpression":"","Tags":{"c":"d","name":"asPercent(foo.x;c=d,MISSING)"},"Timestamps":[120000,150000,180000],"Values":["NaN","NaN","NaN"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["averageAbove(\n\t\tgroup(\n\t\t\ttime('foo'),\n\t\t\tconstantLine(10)|alias('bar'),\n\t\t\ttime('baz', 20)|add(100),\n\t\t),\n\t\t160\n\t)",[{"Name":"add(baz,100)","PathExpression":"","Tags":{"add":"100","name":"baz"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["220","240","260","280","300"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["averageBelow(\n\t\tgroup(\n\t\t\ttime('foo'),\n\t\t\tconstantLine(10)|alias('bar'),\n\t\t\ttime('baz', 20)|add(100),\n\t\t),\n\t\t160\n\t)",[{"Name":"foo","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,180000],"Values":["120","180"]},{"Name":"bar","PathExpression":"constantLine(10)","Tags":{"name":"10"},"Timestamps":[120000,165000,210000],"Values":["10","10","10"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["averageOutsidePercentile(\n\t\tgroup(\n\t\t\tadd(time('a'),-10),\n\t\t\ttime('b'),\n\t\t\tadd(time('c'),10),\n\t\t\tadd(time('d'),20),\n\t\t),\n\t\t75\n\t)",[{"Name":"add(a,-10)","PathExpression":"","Tags":{"add":"-10","name":"a"},"Timestamps":[120000,180000],"Values":["110","170"]},{"Name":"add(d,20)","PathExpression":"","Tags":{"add":"20","name":"d"},"Timestamps":[120000,180000],"Values":["140","200"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["averageSeries(\n\t\ttime('foo',30),\n\t\ttime('bar',30),\n\t)",[{"Name":"averageSeries(bar,foo)","PathExpression":"","Tags":{"aggregatedBy":"average","name":"averageSeries(bar,foo)"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["averageSeriesWithWildcards(\n\t\tgroup(\n\t\t\ttime('foo.bar',30),\n\t\t\ttime('foo.baz',30),\n\t\t\ttime('xxx.yy',30),\n\t\t),\n\t\t1\n\t)",[{"Name":"xxx","PathExpression":"xxx.yy","Tags":{"aggregatedBy":"average","name":"xxx.yy"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]},{"Name":"foo","PathExpression":"averageSeries(foo.bar,foo.baz)","Tags":{"aggregatedBy":"average","name":"averageSeries(foo.bar,foo.baz)"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["averageSeriesWithWildcards(\n\t\tgroup(\n\t\t\ttime('foo.bar',30),\n\t\t\ttime('foo.baz',30),\n\t\t\ttime('xxx.yy',30),\n\t\t)\n\t)",[{"Name":"xxx.yy","PathExpression":"","Tags":{"aggregatedBy":"average","name":"xxx.yy"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]},{"Name":"foo.bar","PathExpression":"","Tags":{"aggregatedBy":"average","name":"foo.bar"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]},{"Name":"foo.baz","PathExpression":"","Tags":{"aggregatedBy":"average","name":"foo.baz"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["avg(\n\t\tgroup(\n\t\t\ttime('foo',30),\n\t\t\ttime('xxx',30),\n\t\t),\n\t\ttime('bar',30),\n\t)",[{"Name":"averageSeries(bar,foo,xxx)","PathExpression":"","Tags":{"aggregatedBy":"average","name":"averageSeries(bar,foo,xxx)"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["changed(\n\t\tgroup(\n\t\t\tconstantLine(123)|alias('foo'),\n\t\t\ttime('bar')\n\t\t)\n\t)",[{"Name":"changed(foo)","PathExpression":"changed(foo)","Tags":{"name":"123"},"Timestamps":[120000,165000,210000],"Values":["0","0","0"]},{"Name":"changed(bar)","PathExpression":"changed(bar)","Tags":{"name":"bar"},"Timestamps":[120000,180000],"Values":["0","1"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["color(time(\"foo\",50),'green')",[{"Name":"foo","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,170000],"Values":["120","170"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["averageSeries(\n\t\tconsolidateBy(\n\t\t\tgroup(\n\t\t\t\ttime('foo',30),\n\t\t\t\ttime('bar',30)\n\t\t\t),\n\t\t\t'first'\n\t\t)\n\t)",[{"Name":"averageSeries(consolidateBy(bar,'first'),consolidateBy(foo,'first'))","PathExpression":"","Tags":{"aggregatedBy":"average","consolidateBy":"first","name":"averageSeries(consolidateBy(bar,'first'),consolidateBy(foo,'first'))"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["constantLine(123) | alias(\"foo.bar;baz=aaa\")",[{"Name":"foo.bar;baz=aaa","PathExpression":"constantLine(123)","Tags":{"name":"123"},"Timestamps":[120000,165000,210000],"Values":["123","123","123"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["constantLine(123.456)",[{"Name":"123.456","PathExpression":"constantLine(123.456)","Tags":{"name":"123.456"},"Timestamps":[120000,165000,210000],"Values":["123.456","123.456","123.456"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["constantLine(value=-123)",[{"Name":"-123","PathExpression":"constantLine(value=-123)","Tags":{"name":"-123"},"Timestamps":[120000,165000,210000],"Values":["-123","-123","-123"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["countSeries(\n\t\ttime('foo',30),\n\t\ttime('bar',30),\n\t)",[{"Name":"countSeries(bar,foo)","PathExpression":"","Tags":{"aggregatedBy":"count","name":"countSeries(bar,foo)"},"Timestamps":[120000,150000,180000],"Values":["2","2","2"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["averageSeries(\n\t\tcumulative(\n\t\t\ttime('foo', 30)\n\t\t)\n\t)",[{"Name":"averageSeries(consolidateBy(foo,'sum'))","PathExpression":"","Tags":{"aggregatedBy":"average","consolidateBy":"sum","name":"foo"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["currentAbove(\n\t\tgroup(\n\t\t\ttime('foo'),\n\t\t\tconstantLine(10)|alias('bar'),\n\t\t\ttime('baz', 20)|add(100),\n\t\t),\n\t\t200\n\t)",[{"Name":"add(baz,100)","PathExpression":"","Tags":{"add":"100","name":"baz"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["220","240","260","280","300"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["currentBelow(\n\t\tgroup(\n\t\t\ttime('foo'),\n\t\t\tconstantLine(10)|alias('bar'),\n\t\t\ttime('baz', 20)|add(100),\n\t\t),\n\t\t200\n\t)",[{"Name":"foo","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,180000],"Values":["120","180"]},{"Name":"bar","PathExpression":"constantLine(10)","Tags":{"name":"10"},"Timestamps":[120000,165000,210000],"Values":["10","10","10"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["dashed(time('foo'))",[{"Name":"dashed(foo,5)","PathExpression":"foo","Tags":{"dashed":"5","name":"foo"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["delay(time('foo',20),1)",[{"Name":"delay(foo,1)","PathExpression":"","Tags":{"delay":"1","name":"foo"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["NaN","120","140","160","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["delay(time('foo',20),-1)",[{"Name":"delay(foo,-1)","PathExpression":"","Tags":{"delay":"-1","name":"foo"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["140","160","180","200","NaN"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["delay(time('foo',20),0)",[{"Name":"delay(foo,0)","PathExpression":"","Tags":{"delay":"0","name":"foo"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["120","140","160","180","200"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["delay(time('foo',20),100)",[{"Name":"delay(foo,100)","PathExpression":"","Tags":{"delay":"100","name":"foo"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["NaN","NaN","NaN","NaN","NaN"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["delay(time('foo',20),-100)",[{"Name":"delay(foo,-100)","PathExpression":"","Tags":{"delay":"-100","name":"foo"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["NaN","NaN","NaN","NaN","NaN"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["derivative(time('foo',25))",[{"Name":"derivative(foo)","PathExpression":"","Tags":{"derivative":"1","name":"foo"},"Timestamps":[120000,145000,170000,195000],"Values":["NaN","25","25","25"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["diffSeries(\n\t\ttime('foo',30),\n\t\ttime('bar',30),\n\t)",[{"Name":"diffSeries(foo,bar)","PathExpression":"","Tags":{"aggregatedBy":"diff","name":"diffSeries(foo,bar)"},"Timestamps":[120000,150000,180000],"Values":["0","0","0"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["divideSeries(\n\t\tgroup(\n\t\t\ttime('foo',30),\n\t\t\ttime('bar',30)\n\t\t),\n\t\tadd(time('xx',30),100)\n\t)",[{"Name":"divideSeries(foo,add(xx,100))","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,150000,180000],"Values":["0.5454545454545454","0.6","0.6428571428571429"]},{"Name":"divideSeries(bar,add(xx,100))","PathExpression":"","Tags":{"name":"bar"},"Timestamps":[120000,150000,180000],"Values":["0.5454545454545454","0.6","0.6428571428571429"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["divideSeries(\n\t\tgroup(\n\t\t\ttime('foo',20),\n\t\t\ttime('bar',30)\n\t\t),\n\t\tgroup()\n\t)",[{"Name":"divideSeries(foo,MISSING)","PathExpression":"divideSeries(foo,MISSING)","Tags":{"name":"foo"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["NaN","NaN","NaN","NaN","NaN"]},{"Name":"divideSeries(bar,MISSING)","PathExpression":"divideSeries(bar,MISSING)","Tags":{"name":"bar"},"Timestamps":[120000,150000,180000,210000],"Values":["NaN","NaN","NaN","NaN"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["divideSeriesLists(\n\t\tgroup(\n\t\t\ttime('foo',30),\n\t\t\ttime('bar',30)\n\t\t),\n\t\tgroup(\n\t\t\ttime('xx',30),\n\t\t\ttime('y',30),\n\t\t)\n\t)",[{"Name":"divideSeries(foo,xx)","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,150000,180000],"Values":["1","1","1"]},{"Name":"divideSeries(bar,y)","PathExpression":"","Tags":{"name":"bar"},"Timestamps":[120000,150000,180000],"Values":["1","1","1"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["drawAsInfinite(time('a'))",[{"Name":"drawAsInfinite(a)","PathExpression":"a","Tags":{"drawAsInfinite":"1","name":"a"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["events()",[{"Name":"events()","PathExpression":"","Tags":{"name":"events()"},"Timestamps":[120000,150000,180000],"Values":["NaN","NaN","NaN"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["events(\"foo\",\"bar\")",[{"Name":"events('foo','bar')","PathExpression":"","Tags":{"name":"events('foo','bar')"},"Timestamps":[120000,150000,180000],"Values":["NaN","NaN","NaN"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["exclude(\n\t\tgroup(\n\t\t\ttime(\"foo.bar.baz\"),\n\t\t\ttime(\"x\"),\n\t\t),\n\t\t\"bar\"\n\t)",[{"Name":"x","PathExpression":"","Tags":{"name":"x"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["exp(scale(time('a',25),1e-2))",[{"Name":"exp(scale(a,0.01))","PathExpression":"exp(scale(a,0.01))","Tags":{"exp":"e","name":"a"},"Timestamps":[120000,145000,170000,195000],"Values":["3.3201169227365472","4.263114515168817","5.4739473917272","7.028687580589293"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["exponentialMovingAverage(time('a',20),'1min')",[{"Name":"exponentialMovingAverage(a,'1min')","PathExpression":"","Tags":{"exponentialMovingAverage":"'1min'","name":"a"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["81.31147540983606","83.23568933082504","85.75255197571603","88.8426322388073","92.48713609983001"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["exponentialMovingAverage(time('a',20),'10s')",[{"Name":"exponentialMovingAverage(a,'10s')","PathExpression":"","Tags":{"exponentialMovingAverage":"'10s'","name":"a"},"Timestamps":[130000,150000,170000,190000,210000],"Values":["113.63636363636364","120.24793388429751","129.2937640871525","140.33126152585203","152.998304884788"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["exponentialMovingAverage(time('a',20),5)",[{"Name":"exponentialMovingAverage(a,5)","PathExpression":"","Tags":{"exponentialMovingAverage":"5","name":"a"},"Timestamps":[130000,150000,170000,190000,210000],"Values":["70","96.66666666666667","121.11111111111111","144.07407407407408","166.0493827160494"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["fallbackSeries(time('a'),constantLine(10))",[{"Name":"a","PathExpression":"","Tags":{"name":"a"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["fallbackSeries(group(),constantLine(10))",[{"Name":"10","PathExpression":"constantLine(10)","Tags":{"name":"10"},"Timestamps":[120000,165000,210000],"Values":["10","10","10"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["filterSeries(\n\t\tgroup(\n\t\t\ttime('a',20),\n\t\t\tadd(time('b',20),200),\n\t\t),\n\t\t'last','\u003e=',300\n\t)",[{"Name":"add(b,200)","PathExpression":"","Tags":{"add":"200","name":"b"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["320","340","360","380","400"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["filterSeries(\n\t\tgroup(\n\t\t\ttime('a',20),\n\t\t\tadd(time('b',20),200),\n\t\t),\n\t\t'first','\u003c=',120\n\t)",[{"Name":"a","PathExpression":"","Tags":{"name":"a"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["120","140","160","180","200"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["filterSeries(\n\t\tgroup(\n\t\t\ttime('a',20),\n\t\t\tadd(time('b',20),200),\n\t\t),\n\t\t'first','=',120\n\t)",[{"Name":"a","PathExpression":"","Tags":{"name":"a"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["120","140","160","180","200"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["filterSeries(\n\t\tgroup(\n\t\t\ttime('a',20),\n\t\t\tadd(time('b',20),200),\n\t\t),\n\t\t'first','!=',120\n\t)",[{"Name":"add(b,200)","PathExpression":"","Tags":{"add":"200","name":"b"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["320","340","360","380","400"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["grep(\n\t\tgroup(\n\t\t\ttime(\"foo.bar.baz\"),\n\t\t\ttime(\"x\"),\n\t\t),\n\t\t\"bar\"\n\t)",[{"Name":"foo.bar.baz","PathExpression":"","Tags":{"name":"foo.bar.baz"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["group()",[]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["group(constantLine(1)|alias('foo'), constantLine(2) | alias('bar'))",[{"Name":"foo","PathExpression":"constantLine(1)","Tags":{"name":"1"},"Timestamps":[120000,165000,210000],"Values":["1","1","1"]},{"Name":"bar","PathExpression":"constantLine(2)","Tags":{"name":"2"},"Timestamps":[120000,165000,210000],"Values":["2","2","2"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["groupByNode(\n\t\tgroup(\n\t\t\ttime(\"foo.bar\", 30),\n\t\t\ttime(\"foo.baz\", 30)\n\t\t),\n\t\t0\n\t)",[{"Name":"foo","PathExpression":"averageSeries(foo.bar,foo.baz)","Tags":{"aggregatedBy":"average","name":"averageSeries(foo.bar,foo.baz)"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["groupByNode(\n\t\tgroup(\n\t\t\ttime(\"foo.bar\", 30),\n\t\t\ttime(\"foo.baz\", 30)\n\t\t),\n\t\t0,\n\t\t'last'\n\t)",[{"Name":"foo","PathExpression":"lastSeries(foo.bar,foo.baz)","Tags":{"aggregatedBy":"last","name":"lastSeries(foo.bar,foo.baz)"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["groupByNodes(\n\t\tgroup(\n\t\t\ttime(\"foo.bar\", 30),\n\t\t\ttime(\"foo.baz\", 30)\n\t\t),\n\t\tcallback='first',\n\t)",[{"Name":"","PathExpression":"firstSeries(foo.bar,foo.baz)","Tags":{"aggregatedBy":"first","name":"firstSeries(foo.bar,foo.baz)"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["groupByNodes(\n\t\tgroup(\n\t\t\ttime(\"foo.bar\", 30),\n\t\t\ttime(\"foo.baz\", 30)\n\t\t),\n\t\t'median',\n\t\t0\n\t)",[{"Name":"foo","PathExpression":"medianSeries(foo.bar,foo.baz)","Tags":{"aggregatedBy":"median","name":"medianSeries(foo.bar,foo.baz)"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["groupByTags(\n\t\tgroup(\n\t\t\ttime(\"foo;bar=baz\", 30),\n\t\t\ttime(\"x;bar=baz;aa=bb\", 30)\n\t\t),\n\t\t'median',\n\t\t'bar'\n\t)",[{"Name":"median;bar=baz","PathExpression":"medianSeries(foo;bar=baz,x;bar=baz;aa=bb)","Tags":{"aggregatedBy":"median","bar":"baz","name":"medianSeries(foo;bar=baz,x;bar=baz;aa=bb)"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["groupByTags(\n\t\tgroup(\n\t\t\ttime(\"foo;bar=baz\", 30),\n\t\t\ttime(\"x;bar=baz;aa=bb\", 30)\n\t\t),\n\t\t'median',\n\t\t'bar', 'name'\n\t)",[{"Name":"foo;bar=baz","PathExpression":"foo","Tags":{"aggregatedBy":"median","bar":"baz","name":"foo"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]},{"Name":"x;bar=baz","PathExpression":"x","Tags":{"aa":"bb","aggregatedBy":"median","bar":"baz","name":"x"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["highest(\n\t\tgroup(\n\t\t\ttime('foo',25),\n\t\t\ttime('bar',27),\n\t\t\ttime('baz',23),\n\t\t)\n\t)",[{"Name":"bar","PathExpression":"","Tags":{"name":"bar"},"Timestamps":[120000,147000,174000,201000],"Values":["120","147","174","201"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["highest(\n\t\tgroup(\n\t\t\ttime('foo',25),\n\t\t\ttime('bar',27),\n\t\t\ttime('baz',23),\n\t\t),\n\t\t4,\n\t\t'avg'\n\t)",[{"Name":"bar","PathExpression":"","Tags":{"name":"bar"},"Timestamps":[120000,147000,174000,201000],"Values":["120","147","174","201"]},{"Name":"foo","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,145000,170000,195000],"Values":["120","145","170","195"]},{"Name":"baz","PathExpression":"","Tags":{"name":"baz"},"Timestamps":[120000,143000,166000,189000],"Values":["120","143","166","189"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["highestAverage(\n\t\tgroup(\n\t\t\ttime('foo',25),\n\t\t\ttime('bar',27),\n\t\t\ttime('baz',23),\n\t\t),\n\t\t1\n\t)",[{"Name":"bar","PathExpression":"","Tags":{"name":"bar"},"Timestamps":[120000,147000,174000,201000],"Values":["120","147","174","201"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["highestCurrent(\n\t\tgroup(\n\t\t\ttime('foo',25),\n\t\t\ttime('bar',27),\n\t\t\ttime('baz',23),\n\t\t),\n\t\t1\n\t)",[{"Name":"bar","PathExpression":"","Tags":{"name":"bar"},"Timestamps":[120000,147000,174000,201000],"Values":["120","147","174","201"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["highestMax(\n\t\tgroup(\n\t\t\ttime('foo',25),\n\t\t\ttime('bar',27),\n\t\t\ttime('baz',23),\n\t\t),\n\t\t2\n\t)",[{"Name":"bar","PathExpression":"","Tags":{"name":"bar"},"Timestamps":[120000,147000,174000,201000],"Values":["120","147","174","201"]},{"Name":"foo","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,145000,170000,195000],"Values":["120","145","170","195"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["hitcount(time('foo',20),'60s')",[{"Name":"hitcount(foo,'60s')","PathExpression":"","Tags":{"hitcount":"60s","name":"foo"},"Timestamps":[120000,180000],"Values":["6000","4000"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["hitcount(time('foo',25),'60s')",[{"Name":"hitcount(foo,'60s')","PathExpression":"","Tags":{"hitcount":"60s","name":"foo"},"Timestamps":[120000,180000],"Values":["7875","5475"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["hitcount(time('foo',25),'60s',true)",[{"Name":"hitcount(foo,'60s',true)","PathExpression":"","Tags":{"hitcount":"60s","name":"foo"},"Timestamps":[120000,180000],"Values":["7875","5475"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["identity('foo')",[{"Name":"foo","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["integral(\n\t\tgroup(\n\t\t\ttime('foo',30),\n\t\t\ttime('bar',25),\n\t\t)\n\t)",[{"Name":"integral(foo)","PathExpression":"","Tags":{"integral":"1","name":"foo"},"Timestamps":[120000,150000,180000,210000],"Values":["120","270","450","660"]},{"Name":"integral(bar)","PathExpression":"","Tags":{"integral":"1","name":"bar"},"Timestamps":[120000,145000,170000,195000],"Values":["120","265","435","630"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["integralByInterval(\n\t\tgroup(\n\t\t\ttime('foo',30),\n\t\t\ttime('bar',25),\n\t\t),\n\t\t'60s'\n\t)",[{"Name":"integralByInterval(foo,'60s')","PathExpression":"","Tags":{"integralByInterval":"1","name":"foo"},"Timestamps":[120000,150000,180000,210000],"Values":["120","270","180","390"]},{"Name":"integralByInterval(bar,'60s')","PathExpression":"","Tags":{"integralByInterval":"1","name":"bar"},"Timestamps":[120000,145000,170000,195000],"Values":["120","265","435","195"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["interpolate(time('a'))",[{"Name":"interpolate(a)","PathExpression":"interpolate(a)","Tags":{"name":"a"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["invert(time('a'))",[{"Name":"invert(a)","PathExpression":"invert(a)","Tags":{"invert":"1","name":"a"},"Timestamps":[120000,180000],"Values":["0.008333333333333333","0.005555555555555556"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["keepLastValue(removeAboveValue(time('a'),150))",[{"Name":"keepLastValue(removeAboveValue(a,150))","PathExpression":"keepLastValue(removeAboveValue(a,150))","Tags":{"name":"a"},"Timestamps":[120000,180000],"Values":["120","120"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["limit(\n\t\tgroup(\n\t\t\ttime('foo',25),\n\t\t\ttime('bar',27),\n\t\t\ttime('baz',23),\n\t\t),\n\t\t1\n\t)",[{"Name":"foo","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,145000,170000,195000],"Values":["120","145","170","195"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["lineWidth(time('a'),2)",[{"Name":"a","PathExpression":"","Tags":{"name":"a"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["logarithm(time('a'))",[{"Name":"log(a,10)","PathExpression":"","Tags":{"log":"10","name":"a"},"Timestamps":[120000,180000],"Values":["2.0791812460476247","2.255272505103306"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["logarithm(time('a'), 2)",[{"Name":"log(a,2)","PathExpression":"","Tags":{"log":"2","name":"a"},"Timestamps":[120000,180000],"Values":["6.906890595608519","7.491853096329675"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["logarithm(time('a'),-2)",[{"Name":"log(a,-2)","PathExpression":"","Tags":{"log":"-2","name":"a"},"Timestamps":[120000,180000],"Values":["NaN","NaN"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["logit(invert(time('a')))",[{"Name":"logit(invert(a))","PathExpression":"logit(invert(a))","Tags":{"invert":"1","logit":"logit","name":"a"},"Timestamps":[120000,180000],"Values":["-4.77912349311153","-5.187385805840755"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["logit(time('a'))",[{"Name":"logit(a)","PathExpression":"logit(a)","Tags":{"logit":"logit","name":"a"},"Timestamps":[120000,180000],"Values":["NaN","NaN"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["lowest(\n\t\tgroup(\n\t\t\ttime('foo',25),\n\t\t\ttime('bar',27),\n\t\t\ttime('baz',23),\n\t\t)\n\t)",[{"Name":"baz","PathExpression":"","Tags":{"name":"baz"},"Timestamps":[120000,143000,166000,189000],"Values":["120","143","166","189"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["lowest(\n\t\tgroup(\n\t\t\ttime('foo',25),\n\t\t\ttime('bar',27),\n\t\t\ttime('baz',23),\n\t\t),\n\t\t2,\n\t\t'sum'\n\t)",[{"Name":"baz","PathExpression":"","Tags":{"name":"baz"},"Timestamps":[120000,143000,166000,189000],"Values":["120","143","166","189"]},{"Name":"foo","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,145000,170000,195000],"Values":["120","145","170","195"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["lowestAverage(\n\t\tgroup(\n\t\t\ttime('foo',25),\n\t\t\ttime('bar',27),\n\t\t\ttime('baz',23),\n\t\t),\n\t\t1\n\t)",[{"Name":"baz","PathExpression":"","Tags":{"name":"baz"},"Timestamps":[120000,143000,166000,189000],"Values":["120","143","166","189"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["lowestCurrent(\n\t\tgroup(\n\t\t\ttime('foo',25),\n\t\t\ttime('bar',27),\n\t\t\ttime('baz',23),\n\t\t),\n\t\t1\n\t)",[{"Name":"baz","PathExpression":"","Tags":{"name":"baz"},"Timestamps":[120000,143000,166000,189000],"Values":["120","143","166","189"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["maxSeries(\n\t\ttime('foo',30),\n\t\ttime('bar',30),\n\t)",[{"Name":"maxSeries(bar,foo)","PathExpression":"","Tags":{"aggregatedBy":"max","name":"maxSeries(bar,foo)"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["maximumAbove(\n\t\tgroup(\n\t\t\ttime('foo'),\n\t\t\tconstantLine(10)|alias('bar'),\n\t\t\ttime('baz', 20)|add(100),\n\t\t),\n\t\t200\n\t)",[{"Name":"add(baz,100)","PathExpression":"","Tags":{"add":"100","name":"baz"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["220","240","260","280","300"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["maximumBelow(\n\t\tgroup(\n\t\t\ttime('foo'),\n\t\t\tconstantLine(10)|alias('bar'),\n\t\t\ttime('baz', 20)|add(100),\n\t\t),\n\t\t200\n\t)",[{"Name":"foo","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,180000],"Values":["120","180"]},{"Name":"bar","PathExpression":"constantLine(10)","Tags":{"name":"10"},"Timestamps":[120000,165000,210000],"Values":["10","10","10"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["minMax(time('foo',20))",[{"Name":"minMax(foo)","PathExpression":"minMax(foo)","Tags":{"name":"foo"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["0","0.25","0.5","0.75","1"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["minSeries(\n\t\ttime('foo',30),\n\t\ttime('bar',30),\n\t)",[{"Name":"minSeries(bar,foo)","PathExpression":"","Tags":{"aggregatedBy":"min","name":"minSeries(bar,foo)"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["minimumAbove(\n\t\tgroup(\n\t\t\ttime('foo'),\n\t\t\tconstantLine(10)|alias('bar'),\n\t\t\ttime('baz', 20)|add(100),\n\t\t),\n\t\t200\n\t)",[{"Name":"add(baz,100)","PathExpression":"","Tags":{"add":"100","name":"baz"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["220","240","260","280","300"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["minimumBelow(\n\t\tgroup(\n\t\t\ttime('foo'),\n\t\t\tconstantLine(10)|alias('bar'),\n\t\t\ttime('baz', 20)|add(100),\n\t\t),\n\t\t200\n\t)",[{"Name":"foo","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,180000],"Values":["120","180"]},{"Name":"bar","PathExpression":"constantLine(10)","Tags":{"name":"10"},"Timestamps":[120000,165000,210000],"Values":["10","10","10"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["mostDeviant(\n\t\tgroup(\n\t\t\ttime('foo',18),\n\t\t\ttime('bar',23),\n\t\t\ttime('baz',30),\n\t\t),\n\t\t1\n\t)",[{"Name":"baz","PathExpression":"","Tags":{"name":"baz"},"Timestamps":[120000,150000,180000,210000],"Values":["120","150","180","210"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["movingAverage(\n\t\tgroup(\n\t\t\ttime('foo',30),\n\t\t\ttime('bar',30),\n\t\t),\n\t\t5\n\t)",[{"Name":"movingAverage(foo,5)","PathExpression":"","Tags":{"movingAverage":"5","name":"foo"},"Timestamps":[120000,150000,180000,210000],"Values":["30","60","90","120"]},{"Name":"movingAverage(bar,5)","PathExpression":"","Tags":{"movingAverage":"5","name":"bar"},"Timestamps":[120000,150000,180000,210000],"Values":["30","60","90","120"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["movingAverage(\n\t\tsummarize(\n\t\t\tgroup(\n\t\t\t\ttime('foo',10),\n\t\t\t\ttime('bar',20),\n\t\t\t),'1m','sum',false\n\t\t),\n\t\t2\n\t)",[{"Name":"movingAverage(summarize(foo,'1m','sum'),2)","PathExpression":"","Tags":{"movingAverage":"2","name":"foo","summarize":"1m","summarizeFunction":"sum"},"Timestamps":[120000,180000],"Values":["330","690"]},{"Name":"movingAverage(summarize(bar,'1m','sum'),2)","PathExpression":"","Tags":{"movingAverage":"2","name":"bar","summarize":"1m","summarizeFunction":"sum"},"Timestamps":[120000,180000],"Values":["150","330"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["movingMax(\n\t\tgroup(\n\t\t\ttime('foo',30),\n\t\t\ttime('bar',30),\n\t\t),\n\t\t5\n\t)",[{"Name":"movingMax(foo,5)","PathExpression":"","Tags":{"movingMax":"5","name":"foo"},"Timestamps":[120000,150000,180000,210000],"Values":["90","120","150","180"]},{"Name":"movingMax(bar,5)","PathExpression":"","Tags":{"movingMax":"5","name":"bar"},"Timestamps":[120000,150000,180000,210000],"Values":["90","120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["movingMedian(\n\t\tgroup(\n\t\t\ttime('foo',30),\n\t\t\ttime('bar',30),\n\t\t),\n\t\t5\n\t)",[{"Name":"movingMedian(foo,5)","PathExpression":"","Tags":{"movingMedian":"5","name":"foo"},"Timestamps":[120000,150000,180000,210000],"Values":["30","60","90","120"]},{"Name":"movingMedian(bar,5)","PathExpression":"","Tags":{"movingMedian":"5","name":"bar"},"Timestamps":[120000,150000,180000,210000],"Values":["30","60","90","120"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["movingMin(\n\t\tgroup(\n\t\t\ttime('foo',30),\n\t\t\ttime('bar',30),\n\t\t),\n\t\t5\n\t)",[{"Name":"movingMin(foo,5)","PathExpression":"","Tags":{"movingMin":"5","name":"foo"},"Timestamps":[120000,150000,180000,210000],"Values":["-30","0","30","60"]},{"Name":"movingMin(bar,5)","PathExpression":"","Tags":{"movingMin":"5","name":"bar"},"Timestamps":[120000,150000,180000,210000],"Values":["-30","0","30","60"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["movingSum(\n\t\tgroup(\n\t\t\ttime('foo',30),\n\t\t\ttime('bar',30),\n\t\t),\n\t\t5\n\t)",[{"Name":"movingSum(foo,5)","PathExpression":"","Tags":{"movingSum":"5","name":"foo"},"Timestamps":[120000,150000,180000,210000],"Values":["150","300","450","600"]},{"Name":"movingSum(bar,5)","PathExpression":"","Tags":{"movingSum":"5","name":"bar"},"Timestamps":[120000,150000,180000,210000],"Values":["150","300","450","600"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["movingWindow(\n\t\tgroup(\n\t\t\ttime('foo',30),\n\t\t\ttime('bar',30),\n\t\t),\n\t\t5\n\t)",[{"Name":"movingAvg(foo,5)","PathExpression":"","Tags":{"movingAvg":"5","name":"foo"},"Timestamps":[120000,150000,180000,210000],"Values":["30","60","90","120"]},{"Name":"movingAvg(bar,5)","PathExpression":"","Tags":{"movingAvg":"5","name":"bar"},"Timestamps":[120000,150000,180000,210000],"Values":["30","60","90","120"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["movingWindow(\n\t\tgroup(\n\t\t\ttime('foo',30),\n\t\t\ttime('bar',30),\n\t\t),\n\t\t'30s',\n\t\t'avg_zero'\n\t)",[{"Name":"movingAvg_zero(foo,'30s')","PathExpression":"","Tags":{"movingAvg_zero":"'30s'","name":"foo"},"Timestamps":[120000,150000,180000,210000],"Values":["90","120","150","180"]},{"Name":"movingAvg_zero(bar,'30s')","PathExpression":"","Tags":{"movingAvg_zero":"'30s'","name":"bar"},"Timestamps":[120000,150000,180000,210000],"Values":["90","120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["multiplySeries(\n\t\ttime('foo',30),\n\t\ttime('bar',30),\n\t)",[{"Name":"multiplySeries(bar,foo)","PathExpression":"","Tags":{"aggregatedBy":"multiply","name":"multiplySeries(bar,foo)"},"Timestamps":[120000,150000,180000],"Values":["14400","22500","32400"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["multiplySeriesWithWildcards(\n\t\tgroup(\n\t\t\ttime('foo.bar',30),\n\t\t\ttime('foo.baz',30),\n\t\t\ttime('xxx.yy',30),\n\t\t),\n\t\t1\n\t)",[{"Name":"xxx","PathExpression":"xxx.yy","Tags":{"aggregatedBy":"multiply","name":"xxx.yy"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]},{"Name":"foo","PathExpression":"multiplySeries(foo.bar,foo.baz)","Tags":{"aggregatedBy":"multiply","name":"multiplySeries(foo.bar,foo.baz)"},"Timestamps":[120000,150000,180000],"Values":["14400","22500","32400"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["nPercentile(\n\t\tgroup(\n\t\t\ttime('a',20),\n\t\t\ttime('b',17)\n\t\t),\n\t\t30\n\t)",[{"Name":"nPercentile(a,30)","PathExpression":"","Tags":{"nPercentile":"30","name":"a"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["140","140","140","140","140"]},{"Name":"nPercentile(b,30)","PathExpression":"","Tags":{"nPercentile":"30","name":"b"},"Timestamps":[120000,137000,154000,171000,188000,205000],"Values":["154","154","154","154","154","154"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["nonNegativeDerivative(time('foo.bar;baz=1',25))",[{"Name":"nonNegativeDerivative(foo.bar;baz=1)","PathExpression":"","Tags":{"baz":"1","name":"foo.bar","nonNegativeDerivative":"1"},"Timestamps":[120000,145000,170000,195000],"Values":["NaN","25","25","25"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["offset(time('a'),10)",[{"Name":"offset(a,10)","PathExpression":"offset(a,10)","Tags":{"name":"a","offset":"10"},"Timestamps":[120000,180000],"Values":["130","190"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["offsetToZero(time('a',30))",[{"Name":"offsetToZero(a)","PathExpression":"offsetToZero(a)","Tags":{"name":"a","offsetToZero":"120"},"Timestamps":[120000,150000,180000,210000],"Values":["0","30","60","90"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["rangeOfSeries(\n\t\ttime('foo',30),\n\t\ttime('bar',30),\n\t)",[{"Name":"rangeOfSeries(bar,foo)","PathExpression":"","Tags":{"aggregatedBy":"rangeOf","name":"rangeOfSeries(bar,foo)"},"Timestamps":[120000,150000,180000],"Values":["0","0","0"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["pow(time('a'),0.5)",[{"Name":"pow(a,0.5)","PathExpression":"pow(a,0.5)","Tags":{"name":"a","pow":"0.5"},"Timestamps":[120000,180000],"Values":["10.954451150103322","13.416407864998739"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["powSeries(\n\t\ttime('a',30),\n\t\ttime('b',30),\n\t)",[{"Name":"powSeries(a,b)","PathExpression":"","Tags":{"aggregatedBy":"pow","name":"powSeries(a,b)"},"Timestamps":[120000,150000,180000],"Values":["3.1750423737803376e+249","+Inf","+Inf"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["removeAbovePercentile(time('a',35), 50)",[{"Name":"removeAbovePercentile(a,50)","PathExpression":"removeAbovePercentile(a,50)","Tags":{"name":"a"},"Timestamps":[120000,155000,190000],"Values":["120","155","NaN"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["removeAboveValue(time('a'), 150)",[{"Name":"removeAboveValue(a,150)","PathExpression":"removeAboveValue(a,150)","Tags":{"name":"a"},"Timestamps":[120000,180000],"Values":["120","NaN"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["removeBelowPercentile(time('a'), 50)",[{"Name":"removeBelowPercentile(a,50)","PathExpression":"removeBelowPercentile(a,50)","Tags":{"name":"a"},"Timestamps":[120000,180000],"Values":["NaN","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["removeBelowValue(time('a'), 150)",[{"Name":"removeBelowValue(a,150)","PathExpression":"removeBelowValue(a,150)","Tags":{"name":"a"},"Timestamps":[120000,180000],"Values":["NaN","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["removeBetweenPercentile(\n\t\tgroup(\n\t\t\ttime('a',30),\n\t\t\ttime('b',30),\n\t\t\ttime('c',30),\n\t\t),\n\t\t70\n\t)",[]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["removeEmptySeries(time('a'))",[{"Name":"a","PathExpression":"","Tags":{"name":"a"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["removeEmptySeries(removeBelowValue(time('a'),150),1)",[]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["removeEmptySeries(removeBelowValue(time('a'),150),0)",[{"Name":"removeBelowValue(a,150)","PathExpression":"","Tags":{"name":"a"},"Timestamps":[120000,180000],"Values":["NaN","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["removeEmptySeries(removeBelowValue(time('a'),150),-1)",[{"Name":"removeBelowValue(a,150)","PathExpression":"","Tags":{"name":"a"},"Timestamps":[120000,180000],"Values":["NaN","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["round(time('a',17),-1)",[{"Name":"round(a,-1)","PathExpression":"round(a,-1)","Tags":{"name":"a"},"Timestamps":[120000,137000,154000,171000,188000,205000],"Values":["120","140","150","170","190","210"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["round(time('a',17))",[{"Name":"round(a)","PathExpression":"round(a)","Tags":{"name":"a"},"Timestamps":[120000,137000,154000,171000,188000,205000],"Values":["120","137","154","171","188","205"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["scale(time('a'),0.5)",[{"Name":"scale(a,0.5)","PathExpression":"scale(a,0.5)","Tags":{"name":"a"},"Timestamps":[120000,180000],"Values":["60","90"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["setXFilesFactor(\n\t\ttime('foo',20),\n\t\t0.5\n\t)",[{"Name":"foo","PathExpression":"","Tags":{"name":"foo","xFilesFactor":"0.5"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["120","140","160","180","200"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sumSeriesWithWildcards(\n\t\tgroup(\n\t\t\ttime('foo.bar',30),\n\t\t\ttime('foo.baz',30),\n\t\t\ttime('xxx.yy',30),\n\t\t),\n\t\t1\n\t)",[{"Name":"xxx","PathExpression":"xxx.yy","Tags":{"aggregatedBy":"sum","name":"xxx.yy"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]},{"Name":"foo","PathExpression":"sumSeries(foo.bar,foo.baz)","Tags":{"aggregatedBy":"sum","name":"sumSeries(foo.bar,foo.baz)"},"Timestamps":[120000,150000,180000],"Values":["240","300","360"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["summarize(\n\t\tgroup(\n\t\t\ttime('foo',13),\n\t\t\ttime('bar',21),\n\t\t),\n\t\t'45s'\n\t)",[{"Name":"summarize(bar,'45s','sum')","PathExpression":"","Tags":{"name":"bar","summarize":"45s","summarizeFunction":"sum"},"Timestamps":[90000,135000,180000],"Values":["333","327","411"]},{"Name":"summarize(foo,'45s','sum')","PathExpression":"","Tags":{"name":"foo","summarize":"45s","summarizeFunction":"sum"},"Timestamps":[90000,135000,180000],"Values":["438","465","802"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["summarize(\n\t\tgroup(\n\t\t\ttime('foo',13),\n\t\t\ttime('bar',21),\n\t\t),\n\t\t'45s',\n\t\t'sum',\n\t\tTrue\n\t)",[{"Name":"summarize(foo,'45s','sum',true)","PathExpression":"","Tags":{"name":"foo","summarize":"45s","summarizeFunction":"sum"},"Timestamps":[120000,165000],"Values":["558","555"]},{"Name":"summarize(bar,'45s','sum',true)","PathExpression":"","Tags":{"name":"bar","summarize":"45s","summarizeFunction":"sum"},"Timestamps":[120000,165000],"Values":["423","387"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["summarize(\n\t\tgroup(\n\t\t\ttime('foo',13),\n\t\t\ttime('bar',21),\n\t\t),\n\t\t'45s',\n\t\t'sumSeries',\n\t\tTrue\n\t)",[{"Name":"summarize(foo,'45s','sumSeries',true)","PathExpression":"","Tags":{"name":"foo","summarize":"45s","summarizeFunction":"sumSeries"},"Timestamps":[120000,165000],"Values":["558","555"]},{"Name":"summarize(bar,'45s','sumSeries',true)","PathExpression":"","Tags":{"name":"bar","summarize":"45s","summarizeFunction":"sumSeries"},"Timestamps":[120000,165000],"Values":["423","387"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["summarize(\n\t\tgroup(\n\t\t\ttime('foo',13),\n\t\t\ttime('bar',21),\n\t\t),\n\t\t'45s',\n\t\t'last',\n\t\tTrue\n\t)",[{"Name":"summarize(foo,'45s','last',true)","PathExpression":"","Tags":{"name":"foo","summarize":"45s","summarizeFunction":"last"},"Timestamps":[120000,165000],"Values":["159","198"]},{"Name":"summarize(bar,'45s','last',true)","PathExpression":"","Tags":{"name":"bar","summarize":"45s","summarizeFunction":"last"},"Timestamps":[120000,165000],"Values":["162","204"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["time('foo.bar;baz=aa', 40)",[{"Name":"foo.bar;baz=aa","PathExpression":"foo.bar;baz=aa","Tags":{"baz":"aa","name":"foo.bar"},"Timestamps":[120000,160000,200000],"Values":["120","160","200"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["timeFunction(\"foo.bar.baz\")",[{"Name":"foo.bar.baz","PathExpression":"foo.bar.baz","Tags":{"name":"foo.bar.baz"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["timeFunction('foo.bar;baz=aa', step=30)",[{"Name":"foo.bar;baz=aa","PathExpression":"","Tags":{"baz":"aa","name":"foo.bar"},"Timestamps":[120000,150000,180000,210000],"Values":["120","150","180","210"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["weightedAverage(time('foo',30),time('bar',30))",[{"Name":"weightedAverage(foo,bar,)","PathExpression":"","Tags":{"name":"weightedAverage(foo,bar,)"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["weightedAverage(\n\t\tgroup(\n\t\t\ttime(\"foo.x\", 30),\n\t\t\ttime(\"bar.y\", 30),\n\t\t),\n\t\tgroup(\n\t\t\ttime(\"bar.x\", 30),\n\t\t\ttime(\"foo.y\", 30),\n\t\t),\n\t\t0\n\t)",[{"Name":"weightedAverage(bar.y,foo.x,bar.x,foo.y,0)","PathExpression":"","Tags":{"name":"weightedAverage(bar.y,foo.x,bar.x,foo.y,0)"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["weightedAverage(\n\t\tgroup(\n\t\t\ttime(\"foo\", 10) | alias(\"foo.bar1\"),\n\t\t\ttime(\"bar\", 10) | alias(\"foo.bar2\"),\n\t\t),\n\t\tgroup(\n\t\t\ttime(\"bar\", 10) | alias(\"foo.bar3\"),\n\t\t\ttime(\"foo\", 10) | alias(\"foo.bar4\"),\n\t\t),\n        1\n\t)",[]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["weightedAverage(\n\t\tgroup(\n\t\t\ttime(\"foo0.bar2\",30),\n\t\t\ttime(\"foo0.bar1\",30) ,\n\t\t),\n\t\tgroup(\n\t\t\ttime(\"foo1.bar1\",30),\n\t\t\ttime(\"foo1.bar2\",30),\n\t\t),\n        1\n\t)",[{"Name":"weightedAverage(foo0.bar1,foo0.bar2,foo1.bar1,foo1.bar2,1)","PathExpression":"","Tags":{"name":"weightedAverage(foo0.bar1,foo0.bar2,foo1.bar1,foo1.bar2,1)"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["xFilesFactor(\n\t\ttime('foo',20),\n\t\t0.5\n\t)",[{"Name":"foo","PathExpression":"","Tags":{"name":"foo","xFilesFactor":"0.5"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["120","140","160","180","200"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["verticalLine(\"00:03_19700101\",\"event\",\"blue\")",[{"Name":"event","PathExpression":"","Tags":{"name":"event"},"Timestamps":[180000,180000],"Values":["1","1"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["verticalLine(\"00:0319700101\",\"event\",\"blue\")",[{"Name":"event","PathExpression":"","Tags":{"name":"event"},"Timestamps":[180000,180000],"Values":["1","1"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["useSeriesAbove(time('foo.baz',10),10000,\"reqs\",\"time\")",[]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["unique(time('foo',30),time('foo',30))",[{"Name":"foo","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,150000,180000,210000],"Values":["120","150","180","210"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["unique(time('foo',30),time('foo',40),time('foo.bar',40))",[{"Name":"foo","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,150000,180000,210000],"Values":["120","150","180","210"]},{"Name":"foo.bar","PathExpression":"","Tags":{"name":"foo.bar"},"Timestamps":[120000,160000,200000],"Values":["120","160","200"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["perSecond(time('foo.bar;baz=1',25))",[{"Name":"perSecond(foo.bar;baz=1)","PathExpression":"","Tags":{"baz":"1","name":"foo.bar","perSecond":"1"},"Timestamps":[120000,145000,170000,195000],"Values":["NaN","1","1","1"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["perSecond(time('foo.bar;baz=1',25),150)",[{"Name":"perSecond(foo.bar;baz=1)","PathExpression":"","Tags":{"baz":"1","name":"foo.bar","perSecond":"1"},"Timestamps":[120000,145000,170000,195000],"Values":["NaN","1","NaN","NaN"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["perSecond(time('foo.bar;baz=1',25),None,140)",[{"Name":"perSecond(foo.bar;baz=1)","PathExpression":"","Tags":{"baz":"1","name":"foo.bar","perSecond":"1"},"Timestamps":[120000,145000,170000,195000],"Values":["NaN","NaN","1","1"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["percentileOfSeries(\n\t\tgroup(\n\t\t\ttime('a',30),\n\t\t\ttime('b',30),\n\t\t\ttime('c',30)\n\t\t),\n\t\t40\n\t)",[{"Name":"percentileOfSeries(a,40)","PathExpression":"","Tags":{"name":"percentileOfSeries(a,40)"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["percentileOfSeries(\n\t\tgroup(\n\t\t\ttime('a',30),\n\t\t\ttime('b',30),\n\t\t\ttime('c',30),\n\t\t),\n\t\t90\n\t)",[{"Name":"percentileOfSeries(a,90)","PathExpression":"","Tags":{"name":"percentileOfSeries(a,90)"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["transformNull(time('foo.bar',35),-1,time('foo.bar',30))",[{"Name":"transformNull(foo.bar,-1,referenceSeries)","PathExpression":"transformNull(foo.bar,-1,referenceSeries)","Tags":{"name":"foo.bar","referenceSeries":"1","transformNull":"-1"},"Timestamps":[120000,150000,180000],"Values":["120","155","190"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["transformNull(time('foo.bar',35),-1)",[{"Name":"transformNull(foo.bar,-1)","PathExpression":"transformNull(foo.bar,-1)","Tags":{"name":"foo.bar","transformNull":"-1"},"Timestamps":[120000,155000,190000],"Values":["120","155","190"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["timeShift(time('foo.bar;baz=1',25),\"+1min\")",[{"Name":"timeShift(foo.bar;baz=1,'+1min')","PathExpression":"foo.bar;baz=1","Tags":{"baz":"1","name":"foo.bar","timeShift":"+1min"},"Timestamps":[120000,145000],"Values":["180","205"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["timeShift(time('foo.bar;baz=1',25),\"+1min\",false)",[{"Name":"timeShift(foo.bar;baz=1,'+1min')","PathExpression":"foo.bar;baz=1","Tags":{"baz":"1","name":"foo.bar","timeShift":"+1min"},"Timestamps":[120000,145000,170000,195000],"Values":["180","205","230","255"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["timeShift(time('foo.bar;baz=1',25),\"-1min\",true)",[{"Name":"timeShift(foo.bar;baz=1,'-1min')","PathExpression":"foo.bar;baz=1","Tags":{"baz":"1","name":"foo.bar","timeShift":"-1min"},"Timestamps":[120000,145000,170000,195000],"Values":["60","85","110","135"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["timeShift(time('foo.bar;baz=1',25),\"1min\",false,true)",[{"Name":"timeShift(foo.bar;baz=1,'1min')","PathExpression":"foo.bar;baz=1","Tags":{"baz":"1","name":"foo.bar","timeShift":"1min"},"Timestamps":[120000,145000,170000,195000],"Values":["60","85","110","135"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["timeSlice(time('foo.bar;bar=1',20),\"00:00 19700101\",\"00:03 19700101\")",[{"Name":"timeSlice(foo.bar;bar=1,0,180)","PathExpression":"foo.bar;bar=1","Tags":{"bar":"1","name":"foo.bar","timeSliceEnd":"180","timeSliceStart":"0"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["120","140","160","180","NaN"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["timeStack(time('foo.bar',35),\"+1min\",1,3)",[{"Name":"timeShift(foo.bar,+1min,1)","PathExpression":"timeShift(foo.bar,+1min,1)","Tags":{"name":"foo.bar","timeShift":"1","timeShiftUnit":"+1min"},"Timestamps":[120000,155000,190000],"Values":["180","215","250"]},{"Name":"timeShift(foo.bar,+1min,2)","PathExpression":"timeShift(foo.bar,+1min,2)","Tags":{"name":"foo.bar","timeShift":"2","timeShiftUnit":"+1min"},"Timestamps":[120000,155000,190000],"Values":["240","275","310"]},{"Name":"timeShift(foo.bar,+1min,3)","PathExpression":"timeShift(foo.bar,+1min,3)","Tags":{"name":"foo.bar","timeShift":"3","timeShiftUnit":"+1min"},"Timestamps":[120000,155000,190000],"Values":["300","335","370"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["timeStack(time('foo.bar',35),\"1min\",1,3)",[{"Name":"timeShift(foo.bar,1min,1)","PathExpression":"timeShift(foo.bar,1min,1)","Tags":{"name":"foo.bar","timeShift":"1","timeShiftUnit":"1min"},"Timestamps":[120000,155000,190000],"Values":["60","95","130"]},{"Name":"timeShift(foo.bar,1min,2)","PathExpression":"timeShift(foo.bar,1min,2)","Tags":{"name":"foo.bar","timeShift":"2","timeShiftUnit":"1min"},"Timestamps":[120000,155000,190000],"Values":["0","35","70"]},{"Name":"timeShift(foo.bar,1min,3)","PathExpression":"timeShift(foo.bar,1min,3)","Tags":{"name":"foo.bar","timeShift":"3","timeShiftUnit":"1min"},"Timestamps":[120000,155000,190000],"Values":["-60","-25","10"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["threshold(1.5)",[{"Name":"1.5","PathExpression":"threshold(1.5)","Tags":{"name":"1.5"},"Timestamps":[120000,165000,210000],"Values":["1.5","1.5","1.5"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["threshold(1.5,\"max\",\"black\")",[{"Name":"max","PathExpression":"threshold(1.5,'max','black')","Tags":{"name":"1.5"},"Timestamps":[120000,165000,210000],"Values":["1.5","1.5","1.5"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sum(\n\t\ttime('foo',30),\n\t\ttime('bar',30),\n\t)",[{"Name":"sumSeries(bar,foo)","PathExpression":"","Tags":{"aggregatedBy":"sum","name":"sumSeries(bar,foo)"},"Timestamps":[120000,150000,180000],"Values":["240","300","360"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sumSeries(\n\t\ttime('foo',30),\n\t\ttime('bar',30),\n\t)",[{"Name":"sumSeries(bar,foo)","PathExpression":"","Tags":{"aggregatedBy":"sum","name":"sumSeries(bar,foo)"},"Timestamps":[120000,150000,180000],"Values":["240","300","360"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["substr(time('collectd.test-db1.load.value;tag1=value1;tag2=value2'),1,3)",[{"Name":"test-db1.load","PathExpression":"collectd.test-db1.load.value;tag1=value1;tag2=value2","Tags":{"name":"collectd.test-db1.load.value","tag1":"value1","tag2":"value2"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["substr(time('foo.baz.host;tag1=value1;tag2=value2'),1)",[{"Name":"baz.host;tag1=value1;tag2=value2","PathExpression":"foo.baz.host;tag1=value1;tag2=value2","Tags":{"name":"foo.baz.host","tag1":"value1","tag2":"value2"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["substr(time('foo.baz.host;tag1=value1;tag2=value2'),5)",[{"Name":"","PathExpression":"foo.baz.host;tag1=value1;tag2=value2","Tags":{"name":"foo.baz.host","tag1":"value1","tag2":"value2"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["substr(time('foo.baz.host;tag1=value1;tag2=value2'),1,10)",[{"Name":"baz.host;tag1=value1;tag2=value2","PathExpression":"foo.baz.host;tag1=value1;tag2=value2","Tags":{"name":"foo.baz.host","tag1":"value1","tag2":"value2"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["substr(time('foo.baz.host;tag1=value1;tag2=value2'),-1)",[{"Name":"host;tag1=value1;tag2=value2","PathExpression":"foo.baz.host;tag1=value1;tag2=value2","Tags":{"name":"foo.baz.host","tag1":"value1","tag2":"value2"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["substr(time('foo.baz.host;tag1=value1;tag2=value2'),1,-1)",[{"Name":"baz","PathExpression":"foo.baz.host;tag1=value1;tag2=value2","Tags":{"name":"foo.baz.host","tag1":"value1","tag2":"value2"},"Timestamps":[120000,180000],"Values":["120","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["stdev(time('foo.baz',20),3,0.1)",[{"Name":"stdev(foo.baz,3)","PathExpression":"foo.baz","Tags":{"name":"foo.baz","stdev":"3"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["0","10","16.32993161855452","16.32993161855452","16.32993161855452"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["stdev(time('foo.baz',20),3,0.5)",[{"Name":"stdev(foo.baz,3)","PathExpression":"foo.baz","Tags":{"name":"foo.baz","stdev":"3"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["NaN","10","16.32993161855452","16.32993161855452","16.32993161855452"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["stddevSeries(time('foo.baz',30))",[{"Name":"stddevSeries(foo.baz)","PathExpression":"","Tags":{"aggregatedBy":"stddev","name":"foo.baz"},"Timestamps":[120000,150000,180000],"Values":["0","0","0"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["stacked(\n\t\tgroup(\n\t\t\ttime(\"foo\", 30) | alias(\"foo1.bar2\"),\n\t\t\ttime(\"bar\", 30) | alias(\"foo1.bar3\")\n\t\t))",[{"Name":"stacked(foo1.bar2)","PathExpression":"","Tags":{"name":"foo","stacked":"__DEFAULT__"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]},{"Name":"stacked(foo1.bar3)","PathExpression":"","Tags":{"name":"bar","stacked":"__DEFAULT__"},"Timestamps":[120000,150000,180000],"Values":["240","300","360"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["stacked(\n\t\tgroup(\n\t\t\ttime(\"bar\", 30)| alias(\"foo1.bar1\"),\n\t\t\ttime(\"foo\", 30) | alias(\"foo1.bar2\"),\n\t\t\ttime(\"foo\", 30) | alias(\"foo1.bar3\")\n\t\t),\n\t\t''\n     )",[{"Name":"foo1.bar1","PathExpression":"","Tags":{"name":"bar"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]},{"Name":"foo1.bar2","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,150000,180000],"Values":["240","300","360"]},{"Name":"foo1.bar3","PathExpression":"","Tags":{"name":"foo"},"Timestamps":[120000,150000,180000],"Values":["360","450","540"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["squareRoot(time('foo.baz',10))",[{"Name":"squareRoot(foo.baz)","PathExpression":"squareRoot(foo.baz)","Tags":{"name":"foo.baz","squareRoot":"1"},"Timestamps":[120000,130000,140000,150000,160000,170000,180000,190000,200000,210000],"Values":["10.954451150103322","11.40175425099138","11.832159566199232","12.24744871391589","12.649110640673518","13.038404810405298","13.416407864998739","13.784048752090222","14.142135623730951","14.491376746189438"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sortByTotal(\n\t\tgroup(\n\t\t\ttime(\"bar\", 10)| alias(\"foo1.bar1\"),\n\t\t\ttime(\"foo\", 15) | alias(\"foo1.bar2\"),\n\t\t\ttime(\"foo\", 30) | alias(\"foo1.bar3\")\n     ))",[{"Name":"foo1.bar1","PathExpression":"bar","Tags":{"name":"bar"},"Timestamps":[120000,130000,140000,150000,160000,170000,180000,190000,200000,210000],"Values":["120","130","140","150","160","170","180","190","200","210"]},{"Name":"foo1.bar2","PathExpression":"foo","Tags":{"name":"foo"},"Timestamps":[120000,135000,150000,165000,180000,195000,210000],"Values":["120","135","150","165","180","195","210"]},{"Name":"foo1.bar3","PathExpression":"foo","Tags":{"name":"foo"},"Timestamps":[120000,150000,180000,210000],"Values":["120","150","180","210"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sortBy(\n\t\tgroup(\n\t\t\ttime(\"bar\", 10)| alias(\"foo1.bar1\"),\n\t\t\ttime(\"foo\", 15) | alias(\"foo1.bar2\")\n             )\n    )",[{"Name":"foo1.bar1","PathExpression":"bar","Tags":{"name":"bar"},"Timestamps":[120000,130000,140000,150000,160000,170000,180000,190000,200000,210000],"Values":["120","130","140","150","160","170","180","190","200","210"]},{"Name":"foo1.bar2","PathExpression":"foo","Tags":{"name":"foo"},"Timestamps":[120000,135000,150000,165000,180000,195000,210000],"Values":["120","135","150","165","180","195","210"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sortBy(\n\t\tgroup(\n\t\t\ttime(\"bar\", 10)| alias(\"foo1.bar1\"),\n\t\t\ttime(\"foo\", 15) | alias(\"foo1.bar2\"),\n        ),'average',true)",[{"Name":"foo1.bar2","PathExpression":"foo","Tags":{"name":"foo"},"Timestamps":[120000,135000,150000,165000,180000,195000,210000],"Values":["120","135","150","165","180","195","210"]},{"Name":"foo1.bar1","PathExpression":"bar","Tags":{"name":"bar"},"Timestamps":[120000,130000,140000,150000,160000,170000,180000,190000,200000,210000],"Values":["120","130","140","150","160","170","180","190","200","210"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sortBy(\n\t\tgroup(\n\t\t\ttime(\"bar\", 10)| alias(\"foo1.bar1\"),\n\t\t\ttime(\"foo\", 15) | alias(\"foo1.bar2\"),\n        ),'multiply',true)",[{"Name":"foo1.bar2","PathExpression":"foo","Tags":{"name":"foo"},"Timestamps":[120000,135000,150000,165000,180000,195000,210000],"Values":["120","135","150","165","180","195","210"]},{"Name":"foo1.bar1","PathExpression":"bar","Tags":{"name":"bar"},"Timestamps":[120000,130000,140000,150000,160000,170000,180000,190000,200000,210000],"Values":["120","130","140","150","160","170","180","190","200","210"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sortBy(\n\t\tgroup(\n\t\t\ttime(\"bar\", 10)| alias(\"foo1.bar1\"),\n\t\t\ttime(\"foo\", 15) | alias(\"foo1.bar2\"),\n        ),'diff')",[{"Name":"foo1.bar2","PathExpression":"foo","Tags":{"name":"foo"},"Timestamps":[120000,135000,150000,165000,180000,195000,210000],"Values":["120","135","150","165","180","195","210"]},{"Name":"foo1.bar1","PathExpression":"bar","Tags":{"name":"bar"},"Timestamps":[120000,130000,140000,150000,160000,170000,180000,190000,200000,210000],"Values":["120","130","140","150","160","170","180","190","200","210"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sortByName(\n\t\tgroup(\n\t\t\ttime(\"bar\", 10)| alias(\"foo1.bar1\"),\n\t\t\ttime(\"foo\", 15) | alias(\"foo1.bar2\")\n        ))",[{"Name":"foo1.bar2","PathExpression":"foo","Tags":{"name":"foo"},"Timestamps":[120000,135000,150000,165000,180000,195000,210000],"Values":["120","135","150","165","180","195","210"]},{"Name":"foo1.bar1","PathExpression":"bar","Tags":{"name":"bar"},"Timestamps":[120000,130000,140000,150000,160000,170000,180000,190000,200000,210000],"Values":["120","130","140","150","160","170","180","190","200","210"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sortByMaxima(\n\t\tgroup(\n\t\t\ttime(\"bar\", 10)| alias(\"foo1.bar1\"),\n\t\t\tconstantLine( 15) | alias(\"foo1.bar2\")\n        ))",[{"Name":"foo1.bar2","PathExpression":"constantLine(15)","Tags":{"name":"15"},"Timestamps":[120000,165000,210000],"Values":["15","15","15"]},{"Name":"foo1.bar1","PathExpression":"bar","Tags":{"name":"bar"},"Timestamps":[120000,130000,140000,150000,160000,170000,180000,190000,200000,210000],"Values":["120","130","140","150","160","170","180","190","200","210"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sortByMinima(\n\t\tgroup(\n\t\t\ttime(\"bar\", 10)| alias(\"foo1.bar1\"),\n\t\t\tconstantLine( 15) | alias(\"foo1.bar2\")\n        ))",[{"Name":"foo1.bar1","PathExpression":"bar","Tags":{"name":"bar"},"Timestamps":[120000,130000,140000,150000,160000,170000,180000,190000,200000,210000],"Values":["120","130","140","150","160","170","180","190","200","210"]},{"Name":"foo1.bar2","PathExpression":"constantLine(15)","Tags":{"name":"15"},"Timestamps":[120000,165000,210000],"Values":["15","15","15"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sortByMinima(\n\t\tgroup(\n\t\t\ttime(\"bar\", 10)| alias(\"foo1.bar1\"),\n\t\t\tconstantLine( 0) | alias(\"foo1.bar2\")\n        ))",[{"Name":"foo1.bar1","PathExpression":"bar","Tags":{"name":"bar"},"Timestamps":[120000,130000,140000,150000,160000,170000,180000,190000,200000,210000],"Values":["120","130","140","150","160","170","180","190","200","210"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["smartSummarize(\n\t\tgroup(\n\t\t\ttime('foo',13),\n\t\t\ttime('bar',21),\n\t\t),\n\t\t'45s'\n\t)",[{"Name":"smartSummarize(bar,'45s','sum')","PathExpression":"","Tags":{"name":"bar","smartSummarize":"45s","smartSummarizeFunction":"sum"},"Timestamps":[120000,165000],"Values":["423","387"]},{"Name":"smartSummarize(foo,'45s','sum')","PathExpression":"","Tags":{"name":"foo","smartSummarize":"45s","smartSummarizeFunction":"sum"},"Timestamps":[120000,165000],"Values":["558","555"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["smartSummarize(\n\t\tgroup(\n\t\t\ttime('foo',13),\n\t\t\ttime('bar',21),\n\t\t),\n\t\t'1min','sum','hour'\n\t)",[{"Name":"smartSummarize(foo,'1min','sum')","PathExpression":"","Tags":{"name":"foo","smartSummarize":"1min","smartSummarizeFunction":"sum"},"Timestamps":[0,60000,120000],"Values":["130","455","598"]},{"Name":"smartSummarize(bar,'1min','sum')","PathExpression":"","Tags":{"name":"bar","smartSummarize":"1min","smartSummarizeFunction":"sum"},"Timestamps":[0,60000,120000],"Values":["63","252","441"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sinFunction(\"base\",1,30)",[{"Name":"base","PathExpression":"","Tags":{"name":"base"},"Timestamps":[120000,150000,180000],"Values":["0.5806111842123143","-0.7148764296291645","-0.8011526357338306"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sinFunction(\"base\",2,30)",[{"Name":"base","PathExpression":"","Tags":{"name":"base"},"Timestamps":[120000,150000,180000],"Values":["1.1612223684246286","-1.429752859258329","-1.602305271467661"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sinFunction(\"base\",step=20)",[{"Name":"base","PathExpression":"","Tags":{"name":"base"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["0.5806111842123143","0.9802396594403116","0.21942525837900473","-0.8011526357338306","-0.8732972972139945"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sigmoid(time('foo.baz'))",[{"Name":"sigmoid(foo.baz)","PathExpression":"sigmoid(foo.baz)","Tags":{"name":"foo.baz","sigmoid":"sigmoid"},"Timestamps":[120000,180000],"Values":["1","1"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["scaleToSeconds(time('foo.bas',20),5)",[{"Name":"scaleToSeconds(foo.bas,5)","PathExpression":"scaleToSeconds(foo.bas,5)","Tags":{"name":"foo.bas","scaleToSeconds":"5"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["30","35","40","45","50"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["secondYAxis(time('foo.bas',30))",[{"Name":"secondYAxis(foo.bas)","PathExpression":"foo.bas","Tags":{"name":"foo.bas","secondYAxis":"1"},"Timestamps":[120000,150000,180000,210000],"Values":["120","150","180","210"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["isNonNull(timeSlice(time('foo.bar',20),\"00:00 19700101\",\"00:03 19700101\"))",[{"Name":"isNonNull(timeSlice(foo.bar,0,180))","PathExpression":"","Tags":{"isNonNull":"1","name":"foo.bar","timeSliceEnd":"180","timeSliceStart":"0"},"Timestamps":[120000,140000,160000,180000,200000],"Values":["1","1","1","1","0"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["linearRegression(\n      group(\n        time(\"foo.baz\",30),\n        time(\"baz.bar\",30),\n      )\n     )",[{"Name":"linearRegression(foo.baz, 120, 210)","PathExpression":"linearRegression(foo.baz, 120, 210)","Tags":{"linearRegressions":"120, 210","name":"foo.baz"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]},{"Name":"linearRegression(baz.bar, 120, 210)","PathExpression":"linearRegression(baz.bar, 120, 210)","Tags":{"linearRegressions":"120, 210","name":"baz.bar"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["linearRegression(\n      group(\n        time(\"foo.baz\",30),\n        time(\"baz.bar\",30),\n      ),\n      startSourceAt=100,\n      EndSourceAt=None,\n     )",[{"Name":"linearRegression(foo.baz, 100, 210)","PathExpression":"linearRegression(foo.baz, 100, 210)","Tags":{"linearRegressions":"100, 210","name":"foo.baz"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]},{"Name":"linearRegression(baz.bar, 100, 210)","PathExpression":"linearRegression(baz.bar, 100, 210)","Tags":{"linearRegressions":"100, 210","name":"baz.bar"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["linearRegression(\n      group(\n        time(\"foo.baz\",30),\n        time(\"baz.bar\",30),\n      ),\n      startSourceAt=None,\n      endSourceAt=\"00:08 19700101\"\n     )",[{"Name":"linearRegression(foo.baz, 120, 480)","PathExpression":"linearRegression(foo.baz, 120, 480)","Tags":{"linearRegressions":"120, 480","name":"foo.baz"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]},{"Name":"linearRegression(baz.bar, 120, 480)","PathExpression":"linearRegression(baz.bar, 120, 480)","Tags":{"linearRegressions":"120, 480","name":"baz.bar"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["holtWintersForecast(time(\"foo.baz\",30))",[{"Name":"holtWintersForecast(foo.baz)","PathExpression":"","Tags":{"holtWintersForecast":"1","name":"holtWintersForecast(foo.baz)"},"Timestamps":[120000,150000,180000],"Values":["120.00026583823248","151.53351196300892","182.8503377518708"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["holtWintersForecast(time(\"foo.baz\",30),\"4d\")",[{"Name":"holtWintersForecast(foo.baz)","PathExpression":"","Tags":{"holtWintersForecast":"1","name":"holtWintersForecast(foo.baz)"},"Timestamps":[120000,150000,180000],"Values":["120.00027210295323","152.034912932407","183.72178095512407"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["holtWintersForecast(time(\"foo.baz\",30),\"8d\",\"2d\")",[{"Name":"holtWintersForecast(foo.baz)","PathExpression":"","Tags":{"holtWintersForecast":"1","name":"holtWintersForecast(foo.baz)"},"Timestamps":[120000,150000,180000],"Values":["120.00000001724152","152.03464171718454","183.72151060765324"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["holtWintersConfidenceBands(time(\"foo.bar\",30))",[{"Name":"holtWintersConfidenceUpper(foo.bar)","PathExpression":"","Tags":{"holtWintersConfidenceUpper":"1","name":"foo.bar"},"Timestamps":[120000,150000,180000],"Values":["120.00214864234894","158.95265929117159","196.72661235783855"]},{"Name":"holtWintersConfidenceLower(foo.bar)","PathExpression":"","Tags":{"holtWintersConfidenceLower":"1","name":"foo.bar"},"Timestamps":[120000,150000,180000],"Values":["119.99838303411602","144.11436463484625","168.97406314590305"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["holtWintersConfidenceBands(time(\"foo.bar\",30),5,\"4d\")",[{"Name":"holtWintersConfidenceUpper(foo.bar)","PathExpression":"","Tags":{"holtWintersConfidenceUpper":"1","name":"foo.bar"},"Timestamps":[120000,150000,180000],"Values":["120.00407891280487","165.87605713703562","209.67633502193422"]},{"Name":"holtWintersConfidenceLower(foo.bar)","PathExpression":"","Tags":{"holtWintersConfidenceLower":"1","name":"foo.bar"},"Timestamps":[120000,150000,180000],"Values":["119.9964652931016","138.19376872777838","157.76722688831393"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["holtWintersConfidenceBands(time(\"foo.bar\",30),5,\"8d\",\"2d\")",[{"Name":"holtWintersConfidenceUpper(foo.bar)","PathExpression":"","Tags":{"holtWintersConfidenceUpper":"1","name":"foo.bar"},"Timestamps":[120000,150000,180000],"Values":["120.00000014163967","165.87883899077733","209.679106539474"]},{"Name":"holtWintersConfidenceLower(foo.bar)","PathExpression":"","Tags":{"holtWintersConfidenceLower":"1","name":"foo.bar"},"Timestamps":[120000,150000,180000],"Values":["119.99999989284336","138.19044444359176","157.7639146758325"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["holtWintersAberration(time(\"baz.baf\",30))",[{"Name":"holtWintersAberration(baz.baf)","PathExpression":"","Tags":{"holtWintersAberration":"1","name":"baz.baf"},"Timestamps":[120000,150000,180000],"Values":["0","0","0"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["holtWintersAberration(time(\"baz.baf\",30),2)",[{"Name":"holtWintersAberration(baz.baf)","PathExpression":"","Tags":{"holtWintersAberration":"1","name":"baz.baf"},"Timestamps":[120000,150000,180000],"Values":["0","0","0"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["holtWintersConfidenceArea(time(\"foo.baz\",30))",[{"Name":"areaBetween(holtWintersConfidenceUpper(foo.baz))","PathExpression":"holtWintersConfidenceUpper(foo.baz)","Tags":{"areaBetween":"1","holtWintersConfidenceUpper":"1","name":"foo.baz"},"Timestamps":[120000,150000,180000],"Values":["120.00214864234894","158.95265929117159","196.72661235783855"]},{"Name":"areaBetween(holtWintersConfidenceLower(foo.baz))","PathExpression":"holtWintersConfidenceLower(foo.baz)","Tags":{"areaBetween":"1","holtWintersConfidenceLower":"1","name":"foo.baz"},"Timestamps":[120000,150000,180000],"Values":["119.99838303411602","144.11436463484625","168.97406314590305"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["groupByNode(summarize(\n               group(\n                       time('foo.bar.baz',20),\n                       time('bar.foo.bad',20),\n                       time('bar.foo.bad',20),\n               ),\n               '45s'\n       ),1)",[{"Name":"foo","PathExpression":"bar.foo.bad","Tags":{"aggregatedBy":"average","name":"bar.foo.bad","summarize":"45s","summarizeFunction":"sum"},"Timestamps":[120000,165000],"Values":["325","400"]},{"Name":"bar","PathExpression":"foo.bar.baz","Tags":{"aggregatedBy":"average","name":"foo.bar.baz","summarize":"45s","summarizeFunction":"sum"},"Timestamps":[120000,165000],"Values":["325","400"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["divideSeries(\n    summarize(\n               group(\n                       time('foo.bar.baz',10),\n                       time('bar.foo.bad',10)\n               ),\n               '45s'\n       ),\n    summarize(\n               group(\n                       time('foo.bar.baz',10)\n               ),\n               '45s'\n       ))",[{"Name":"divideSeries(summarize(foo.bar.baz,'45s','sum'),summarize(foo.bar.baz,'45s','sum'))","PathExpression":"","Tags":{"name":"foo.bar.baz","summarize":"45s","summarizeFunction":"sum"},"Timestamps":[120000,165000],"Values":["1","1"]},{"Name":"divideSeries(summarize(bar.foo.bad,'45s','sum'),summarize(foo.bar.baz,'45s','sum'))","PathExpression":"","Tags":{"name":"bar.foo.bad","summarize":"45s","summarizeFunction":"sum"},"Timestamps":[120000,165000],"Values":["1","1"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["divideSeriesLists(\n    summarize(\n               time('foo.bar.baz',10),\n               '45s'\n       ),\n    summarize(\n               time('bar.foo.bad',10),\n               '45s'\n       ))",[{"Name":"divideSeries(summarize(foo.bar.baz,'45s','sum'),summarize(bar.foo.bad,'45s','sum'))","PathExpression":"","Tags":{"name":"foo.bar.baz","summarize":"45s","summarizeFunction":"sum"},"Timestamps":[120000,165000],"Values":["1","1"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregateSeriesLists(\n    summarize(\n               time('foo.bar.baz',10),\n               '45s'\n       ),\n    summarize(\n               time('bar.foo.bad',10),\n               '45s'\n       ), 'sum')",[{"Name":"sumSeries(summarize(foo.bar.baz,'45s','sum'),summarize(bar.foo.bad,'45s','sum'))","PathExpression":"","Tags":{"name":"foo.bar.baz","summarize":"45s","summarizeFunction":"sum"},"Timestamps":[120000,165000],"Values":["1170","2000"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["sumSeriesLists(\n    summarize(\n               time('foo.bar.baz',10),\n               '45s'\n       ),\n    summarize(\n               time('bar.foo.bad',10),\n               '45s'\n       ))",[{"Name":"sumSeries(summarize(foo.bar.baz,'45s','sum'),summarize(bar.foo.bad,'45s','sum'))","PathExpression":"","Tags":{"name":"foo.bar.baz","summarize":"45s","summarizeFunction":"sum"},"Timestamps":[120000,165000],"Values":["1170","2000"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregateSeriesLists(\n    summarize(\n               time('foo.bar.baz',10),\n               '45s'\n       ),\n    summarize(\n               time('bar.foo.bad',10),\n               '45s'\n       ), 'diff')",[{"Name":"diffSeries(summarize(foo.bar.baz,'45s','sum'),summarize(bar.foo.bad,'45s','sum'))","PathExpression":"","Tags":{"name":"foo.bar.baz","summarize":"45s","summarizeFunction":"sum"},"Timestamps":[120000,165000],"Values":["0","0"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["diffSeriesLists(\n    summarize(\n               time('foo.bar.baz',10),\n               '45s'\n       ),\n    summarize(\n               time('bar.foo.bad',10),\n               '45s'\n       ))",[{"Name":"diffSeries(summarize(foo.bar.baz,'45s','sum'),summarize(bar.foo.bad,'45s','sum'))","PathExpression":"","Tags":{"name":"foo.bar.baz","summarize":"45s","summarizeFunction":"sum"},"Timestamps":[120000,165000],"Values":["0","0"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["aggregateSeriesLists(\n    summarize(\n               time('foo.bar.baz',10),\n               '45s'\n       ),\n    summarize(\n               time('bar.foo.bad',10),\n               '45s'\n       ), 'multiply')",[{"Name":"multiplySeries(summarize(foo.bar.baz,'45s','sum'),summarize(bar.foo.bad,'45s','sum'))","PathExpression":"","Tags":{"name":"foo.bar.baz","summarize":"45s","summarizeFunction":"sum"},"Timestamps":[120000,165000],"Values":["342225","1e+06"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["multiplySeriesLists(\n    summarize(\n               time('foo.bar.baz',10),\n               '45s'\n       ),\n    summarize(\n               time('bar.foo.bad',10),\n               '45s'\n       ))",[{"Name":"multiplySeries(summarize(foo.bar.baz,'45s','sum'),summarize(bar.foo.bad,'45s','sum'))","PathExpression":"","Tags":{"name":"foo.bar.baz","summarize":"45s","summarizeFunction":"sum"},"Timestamps":[120000,165000],"Values":["342225","1e+06"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["weightedAverage(\n    summarize(\n               group(\n                       time('foo.bar.baz',10),\n                       time('bar.foo.bad',10)\n               ),\n               '45s'\n       ),\n    summarize(\n               group(\n                       time('bar.foo.bad',10),\n                       time('foo.bar.baz',10)\n               ),\n               '45s'\n       ))",[{"Name":"weightedAverage(summarize(bar.foo.bad,'45s','sum'),summarize(foo.bar.baz,'45s','sum'),summarize(bar.foo.bad,'45s','sum'),summarize(foo.bar.baz,'45s','sum'),)","PathExpression":"","Tags":{"name":"weightedAverage(summarize(bar.foo.bad,'45s','sum'),summarize(foo.bar.baz,'45s','sum'),summarize(bar.foo.bad,'45s','sum'),summarize(foo.bar.baz,'45s','sum'),)"},"Timestamps":[120000,165000],"Values":["292.5","500"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["transformNull(\n    time('foo.bar.baz',30),\n    -1,\n    summarize(\n               group(\n                       time('foo.bar.baz',10)\n               ),\n               '30s'\n       ))",[{"Name":"transformNull(foo.bar.baz,-1,referenceSeries)","PathExpression":"transformNull(foo.bar.baz,-1,referenceSeries)","Tags":{"name":"foo.bar.baz","referenceSeries":"1","transformNull":"-1"},"Timestamps":[120000,150000,180000],"Values":["120","150","180"]}]],"fn":"f","test":"TestExecExprSuccess"}
+{"args":["123"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["nonExistingFunc()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["absolute()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["absolute(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["absolute('foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["add()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["add(foo.bar)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["add(1.23)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["add(1.23, 4.56)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["add(time('a'), baz)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregate()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["x.y|aggregate()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregate(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregate(time('a'), 123)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregate(time('a'), 123, bar.baz)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregate(time('a'), bar)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregate(time('a'), 'non-existing-func')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregate(time('a'), 'sum', 'bar')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregate(1,'sum')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregateLine()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregateLine(123)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregateLine(time('a'), bar)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregateLine(time('a'),'non-existing-func')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregateLine(time('a'),keepStep=aaa)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregateLine(time('a'),'sum',123)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregateWithWildcards()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregateWithWildcards(time('a'),bar)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregateWithWildcards(constantLine(123),'non-existing-func')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregateWithWildcards(time('a'),'sum',bar)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aggregateWithWildcards(1,'sum')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["alias()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["alias(time('a'))"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["alias(time('a'),123)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["alias(1,'aa')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasByMetric()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasByMetric(123)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasByNode()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasByNode(123)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasByNode(time('a'),bar)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasByTags()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasByTags(123)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasByTags(time('a'),bar)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasQuery()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasQuery(1,2,3,4)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasQuery(1,'foo[bar',3,4)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasQuery(1,'foo',3,4)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasQuery(1,'foo','bar',4)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasQuery(constantLine(1)|alias('x'),'x','abc(de','aa')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasQuery(constantLine(1)|alias('x'),'x','group()','aa')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasQuery(1,'foo','bar','aaa')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasSub()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasSub(1,2,3)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasSub(1,'foo[bar',3)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasSub(1,'foo',3)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["aliasSub(1,'foo','bar')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["alpha()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["alpha(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["alpha(1,foo)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["applyByNode()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["applyByNode(1,2,3)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["applyByNode(1,foo,3)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["applyByNode(1,2,'aaa',4)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["applyByNode(1,2,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["areaBetween()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["areaBetween(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["areaBetween(group(time('1'),time('2'),time('3')))"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["asPercent()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["asPercent(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["asPercent(time('abc'),'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["asPercent(1,'foo',bar)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["asPercent(time('abc'),100,1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["asPercent(time('a'),group(time('b'),time('c')))"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["averageAbove()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["averageAbove(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["averageAbove(1,foo)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["averageBelow()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["averageBelow(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["averageBelow(1,foo)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["averageOutsidePercentile()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["averageOutsidePercentile(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["averageOutsidePercentile(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["averageSeries(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["averageSeries(time('a'),1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["averageSeriesWithWildcards()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["averageSeriesWithWildcards(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["averageSeriesWithWildcards(time('a'),'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["avg(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["changed()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["changed(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["color()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["color(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["color(1,foo)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["consolidateBy()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["consolidateBy(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["consolidateBy(1,'foobar')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["consolidateBy(1,'sum')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["constantLine()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["constantLine('foobar')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["constantLine(time('a'))"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["constantLine(true)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["constantLine(None)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["constantLine(constantLine(123))"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["constantLine(foo=123)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["constantLine(123, 456)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["countSeries(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["countSeries(time('a'),1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["cumulative()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["cumulative(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["currentAbove()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["currentAbove(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["currentAbove(1,foo)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["currentBelow()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["currentBelow(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["currentBelow(1,foo)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["dashed()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["dashed(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["dashed(time('a'),'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["delay()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["delay(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["delay(time('a'),'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["derivative()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["derivative(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["diffSeries(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["diffSeries(time('a'),1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["divideSeries()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["divideSeries(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["divideSeries(time('a'),group(time('a'),time('b')))"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["divideSeriesLists()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["divideSeriesLists(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["divideSeriesLists(time('a'),2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["divideSeriesLists(time('a'),group(time('b'),time('c')))"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["drawAsInfinite()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["drawAsInfinite(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["events(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["exclude()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["exclude(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["exclude(time('a'),2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["exclude(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["exclude(1,'f[')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["exp()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["exp(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["exponentialMovingAverage()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["exponentialMovingAverage(1,time('a'))"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["exponentialMovingAverage(time('a'),'foobar')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["fallbackSeries()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["fallbackSeries(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["fallbackSeries(group(),2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["filterSeries()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["filterSeries(1,2,3,4)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["filterSeries(time('a'),'foo','bar','baz')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["filterSeries(time('a'),'sum',1,'baz')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["filterSeries(time('a'),'sum','bar','baz')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["filterSeries(time('a'),'sum','\u003e','baz')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["filterSeries(time('a'),'foo','\u003e',3)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["filterSeries(time('a'),'sum','xxx',3)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["grep()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["grep(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["grep(time('a'),2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["grep(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["grep(1,'f[')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["group(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["group('a.b.c')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["group(xx=aa.bb)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["group(constantLine(1),123)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["groupByNode()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["groupByNode(1,123)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["groupByNode(1,time('a'))"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["groupByNode(time('a'),1,'foobar')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["groupByNode(time('a'),1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["groupByNodes()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["groupByNodes(time('a'),123)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["groupByNodes(time('a'),'foobar')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["groupByNodes(time('a'),'sum',time('b'))"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["groupByNodes(1,'sum')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["groupByTags()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["groupByTags(1,1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["groupByTags(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["groupByTags(1,'sum',1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["highest()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["highest(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["highest(1,2,3)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["highest(1,2,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["highest(1,2,'sum')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["highestAverage()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["highestAverage(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["highestAverage(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["highestCurrent()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["highestCurrent(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["highestCurrent(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["highestMax()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["highestMax(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["highestMax(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["hitcount()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["hitcount(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["hitcount(1,'5min')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["hitcount(1,'5min','foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["identity()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["identity(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["integral()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["integral('a')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["integralByInterval()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["integralByInterval(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["integralByInterval(1,'1h')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["interpolate()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["interpolate(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["invert()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["invert(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["keepLastValue()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["keepLastValue(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["limit()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["limit(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["limit(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["lineWidth()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["lineWidth(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["lineWidth(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["logarithm()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["logarithm(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["logarithm(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["logit()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["logit(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["lowest()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["lowest(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["lowest(1,2,3)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["lowest(1,2,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["lowest(1,2,'sum')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["lowestAverage()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["lowestAverage(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["lowestAverage(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["lowestCurrent()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["lowestCurrent(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["lowestCurrent(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["maxSeries(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["maxSeries(time('a'),1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["maximumAbove()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["maximumAbove(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["maximumAbove(1,foo)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["maximumBelow()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["maximumBelow(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["maximumBelow(1,foo)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["minMax()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["minMax(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["minSeries(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["minSeries(time('a'),1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["minimumAbove()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["minimumAbove(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["minimumAbove(1,foo)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["minimumBelow()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["minimumBelow(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["minimumBelow(1,foo)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["mostDeviant()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["mostDeviant(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["mostDeviant(1,foo)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingAverage()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingAverage(time('a'),time('b'))"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingAverage(1,1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingAverage(time('a),1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingAverage(foo=a,bar=2,baz=3)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingMax()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingMax(1,'5min')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingMax(1,foo=true)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingMedian()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingMedian(1,'5min')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingMedian(1,foo=true)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingMin()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingMin(1,'5min')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingMin(1,foo=true)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingSum()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingSum(1,'5min')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingSum(1,foo=true)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingWindow()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingWindow(1,foo)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingWindow(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingWindow(1,-1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingWindow(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingWindow(1,2,3)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingWindow(1,2,'non-existing-aggr-func')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["movingWindow(1,2,'sum',foo)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["multiplySeries(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["multiplySeries(time('a'),1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["multiplyWithWildcards()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["multiplyWithWildcards(time('a'),bar)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["multiplyWithWildcards(constantLine(123),'non-existing-func')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["multiplyWithWildcards(time('a'),'sum',bar)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["multiplyWithWildcards(1,'sum')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["nPercentile()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["nPercentile(1,1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["nPercentile(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["nonNegativeDerivative()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["nonNegativeDerivative(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["offset()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["offset(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["offset(time('a'),'fo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["offsetToZero()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["offsetToZero(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["pow()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["pow(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["pow(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["rangeOfSeries(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["rangeOfSeries(time('a'),1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["randomWalk()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["randomWalk(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["randomWalk('foo','bar')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeAbovePercentile()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeAbovePercentile(1, 2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeAbovePercentile(1, 'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeAboveValue()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeAboveValue(1, 2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeAboveValue(1, 'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeBelowPercentile()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeBelowPercentile(1, 2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeBelowPercentile(1, 'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeBelowValue()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeBelowValue(1, 2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeBelowValue(1, 'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeBetweenPercentile()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeBetweenPercentile(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeBetweenPercentile(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeEmptySeries()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeEmptySeries(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["removeEmptySeries(1,'fii')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["round()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["round(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["round(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["scale()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["scale(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["scale(time('a'),'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["setXFilesFactor()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["setXFilesFactor(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["setXFilesFactor(1,0.5)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sumWithWildcards()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sumWithWildcards(time('a'),bar)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sumWithWildcards(constantLine(123),'non-existing-func')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sumWithWildcards(time('a'),'sum',bar)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sumWithWildcards(1,'sum')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["summarize()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["summarize(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["summarize(1,'foobar')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["summarize(1,'-2min')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["summarize(1, '0seconds')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["summarize(1,'2min',3)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["summarize(1,'1s','non-existing-func')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["summarize(1,'1s','sum',3)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["summarize(1,'1s')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["time()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["time(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeFunction()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeFunction(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeFunction(False)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeFunction(None)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeFunction(constantLine(123))"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeFunction(foo='bar')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeFunction('foo', 'bar')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["verticalLine(\"12:3420131108\",\"event\",\"blue\",5)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["verticalLine(10)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["verticalLine(\"12:3420131108\",4,5)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["verticalLine(\"12:3420131108\",\"event\",4)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["verticalLine(\"12:3420131108SF1bad\",\"event\")"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["verticalLine(\"00:01 19700101\",\"event\")"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["useSeriesAbove()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["useSeriesAbove(1,10)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["useSeriesAbove(1,10,10,5)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["useSeriesAbove(1,\"10\",10,15)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["useSeriesAbove(1,10,\"(?=\u003cbad\u003e10)\",15)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["useSeriesAbove(1,10,\"10\",5)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["unique(5,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["perSecond()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["perSecond(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["percentileOfSeries()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["percentileOfSeries(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["substr()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["substr(time('a'),'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["substr(time('a'),1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sumSeries(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sumSeries(time('a'),1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["threshold()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["threshold(\"bad arg\")"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["threshold(1.5,5,\"black\")"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["threshold(1.5,\"max\",5)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeShift()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeShift(time('a'),1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeShift(time('a'),'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeSlice()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeSlice(time('a'),1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeSlice(time('a'),'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeSlice(time('a'),'5min',1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeSlice(time('a'),'5min','bar')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeSlice(1,'5min','10min')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeStack()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeStack(time('a'),timeShiftUnit=123)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeStack(time('a'),'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeStack(time('a'),'1m',timeShiftStart='foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeStack(time('a'),'1m',timeShiftEnd='bar')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["timeStack(time('a'),'1m',10,1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["transformNull()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["transformNull(1,-1,5,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["transformNull(None)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["transformNull(time('a'),2,'xxx')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["transformNull(time('a'),'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["weightedAverage()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["weightedAverage(1,2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["weightedAverage(time('a'),2)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["weightedAverage(time('a'),time('b'),foo.bar)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["weightedAverage(time('a'),group(time('b'),time('c')))"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["xFilesFactor()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["xFilesFactor(1,'foo')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["xFilesFactor(1,0.5)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["stdev()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["stdev(1,3,0.5)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["stdev(1,\"5\",0.5)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["stdev(1,3,\"0.5\")"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["stddevSeries(5)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["stddevSeries(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["stacked()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["stacked(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["stacked(1,5)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["squareRoot()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["squareRoot(5)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sortByTotal()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sortByTotal(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sortBy()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sortBy(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sortBy(1,5)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sortBy(1,'bad func name')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sortBy(1,'sum','non bool')"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sortByName()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sortByName(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sortByName(1,\"bad bool\")"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sortByName(1,true,\"bad bool\")"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sortByName(1,5,5,6)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sortByMinima()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sortByMinima(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sortByMaxima()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sortByMaxima(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["smartSummarize(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["smartSummarize(1,\"1d\")"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["smartSummarize(1,\"1d\",\"sum\",\"1light year\")"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["smartSummarize(1,1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["smartSummarize(1,\"1d\",1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["smartSummarize(1,\"1light year\")"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["smartSummarize(1,\"-1d\")"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["smartSummarize(1,\"1d\",\"bad func\")"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["smartSummarize(1,\"1d\",\"sum\",true)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sinFunction()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sinFunction(5)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sinFunction(\"name\",\"bad arg\")"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sinFunction(\"name\",1,\"bad arg\")"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sinFunction(1,-2,3)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sigmoid()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sigmoid(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["scaleToSeconds()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["scaleToSeconds(1,10)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["scaleToSeconds(1,\"10\")"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["secondYAxis()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["secondYAxis(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["isNonNull()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["isNonNull(1)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["linearRegression()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["linearRegression(10)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["linearRegression(time(\"foo.baz\",15),\"-1min\",\"badargv2\")"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["holtWintersForecast()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["holtWintersConfidenceBands()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["holtWintersAberration()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["holtWintersAberration(124)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["holtWintersConfidenceArea(group(time(\"foo.baz\",15),time(\"foo.baz\",15)))"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["holtWintersConfidenceArea()"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["sumSeries(metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.very.long.name.that.takes.space,metric.final)"],"fn":"f","test":"TestExecExprFailure"}
+{"args":["",".","^\\.?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["foobar",".","^foobar\\.?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["*",".","^[^\\.]*\\.?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["*","_","^[^_]*_?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["foo.*.bar",".","^foo\\.[^\\.]*\\.bar\\.?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["fo*b{ar,aaa}[a-z]xx*.d",".","^fo[^\\.]*b(?:ar|aaa)[a-z]xx[^\\.]*\\.d\\.?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["fo*b{ar,aaa}[a-z]xx*_d","_","^fo[^_]*b(?:ar|aaa)[a-z]xx[^_]*_d_?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["foo.[ab]*z",".","^foo\\.[ab][^\\.]*z\\.?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["foo_[ab]*","_","^foo_[ab][^_]*_?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["foo_[ab]_","_","^foo_[ab]_$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["foo.[ab].",".","^foo\\.[ab]\\.$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["foo{b{ar*,ba*z[1-9]}",".","^foo\\{b(?:ar[^\\.]*|ba[^\\.]*z[1-9])\\.?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["{foo*}",".","^(?:foo[^\\.]*)\\.?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["{foo*,}",".","^(?:foo[^\\.]*|)\\.?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["foo[bar",".","^foo\\[bar\\.?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["foo{bar",".","^foo\\{bar\\.?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["foo{ba,r",".","^foo\\{ba,r\\.?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["[a-z]",".","^[a-z]\\.?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":["{foo,x*,x{y,a*b}c}a",".","^(?:foo|x[^\\.]*|x(?:y|a[^\\.]*b)c)a\\.?$"],"fn":"f","test":"TestGetRegexpForQuery"}
+{"args":[["foo","bar"],".",["bar","foo"]],"fn":"f","test":"TestSortPaths"}
+{"args":[["foo.","bar","aa","ab."],".",["ab.","foo.","aa","bar"]],"fn":"f","test":"TestSortPaths"}
+{"args":[["foo.","bar","aa","ab."],"_",["aa","ab.","bar","foo."]],"fn":"f","test":"TestSortPaths"}
+{"args":[["foo","bar"],".",["foo","bar"]],"fn":"f","test":"TestFilterLeaves"}
+{"args":[["a.",".","bc"],".",["bc"]],"fn":"f","test":"TestFilterLeaves"}
+{"args":[["a.",".","bc"],"_",["a.",".","bc"]],"fn":"f","test":"TestFilterLeaves"}
+{"args":[["a_","_","bc"],"_",["bc"]],"fn":"f","test":"TestFilterLeaves"}
+{"args":[["foo.","bar."],".",[]],"fn":"f","test":"TestFilterLeaves"}
+{"args":["",".",""],"fn":"f","test":"TestAddAutomaticVariants"}
+{"args":["foobar",".","foobar"],"fn":"f","test":"TestAddAutomaticVariants"}
+{"args":["foo,bar.baz",".","{foo,bar}.baz"],"fn":"f","test":"TestAddAutomaticVariants"}
+{"args":["foo,bar.baz","_","{foo,bar.baz}"],"fn":"f","test":"TestAddAutomaticVariants"}
+{"args":["foo,bar_baz*","_","{foo,bar}_baz*"],"fn":"f","test":"TestAddAutomaticVariants"}
+{"args":["foo.bar,baz,aa.bb,cc",".","foo.{bar,baz,aa}.{bb,cc}"],"fn":"f","test":"TestAddAutomaticVariants"}
+{"args":["foo.b*r,b[a-xz]z,aa.bb,cc",".","foo.{b*r,b[a-xz]z,aa}.{bb,cc}"],"fn":"f","test":"TestAddAutomaticVariants"}
+{"args":["","",false],"fn":"f","test":"TestNaturalLess"}
+{"args":["a","b",true],"fn":"f","test":"TestNaturalLess"}
+{"args":["","foo",true],"fn":"f","test":"TestNaturalLess"}
+{"args":["foo","",false],"fn":"f","test":"TestNaturalLess"}
+{"args":["foo","foo",false],"fn":"f","test":"TestNaturalLess"}
+{"args":["b","a",false],"fn":"f","test":"TestNaturalLess"}
+{"args":["1","2",true],"fn":"f","test":"TestNaturalLess"}
+{"args":["10","2",false],"fn":"f","test":"TestNaturalLess"}
+{"args":["foo100","foo12",false],"fn":"f","test":"TestNaturalLess"}
+{"args":["foo12","foo100",true],"fn":"f","test":"TestNaturalLess"}
+{"args":["10foo2","10foo10",true],"fn":"f","test":"TestNaturalLess"}
+{"args":["10foo10","10foo2",false],"fn":"f","test":"TestNaturalLess"}
+{"args":["foo1bar10","foo1bar2aa",false],"fn":"f","test":"TestNaturalLess"}
+{"args":["foo1bar2aa","foo1bar10aa",true],"fn":"f","test":"TestNaturalLess"}
+{"args":["",{}],"fn":"f","test":"TestUnmarshalTags"}
+{"args":["foo.bar",{"name":"foo.bar"}],"fn":"f","test":"TestUnmarshalTags"}
+{"args":["foo;bar=baz",{"bar":"baz","name":"foo"}],"fn":"f","test":"TestUnmarshalTags"}
+{"args":["foo.bar;bar;x=aa;baz=aaa;x=y",{"baz":"aaa","name":"foo.bar","x":"y"}],"fn":"f","test":"TestUnmarshalTags"}
+{"args":["",""],"fn":"f","test":"TestMarshalTags"}
+{"args":["foo","foo"],"fn":"f","test":"TestMarshalTags"}
+{"args":["foo;bar=baz","foo;bar=baz"],"fn":"f","test":"TestMarshalTags"}
+{"args":["foo.bar;baz;xx=yy;a=b","foo.bar;a=b;xx=yy"],"fn":"f","test":"TestMarshalTags"}
+{"args":["foo.bar;a=bb;a=ccc;d=a.b.c","foo.bar;a=ccc;d=a.b.c"],"fn":"f","test":"TestMarshalTags"}
+{"args":["",""],"fn":"f","test":"TestGetPathFromName"}
+{"args":["foo","foo"],"fn":"f","test":"TestGetPathFromName"}
+{"args":["foo.bar","foo.bar"],"fn":"f","test":"TestGetPathFromName"}
+{"args":["foo.bar,baz.aa","foo.bar,baz.aa"],"fn":"f","test":"TestGetPathFromName"}
+{"args":["foo(bar.baz,aa.bb)","bar.baz"],"fn":"f","test":"TestGetPathFromName"}
+{"args":["foo(1, 'foo', aaa )","aaa"],"fn":"f","test":"TestGetPathFromName"}
+{"args":["foo|bar(baz)","foo"],"fn":"f","test":"TestGetPathFromName"}
+{"args":["a(b(c.d.e))","c.d.e"],"fn":"f","test":"TestGetPathFromName"}
+{"args":["foo()","foo()"],"fn":"f","test":"TestGetPathFromName"}
+{"args":["123","123"],"fn":"f","test":"TestGetPathFromName"}
+{"args":["foo(123)","123"],"fn":"f","test":"TestGetPathFromName"}
+{"args":["fo(bar","fo(bar"],"fn":"f","test":"TestGetPathFromName"}
+{"args":["",""],"fn":"f","test":"TestGraphiteToGolangRegexpReplace"}
+{"args":["foo","foo"],"fn":"f","test":"TestGraphiteToGolangRegexpReplace"}
+{"args":["a\\d+","a\\d+"],"fn":"f","test":"TestGraphiteToGolangRegexpReplace"}
+{"args":["\\1f\\\\oo\\2","$1f\\\\oo$2"],"fn":"f","test":"TestGraphiteToGolangRegexpReplace"}
+{"args":[1,1,-1],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[0,1,0],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[-1,3,2],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[-3,1,-1],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[-1,1,0],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[-2,1,-1],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[3,2,-1],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[2,2,-1],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[1,2,1],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[0,2,0],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[-1,2,1],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[-2,2,0],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[-3,2,-1],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[-5,2,-1],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[-1,100,99],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[-99,100,1],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[-100,100,0],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":[-101,100,-1],"fn":"f","test":"TestGetAbsoluteNodeIndex"}
+{"args":["\"\"","\"\""],"fn":"f","test":"TestScanStringSuccess"}
+{"args":["''","''"],"fn":"f","test":"TestScanStringSuccess"}
+{"args":["\"\"tail","\"\""],"fn":"f","test":"TestScanStringSuccess"}
+{"args":["''tail","''"],"fn":"f","test":"TestScanStringSuccess"}
+{"args":["\"foo\", bar","\"foo\""],"fn":"f","test":"TestScanStringSuccess"}
+{"args":["'foo', bar","'foo'"],"fn":"f","test":"TestScanStringSuccess"}
+{"args":["\"foo\\.bar\"","\"foo\\.bar\""],"fn":"f","test":"TestScanStringSuccess"}
+{"args":["\"foo\\\"bar\\1\"\\\"","\"foo\\\"bar\\1\""],"fn":"f","test":"TestScanStringSuccess"}
+{"args":["\"foo\\\\\"bar\\1\"\\\"","\"foo\\\\\""],"fn":"f","test":"TestScanStringSuccess"}
+{"args":["'foo\\\\'bar\\1\"\\\"","'foo\\\\'"],"fn":"f","test":"TestScanStringSuccess"}
+{"args":[""],"fn":"f","test":"TestScanStringFailure"}
+{"args":["\"foo"],"fn":"f","test":"TestScanStringFailure"}
+{"args":["'bar"],"fn":"f","test":"TestScanStringFailure"}
+{"args":["",""],"fn":"f","test":"TestAppendEscapedIdent"}
+{"args":["a","a"],"fn":"f","test":"TestAppendEscapedIdent"}
+{"args":["fo_o.$b-ar.b[a]*z{aa,bb}","fo_o.$b-ar.b[a]*z{aa,bb}"],"fn":"f","test":"TestAppendEscapedIdent"}
+{"args":["a(b =C)","a\\(b\\ \\=C\\)"],"fn":"f","test":"TestAppendEscapedIdent"}
+{"args":["",null],"fn":"f","test":"TestLexerSuccess"}
+{"args":["a",["a"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["*",["*"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["*.a",["*.a"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["[a-z]zx",["[a-z]zx"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["fo_o.$ba-r",["fo_o.$ba-r"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["{foo,bar}",["{foo,bar}"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["[a-z]",["[a-z]"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["fo*.bar10[s-z]as{aaa,bb}.ss{aa*ss,DS[c-D],ss}ss",["fo*.bar10[s-z]as{aaa,bb}.ss{aa*ss,DS[c-D],ss}ss"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["FOO.bar:avg",["FOO.bar:avg"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["FOO.bar\\:avg",["FOO.bar\\:avg"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["foo.Bar|aaa(b,cd,e=aa)",["foo.Bar","|","aaa","(","b",",","cd",",","e","=","aa",")"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["foo.Bar\\|aaa\\(b\\,cd\\,e\\=aa\\)",["foo.Bar\\|aaa\\(b\\,cd\\,e\\=aa\\)"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["123",["123"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["12.34",["12.34"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["12.34e4",["12.34e4"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["12.34e-4",["12.34e-4"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["12E+45",["12E+45"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["+12.34",["+","12.34"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["0xABcd",["0xABcd"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["f(0o765,0b1101,0734,12.34)",["f","(","0o765",",","0b1101",",","0734",",","12.34",")"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["f ( foo, -.54e6,bar)",["f","(","foo",",","-",".54e6",",","bar",")"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["\"foo(b'ar:baz)\"",["\"foo(b'ar:baz)\""]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["'a\"bc'",["'a\"bc'"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["\"f\\\"oo\\\\b\"",["\"f\\\"oo\\\\b\""]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["a(\"b,c\", 'de')",["a","(","\"b,c\"",",","'de'",")"]],"fn":"f","test":"TestLexerSuccess"}
+{"args":["foo\\"],"fn":"f","test":"TestLexerError"}
+{"args":["foo[bar"],"fn":"f","test":"TestLexerError"}
+{"args":["foo{bar"],"fn":"f","test":"TestLexerError"}
+{"args":["~"],"fn":"f","test":"TestLexerError"}
+{"args":[",~"],"fn":"f","test":"TestLexerError"}
+{"args":["\""],"fn":"f","test":"TestLexerError"}
+{"args":["\"foo"],"fn":"f","test":"TestLexerError"}
+{"args":["'aa"],"fn":"f","test":"TestLexerError"}
+{"args":["0x"],"fn":"f","test":"TestLexerError"}
+{"args":["0o"],"fn":"f","test":"TestLexerError"}
+{"args":["-0b"],"fn":"f","test":"TestLexerError"}
+{"args":["13."],"fn":"f","test":"TestLexerError"}
+{"args":["1e"],"fn":"f","test":"TestLexerError"}
+{"args":["1E+"],"fn":"f","test":"TestLexerError"}
+{"args":["1.3e"],"fn":"f","test":"TestLexerError"}
+{"args":["","''"],"fn":"f","test":"TestQuoteString"}
+{"args":["foo","'foo'"],"fn":"f","test":"TestQuoteString"}
+{"args":["f'o\\ba\"r","'f\\'o\\\\ba\"r'"],"fn":"f","test":"TestQuoteString"}
+{"args":["a"],"fn":"same","test":"TestParseSuccess"}
+{"args":["foo.bar.baz"],"fn":"same","test":"TestParseSuccess"}
+{"args":["foo.bar.baz:aa:bb"],"fn":"same","test":"TestParseSuccess"}
+{"args":["fOO.*.b[a-z]R{aa*,bb}s_s.$aaa"],"fn":"same","test":"TestParseSuccess"}
+{"args":["*"],"fn":"same","test":"TestParseSuccess"}
+{"args":["*.foo"],"fn":"same","test":"TestParseSuccess"}
+{"args":["{x,y}.z"],"fn":"same","test":"TestParseSuccess"}
+{"args":["[x-zaBc]DeF"],"fn":"same","test":"TestParseSuccess"}
+{"args":["\\f\\ oo","f\\ oo"],"fn":"another","test":"TestParseSuccess"}
+{"args":["f\\x1B\\x3a","f\\x1b:"],"fn":"another","test":"TestParseSuccess"}
+{"args":["True"],"fn":"same","test":"TestParseSuccess"}
+{"args":["False"],"fn":"same","test":"TestParseSuccess"}
+{"args":["true","True"],"fn":"another","test":"TestParseSuccess"}
+{"args":["faLSe","False"],"fn":"another","test":"TestParseSuccess"}
+{"args":["123"],"fn":"same","test":"TestParseSuccess"}
+{"args":["-123"],"fn":"same","test":"TestParseSuccess"}
+{"args":["+123","123"],"fn":"another","test":"TestParseSuccess"}
+{"args":["12.3"],"fn":"same","test":"TestParseSuccess"}
+{"args":["-1.23"],"fn":"same","test":"TestParseSuccess"}
+{"args":["+1.23","1.23"],"fn":"another","test":"TestParseSuccess"}
+{"args":["123e5","1.23e+07"],"fn":"another","test":"TestParseSuccess"}
+{"args":["-123e5","-1.23e+07"],"fn":"another","test":"TestParseSuccess"}
+{"args":["+123e5","1.23e+07"],"fn":"another","test":"TestParseSuccess"}
+{"args":["1.23E5","123000"],"fn":"another","test":"TestParseSuccess"}
+{"args":["-1.23e5","-123000"],"fn":"another","test":"TestParseSuccess"}
+{"args":["+1.23e5","123000"],"fn":"another","test":"TestParseSuccess"}
+{"args":["0xab","171"],"fn":"another","test":"TestParseSuccess"}
+{"args":["0b1011101","93"],"fn":"another","test":"TestParseSuccess"}
+{"args":["0O12345","5349"],"fn":"another","test":"TestParseSuccess"}
+{"args":["\"foo'\"","'foo\\''"],"fn":"another","test":"TestParseSuccess"}
+{"args":["'fo\\'o\"b\\\\ar'"],"fn":"same","test":"TestParseSuccess"}
+{"args":["\"f\\\\oo\\.bar\\1\"","'f\\\\oo\\\\.bar\\\\1'"],"fn":"another","test":"TestParseSuccess"}
+{"args":["foo()"],"fn":"same","test":"TestParseSuccess"}
+{"args":["foo(bar,)","foo(bar)"],"fn":"another","test":"TestParseSuccess"}
+{"args":["foo(bar,123,'baz')"],"fn":"same","test":"TestParseSuccess"}
+{"args":["foo(foo(bar), BAZ = xx ( 123, x))","foo(foo(bar),BAZ=xx(123,x))"],"fn":"another","test":"TestParseSuccess"}
+{"args":["foo | bar","foo|bar"],"fn":"another","test":"TestParseSuccess"}
+{"args":["foo|bar|baz"],"fn":"same","test":"TestParseSuccess"}
+{"args":["foo(sss)|bar(aa)|xxx.ss"],"fn":"same","test":"TestParseSuccess"}
+{"args":["foo|bar(1,\"sdf\")","foo|bar(1,'sdf')"],"fn":"another","test":"TestParseSuccess"}
+{"args":["f(a,xx=b|c|aa(124,'456'),aa=bb)"],"fn":"same","test":"TestParseSuccess"}
+{"args":[""],"fn":"f","test":"TestParseFailure"}
+{"args":["'asdf"],"fn":"f","test":"TestParseFailure"}
+{"args":["foo bar"],"fn":"f","test":"TestParseFailure"}
+{"args":["f(a"],"fn":"f","test":"TestParseFailure"}
+{"args":["f(1.2.3"],"fn":"f","test":"TestParseFailure"}
+{"args":["foo|bar("],"fn":"f","test":"TestParseFailure"}
+{"args":["+foo"],"fn":"f","test":"TestParseFailure"}
+{"args":["-bar"],"fn":"f","test":"TestParseFailure"}
+{"args":["123 '"],"fn":"f","test":"TestParseFailure"}
+{"args":["f '"],"fn":"f","test":"TestParseFailure"}
+{"args":["f|"],"fn":"f","test":"TestParseFailure"}
+{"args":["f|'"],"fn":"f","test":"TestParseFailure"}
+{"args":["f|123"],"fn":"f","test":"TestParseFailure"}
+{"args":["f('"],"fn":"f","test":"TestParseFailure"}
+{"args":["f(f()=123)"],"fn":"f","test":"TestParseFailure"}
+{"args":["f(a=')"],"fn":"f","test":"TestParseFailure"}
+{"args":["f(a=foo("],"fn":"f","test":"TestParseFailure"}
+{"args":["f()'"],"fn":"f","test":"TestParseFailure"}

@@ -1,0 +1,70 @@
+// Writes functions.tsv from app/vmselect/graphite/functions.json, so that the /functions API
+// returns the bytes of Go's encoding/json. Run it from an empty temp dir:
+//
+//	cp gen_functions.go.txt <tmp>/main.go && cd <tmp> && go run main.go <functions.json> <functions.tsv>
+//
+// Lines are `name \t group \t JSON group \t JSON of the function`, sorted by name. The first two
+// lines are the FNV-1a 64 hashes of Go's flat and grouped /functions responses.
+package main
+
+import (
+	"encoding/json"
+	"fmt"
+	"hash/fnv"
+	"os"
+	"sort"
+)
+
+type funcInfo struct {
+	Name        string          `json:"name"`
+	Function    string          `json:"function"`
+	Description string          `json:"description"`
+	Module      string          `json:"module"`
+	Group       string          `json:"group"`
+	Params      json.RawMessage `json:"params"`
+}
+
+func must(v any) []byte {
+	b, err := json.Marshal(v)
+	if err != nil {
+		panic(err)
+	}
+	return b
+}
+
+func main() {
+	data, err := os.ReadFile(os.Args[1])
+	if err != nil {
+		panic(err)
+	}
+	var funcs map[string]*funcInfo
+	if err := json.Unmarshal(data, &funcs); err != nil {
+		panic(err)
+	}
+	var names []string
+	grouped := map[string]map[string]*funcInfo{}
+	for name, fi := range funcs {
+		names = append(names, name)
+		if grouped[fi.Group] == nil {
+			grouped[fi.Group] = map[string]*funcInfo{}
+		}
+		grouped[fi.Group][name] = fi
+	}
+	sort.Strings(names)
+	f, err := os.Create(os.Args[2])
+	if err != nil {
+		panic(err)
+	}
+	for _, v := range []any{funcs, grouped} {
+		h := fnv.New64a()
+		h.Write(must(v))
+		fmt.Fprintf(f, "#%d\n", h.Sum64())
+	}
+	for _, name := range names {
+		fi := funcs[name]
+		fmt.Fprintf(f, "%s\t%s\t%s\t%s\n", name, fi.Group, must(fi.Group), must(fi))
+	}
+	if err := f.Close(); err != nil {
+		panic(err)
+	}
+}
