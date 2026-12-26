@@ -54,3 +54,6 @@
   (`bench/crash_loss.py`, kill -9 at random times): same loss window as Go (max 11.5 s both). It showed holes (older rows lost while newer
   survived), because raw-row shards flushed on separate schedules; fixed by flushing all shards together.
 - Next: independent final audit, fixes, then the final 3-run benchmark on the default 3-day dataset with the final binary.
+- 2026-12-26: At the user's request, all benchmark and audit work runs on the host agent-2.home (same CPU and RAM as the first host). The repo is the
+  git remote `agent-2`; sources, tools, datasets and earlier results are in `~/esmetrics-ref` there; `. ~/esmetrics-ref/env.sh` sets up cargo and go.
+  The first audit run was interrupted without results and was restarted there. Go baselines must be re-run on agent-2.home for the final comparison.
