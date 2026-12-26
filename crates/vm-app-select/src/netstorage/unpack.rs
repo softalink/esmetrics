@@ -1,0 +1,151 @@
+//! `packedTimeseries.Unpack`: decoding the blocks of a series into the buffers of a worker.
+use anyhow::{Context, Result, bail};
+use vm_promql::promql::Series;
+use vm_promql::storage::{MetricName, Tag};
+use vm_runtime::{flag, panicf};
+use vm_storage::storage::block::Block;
+use vm_storage::storage::block_header::MARSHALED_BLOCK_HEADER_SIZE;
+use vm_storage::storage::block_ref::{BlockRef, PartRef};
+use vm_storage::storage::dedup::get_dedup_interval;
+use vm_storage::storage::index_key::unmarshal_tag_value;
+use vm_util::pool::Pool;
+
+use super::results::Results;
+use super::search::BLOCK_RECORD_SIZE;
+use super::sort_blocks::{MergeBuffers, merge_sort_blocks};
+
+flag!(MAX_SAMPLES_PER_SERIES: i64, "search.maxSamplesPerSeries", 30_000_000,
+    "The maximum number of raw samples a single query can scan per each time series. This option allows limiting memory usage");
+
+/// The number of block references read at once from the temporary file.
+const RECORDS_PER_READ: usize = 512;
+
+/// The buffers of a worker. They hold a single series.
+#[derive(Default)]
+pub(super) struct Buffers {
+    pub(super) series: Series,
+    block: Block,
+    /// The positions in `series` where its blocks start.
+    block_starts: Vec<usize>,
+    records: Vec<u8>,
+    merge: MergeBuffers,
+}
+
+/// The buffers of finished workers. Their number is bounded, so the memory needed by the maximum
+/// number of concurrent queries isn't held forever.
+static BUFFERS: Pool<Box<Buffers>> = Pool::new(16);
+
+/// Bigger buffers aren't kept.
+const MAX_POOLED_SAMPLES: usize = 128 * 1024;
+
+impl Buffers {
+    pub(super) fn get() -> Box<Self> {
+        BUFFERS.get_or(Box::default)
+    }
+
+    pub(super) fn recycle(self: Box<Self>) {
+        if self.series.timestamps.capacity().max(self.merge.capacity()) <= MAX_POOLED_SAMPLES {
+            BUFFERS.put(self);
+        }
+    }
+}
+
+impl Results {
+    /// Unpacks the series `i` to `b.series` and returns the number of samples outside the time range.
+    ///
+    /// The blocks are decoded right into the series, so nothing is copied unless they overlap.
+    pub(super) fn unpack(&self, i: usize, b: &mut Buffers) -> Result<usize> {
+        let found = &self.found;
+        let mut segment = found.heads.as_ref().map_or(i, |heads| heads[i] as usize);
+        let name = found.name(segment);
+        unmarshal_metric_name(&mut b.series.metric_name, name)
+            .with_context(|| format!("cannot unmarshal metricName {:?}", String::from_utf8_lossy(name)))?;
+        b.series.timestamps.clear();
+        b.series.values.clear();
+        b.block_starts.clear();
+        let mut are_ordered = true;
+        let mut rows_skipped = 0;
+        loop {
+            let end = found.segments.get(segment + 1).map_or(found.blocks, |s| s.first_block);
+            let mut start = found.segments[segment].first_block;
+            while start < end {
+                let n = (end - start).min(RECORDS_PER_READ);
+                let mut buf = std::mem::take(&mut b.records);
+                let offset = (start * BLOCK_RECORD_SIZE) as u64;
+                let records = self.tbf.must_read_at(&mut buf, offset, n * BLOCK_RECORD_SIZE);
+                let result = self.unpack_blocks(records, b, &mut are_ordered);
+                b.records = buf;
+                rows_skipped += result?;
+                start += n;
+            }
+            match found.segments[segment].next {
+                0 => break,
+                next => segment = next as usize,
+            }
+        }
+        merge_sort_blocks(&mut b.series, &b.block_starts, are_ordered, &mut b.merge, get_dedup_interval());
+        Ok(rows_skipped)
+    }
+
+    /// Appends the samples of the blocks to `b.series`.
+    fn unpack_blocks(&self, records: &[u8], b: &mut Buffers, are_ordered: &mut bool) -> Result<usize> {
+        let max_samples = usize::try_from(*MAX_SAMPLES_PER_SERIES.get()).unwrap_or(0);
+        let Series { timestamps, values, .. } = &mut b.series;
+        let mut rows_skipped = 0;
+        for (i, record) in records.as_chunks::<BLOCK_RECORD_SIZE>().0.iter().enumerate() {
+            // The deadline has just been checked for the first block of the series.
+            if i > 0
+                && let Some(e) = self.deadline.err()
+            {
+                return Err(e);
+            }
+            self.block_ref(record).must_read_block(&mut b.block);
+            b.block.unmarshal_data().context("cannot unmarshal block").context("cannot unpack block")?;
+            let start = timestamps.len();
+            b.block.append_rows_with_time_range_filter(timestamps, values, self.tr);
+            rows_skipped += b.block.rows_count() - (timestamps.len() - start);
+            if max_samples > 0 && timestamps.len() > max_samples {
+                bail!(
+                    "cannot process more than {max_samples} samples per series; either increase -search.maxSamplesPerSeries or reduce time range for the query"
+                );
+            }
+            if timestamps.len() > start {
+                *are_ordered &= start == 0 || timestamps[start - 1] < timestamps[start];
+                b.block_starts.push(start);
+            }
+        }
+        Ok(rows_skipped)
+    }
+
+    fn block_ref(&self, record: &[u8]) -> BlockRef {
+        let (header, part) = record.split_at(MARSHALED_BLOCK_HEADER_SIZE);
+        let part = part.try_into().map_or(usize::MAX, |part| u32::from_ne_bytes(part) as usize);
+        let Some(p) = self.parts.get(part) else {
+            panicf!("BUG: unexpected part {} out of {}", part, self.parts.len());
+        };
+        BlockRef::from_marshaled(PartRef::clone(p), header)
+            .unwrap_or_else(|e| panicf!("FATAL: cannot initialize BlockRef: {:#}", e))
+    }
+}
+
+/// `MetricName.Unmarshal` for the type used by queries. The memory of the previous name is reused.
+pub(crate) fn unmarshal_metric_name(mn: &mut MetricName, src: &[u8]) -> Result<()> {
+    mn.metric_group.clear();
+    let mut src = unmarshal_tag_value(&mut mn.metric_group, src).context("cannot unmarshal MetricGroup")?;
+    let mut n = 0;
+    while !src.is_empty() {
+        if n == mn.tags.len() {
+            mn.tags.push(Tag::default());
+        }
+        let tag = &mut mn.tags[n];
+        tag.key.clear();
+        tag.value.clear();
+        src = unmarshal_tag_value(&mut tag.key, src).context("cannot unmarshal key").context("cannot unmarshal tag")?;
+        src = unmarshal_tag_value(&mut tag.value, src)
+            .context("cannot unmarshal value")
+            .context("cannot unmarshal tag")?;
+        n += 1;
+    }
+    mn.tags.truncate(n);
+    Ok(())
+}

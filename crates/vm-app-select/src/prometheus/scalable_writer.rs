@@ -1,0 +1,68 @@
+//! `scalableWriter`: per-worker buffers in front of the response writer.
+use std::io;
+
+use parking_lot::Mutex;
+use vm_http::httpserver::ResponseWriter;
+use vm_util::atomicutil::CachePadded;
+use vm_util::bufferedwriter;
+
+use crate::netstorage::NetStorage;
+
+/// A worker sends its buffer when it reaches this size.
+const FLUSH_SIZE: usize = 256 * 1024;
+
+pub(super) type Writer<'a> = bufferedwriter::Writer<&'a mut ResponseWriter>;
+
+/// An item per worker of [`NetStorage::export_blocks`] or of a parallel processing of results.
+pub(super) struct PerWorker<T>(Vec<CachePadded<Mutex<T>>>);
+
+impl<T: Default> PerWorker<T> {
+    pub(super) fn new() -> Self {
+        Self((0..NetStorage::max_export_workers()).map(|_| CachePadded::default()).collect())
+    }
+
+    /// Runs `f` with the item of the worker. The lock is never contended.
+    pub(super) fn with<R>(&self, worker_id: usize, f: impl FnOnce(&mut T) -> R) -> R {
+        f(&mut self.0[worker_id].lock())
+    }
+}
+
+/// Lets workers generate the parts of a response concurrently.
+pub(super) struct ScalableWriter<'a> {
+    pub(super) bw: Writer<'a>,
+    buffers: PerWorker<Vec<u8>>,
+}
+
+impl<'a> ScalableWriter<'a> {
+    pub(super) fn new(w: &'a mut ResponseWriter) -> Self {
+        Self { bw: bufferedwriter::get(w), buffers: PerWorker::new() }
+    }
+
+    /// Appends a part of the response, which `append` generates. Parts of different workers are
+    /// sent in any order, but they are never mixed.
+    pub(super) fn write(&self, worker_id: usize, append: impl FnOnce(&mut Vec<u8>)) -> io::Result<()> {
+        if let Some(e) = self.bw.error() {
+            return Err(e);
+        }
+        self.buffers.with(worker_id, |dst| {
+            append(dst);
+            if dst.len() < FLUSH_SIZE {
+                return Ok(());
+            }
+            let result = self.bw.write_shared(dst);
+            dst.clear();
+            result.map(drop)
+        })
+    }
+
+    /// Moves the buffers of the workers to `bw` after the workers are finished.
+    pub(super) fn flush_buffers(&self) -> io::Result<()> {
+        self.buffers.0.iter().try_for_each(|dst| self.bw.write_shared(&dst.lock()).map(drop))
+    }
+
+    /// Sends everything.
+    pub(super) fn flush(&self) -> io::Result<()> {
+        self.flush_buffers()?;
+        self.bw.flush_shared()
+    }
+}
