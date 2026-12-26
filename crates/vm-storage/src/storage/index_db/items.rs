@@ -139,8 +139,6 @@ impl IndexDb {
         if !self.env.disable_per_day_index {
             return;
         }
-        // Add new metric id to cache.
-        self.metric_id_cache.set(tsid.metric_id);
         self.add_items(|items| {
             let mn = parse_metric_name(metric_name);
             let metric_id = &tsid.metric_id.to_be_bytes();
@@ -150,6 +148,8 @@ impl IndexDb {
             items.push(&[&[NS_PREFIX_METRIC_ID_TO_TSID], metric_id, tsid_bytes]);
             items.register_tag_indexes(&[NS_PREFIX_TAG_TO_METRIC_IDS], &mn, tsid.metric_id);
         });
+        // Other threads add rows without waiting for the entries once the id is in the cache.
+        self.metric_id_cache.set(tsid.metric_id);
     }
 
     /// Registers the series in the index for the given `date`, if the per-day index isn't disabled.
@@ -158,7 +158,6 @@ impl IndexDb {
         if self.env.disable_per_day_index {
             return;
         }
-        self.date_metric_id_cache.set(date, tsid.metric_id);
         self.add_items(|items| {
             let mn = parse_metric_name(metric_name);
             let date = &date.to_be_bytes();
@@ -172,6 +171,8 @@ impl IndexDb {
             items.push(&[&[NS_PREFIX_DATE_METRIC_ID_TO_METRIC_NAME], date, metric_id, metric_name]);
             items.push(&[&[NS_PREFIX_DATE_METRIC_ID_TO_TSID], date, metric_id, tsid_bytes]);
         });
+        // Other threads add rows without waiting for the entries once the id is in the cache.
+        self.date_metric_id_cache.set(date, tsid.metric_id);
     }
 
     fn check_registration_enabled(&self) {

@@ -86,6 +86,9 @@ pub trait PartitionIndex: Send + Sync + 'static {
     /// Makes recently added entries visible to search.
     fn debug_flush(&self);
 
+    /// Stores all the entries added before the call to disk.
+    fn flush_to_disk(&self);
+
     /// Creates a snapshot of the index at `path`.
     fn create_snapshot_at(&self, check_canceled: CancelCheck<'_>, path: &Path) -> Result<()>;
 

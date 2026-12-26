@@ -9,7 +9,7 @@ use vm_app_select::vmselectapi::start_vmselect_server;
 use vm_http::{httpserver, pushmetrics};
 use vm_promql::promql::rollup_result_cache::{IngestedRow, reset_rollup_result_cache_if_needed};
 use vm_runtime::flagutil::{ArrayBool, ArrayString};
-use vm_runtime::{appmetrics, buildinfo, cgroup, clock, envflag, fatalf, flag, infof, logger, procutil};
+use vm_runtime::{appmetrics, buildinfo, cgroup, clock, envflag, fatalf, flag, infof, logger, procutil, warnf};
 
 mod allocator;
 mod handler;
@@ -103,12 +103,17 @@ fn elapsed_secs(start: i64) -> f64 {
 const DEFAULT_VERSION: &str = concat!("victoria-metrics-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0");
 
 fn main() {
+    // This must be done before opening any files or connections.
+    let open_files_limit = procutil::raise_open_files_limit();
     buildinfo::set_version(option_env!("VM_BUILD_VERSION").unwrap_or(DEFAULT_VERSION));
     envflag::parse(USAGE);
     pushmetrics::init_secret_flags();
     vm_app_select::init_secret_flags();
     buildinfo::init();
     logger::init();
+    if let Err(e) = open_files_limit {
+        warnf!("cannot raise the limit on the number of open files: {}", e);
+    }
 
     if *DRY_RUN.get() || promscrape::is_dry_run() {
         check_configs();

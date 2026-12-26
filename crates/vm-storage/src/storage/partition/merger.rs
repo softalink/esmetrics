@@ -135,6 +135,13 @@ impl<I: PartitionIndex> Partition<I> {
         let merge_idx = self.merge_idx.fetch_add(1, Ordering::Relaxed) + 1;
         let dst_part_path = self.get_dst_part_path(dst_part_type, merge_idx);
 
+        if dst_part_path.is_some() && pws.iter().any(|pw| pw.p.is_inmemory()) {
+            // The rows are about to survive a crash, so the index entries for them must survive too. Otherwise, the rows
+            // are invisible, and they may hide other rows of the same series. The entries are added before the rows.
+            // Go flushes the index and the rows independently.
+            self.idb.flush_to_disk();
+        }
+
         if let (Some(path), [pw]) = (&dst_part_path, &pws[..])
             && is_final
             && !dedup::is_dedup_enabled()

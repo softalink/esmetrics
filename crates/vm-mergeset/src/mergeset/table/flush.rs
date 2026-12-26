@@ -3,6 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
 
+use parking_lot::RwLockWriteGuard;
 use vm_runtime::{clock, panicf};
 
 use super::merger::{self, PartKind};
@@ -66,7 +67,7 @@ impl Ticker for TableInner {
         let pending_items = self.pending_items_flusher.tick(
             now,
             || self.raw_items.has_due_blocks(now),
-            || start(&self, |tb| &tb.pending_items_flusher, |tb| tb.flush_pending_items(false)),
+            || start(&self, |tb| &tb.pending_items_flusher, |tb| tb.flush_due_pending_items()),
         );
         let inmemory_parts = self.inmemory_parts_flusher.tick(
             now,
@@ -89,24 +90,33 @@ impl TableInner {
         }
     }
 
-    pub(super) fn flush_pending_items(self: &Arc<Self>, is_final: bool) {
-        self.pending_items_flushes.add();
-        self.flush_blocks_to_inmemory_parts(self.raw_items.take_blocks(is_final), is_final);
-        self.pending_items_flushes.done();
+    fn flush_due_pending_items(self: &Arc<Self>) {
+        let _moves = self.raw_items_moves.read();
+        self.flush_blocks_to_inmemory_parts(self.raw_items.take_blocks(false), false);
+    }
+
+    /// Makes all the items added before the call visible to search, including those which other threads are flushing.
+    ///
+    /// The flush callback is called immediately if `is_callback_urgent` is set.
+    pub(super) fn flush_all_pending_items(self: &Arc<Self>, is_callback_urgent: bool) {
+        // Wait for other threads, and then let them run while the taken blocks are flushed.
+        let moves = self.raw_items_moves.write();
+        let ibs = self.raw_items.take_blocks(true);
+        let _moves = RwLockWriteGuard::downgrade(moves);
+        self.flush_blocks_to_inmemory_parts(ibs, is_callback_urgent);
     }
 
     pub(super) fn flush_inmemory_items_to_files(self: &Arc<Self>) {
-        self.flush_pending_items(true);
+        self.flush_all_pending_items(true);
         self.flush_inmemory_parts_to_files(true);
     }
 
-    /// Stores all the items to files, including those which are being flushed or merged by other threads.
+    /// Stores all the items added before the call to files, including those which are being flushed or merged by other
+    /// threads.
     ///
     /// Go doesn't wait for other threads, so its snapshots may miss items which are already visible to search.
-    pub(super) fn flush_visible_items_to_files(self: &Arc<Self>) {
-        self.flush_pending_items(true);
-        // Wait for the items which are being flushed by other threads and aren't visible yet.
-        self.pending_items_flushes.wait();
+    pub(super) fn flush_added_items_to_files(self: &Arc<Self>, is_callback_urgent: bool) {
+        self.flush_all_pending_items(is_callback_urgent);
         // A merged part inherits the earliest deadline of its sources, so the parts with later deadlines
         // contain only newer items. There is no need to wait for them.
         let deadline = self.deadline();
@@ -147,6 +157,8 @@ impl TableInner {
     }
 
     /// Converts raw items to searchable in-memory parts.
+    ///
+    /// `raw_items_moves` must be locked since taking `ibs` out of the raw items.
     pub(super) fn flush_blocks_to_inmemory_parts(self: &Arc<Self>, ibs: Vec<InmemoryBlock>, is_final: bool) {
         if ibs.is_empty() {
             return;

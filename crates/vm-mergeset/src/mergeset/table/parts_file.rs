@@ -100,7 +100,7 @@ impl TableInner {
             panicf!("BUG: cannot create snapshot {dst_dir:?} inside the data dir {src_dir:?}");
         }
 
-        self.flush_visible_items_to_files();
+        self.flush_added_items_to_files(true);
 
         fs::must_mkdir_fail_if_exist(&dst_dir);
         let mut pws = Parts::new();

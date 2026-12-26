@@ -276,10 +276,14 @@ impl Batch {
 
     /// Registers pending metric ids and propagates the counters to the storage.
     pub(super) fn finish(&mut self, s: &Storage) {
+        // The ids below tell other threads that the entries are already in the per-day index.
+        self.create_pending_per_day_indexes(s);
         if !self.pending_hour_entries.is_empty() {
             s.pending_hour_entries.lock().add_multi(&self.pending_hour_entries);
         }
-        self.create_pending_per_day_indexes(s);
+        if !self.pending_next_day_metric_ids.is_empty() {
+            s.pending_next_day_metric_ids.lock().add_multi(&self.pending_next_day_metric_ids);
+        }
 
         s.tsid_cache.add_requests(&self.requests);
         let c = &s.counters;

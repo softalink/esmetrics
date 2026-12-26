@@ -68,9 +68,6 @@ impl Batch {
 
     /// Adds pending entries to the per-day index.
     pub(super) fn create_pending_per_day_indexes(&mut self, s: &Storage) {
-        if !self.pending_next_day_metric_ids.is_empty() {
-            s.pending_next_day_metric_ids.lock().add_multi(&self.pending_next_day_metric_ids);
-        }
         if self.pending_dates.is_empty() {
             // Fast path - there are no new (date, metric id) entries.
             return;

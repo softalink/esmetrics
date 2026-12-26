@@ -29,6 +29,7 @@ impl PartitionIndex for TestIndex {
     }
     fn notify_read_write_mode(&self) {}
     fn debug_flush(&self) {}
+    fn flush_to_disk(&self) {}
     fn create_snapshot_at(&self, check_canceled: CancelCheck<'_>, path: &Path) -> Result<()> {
         check_canceled()?;
         fs::must_mkdir_fail_if_exist(path);

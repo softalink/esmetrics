@@ -25,6 +25,7 @@ impl PartitionIndex for TestIndex {
     }
     fn notify_read_write_mode(&self) {}
     fn debug_flush(&self) {}
+    fn flush_to_disk(&self) {}
     fn create_snapshot_at(&self, _check_canceled: CancelCheck<'_>, _path: &Path) -> anyhow::Result<()> {
         Ok(())
     }

@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
-use parking_lot::{Condvar, Mutex};
+use parking_lot::{Condvar, Mutex, RwLock};
 use vm_fs::fs;
 use vm_runtime::{clock, panicf};
 use vm_util::timeutil::add_jitter_to_duration;
@@ -64,6 +64,9 @@ struct TableInner {
     is_read_only: Arc<AtomicBool>,
 
     raw_items: RawItems,
+    /// It is locked for reading while items are on the way from `raw_items` to in-memory parts, since they are in neither
+    /// of them then. Locking it for writing waits for them.
+    raw_items_moves: RwLock<()>,
     parts: Mutex<PartLists>,
     /// Signaled when in-memory parts are removed or the table is stopped.
     inmemory_parts_removed: Condvar,
@@ -74,7 +77,6 @@ struct TableInner {
     merge_idx: AtomicU64,
 
     jobs: JobCounter,
-    pending_items_flushes: JobCounter,
     pending_items_flusher: PeriodicTask,
     inmemory_parts_flusher: PeriodicTask,
     flush_callback_caller: PeriodicTask,
@@ -133,12 +135,12 @@ impl Table {
             prepare_block: options.prepare_block,
             is_read_only: options.is_read_only,
             raw_items: RawItems::new(options.raw_items),
+            raw_items_moves: RwLock::new(()),
             parts: Mutex::new(PartLists { inmemory: Parts::new(), file: file_parts, is_stopped: false }),
             inmemory_parts_removed: Condvar::new(),
             inmemory_parts_count: AtomicUsize::new(0),
             stop: AtomicBool::new(false),
             jobs: JobCounter::default(),
-            pending_items_flushes: JobCounter::default(),
             pending_items_flusher: PeriodicTask::new(PENDING_ITEMS_FLUSH_INTERVAL),
             inmemory_parts_flusher: PeriodicTask::new(flush_interval),
             flush_callback_caller: PeriodicTask::new(add_jitter_to_duration(flush_callback_interval)),
@@ -203,6 +205,8 @@ impl Table {
     /// Items longer than 64 KiB are logged and ignored.
     pub fn add_items<'a>(&self, items: impl IntoIterator<Item = &'a [u8]>) {
         let tb = &self.inner;
+        // The items of other threads are moved too if there are too many of them.
+        let _moves = tb.raw_items_moves.read();
         let (count, size) =
             tb.raw_items.add_items(items.into_iter(), |ibs| tb.flush_blocks_to_inmemory_parts(ibs, false));
         tb.stats.items_added.fetch_add(count, Ordering::Relaxed);
@@ -214,14 +218,14 @@ impl Table {
     /// The data isn't necessarily stored to disk. This is for debugging and testing only,
     /// since frequent calls slow down data ingestion.
     pub fn debug_flush(&self) {
-        self.inner.flush_pending_items(true);
-        // Wait for background flushers to finish.
-        self.inner.pending_items_flushes.wait();
+        self.inner.flush_all_pending_items(true);
     }
 
     /// Stores all the items added before the call to files, including those which other threads are flushing.
+    ///
+    /// The flush callback is called later as usual, so this may be called regularly.
     pub fn flush_to_files(&self) {
-        self.inner.flush_visible_items_to_files();
+        self.inner.flush_added_items_to_files(false);
     }
 
     /// Resumes background merges after the read-only flag is reset.

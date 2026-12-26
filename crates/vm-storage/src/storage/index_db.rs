@@ -230,6 +230,10 @@ impl PartitionIndex for IndexDb {
         self.tb.debug_flush();
     }
 
+    fn flush_to_disk(&self) {
+        self.tb.flush_to_files();
+    }
+
     fn create_snapshot_at(&self, check_canceled: CancelCheck<'_>, path: &Path) -> Result<()> {
         self.tb.create_snapshot_at(path, check_canceled)
     }
