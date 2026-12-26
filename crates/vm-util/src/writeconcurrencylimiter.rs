@@ -1,6 +1,5 @@
 //! `lib/writeconcurrencylimiter`: limits the number of concurrently processed insert requests.
-//! It lives here until `lib/httpserver` offers a place for it.
-use std::fmt;
+//! It lives here so that the HTTP server and the protocol parsers share one limiter.
 use std::io::{self, Read};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -8,6 +7,8 @@ use std::time::Duration;
 use crossbeam_channel::{Receiver, Sender, bounded};
 use vm_runtime::metrics::{Counter, get_or_create_counter};
 use vm_runtime::{cgroup, flag, metrics};
+
+pub use crate::httperror::ErrorWithStatusCode;
 
 flag!(MAX_CONCURRENT_INSERTS: i64, "maxConcurrentInserts", 2 * cgroup::available_cpus() as i64,
     "The maximum number of concurrent insert requests. \
@@ -17,21 +18,6 @@ flag!(MAX_CONCURRENT_INSERTS: i64, "maxConcurrentInserts", 2 * cgroup::available
 flag!(MAX_QUEUE_DURATION: Duration, "insert.maxQueueDuration", Duration::from_secs(60),
     "The maximum duration to wait in the queue when -maxConcurrentInserts concurrent insert requests are executed");
 
-/// `httpserver.ErrorWithStatusCode`: an error that selects the HTTP response status.
-#[derive(Debug)]
-pub struct ErrorWithStatusCode {
-    pub err: String,
-    pub status_code: u16,
-}
-
-impl fmt::Display for ErrorWithStatusCode {
-    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        f.write_str(&self.err)
-    }
-}
-
-impl std::error::Error for ErrorWithStatusCode {}
-
 static LIMIT_CH: LazyLock<(Sender<()>, Receiver<()>)> =
     LazyLock::new(|| bounded((*MAX_CONCURRENT_INSERTS.get()).max(0) as usize));
 
@@ -40,7 +26,7 @@ static REACHED: LazyLock<Arc<Counter>> =
 static TIMEOUT: LazyLock<Arc<Counter>> =
     LazyLock::new(|| get_or_create_counter("vm_concurrent_insert_limit_timeout_total"));
 
-inventory::submit! {
+vm_runtime::inventory::submit! {
     metrics::Init(|| {
         LazyLock::force(&REACHED);
         LazyLock::force(&TIMEOUT);
@@ -60,7 +46,7 @@ pub fn inc_concurrency() -> Result<(), ErrorWithStatusCode> {
     tx.send_timeout((), max_queue).map_err(|_| {
         TIMEOUT.inc();
         ErrorWithStatusCode {
-            err: format!(
+            err: anyhow::anyhow!(
                 "cannot process insert request for {:.3} seconds because {} concurrent insert requests are executed. \
                  Possible solutions: to reduce workload; to increase compute resources at the server; \
                  to increase -insert.maxQueueDuration; to increase -maxConcurrentInserts",
@@ -122,5 +108,24 @@ impl<R: Read> Read for Reader<R> {
                 ),
             )
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn limits_concurrency() {
+        let capacity = *MAX_CONCURRENT_INSERTS.get();
+        let mut readers: Vec<_> = (0..capacity).map(|_| Reader::new(&b"data"[..]).unwrap()).collect();
+        assert_eq!(LIMIT_CH.0.len() as i64, capacity);
+        // Reading releases the token and takes it back.
+        let mut data = Vec::new();
+        readers[0].read_to_end(&mut data).unwrap();
+        assert_eq!(data, b"data");
+        assert_eq!(LIMIT_CH.0.len() as i64, capacity);
+        drop(readers);
+        assert_eq!(LIMIT_CH.0.len(), 0);
     }
 }

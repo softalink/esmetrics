@@ -15,11 +15,19 @@ fn unwraps_nested_errors_like_go() {
     let readable = |err: anyhow::Error| anyhow::Error::from(UserReadableError { err });
     let with_503 = |err: anyhow::Error| anyhow::Error::from(ErrorWithStatusCode { err, status_code: 503 });
     let json =
-        |status: u16, msg: &str| (status, format!(r#"{{"status":"error","errorType":"{status}","error": "{msg}"}}"#));
+        |status: u16, msg: &str| (status, format!(r#"{{"status":"error","errorType":"{status}","error":"{msg}"}}"#));
 
     assert_eq!(send(readable(with_503(anyhow!("inner")))), json(503, "inner"));
     assert_eq!(send(with_503(readable(anyhow!("inner")).context("outer"))), json(503, "inner"));
     assert_eq!(send(readable(with_503(anyhow!("inner"))).context("outer")), json(503, "inner"));
     assert_eq!(send(with_503(anyhow!("inner")).context("outer")), json(503, "outer: inner"));
     assert_eq!(send(readable(anyhow!("inner")).context("outer")), json(422, "inner"));
+}
+
+/// The exact bytes of Go's `prometheus_error_response.qtpl`.
+#[test]
+fn error_body_matches_go() {
+    let (status, body) = send(anyhow!("cannot parse \"q<'\n"));
+    assert_eq!(status, 422);
+    assert_eq!(body, r#"{"status":"error","errorType":"422","error":"cannot parse \"q\u003c\u0027\n"}"#);
 }

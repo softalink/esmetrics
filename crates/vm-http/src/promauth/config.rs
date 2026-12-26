@@ -175,8 +175,18 @@ fn secret(v: &Yaml, field: &str) -> Result<Option<Secret>> {
     yaml::string(v, field).map(|s| Some(Secret(s))).map_err(|e| anyhow!("cannot parse secret: {e}"))
 }
 
-fn optional<T: Default>(v: &Yaml, parse: impl Fn(&Yaml) -> Result<T>) -> Result<Option<T>> {
+fn optional<T>(v: &Yaml, parse: impl Fn(&Yaml) -> Result<T>) -> Result<Option<T>> {
     if v.is_null() { Ok(None) } else { parse(v).map(Some) }
+}
+
+/// Fills a nested struct. As in yaml.v2, one which is already there, from a merge key, is filled
+/// further.
+fn fill_in<T: Default>(dst: &mut Option<T>, v: &Yaml, merge: impl Fn(&mut T, &Yaml) -> Result<()>) -> Result<()> {
+    if v.is_null() {
+        *dst = None;
+        return Ok(());
+    }
+    merge(dst.get_or_insert_default(), v)
 }
 
 fn put(h: &mut Hash, key: &str, value: Yaml) {
@@ -213,26 +223,31 @@ fn put_struct<T>(h: &mut Hash, key: &str, value: &Option<T>, write: impl Fn(&T, 
 impl TlsConfig {
     pub fn from_yaml(v: &Yaml) -> Result<Self> {
         let mut c = Self::default();
+        c.merge_yaml(v)?;
+        Ok(c)
+    }
+
+    /// Sets the fields present in `v`, keeping the rest.
+    fn merge_yaml(&mut self, v: &Yaml) -> Result<()> {
         yaml::fill(v, "promauth.TLSConfig", |key, v| {
             let field = match key {
-                "ca" => &mut c.ca,
-                "ca_file" => &mut c.ca_file,
-                "cert" => &mut c.cert,
-                "cert_file" => &mut c.cert_file,
-                "key" => &mut c.key,
-                "key_file" => &mut c.key_file,
-                "server_name" => &mut c.server_name,
-                "min_version" => &mut c.min_version,
+                "ca" => &mut self.ca,
+                "ca_file" => &mut self.ca_file,
+                "cert" => &mut self.cert,
+                "cert_file" => &mut self.cert_file,
+                "key" => &mut self.key,
+                "key_file" => &mut self.key_file,
+                "server_name" => &mut self.server_name,
+                "min_version" => &mut self.min_version,
                 "insecure_skip_verify" => {
-                    c.insecure_skip_verify = yaml::boolean(v, key)?;
+                    self.insecure_skip_verify = yaml::boolean(v, key)?;
                     return Ok(true);
                 }
                 _ => return Ok(false),
             };
             *field = yaml::string(v, key)?;
             Ok(true)
-        })?;
-        Ok(c)
+        })
     }
 
     pub fn to_yaml(&self, h: &mut Hash) {
@@ -255,16 +270,21 @@ impl TlsConfig {
 impl Authorization {
     pub fn from_yaml(v: &Yaml) -> Result<Self> {
         let mut c = Self::default();
+        c.merge_yaml(v)?;
+        Ok(c)
+    }
+
+    /// Sets the fields present in `v`, keeping the rest.
+    fn merge_yaml(&mut self, v: &Yaml) -> Result<()> {
         yaml::fill(v, "promauth.Authorization", |key, v| {
             match key {
-                "type" => c.auth_type = yaml::string(v, key)?,
-                "credentials" => c.credentials = secret(v, key)?,
-                "credentials_file" => c.credentials_file = yaml::string(v, key)?,
+                "type" => self.auth_type = yaml::string(v, key)?,
+                "credentials" => self.credentials = secret(v, key)?,
+                "credentials_file" => self.credentials_file = yaml::string(v, key)?,
                 _ => return Ok(false),
             }
             Ok(true)
-        })?;
-        Ok(c)
+        })
     }
 
     pub fn to_yaml(&self, h: &mut Hash) {
@@ -277,17 +297,22 @@ impl Authorization {
 impl BasicAuthConfig {
     pub fn from_yaml(v: &Yaml) -> Result<Self> {
         let mut c = Self::default();
+        c.merge_yaml(v)?;
+        Ok(c)
+    }
+
+    /// Sets the fields present in `v`, keeping the rest.
+    fn merge_yaml(&mut self, v: &Yaml) -> Result<()> {
         yaml::fill(v, "promauth.BasicAuthConfig", |key, v| {
             match key {
-                "username" => c.username = yaml::string(v, key)?,
-                "username_file" => c.username_file = yaml::string(v, key)?,
-                "password" => c.password = secret(v, key)?,
-                "password_file" => c.password_file = yaml::string(v, key)?,
+                "username" => self.username = yaml::string(v, key)?,
+                "username_file" => self.username_file = yaml::string(v, key)?,
+                "password" => self.password = secret(v, key)?,
+                "password_file" => self.password_file = yaml::string(v, key)?,
                 _ => return Ok(false),
             }
             Ok(true)
-        })?;
-        Ok(c)
+        })
     }
 
     pub fn to_yaml(&self, h: &mut Hash) {
@@ -305,27 +330,34 @@ impl BasicAuthConfig {
 impl OAuth2Config {
     pub fn from_yaml(v: &Yaml) -> Result<Self> {
         let mut c = Self::default();
+        c.merge_yaml(v)?;
+        Ok(c)
+    }
+
+    /// Sets the fields present in `v`, keeping the rest.
+    fn merge_yaml(&mut self, v: &Yaml) -> Result<()> {
         yaml::fill(v, "promauth.OAuth2Config", |key, v| {
             match key {
-                "client_id" => c.client_id = yaml::string(v, key)?,
-                "client_secret" => c.client_secret = secret(v, key)?,
-                "client_secret_file" => c.client_secret_file = yaml::string(v, key)?,
-                "scopes" => c.scopes = yaml::string_list(v, key)?,
-                "token_url" => c.token_url = yaml::string(v, key)?,
+                "client_id" => self.client_id = yaml::string(v, key)?,
+                "client_secret" => self.client_secret = secret(v, key)?,
+                "client_secret_file" => self.client_secret_file = yaml::string(v, key)?,
+                "scopes" => self.scopes = yaml::string_list(v, key)?,
+                "token_url" => self.token_url = yaml::string(v, key)?,
                 "endpoint_params" => {
-                    c.endpoint_params = yaml::mapping(v, "map[string]string")?
-                        .into_iter()
-                        .map(|(k, v)| Ok((k, yaml::string(v, key)?)))
-                        .collect::<Result<_>>()?;
+                    for (k, v) in yaml::mapping(v, "map[string]string")? {
+                        let value = yaml::string(v, key)?;
+                        if self.endpoint_params.insert(k.clone(), value).is_some() {
+                            return Err(anyhow!("yaml: key {k:?} already set in map"));
+                        }
+                    }
                 }
-                "tls_config" => c.tls_config = optional(v, TlsConfig::from_yaml)?,
-                "proxy_url" => c.proxy_url = yaml::string(v, key)?,
-                "headers" => c.headers = yaml::string_list(v, key)?,
+                "tls_config" => fill_in(&mut self.tls_config, v, TlsConfig::merge_yaml)?,
+                "proxy_url" => self.proxy_url = yaml::string(v, key)?,
+                "headers" => self.headers = yaml::string_list(v, key)?,
                 _ => return Ok(false),
             }
             Ok(true)
-        })?;
-        Ok(c)
+        })
     }
 
     pub fn to_yaml(&self, h: &mut Hash) {
@@ -355,12 +387,12 @@ impl HttpClientConfig {
     /// Sets the field named `key`; false if there is none.
     pub fn set_yaml_field(&mut self, key: &str, v: &Yaml) -> Result<bool> {
         match key {
-            "authorization" => self.authorization = optional(v, Authorization::from_yaml)?,
-            "basic_auth" => self.basic_auth = optional(v, BasicAuthConfig::from_yaml)?,
+            "authorization" => fill_in(&mut self.authorization, v, Authorization::merge_yaml)?,
+            "basic_auth" => fill_in(&mut self.basic_auth, v, BasicAuthConfig::merge_yaml)?,
             "bearer_token" => self.bearer_token = secret(v, key)?,
             "bearer_token_file" => self.bearer_token_file = yaml::string(v, key)?,
-            "oauth2" => self.oauth2 = optional(v, OAuth2Config::from_yaml)?,
-            "tls_config" => self.tls_config = optional(v, TlsConfig::from_yaml)?,
+            "oauth2" => fill_in(&mut self.oauth2, v, OAuth2Config::merge_yaml)?,
+            "tls_config" => fill_in(&mut self.tls_config, v, TlsConfig::merge_yaml)?,
             "headers" => self.headers = yaml::string_list(v, key)?,
             "follow_redirects" => {
                 self.follow_redirects = optional(v, |v| yaml::boolean(v, "follow_redirects"))?;
@@ -408,12 +440,12 @@ impl ProxyClientConfig {
     /// Sets the `proxy_*` field named `key`; false if there is none.
     pub fn set_yaml_field(&mut self, key: &str, v: &Yaml) -> Result<bool> {
         match key {
-            "proxy_authorization" => self.authorization = optional(v, Authorization::from_yaml)?,
-            "proxy_basic_auth" => self.basic_auth = optional(v, BasicAuthConfig::from_yaml)?,
+            "proxy_authorization" => fill_in(&mut self.authorization, v, Authorization::merge_yaml)?,
+            "proxy_basic_auth" => fill_in(&mut self.basic_auth, v, BasicAuthConfig::merge_yaml)?,
             "proxy_bearer_token" => self.bearer_token = secret(v, key)?,
             "proxy_bearer_token_file" => self.bearer_token_file = yaml::string(v, key)?,
-            "proxy_oauth2" => self.oauth2 = optional(v, OAuth2Config::from_yaml)?,
-            "proxy_tls_config" => self.tls_config = optional(v, TlsConfig::from_yaml)?,
+            "proxy_oauth2" => fill_in(&mut self.oauth2, v, OAuth2Config::merge_yaml)?,
+            "proxy_tls_config" => fill_in(&mut self.tls_config, v, TlsConfig::merge_yaml)?,
             "proxy_headers" => self.headers = yaml::string_list(v, key)?,
             _ => return Ok(false),
         }

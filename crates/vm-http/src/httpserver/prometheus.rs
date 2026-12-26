@@ -27,7 +27,7 @@ pub fn invalid_param_error(err: anyhow::Error) -> anyhow::Error {
 
 /// Appends the JSON error response to `out`.
 pub fn write_prometheus_error_response(out: &mut String, status: u16, message: &str) {
-    out.push_str(&format!(r#"{{"status":"error","errorType":"{status}","error": "#));
+    out.push_str(&format!(r#"{{"status":"error","errorType":"{status}","error":"#));
     out.push_str(&vm_util::stringsutil::json_string(message));
     out.push('}');
 }

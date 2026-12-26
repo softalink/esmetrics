@@ -7,6 +7,7 @@ pub mod chunkedbuffer;
 pub mod fasttime;
 #[cfg(test)]
 mod go_rand;
+pub mod httperror;
 pub mod ioutil;
 pub mod leveledbytebufferpool;
 pub mod pool;
@@ -16,3 +17,4 @@ pub mod stringsutil;
 pub mod timerpool;
 pub mod timeutil;
 pub mod uint64set;
+pub mod writeconcurrencylimiter;

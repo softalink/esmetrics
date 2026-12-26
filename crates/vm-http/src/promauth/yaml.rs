@@ -1,7 +1,10 @@
 //! Reading YAML configs with `yaml.UnmarshalStrict` behaviour: unknown fields are errors and
 //! scalars convert to the field type. Shared with the other config parsers.
+use std::collections::HashSet;
+
 use anyhow::{Result, anyhow, bail};
 use yaml_rust2::Yaml;
+use yaml_rust2::yaml::Hash;
 
 mod loader;
 
@@ -58,23 +61,71 @@ pub fn string_list(value: &Yaml, field: &str) -> Result<Vec<String>> {
     }
 }
 
-/// The entries of a mapping in document order; null is empty.
-pub fn mapping<'a>(value: &'a Yaml, type_name: &str) -> Result<Vec<(String, &'a Yaml)>> {
+/// Whether `key` is an unquoted `<<`.
+fn is_merge_key(key: &Yaml) -> bool {
+    matches!(key, Yaml::Real(s) if s == "<<")
+}
+
+/// Calls `f` for every entry of the mapping `map`, replacing merge keys by the entries of the
+/// merged mappings in yaml.v2's order: whatever comes later wins.
+fn for_each_entry<'a>(map: &'a Hash, f: &mut dyn FnMut(&'a Yaml, &'a Yaml) -> Result<()>) -> Result<()> {
+    for (key, value) in map {
+        if !is_merge_key(key) {
+            f(key, value)?;
+            continue;
+        }
+        let not_a_map = || anyhow!("yaml: map merge requires map or sequence of maps as the value");
+        match value {
+            Yaml::Hash(merged) => for_each_entry(merged, f)?,
+            // The earlier maps of a list take precedence, so they go last.
+            Yaml::Array(items) => {
+                for item in items.iter().rev() {
+                    let Yaml::Hash(merged) = item else { return Err(not_a_map()) };
+                    for_each_entry(merged, f)?;
+                }
+            }
+            _ => return Err(not_a_map()),
+        }
+    }
+    Ok(())
+}
+
+fn as_hash<'a>(value: &'a Yaml, type_name: &str) -> Result<Option<&'a Hash>> {
     match value {
-        Yaml::Hash(h) => h.iter().map(|(k, v)| Ok((string(k, "key")?, v))).collect(),
-        Yaml::Null => Ok(Vec::new()),
+        Yaml::Hash(h) => Ok(Some(h)),
+        Yaml::Null => Ok(None),
         _ => bail!("yaml: cannot unmarshal {} into {type_name}", kind(value)),
     }
 }
 
-/// Fills a struct from a mapping; `set` returns false for unknown fields.
+/// The entries of a mapping which fills a Go map, in document order; null is empty. Merge keys
+/// are expanded, and a key set twice by them is an error, as in strict yaml.v2.
+pub fn mapping<'a>(value: &'a Yaml, type_name: &str) -> Result<Vec<(String, &'a Yaml)>> {
+    let mut entries = Vec::new();
+    let Some(h) = as_hash(value, type_name)? else { return Ok(entries) };
+    let mut seen = HashSet::new();
+    for_each_entry(h, &mut |k, v| {
+        let key = string(k, "key")?;
+        if !seen.insert(key.clone()) {
+            bail!("yaml: key {key:?} already set in map");
+        }
+        entries.push((key, v));
+        Ok(())
+    })?;
+    Ok(entries)
+}
+
+/// Fills a struct from a mapping; `set` returns false for unknown fields. With merge keys it may
+/// set a field several times.
 pub fn fill(value: &Yaml, type_name: &str, mut set: impl FnMut(&str, &Yaml) -> Result<bool>) -> Result<()> {
-    for (key, value) in mapping(value, type_name)? {
-        if !set(&key, value)? {
+    let Some(h) = as_hash(value, type_name)? else { return Ok(()) };
+    for_each_entry(h, &mut |k, v| {
+        let key = string(k, "key")?;
+        if !set(&key, v)? {
             bail!("yaml: field {key} not found in type {type_name}");
         }
-    }
-    Ok(())
+        Ok(())
+    })
 }
 
 #[cfg(test)]

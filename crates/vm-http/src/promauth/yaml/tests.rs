@@ -57,3 +57,32 @@ fn rejects_duplicate_keys_and_syntax_errors() {
     assert!(parse("a: [").is_err());
     assert!(matches!(parse("").unwrap(), Yaml::Null));
 }
+
+/// Merge keys, as `yaml.UnmarshalStrict` of yaml.v2 applies them.
+#[test]
+fn merge_keys() {
+    use crate::promauth::HttpClientConfig;
+
+    let load = |text: &str| -> Result<HttpClientConfig, String> {
+        let root = parse(text).unwrap();
+        let mut configs = Vec::new();
+        for (name, value) in mapping(&root, "map").map_err(|e| e.to_string())? {
+            if name == "c" {
+                configs.push(HttpClientConfig::from_yaml(value).map_err(|e| e.to_string())?);
+            }
+        }
+        Ok(configs.remove(0))
+    };
+    let base = "a: &a {bearer_token: t, tls_config: {ca_file: ca}, oauth2: {endpoint_params: {p: '1'}}}\n";
+    let c = load(&format!("{base}c: {{<<: *a, bearer_token: u, tls_config: {{server_name: s}}}}")).unwrap();
+    assert_eq!(c.bearer_token.unwrap().0, "u");
+    // Nested structs are filled in place.
+    let tls = c.tls_config.unwrap();
+    assert_eq!((tls.ca_file.as_str(), tls.server_name.as_str()), ("ca", "s"));
+    let c = load(&format!("{base}c: {{bearer_token: u, <<: [*a]}}")).unwrap();
+    assert_eq!(c.bearer_token.unwrap().0, "t");
+    let err = load(&format!("{base}c: {{<<: *a, oauth2: {{endpoint_params: {{p: '2'}}}}}}")).unwrap_err();
+    assert!(err.contains("key \"p\" already set in map"), "{err}");
+    let err = load("c: {<<: foo}").unwrap_err();
+    assert!(err.contains("map merge requires map or sequence of maps as the value"), "{err}");
+}

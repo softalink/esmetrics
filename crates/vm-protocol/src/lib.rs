@@ -12,7 +12,7 @@ pub mod promrelabel;
 pub mod promutil;
 mod protobuf;
 pub mod protoparser;
-pub mod writeconcurrencylimiter;
+pub use vm_util::writeconcurrencylimiter;
 
 /// Go's `%q` for a byte string that may not be valid UTF-8.
 pub fn quote_bytes(s: &[u8]) -> String {

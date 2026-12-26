@@ -9,6 +9,7 @@ use std::thread::JoinHandle;
 use std::time::Duration;
 
 use vm_runtime::{clock, fatalf, infof};
+use vm_util::httperror::ErrorWithStatusCode;
 
 use super::{ConnsMap, Counters, accept_loop, must_listen_tcp, shutdown_listener};
 
@@ -50,6 +51,8 @@ struct Head {
     keep_alive: bool,
     chunked: bool,
     length: u64,
+    /// The client waits for `100 Continue` before it sends the body.
+    expect_continue: bool,
 }
 
 /// Reads the request line and the headers.
@@ -65,11 +68,14 @@ fn read_head(r: &mut impl BufRead) -> io::Result<Head> {
         keep_alive: version == "HTTP/1.1",
         chunked: false,
         length: 0,
+        expect_continue: false,
     };
     let mut header_bytes = 0;
     loop {
         let line = read_line(r)?;
         if line.is_empty() {
+            // Only HTTP/1.1 has it, and it means nothing without a body.
+            head.expect_continue &= version == "HTTP/1.1" && (head.chunked || head.length > 0);
             return Ok(head);
         }
         header_bytes += line.len() as u64;
@@ -83,6 +89,9 @@ fn read_head(r: &mut impl BufRead) -> io::Result<Head> {
             "content-encoding" => head.content_encoding = value.to_owned(),
             "transfer-encoding" => head.chunked = value.eq_ignore_ascii_case("chunked"),
             "connection" => head.keep_alive = !value.eq_ignore_ascii_case("close"),
+            "expect" => {
+                head.expect_continue = value.split(',').any(|v| v.trim().eq_ignore_ascii_case("100-continue"));
+            }
             _ => {}
         }
     }
@@ -98,13 +107,16 @@ struct Body<'r, R> {
     in_chunk: bool,
     done: bool,
     failed: bool,
+    /// Where `100 Continue` goes before the first read, if the client waits for it.
+    send_continue: Option<&'r TcpStream>,
 }
 
 impl<'r, R: BufRead> Body<'r, R> {
-    fn new(r: &'r mut R, head: &Head) -> Self {
+    fn new(r: &'r mut R, head: &Head, c: &'r TcpStream) -> Self {
         let remaining = if head.chunked { 0 } else { head.length };
         let done = !head.chunked && remaining == 0;
-        Self { r, remaining, chunked: head.chunked, in_chunk: false, done, failed: false }
+        let send_continue = head.expect_continue.then_some(c);
+        Self { r, remaining, chunked: head.chunked, in_chunk: false, done, failed: false, send_continue }
     }
 
     fn next_chunk(&mut self) -> io::Result<()> {
@@ -123,6 +135,9 @@ impl<'r, R: BufRead> Body<'r, R> {
     }
 
     fn read_data(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        if let Some(mut c) = self.send_continue.take() {
+            c.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
+        }
         if self.chunked && self.remaining == 0 && !self.done {
             self.next_chunk()?;
         }
@@ -141,7 +156,8 @@ impl<'r, R: BufRead> Body<'r, R> {
 
     /// Reads what is left of the body; false if the connection can't serve another request.
     fn skip(&mut self) -> bool {
-        if self.failed {
+        // A body the client wasn't asked for doesn't come.
+        if self.failed || self.send_continue.is_some() {
             return false;
         }
         // One byte more tells whether the body goes on.
@@ -161,6 +177,13 @@ impl<R: BufRead> Read for Body<'_, R> {
     }
 }
 
+/// The status of an `ErrorWithStatusCode` in `e`, also inside an I/O error.
+fn status_of(e: &anyhow::Error) -> Option<u16> {
+    let in_io =
+        || e.chain().find_map(|e| e.downcast_ref::<io::Error>()?.get_ref()?.downcast_ref::<ErrorWithStatusCode>());
+    e.downcast_ref::<ErrorWithStatusCode>().or_else(in_io).map(|e| e.status_code)
+}
+
 /// Serves the requests of one connection; `r` reads from `c`.
 pub(super) fn serve_conn(r: impl Read, mut c: &TcpStream, handler: &HttpHandler) {
     let counters = Counters::new("opentsdbhttp", "tcp");
@@ -171,7 +194,7 @@ pub(super) fn serve_conn(r: impl Read, mut c: &TcpStream, handler: &HttpHandler)
     // A read error means the client is gone or isn't speaking HTTP.
     while let Ok(head) = read_head(&mut r) {
         counters.requests.inc();
-        let mut body = Body::new(&mut r, &head);
+        let mut body = Body::new(&mut r, &head, c);
         let mut req = HttpRequest { uri: head.uri, content_encoding: head.content_encoding, body: &mut body };
         let res = handler(&mut req);
         let keep_alive = body.skip() && head.keep_alive;
@@ -181,8 +204,10 @@ pub(super) fn serve_conn(r: impl Read, mut c: &TcpStream, handler: &HttpHandler)
             Err(e) => {
                 counters.errors.inc();
                 let message = format!("{e:#}\n");
+                // Go's `httpserver.Errorf` sends the status of the error, if it has one.
+                let status = if status_of(&e) == Some(503) { "503 Service Unavailable" } else { "400 Bad Request" };
                 format!(
-                    "HTTP/1.1 400 Bad Request\r\nContent-Type: text/plain; charset=utf-8\r\n\
+                    "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\n\
                      Content-Length: {}\r\n{close}\r\n{message}",
                     message.len()
                 )

@@ -1,11 +1,28 @@
 //! `/debug/pprof/*`. Go's profiles come from its runtime, so only the command line exists here.
 use std::io::Write;
 
-use vm_runtime::{flagutil, redact};
+use vm_runtime::{counter, flagutil, redact};
 
 use super::response::ResponseWriter;
 
+counter!(CMDLINE_REQUESTS, "vm_http_requests_total{path=\"/debug/pprof/cmdline\"}");
+counter!(PROFILE_REQUESTS, "vm_http_requests_total{path=\"/debug/pprof/profile\"}");
+counter!(SYMBOL_REQUESTS, "vm_http_requests_total{path=\"/debug/pprof/symbol\"}");
+counter!(TRACE_REQUESTS, "vm_http_requests_total{path=\"/debug/pprof/trace\"}");
+counter!(MUTEX_REQUESTS, "vm_http_requests_total{path=\"/debug/pprof/mutex\"}");
+counter!(DEFAULT_REQUESTS, "vm_http_requests_total{path=\"/debug/pprof/default\"}");
+
 pub(super) fn pprof_handler(profile: &str, w: &mut ResponseWriter) {
+    // Profiles which aren't served here are counted like the others.
+    match profile {
+        "cmdline" => &CMDLINE_REQUESTS,
+        "profile" => &PROFILE_REQUESTS,
+        "symbol" => &SYMBOL_REQUESTS,
+        "trace" => &TRACE_REQUESTS,
+        "mutex" => &MUTEX_REQUESTS,
+        _ => &DEFAULT_REQUESTS,
+    }
+    .inc();
     w.set_header("X-Content-Type-Options", "nosniff");
     match profile {
         "cmdline" => {

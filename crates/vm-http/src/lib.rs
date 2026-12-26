@@ -15,7 +15,7 @@ mod text;
 pub mod tls;
 pub mod url;
 mod wire;
-pub mod writeconcurrencylimiter;
+pub use vm_util::writeconcurrencylimiter;
 
 /// The year, month and day of a number of days since 1970-01-01.
 fn civil_date(days: u64) -> (u64, u32, u32) {

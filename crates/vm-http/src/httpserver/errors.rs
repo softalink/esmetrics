@@ -11,20 +11,7 @@ use super::request::Request;
 use super::response::ResponseWriter;
 use crate::url::query_escape_bytes;
 
-/// An error sent with its own HTTP status code instead of 400.
-#[derive(Debug)]
-pub struct ErrorWithStatusCode {
-    pub err: anyhow::Error,
-    pub status_code: u16,
-}
-
-impl std::fmt::Display for ErrorWithStatusCode {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        write!(f, "{:#}", self.err)
-    }
-}
-
-impl std::error::Error for ErrorWithStatusCode {}
+pub use vm_util::httperror::ErrorWithStatusCode;
 
 /// Makes `err` be sent with `status_code`.
 pub fn with_status_code(err: anyhow::Error, status_code: u16) -> anyhow::Error {
