@@ -22,13 +22,13 @@ flag!(
     "The maximum length of a single logged argument. Longer arguments are replaced with 'arg_start..arg_end', where 'arg_start' and 'arg_end' is prefix and suffix of the arg with the length not exceeding -loggerMaxArgLen / 2"
 );
 flag!(
-    ERRORS_PER_SECOND: u64,
+    ERRORS_PER_SECOND: usize,
     "loggerErrorsPerSecondLimit",
     0,
     "Per-second limit on the number of ERROR messages. If more than the given number of errors are emitted per second, the remaining errors are suppressed. Zero values disable the rate limit"
 );
 flag!(
-    WARNS_PER_SECOND: u64,
+    WARNS_PER_SECOND: usize,
     "loggerWarnsPerSecondLimit",
     0,
     "Per-second limit on the number of WARN messages. If more than the given number of warns are emitted per second, then the remaining warns are suppressed. Zero values disable the rate limit"
@@ -88,8 +88,8 @@ fn apply_flags() -> Result<(), String> {
     cfg.timestamps = !*DISABLE_TIMESTAMPS.get();
     cfg.local_time = local_time;
     cfg.max_arg_len = *MAX_ARG_LEN.get();
-    cfg.errors_per_second = *ERRORS_PER_SECOND.get();
-    cfg.warns_per_second = *WARNS_PER_SECOND.get();
+    cfg.errors_per_second = *ERRORS_PER_SECOND.get() as u64;
+    cfg.warns_per_second = *WARNS_PER_SECOND.get() as u64;
     Ok(())
 }
 

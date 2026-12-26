@@ -98,6 +98,13 @@ def datadog_sketch():
     return f_bytes(1, f_bytes(1, "dd.sketch") + f_bytes(2, "host1") + f_bytes(4, "env:prod") + f_bytes(7, dog))
 
 
+def datadog_v2():
+    point = f_double(1, 0.25) + f_varint(2, T // 1000)
+    series = (f_bytes(1, f_bytes(1, "host") + f_bytes(2, "h3")) + f_bytes(2, "dd.v2pb") + f_bytes(3, "env:test")
+              + f_bytes(3, "host:other") + f_bytes(4, point) + f_varint(5, 3) + f_bytes(7, "kube"))
+    return f_bytes(1, series)
+
+
 def ingestion():
     """(name, path, body, headers) of the HTTP protocols."""
     s, j = T // 1000, {"Content-Type": "application/json"}
@@ -146,6 +153,7 @@ def ingestion():
         ("datadog v1 deflate", "/datadog/api/v1/series", zlib.compress(dd1.replace(b"v1-x", b"v1z")),
          {**j, "Content-Encoding": "deflate"}),
         ("datadog v2", "/datadog/api/v2/series", dd2, j),
+        ("datadog v2 protobuf", "/datadog/api/v2/series", datadog_v2(), {"Content-Type": "application/x-protobuf"}),
         ("datadog sketches", "/datadog/api/beta/sketches", datadog_sketch(), {"Content-Type": "application/x-protobuf"}),
         ("newrelic", "/newrelic/infra/v2/metrics/events/bulk", newrelic, j),
         ("zabbixconnector", "/zabbixconnector/api/v1/history", zabbix, j),
