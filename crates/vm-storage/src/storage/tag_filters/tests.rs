@@ -1,5 +1,6 @@
 use super::*;
 
+mod find;
 mod match_suffix;
 mod tables;
 

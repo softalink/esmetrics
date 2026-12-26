@@ -3,6 +3,8 @@ use vm_runtime::panicf;
 use vm_util::bytesutil::FastStringMatcher;
 use vm_util::regexutil::syntax::{self, Op, Regexp, flags};
 
+use super::find::find;
+
 // These cost values are used for sorting tag filters in ascending order or the required CPU time for execution.
 //
 // These values are obtained from BenchmarkOptimizedReMatchCost benchmark in Go.
@@ -44,14 +46,6 @@ impl std::fmt::Debug for Matcher {
             Self::Regexp { .. } => "Regexp",
         })
     }
-}
-
-/// Returns the position of `needle` in `b`.
-fn find(b: &[u8], needle: &[u8]) -> Option<usize> {
-    if needle.is_empty() {
-        return Some(0);
-    }
-    b.windows(needle.len()).position(|w| w == needle)
 }
 
 impl Matcher {

@@ -13,6 +13,7 @@ use super::index_key::{
 use super::quote::quote_bytes;
 
 mod composite;
+mod find;
 mod matcher;
 mod regexp_cache;
 
