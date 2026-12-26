@@ -13,7 +13,11 @@ metricsql = { workspace = true }
 parking_lot = { workspace = true }
 vm-cache = { workspace = true }
 vm-encoding = { workspace = true }
+vm-fs = { workspace = true }
 vm-runtime = { workspace = true }
 vm-storage = { workspace = true }
 vm-util = { workspace = true }
 xxhash-rust = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }

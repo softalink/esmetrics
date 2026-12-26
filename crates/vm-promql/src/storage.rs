@@ -8,10 +8,22 @@ use vm_runtime::gofmt;
 use vm_util::stringsutil::limit_string_len;
 
 /// A single label of a [`MetricName`].
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default, PartialEq, Eq)]
 pub struct Tag {
     pub key: Vec<u8>,
     pub value: Vec<u8>,
+}
+
+impl Clone for Tag {
+    fn clone(&self) -> Self {
+        Self { key: self.key.clone(), value: self.value.clone() }
+    }
+
+    /// Reuses the buffers, which matters for rollups copying the names of many series.
+    fn clone_from(&mut self, src: &Self) {
+        self.key.clone_from(&src.key);
+        self.value.clone_from(&src.value);
+    }
 }
 
 /// A metric name with labels.
@@ -158,6 +170,15 @@ pub struct TagFilter {
     pub value: Vec<u8>,
     pub is_negative: bool,
     pub is_regexp: bool,
+}
+
+impl TagFilter {
+    /// Appends the encoded filter to `dst`, as `TagFilter.Marshal` does.
+    pub fn marshal(&self, dst: &mut Vec<u8>) {
+        vm_encoding::encoding::marshal_bytes(dst, &self.key);
+        vm_encoding::encoding::marshal_bytes(dst, &self.value);
+        dst.push(u8::from(self.is_negative) << 1 | u8::from(self.is_regexp));
+    }
 }
 
 impl fmt::Display for TagFilter {

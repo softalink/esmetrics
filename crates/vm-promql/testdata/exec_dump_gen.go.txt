@@ -1,0 +1,221 @@
+// Extracts the tables of app/vmselect/promql/exec_test.go.
+//
+// It rewrites the `f` closure of every table test of exec_test.go into a recorder, so Go itself
+// evaluates the queries, the expected values and the helpers building them. The rewritten file
+// and a file with the recorders are run with `go test -overlay`; the reference tree is only read.
+//
+// Usage, with a copy of this file named exec_dump_gen.go in an otherwise empty directory:
+//
+//	go run exec_dump_gen.go <VictoriaMetrics dir> <empty work dir> <output.jsonl>
+//	zstd -19 <output.jsonl> -o exec_tests.jsonl.zst
+package main
+
+import (
+	"bytes"
+	"encoding/json"
+	"fmt"
+	"go/ast"
+	"go/parser"
+	"go/printer"
+	"go/token"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strings"
+)
+
+// The recorded tests with the new body of their `f`.
+var tables = map[string]string{
+	"TestEscapeDots":                     `dumpPair("escape_dots", s, resultExpected)`,
+	"TestEscapeDotsInRegexpLabelFilters": `dumpPair("escape_dots_filters", s, resultExpected)`,
+	"TestExecSuccess":                    `_, _, _, _ = start, end, step, timestampsExpected; dumpSuccess(q, resultExpected)`,
+	"TestExecError":                      `dumpQuery("error", q)`,
+	"TestMetricsqlIsLikelyInvalid_False": `dumpQuery("valid", q)`,
+	"TestMetricsqlIsLikelyInvalid_True":  `dumpQuery("invalid", q)`,
+}
+
+const recorders = `package promql
+
+import (
+	"encoding/json"
+	"math"
+	"os"
+	"strconv"
+	"testing"
+	"unicode/utf8"
+
+	"github.com/VictoriaMetrics/VictoriaMetrics/app/vmselect/netstorage"
+)
+
+var dumpName string
+var dumpLines []map[string]any
+
+func dumpText(s string) string {
+	if !utf8.ValidString(s) {
+		panic("not UTF-8: " + strconv.Quote(s))
+	}
+	return s
+}
+
+func dumpPair(kind, a, b string) {
+	dumpLines = append(dumpLines, map[string]any{"kind": kind, "q": dumpText(a), "want": dumpText(b)})
+}
+
+func dumpQuery(kind, q string) {
+	dumpLines = append(dumpLines, map[string]any{"kind": kind, "q": dumpText(q)})
+}
+
+func dumpSuccess(q string, rs []netstorage.Result) {
+	results := []map[string]any{}
+	for _, r := range rs {
+		tags := [][2]string{}
+		for _, t := range r.MetricName.Tags {
+			tags = append(tags, [2]string{dumpText(string(t.Key)), dumpText(string(t.Value))})
+		}
+		values := []string{}
+		for _, v := range r.Values {
+			values = append(values, strconv.FormatUint(math.Float64bits(v), 16))
+		}
+		results = append(results, map[string]any{
+			"group": dumpText(string(r.MetricName.MetricGroup)), "tags": tags, "values": values, "timestamps": r.Timestamps,
+		})
+	}
+	dumpLines = append(dumpLines, map[string]any{"kind": "success", "name": dumpName, "q": dumpText(q), "results": results})
+}
+
+func TestZZZWriteDump(t *testing.T) {
+	f, err := os.Create(os.Getenv("DUMP_OUTPUT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := json.NewEncoder(f)
+	enc.SetEscapeHTML(false)
+	if err := enc.Encode(dumpCounts); err != nil {
+		t.Fatal(err)
+	}
+	for _, line := range dumpLines {
+		if err := enc.Encode(line); err != nil {
+			t.Fatal(err)
+		}
+	}
+	if err := f.Close(); err != nil {
+		t.Fatal(err)
+	}
+}
+`
+
+func check(err error) {
+	if err != nil {
+		panic(err)
+	}
+}
+
+func stmts(src string) []ast.Stmt {
+	f, err := parser.ParseFile(token.NewFileSet(), "", "package p; func _() {"+src+"}", 0)
+	check(err)
+	return f.Decls[0].(*ast.FuncDecl).Body.List
+}
+
+func isCall(n ast.Node, name string) *ast.CallExpr {
+	c, ok := n.(*ast.CallExpr)
+	if !ok {
+		return nil
+	}
+	switch fun := c.Fun.(type) {
+	case *ast.Ident:
+		if fun.Name == name {
+			return c
+		}
+	case *ast.SelectorExpr:
+		if x, ok := fun.X.(*ast.Ident); ok && x.Name+"."+fun.Sel.Name == name {
+			return c
+		}
+	}
+	return nil
+}
+
+func main() {
+	root, work, output := os.Args[1], os.Args[2], os.Args[3]
+	pkg := filepath.Join(root, "app/vmselect/promql")
+	// Comments are dropped, since the printer would misplace them in the rewritten tree.
+	file, err := parser.ParseFile(token.NewFileSet(), filepath.Join(pkg, "exec_test.go"), nil, 0)
+	check(err)
+
+	// The static numbers of `f` calls and subtests per test.
+	counts := map[string]int{}
+	rewritten := 0
+	for _, decl := range file.Decls {
+		fn, ok := decl.(*ast.FuncDecl)
+		if !ok || !strings.HasPrefix(fn.Name.Name, "Test") {
+			continue
+		}
+		recorder, ok := tables[fn.Name.Name]
+		if !ok {
+			panic("unknown test " + fn.Name.Name)
+		}
+		found := false
+		ast.Inspect(fn.Body, func(n ast.Node) bool {
+			if a, ok := n.(*ast.AssignStmt); ok && len(a.Lhs) == 1 {
+				if id, ok := a.Lhs[0].(*ast.Ident); ok && id.Name == "f" {
+					a.Rhs[0].(*ast.FuncLit).Body.List = stmts(recorder)
+					found = true
+					return false
+				}
+			}
+			if isCall(n, "f") != nil {
+				counts[fn.Name.Name]++
+			}
+			if c := isCall(n, "t.Run"); c != nil {
+				counts[fn.Name.Name+"/Run"]++
+				lit := c.Args[1].(*ast.FuncLit)
+				body := stmts("dumpName = t.Name()")
+				for _, s := range lit.Body.List {
+					// The subtests run sequentially, so dumpName stays correct.
+					if e, ok := s.(*ast.ExprStmt); ok && isCall(e.X, "t.Parallel") != nil {
+						continue
+					}
+					body = append(body, s)
+				}
+				lit.Body.List = body
+			}
+			return true
+		})
+		if !found {
+			panic("no f in " + fn.Name.Name)
+		}
+		rewritten++
+	}
+	if rewritten != len(tables) {
+		panic("missing tests")
+	}
+
+	var src bytes.Buffer
+	check(printer.Fprint(&src, token.NewFileSet(), file))
+	// The recorders replaced the only use of this import.
+	src.WriteString("\nvar _ = metricsql.Parse\n")
+	testFile := filepath.Join(work, "exec_test.go")
+	check(os.WriteFile(testFile, src.Bytes(), 0o644))
+	countsJSON, err := json.Marshal(counts)
+	check(err)
+	dumpFile := filepath.Join(work, "zz_dump_test.go")
+	dump := recorders + fmt.Sprintf("\nvar dumpCounts = map[string]any{\"kind\": \"counts\", \"static\": json.RawMessage(%q)}\n", countsJSON)
+	check(os.WriteFile(dumpFile, []byte(dump), 0o644))
+	overlay, err := json.Marshal(map[string]any{"Replace": map[string]string{
+		filepath.Join(pkg, "exec_test.go"):    testFile,
+		filepath.Join(pkg, "zz_dump_test.go"): dumpFile,
+	}})
+	check(err)
+	overlayFile := filepath.Join(work, "overlay.json")
+	check(os.WriteFile(overlayFile, overlay, 0o644))
+
+	names := []string{"TestZZZWriteDump"}
+	for name := range tables {
+		names = append(names, name)
+	}
+	cmd := exec.Command("go", "test", "-count=1", "-overlay", overlayFile,
+		"-run", "^("+strings.Join(names, "|")+")$", "./app/vmselect/promql")
+	cmd.Dir = root
+	cmd.Env = append(os.Environ(), "DUMP_OUTPUT="+output)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	check(cmd.Run())
+}

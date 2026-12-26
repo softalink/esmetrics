@@ -8,6 +8,7 @@ mod sort;
 mod values;
 
 pub(crate) use histogram::vmrange_buckets_to_le;
+pub(crate) use misc::absent_timeseries;
 pub(crate) use range::skip_trailing_nans;
 
 use anyhow::{Result, bail};

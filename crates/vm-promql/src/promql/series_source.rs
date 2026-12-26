@@ -1,0 +1,61 @@
+//! The storage side of query evaluation, implemented by `app/vmselect/netstorage`.
+//!
+//! Queries never receive all the raw samples at once: [`SeriesSet::run_parallel`] hands the
+//! series to a callback one at a time per worker, so the memory needed for samples is bounded
+//! by the number of workers.
+
+use anyhow::Result;
+use vm_runtime::querytracer::Tracer;
+
+use crate::searchutil::Deadline;
+use crate::storage::{MetricName, TagFilter};
+
+/// The series to search for (`storage.SearchQuery`).
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SearchQuery {
+    pub min_timestamp: i64,
+    pub max_timestamp: i64,
+    /// Series matching any of the filter sets are returned.
+    pub tag_filterss: Vec<Vec<TagFilter>>,
+    /// The maximum number of series; 0 means the storage default.
+    pub max_metrics: usize,
+}
+
+/// A single series with its raw samples (`netstorage.Result`).
+///
+/// The callback of [`SeriesSet::run_parallel`] may modify it. The implementation is expected
+/// to reuse the buffers for the following series of the same worker.
+#[derive(Debug, Default)]
+pub struct Series {
+    pub metric_name: MetricName,
+    /// Sorted by timestamp, like `timestamps`.
+    pub values: Vec<f64>,
+    pub timestamps: Vec<i64>,
+}
+
+/// Processes a series on the worker with the given id, which is below
+/// [`QueryStorage::max_workers`]. A worker processes one series at a time.
+pub type SeriesFn<'a> = dyn Fn(&mut Series, usize) -> Result<()> + Sync + 'a;
+
+/// The series found by a search (`netstorage.Results`). Dropping it cancels the search.
+pub trait SeriesSet {
+    /// The number of series.
+    fn len(&self) -> usize;
+
+    fn is_empty(&self) -> bool {
+        self.len() == 0
+    }
+
+    /// Calls `f` for every series on up to [`QueryStorage::max_workers`] threads and returns
+    /// the first error.
+    fn run_parallel(self: Box<Self>, qt: &Tracer, f: &SeriesFn) -> Result<()>;
+}
+
+pub trait QueryStorage: Send + Sync {
+    /// Searches the series of `sq` (`netstorage.ProcessSearchQuery`). The deadline also
+    /// applies to the following [`SeriesSet::run_parallel`].
+    fn search(&self, qt: &Tracer, sq: &SearchQuery, deadline: &Deadline) -> Result<Box<dyn SeriesSet>>;
+
+    /// `netstorage.MaxWorkers()`: the number of threads a single query may use. Must be positive.
+    fn max_workers(&self) -> usize;
+}

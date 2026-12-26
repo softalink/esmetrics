@@ -53,7 +53,14 @@ pub fn get_incremental_aggr_func_callbacks(name: &str) -> Option<&'static Increm
     })
 }
 
-type WorkerGroups = CachePadded<Mutex<Groups<IncrementalAggrContext>>>;
+#[derive(Default)]
+struct Worker {
+    groups: Groups<IncrementalAggrContext>,
+    /// The buffer for the key of the group of a series.
+    key: Vec<u8>,
+}
+
+type WorkerGroups = CachePadded<Mutex<Worker>>;
 
 /// The state of one incremental aggregation.
 pub struct IncrementalAggrFuncContext<'a> {
@@ -65,8 +72,13 @@ pub struct IncrementalAggrFuncContext<'a> {
 impl<'a> IncrementalAggrFuncContext<'a> {
     /// `workers` is the number of workers which call [`Self::update_timeseries`].
     pub fn new(ae: &'a AggrFuncExpr, callbacks: &'static IncrementalAggrFuncCallbacks, workers: usize) -> Self {
-        let by_worker = (0..workers).map(|_| CachePadded(Mutex::new(Groups::default()))).collect();
+        let by_worker = (0..workers).map(|_| CachePadded(Mutex::new(Worker::default()))).collect();
         Self { ae, by_worker, callbacks }
+    }
+
+    /// The aggregate being calculated.
+    pub fn expr(&self) -> &'a AggrFuncExpr {
+        self.ae
     }
 
     /// Adds `ts` to the aggregate. The name of `ts` may be modified.
@@ -82,11 +94,12 @@ impl<'a> IncrementalAggrFuncContext<'a> {
             &mut ts.metric_name
         };
         remove_group_tags(mn, &self.ae.modifier);
-        let mut key = Vec::new();
-        marshal_metric_name_sorted(&mut key, mn);
+        let mut worker = self.by_worker[worker_id].0.lock();
+        let Worker { groups: m, key } = &mut *worker;
+        key.clear();
+        marshal_metric_name_sorted(key, mn);
 
-        let mut m = self.by_worker[worker_id].0.lock();
-        let i = match m.position(&key) {
+        let i = match m.position(key) {
             Some(i) => i,
             None => {
                 if self.ae.limit > 0 && m.len() >= self.ae.limit as usize {
@@ -98,7 +111,7 @@ impl<'a> IncrementalAggrFuncContext<'a> {
                     values: vec![0.0; points],
                     timestamps: Arc::clone(&ts.timestamps),
                 };
-                m.insert(&key, IncrementalAggrContext { ts: ts_aggr, values: vec![0.0; points] })
+                m.insert(key, IncrementalAggrContext { ts: ts_aggr, values: vec![0.0; points] })
             }
         };
         (self.callbacks.update)(&mut m.groups[i], &ts.values);
@@ -108,7 +121,7 @@ impl<'a> IncrementalAggrFuncContext<'a> {
     pub fn finalize_timeseries(&self) -> Vec<Timeseries> {
         let mut global: Groups<IncrementalAggrContext> = Groups::default();
         for worker in &self.by_worker {
-            let m = std::mem::take(&mut *worker.0.lock());
+            let m = std::mem::take(&mut worker.0.lock().groups);
             for (key, iac) in m.keys.into_iter().zip(m.groups) {
                 match global.position(&key) {
                     Some(i) => (self.callbacks.merge)(&mut global.groups[i], &iac),

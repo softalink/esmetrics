@@ -6,7 +6,7 @@ mod funcs;
 mod names;
 mod timeseries_map;
 
-pub use config::{PreFunc, RollupConfig, get_rollup_configs, get_rollup_func};
+pub use config::{MIN_STALENESS_INTERVAL, PreFunc, RollupConfig, get_rollup_configs, get_rollup_func};
 pub use factories::{NewRollupFunc, RollupArg};
 pub(crate) use funcs::{linear_regression, mad, stddev, stdvar};
 pub use names::{ROLLUP_FUNCS_KEEP_METRIC_NAME, get_rollup_aggr_func_names, need_silence_interval};
