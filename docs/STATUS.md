@@ -44,3 +44,6 @@
 - 2026-12-26: First full TSBS run of the Rust binary (`rust-early`, single run, machine not idle, app layer still in review; compare with
   `bench/compare.py go-1 rust-early`): load CPU 101 s vs 666, query CPU 415 vs 781, peak RSS 920 MB vs 1078, storage 151/105 MB vs 192/130,
   ingest 9.3 M/s vs 2.05. To tune: average RSS 691 vs 670 MB, cpu-max-all-8 latency 8.7 vs 7.5 ms, short queries only at parity.
+- 2026-12-26: App layer merged: 977/978 Go tests ported, 1 excluded, 0 ignored; 47/47 apptest TestSingle* pass; 8300 TSBS responses byte-identical.
+  jemalloc is now the allocator: 4000-host peak RSS 437 MB (glibc 611, Go 1078; load plus 40 double-groupby-5 queries).
+  Next: promscrape wiring (agent), then 3 alternating Go/Rust runs on an idle machine, then the 3-day confirmation and a final audit.
