@@ -6,6 +6,19 @@ use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 
+use crate::redact;
+
+/// Fetches an `https://` url, following redirects, and returns the status and the body.
+///
+/// This crate has no TLS, so the crate which has it registers one with
+/// `inventory::submit!`, as vm-http does.
+pub struct HttpsFetcher(pub fn(&str) -> Result<(u16, Vec<u8>)>);
+inventory::collect!(HttpsFetcher);
+
+fn is_https_url(url: &str) -> bool {
+    url.split_once("://").is_some_and(|(scheme, _)| scheme.eq_ignore_ascii_case("https"))
+}
+
 /// Reads a password from a file or an http url, without trailing whitespace.
 pub fn read_password_from_file_or_http(path: &str) -> Result<String> {
     let data = read_file_or_http(path)?;
@@ -17,11 +30,12 @@ pub fn read_file_or_http(path: &str) -> Result<Vec<u8>> {
     if !is_http_url(path) {
         return std::fs::read(path).with_context(|| format!("cannot read {path:?}"));
     }
-    let (status, mut body) = http_get(path).with_context(|| format!("cannot fetch {path:?}"))?;
+    let shown = redact::url(path);
+    let (status, mut body) = http_get(path).with_context(|| format!("cannot fetch {shown:?}"))?;
     if status != 200 {
         body.truncate(4 * 1024);
         let body = String::from_utf8_lossy(&body);
-        bail!("unexpected status code when fetching {path:?}: {status}, expecting 200; response: {body:?}");
+        bail!("unexpected status code when fetching {shown:?}: {status}, expecting 200; response: {body:?}");
     }
     Ok(body)
 }
@@ -44,10 +58,15 @@ pub fn is_http_url(target: &str) -> bool {
 /// Like Go's `http.Get`, at most this many requests are made while following redirects.
 const MAX_REQUESTS: usize = 10;
 
-/// A minimal HTTP/1.0 GET which follows redirects. TLS isn't supported.
+/// A minimal HTTP/1.0 GET which follows redirects. From the first `https://` url on, the
+/// registered [`HttpsFetcher`] takes over.
 fn http_get(url: &str) -> Result<(u16, Vec<u8>)> {
     let mut url = url.to_owned();
     for _ in 0..MAX_REQUESTS {
+        if is_https_url(&url) {
+            let fetcher = inventory::iter::<HttpsFetcher>.into_iter().next().context("https urls aren't supported")?;
+            return (fetcher.0)(&url);
+        }
         let response = http_get_once(&url)?;
         match response.location {
             Some(location) if matches!(response.status, 301 | 302 | 303 | 307 | 308) => {
@@ -80,7 +99,13 @@ fn resolve_location(base: &str, location: &str) -> String {
     let Ok(Url { scheme, authority, target }) = split_url(base) else { return location.to_owned() };
     let is_absolute = location.split_once("://").is_some_and(|(s, _)| !s.contains(['/', '?', '#']));
     if is_absolute {
-        return location.to_owned();
+        // Like Go, credentials follow an upgrade to https on the same host.
+        let upgraded = authority.rsplit_once('@').zip(location.split_once("://")).and_then(|((userinfo, host), (to, rest))| {
+            let same = scheme.eq_ignore_ascii_case("http") && to.eq_ignore_ascii_case("https");
+            let target_host = rest.split(['/', '?', '#']).next().unwrap_or("");
+            (same && target_host == host).then(|| format!("{to}://{userinfo}@{rest}"))
+        });
+        return upgraded.unwrap_or_else(|| location.to_owned());
     }
     if location.starts_with("//") {
         return format!("{scheme}:{location}");
@@ -125,7 +150,7 @@ struct Response {
 fn http_get_once(url: &str) -> Result<Response> {
     let Url { scheme, authority, target } = split_url(url)?;
     if !scheme.eq_ignore_ascii_case("http") {
-        bail!("https urls aren't supported");
+        bail!("unsupported protocol scheme {scheme:?}");
     }
     let (userinfo, host) = match authority.rsplit_once('@') {
         Some((userinfo, host)) => (Some(userinfo), host),
@@ -256,6 +281,7 @@ mod tests {
     fn resolves_redirect_locations() {
         for (location, want) in [
             ("https://o/p", "https://o/p"),
+            ("https://h/s", "https://u@h/s"),
             ("//o/p", "http://o/p"),
             ("/p?q", "http://u@h/p?q"),
             ("p", "http://u@h/a/b/p"),
