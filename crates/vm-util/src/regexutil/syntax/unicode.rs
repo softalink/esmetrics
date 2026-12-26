@@ -46,7 +46,7 @@ pub(super) fn is_print(r: u32) -> bool {
 }
 
 /// Returns `lo-hi` together with all the case folding equivalents, as sorted disjoint ranges.
-pub(super) fn fold_range(lo: u32, hi: u32) -> Vec<(u32, u32)> {
+pub(in crate::regexutil) fn fold_range(lo: u32, hi: u32) -> Vec<(u32, u32)> {
     // Surrogates aren't chars and don't fold.
     let parts = [(lo, hi.min(0xD7FF)), (lo.max(0xE000), hi)];
     let ranges = parts

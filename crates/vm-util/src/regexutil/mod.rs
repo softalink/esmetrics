@@ -1,4 +1,5 @@
 //! `lib/regexutil`: fast matching of regexps with literal parts.
+mod compact;
 mod compile;
 mod promregex;
 mod regex;

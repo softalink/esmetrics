@@ -6,27 +6,42 @@ use std::fmt::Write;
 
 use anyhow::{Context, Result};
 
+use super::compact::Program;
 use super::syntax::{self, Op, Regexp, flags};
 
-/// The limit of a compiled program. Go accepts up to 3.3M instructions.
-const SIZE_LIMIT: usize = 128 << 20;
+/// Bigger regexps are matched by [`Program`], which is slower, but takes far less memory than the
+/// `regex` crate: the limit of its compiled program, and the limit of the class ranges over all the
+/// copies, which it would spell out and parse before reaching the former.
+const SIZE_LIMIT: usize = 4 << 20;
+const MAX_CLASS_RANGES: usize = 1 << 15;
 /// Go limits the tree height to 1000; every level may emit a couple of groups.
 const NEST_LIMIT: u32 = 5000;
 
 /// A compiled Go regexp.
 #[derive(Debug)]
 pub struct CompiledRegex {
-    re: regex::bytes::Regex,
+    engine: Engine,
+}
+
+#[derive(Debug)]
+enum Engine {
+    Regex(regex::bytes::Regex),
+    Compact(Program),
 }
 
 impl CompiledRegex {
     /// Reports whether `s` contains any match, like `regexp.MatchString`.
     pub fn is_match(&self, s: impl AsRef<[u8]>) -> bool {
         let s = s.as_ref();
-        if std::str::from_utf8(s).is_ok() {
-            return self.re.is_match(s);
+        let utf8 = std::str::from_utf8(s);
+        match &self.engine {
+            Engine::Regex(re) if utf8.is_ok() => re.is_match(s),
+            Engine::Regex(re) => re.is_match(decode_like_go(s).as_bytes()),
+            Engine::Compact(prog) => match utf8 {
+                Ok(s) => prog.is_match(s),
+                Err(_) => prog.is_match(&decode_like_go(s)),
+            },
         }
-        self.re.is_match(decode_like_go(s).as_bytes())
     }
 }
 
@@ -44,14 +59,29 @@ fn decode_like_go(s: &[u8]) -> String {
 /// Compiles `expr` like Go's `regexp.Compile`.
 pub fn compile(expr: &str) -> Result<CompiledRegex> {
     let tree = syntax::parse(expr, syntax::flags::PERL)?;
+    let compact = || Ok(CompiledRegex { engine: Engine::Compact(Program::new(&tree)) });
+    if class_ranges(&tree) > MAX_CLASS_RANGES {
+        return compact();
+    }
     let mut pattern = String::new();
     emit(&mut pattern, &tree);
-    let re = regex::bytes::RegexBuilder::new(&pattern)
-        .size_limit(SIZE_LIMIT)
-        .nest_limit(NEST_LIMIT)
-        .build()
-        .with_context(|| format!("cannot compile regexp {expr:?}"))?;
-    Ok(CompiledRegex { re })
+    let built = regex::bytes::RegexBuilder::new(&pattern).size_limit(SIZE_LIMIT).nest_limit(NEST_LIMIT).build();
+    match built {
+        Ok(re) => Ok(CompiledRegex { engine: Engine::Regex(re) }),
+        Err(regex::Error::CompiledTooBig(_)) => compact(),
+        Err(err) => Err(err).with_context(|| format!("cannot compile regexp {expr:?}")),
+    }
+}
+
+/// The number of ranges of all the classes, counting every copy of a repeated one.
+fn class_ranges(re: &Regexp) -> usize {
+    let own = if re.op == Op::CharClass { re.rune.len() / 2 } else { 0 };
+    let total = re.sub.iter().map(class_ranges).fold(own, usize::saturating_add);
+    if re.op != Op::Repeat {
+        return total;
+    }
+    // `max` is -1 without an upper bound.
+    total.saturating_mul(re.min.max(re.max).max(1) as usize)
 }
 
 fn emit_rune(p: &mut String, r: u32) {

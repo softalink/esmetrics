@@ -11,6 +11,7 @@ mod simplify;
 mod unicode;
 
 pub use parse::parse;
+pub(super) use unicode::fold_range;
 
 /// Parser flags, as in Go.
 pub mod flags {

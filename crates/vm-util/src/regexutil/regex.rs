@@ -2,7 +2,7 @@ use anyhow::{Context, Result};
 
 use super::compile::{CompiledRegex, compile};
 use super::simplify::{get_literal, get_substring_literal, is_dot_op, or_values, parse_regexp, simplify_regex};
-use super::syntax::{Op, Regexp};
+use super::syntax::{self, Op, Regexp, flags};
 
 /// The fast paths shared by [`Regex`] and `PromRegex`, derived from the suffix of a regexp.
 pub(super) struct Suffix {
@@ -80,7 +80,7 @@ pub struct Regex {
 
 impl Regex {
     pub fn new(expr: &str) -> Result<Self> {
-        compile(expr)?;
+        syntax::parse(expr, flags::PERL)?;
         let (prefix, suffix_expr) = simplify_regex(expr);
         let suffix = Suffix::new(&suffix_expr);
         let is_only_prefix = suffix.or_values.len() == 1 && suffix.or_values[0].is_empty();

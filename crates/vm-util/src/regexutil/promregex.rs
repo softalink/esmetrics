@@ -3,6 +3,7 @@ use anyhow::{Context, Result};
 use super::compile::compile;
 use super::regex::Suffix;
 use super::simplify::simplify_prom_regex;
+use super::syntax::{self, flags};
 use crate::bytesutil::FastStringMatcher;
 
 /// An optimized matcher for Prometheus-like regexps, which are anchored at both ends.
@@ -21,7 +22,7 @@ pub struct PromRegex {
 
 impl PromRegex {
     pub fn new(expr: &str) -> Result<Self> {
-        compile(expr)?;
+        syntax::parse(expr, flags::PERL)?;
         let (prefix, suffix_expr) = simplify_prom_regex(expr);
         let suffix = Suffix::new(&suffix_expr);
         let is_only_prefix = suffix.or_values.len() == 1 && suffix.or_values[0].is_empty();
