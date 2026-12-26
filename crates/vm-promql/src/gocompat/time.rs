@@ -1,5 +1,7 @@
 //! UTC calendar fields and time zone offsets as Go's `time` package computes them.
-use anyhow::{Context, Result, anyhow, bail};
+use anyhow::Result;
+
+use super::zoneinfo;
 
 /// The fields of `time.Unix(secs, 0).UTC()`.
 pub(crate) struct Civil {
@@ -76,33 +78,16 @@ pub(crate) struct Location {
 }
 
 impl Location {
-    fn utc() -> Self {
+    pub(super) fn utc() -> Self {
         Self { transitions: Vec::new(), offsets: Vec::new(), first_offset: 0, extend: None }
     }
 
     /// `time.LoadLocation(name)`
     pub(crate) fn load(name: &str) -> Result<Self> {
-        if name.is_empty() || name == "UTC" {
-            return Ok(Self::utc());
-        }
-        if name.contains("..") || name.starts_with('/') || name.starts_with('\\') {
-            bail!("time: invalid location name");
-        }
-        let path = if name == "Local" {
-            match std::env::var("TZ") {
-                Ok(tz) if tz.is_empty() || tz == "UTC" => return Ok(Self::utc()),
-                Ok(tz) => return Self::load(tz.trim_start_matches(':')),
-                Err(_) => "/etc/localtime".to_owned(),
-            }
-        } else {
-            let dir = std::env::var("ZONEINFO").unwrap_or_else(|_| "/usr/share/zoneinfo".to_owned());
-            format!("{dir}/{name}")
-        };
-        let data = std::fs::read(path).map_err(|_| anyhow!("unknown time zone {name}"))?;
-        Self::parse(&data).context("malformed time zone information")
+        zoneinfo::load(name)
     }
 
-    fn parse(data: &[u8]) -> Option<Self> {
+    pub(super) fn parse(data: &[u8]) -> Option<Self> {
         // The counts of a TZif header: isutcnt, isstdcnt, leapcnt, timecnt, typecnt, charcnt.
         let header = |d: &[u8]| -> Option<[usize; 6]> {
             if d.get(..4)? != b"TZif" {

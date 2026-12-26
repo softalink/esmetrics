@@ -6,3 +6,4 @@ mod rand_tables;
 pub(crate) mod sort;
 pub(crate) mod strconv;
 pub(crate) mod time;
+mod zoneinfo;
