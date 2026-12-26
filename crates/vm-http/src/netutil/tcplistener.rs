@@ -54,8 +54,7 @@ fn bind(addr: &str) -> io::Result<net::TcpListener> {
         let any = if v6 { "[::]" } else { "0.0.0.0" };
         return net::TcpListener::bind(format!("{any}{addr}"));
     }
-    let addrs: Vec<SocketAddr> =
-        net::ToSocketAddrs::to_socket_addrs(addr)?.filter(|a| v6 || a.is_ipv4()).collect();
+    let addrs: Vec<SocketAddr> = net::ToSocketAddrs::to_socket_addrs(addr)?.filter(|a| v6 || a.is_ipv4()).collect();
     if addrs.is_empty() {
         return Err(io::Error::new(io::ErrorKind::AddrNotAvailable, "no suitable address found"));
     }

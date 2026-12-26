@@ -7,7 +7,7 @@ use anyhow::{Result, anyhow};
 use crossbeam_channel::{Receiver, Sender};
 use vm_runtime::{cgroup, counter, flag, metrics};
 
-use crate::httpserver::with_status_code;
+use crate::httpserver::{ErrorWithStatusCode, with_status_code};
 
 flag!(
     MAX_CONCURRENT_INSERTS: i64,
@@ -91,10 +91,10 @@ impl<R: Read> Read for Reader<R> {
         }
         let result = self.r.read(buf);
         // The status code of the error survives inside the io::Error.
-        inc_concurrency().map_err(|e| io::Error::other(e.downcast::<crate::httpserver::ErrorWithStatusCode>().map_or_else(
-            |e| Box::<dyn std::error::Error + Send + Sync>::from(e),
-            |e| Box::new(e),
-        )))?;
+        inc_concurrency().map_err(|e| match e.downcast::<ErrorWithStatusCode>() {
+            Ok(e) => io::Error::other(e),
+            Err(e) => io::Error::other(e),
+        })?;
         self.holds_token = true;
         result.map_err(|e| {
             if e.kind() != io::ErrorKind::UnexpectedEof {

@@ -100,7 +100,9 @@ fn serves_requests() {
     assert_eq!(r.body, b"OK");
 
     // A chunked request body on the same connection.
-    let r = get("POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;e=1\r\nde\r\n0\r\nT: 1\r\n\r\n");
+    let r = get(
+        "POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n2;e=1\r\nde\r\n0\r\nT: 1\r\n\r\n",
+    );
     assert_eq!(r.body, b"abcde");
 
     // An unread body is skipped.
@@ -114,9 +116,8 @@ fn serves_requests() {
 
     // A small compressible body below the chunking threshold.
     let body = "x".repeat(2000);
-    let r = get(&format!(
-        "POST /echo HTTP/1.1\r\nHost: x\r\nAccept-Encoding: gzip\r\nContent-Length: 2000\r\n\r\n{body}"
-    ));
+    let r =
+        get(&format!("POST /echo HTTP/1.1\r\nHost: x\r\nAccept-Encoding: gzip\r\nContent-Length: 2000\r\n\r\n{body}"));
     assert!(r.head.contains("Content-Encoding: gzip") && r.head.contains("Content-Length: "), "{}", r.head);
     assert_eq!(gunzip(&r.body), body.as_bytes());
 

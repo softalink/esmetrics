@@ -10,8 +10,7 @@ pub struct Path {
     pub suffix: String,
 }
 
-const URL_FORMAT: &str =
-    "see https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/#url-format";
+const URL_FORMAT: &str = "see https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/#url-format";
 
 /// Double slashes may appear due to improper copy-pasting of the url.
 fn split_segment(s: &str) -> Option<(&str, &str)> {

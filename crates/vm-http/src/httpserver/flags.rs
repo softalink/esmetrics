@@ -168,6 +168,7 @@ macro_rules! accessor {
 }
 use std::borrow::Cow;
 
+#[allow(clippy::ptr_arg)] // The accessors pass the flag value as it is.
 fn borrowed(s: &'static String) -> Cow<'static, str> {
     Cow::Borrowed(s)
 }
@@ -180,10 +181,4 @@ accessor!(disable_cors, disable_cors, DISABLE_CORS, bool, |v: &bool| *v);
 accessor!(header_hsts, hsts, HEADER_HSTS, Cow<'static, str>, borrowed);
 accessor!(header_frame_options, frame_options, HEADER_FRAME_OPTIONS, Cow<'static, str>, borrowed);
 accessor!(header_csp, csp, HEADER_CSP, Cow<'static, str>, borrowed);
-accessor!(
-    disable_server_hostname,
-    disable_server_hostname,
-    HEADER_DISABLE_SERVER_HOSTNAME,
-    bool,
-    |v: &bool| *v
-);
+accessor!(disable_server_hostname, disable_server_hostname, HEADER_DISABLE_SERVER_HOSTNAME, bool, |v: &bool| *v);

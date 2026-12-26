@@ -9,7 +9,11 @@ fn parse_path_and_headers_success() {
             header.set(k, v.split(':').next().unwrap());
         }
         let p = parse_path_and_headers(path, &header).unwrap();
-        assert_eq!((p.prefix.as_str(), p.auth_token.as_str(), p.suffix.as_str()), (prefix, auth_token, suffix), "{path} {headers}");
+        assert_eq!(
+            (p.prefix.as_str(), p.auth_token.as_str(), p.suffix.as_str()),
+            (prefix, auth_token, suffix),
+            "{path} {headers}"
+        );
     };
 
     // tenant is omitted in the Path, so we try reading it from headers
@@ -19,8 +23,20 @@ fn parse_path_and_headers_success() {
     f("/insert/prometheus", "", "insert", "0:0", "prometheus");
     f("/insert/prometheus", "AccountID:1;ProjectID:1", "insert", "1:1", "prometheus");
     f("/insert/prometheus", "AccountID:multitenant", "insert", "multitenant", "prometheus");
-    f("/delete/prometheus/api/v1/admin/tsdb/delete_series", "AccountID:1;ProjectID:1", "delete", "1:1", "prometheus/api/v1/admin/tsdb/delete_series");
-    f("/insert//prometheus/api/v1/import/prometheus", "AccountID:2", "insert", "2:0", "prometheus/api/v1/import/prometheus");
+    f(
+        "/delete/prometheus/api/v1/admin/tsdb/delete_series",
+        "AccountID:1;ProjectID:1",
+        "delete",
+        "1:1",
+        "prometheus/api/v1/admin/tsdb/delete_series",
+    );
+    f(
+        "/insert//prometheus/api/v1/import/prometheus",
+        "AccountID:2",
+        "insert",
+        "2:0",
+        "prometheus/api/v1/import/prometheus",
+    );
     // If headers are empty, we assume 0:0 as default.
     f("/insert/prometheus", "", "insert", "0:0", "prometheus");
     f("/select/prometheus/api/v1/query", "", "select", "0:0", "prometheus/api/v1/query");
@@ -30,10 +46,22 @@ fn parse_path_and_headers_success() {
     f("/insert/multitenant/prometheus/api/v1/write", "", "insert", "multitenant", "prometheus/api/v1/write");
     f("/insert/0/prometheus/api/v1/write", "", "insert", "0", "prometheus/api/v1/write");
     f("/insert/0:0/prometheus/api/v1/write", "", "insert", "0:0", "prometheus/api/v1/write");
-    f("/delete/123/prometheus/api/v1/admin/tsdb/delete_series", "", "delete", "123", "prometheus/api/v1/admin/tsdb/delete_series");
+    f(
+        "/delete/123/prometheus/api/v1/admin/tsdb/delete_series",
+        "",
+        "delete",
+        "123",
+        "prometheus/api/v1/admin/tsdb/delete_series",
+    );
     // tenant in the Path takes priority over headers
     f("/insert/123/prometheus/api/v1/write", "AccountID:1;ProjectID:1", "insert", "123", "prometheus/api/v1/write");
-    f("/insert/multitenant/prometheus/api/v1/write", "AccountID:1;ProjectID:1", "insert", "multitenant", "prometheus/api/v1/write");
+    f(
+        "/insert/multitenant/prometheus/api/v1/write",
+        "AccountID:1;ProjectID:1",
+        "insert",
+        "multitenant",
+        "prometheus/api/v1/write",
+    );
     f("/insert/123:1/prometheus/api/v1/write", "AccountID:multitenant", "insert", "123:1", "prometheus/api/v1/write");
     // Double slashes in Path
     f("//insert//123//prometheus//api/v1/write", "", "insert", "123", "prometheus/api/v1/write");

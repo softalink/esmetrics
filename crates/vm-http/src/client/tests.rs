@@ -41,7 +41,8 @@ fn ok(body: &str) -> String {
 
 #[test]
 fn reuses_connections_and_decodes_bodies() {
-    let chunked = "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n";
+    let chunked =
+        "HTTP/1.1 100 Continue\r\n\r\nHTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n3\r\nabc\r\n0\r\n\r\n";
     let (url, server) = serve(vec![ok("one"), chunked.to_owned(), ok("")]);
     let mut transport = Transport::default();
     transport.proxy = Proxy::None;

@@ -168,9 +168,11 @@ impl LoadBalancer {
         match result {
             Ok(mut backends) => {
                 backends.sort_by(|a, b| a.addr.cmp(&b.addr));
-                let unchanged = self.backends.read().as_ref().is_some_and(|prev| {
-                    prev.backends.iter().map(|b| &b.addr).eq(backends.iter().map(|b| &b.addr))
-                });
+                let unchanged = self
+                    .backends
+                    .read()
+                    .as_ref()
+                    .is_some_and(|prev| prev.backends.iter().map(|b| &b.addr).eq(backends.iter().map(|b| &b.addr)));
                 if !unchanged {
                     *self.backends.write() = Some(Arc::new(Backends { backends, next: AtomicU32::new(0) }));
                 }
@@ -183,9 +185,8 @@ impl LoadBalancer {
 }
 
 fn discover_dns(host: &str, port: &str) -> Result<Vec<Arc<Backend>>> {
-    let addrs = dns::resolver()
-        .lookup_ip(host)
-        .with_context(|| format!("failed to lookupIPAddr for host: {host:?}"))?;
+    let addrs =
+        dns::resolver().lookup_ip(host).with_context(|| format!("failed to lookupIPAddr for host: {host:?}"))?;
     Ok(addrs
         .into_iter()
         .filter(|ip| {
@@ -204,9 +205,8 @@ fn discover_dns(host: &str, port: &str) -> Result<Vec<Arc<Backend>>> {
 }
 
 fn discover_srv(host: &str, port: &str, default_port: &str) -> Result<Vec<Arc<Backend>>> {
-    let records = dns::resolver()
-        .lookup_srv(host)
-        .with_context(|| format!("failed to LookupSRV records for host: {host:?}"))?;
+    let records =
+        dns::resolver().lookup_srv(host).with_context(|| format!("failed to LookupSRV records for host: {host:?}"))?;
     Ok(records
         .into_iter()
         .map(|r| {

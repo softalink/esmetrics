@@ -6,8 +6,8 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use parking_lot::Mutex;
-use vm_runtime::metrics::{self, Counter};
 use vm_runtime::clock;
+use vm_runtime::metrics::{self, Counter};
 
 use super::Stream;
 
@@ -40,9 +40,8 @@ pub struct ConnMetrics {
 impl ConnMetrics {
     pub fn new(group: &str, name: &str, addr: &str) -> Self {
         let labels = format!("name={name:?}, addr={addr:?}");
-        let c = |metric: &str, extra: &str| {
-            metrics::get_or_create_counter(&format!("{group}_{metric}{{{labels}{extra}}}"))
-        };
+        let c =
+            |metric: &str, extra: &str| metrics::get_or_create_counter(&format!("{group}_{metric}{{{labels}{extra}}}"));
         c("errors_total", ", type=\"close\"");
         Self {
             read_calls: c("read_calls_total", ""),

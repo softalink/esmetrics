@@ -256,10 +256,7 @@ pub fn check_basic_auth(w: &mut ResponseWriter, r: &Request) -> bool {
 pub fn check_csrf(w: &mut ResponseWriter, r: &Request) -> bool {
     if matches!(r.method.as_str(), "GET" | "HEAD" | "OPTIONS") {
         w.set_header("Allow", "POST, PUT, PATCH, DELETE");
-        w.error(
-            &format!("{} method isn't allowed for state-changing requests. Use POST instead.", r.method),
-            405,
-        );
+        w.error(&format!("{} method isn't allowed for state-changing requests. Use POST instead.", r.method), 405);
         return false;
     }
     if let Err(message) = check_cross_origin(r) {
@@ -280,7 +277,9 @@ fn check_cross_origin(r: &Request) -> Result<(), &'static str> {
     if origin.is_empty() || Url::parse(origin).is_ok_and(|o| o.host == r.host) {
         return Ok(());
     }
-    Err("cross-origin request detected, and/or browser is out of date: Sec-Fetch-Site is missing, and Origin does not match Host")
+    Err(
+        "cross-origin request detected, and/or browser is out of date: Sec-Fetch-Site is missing, and Origin does not match Host",
+    )
 }
 
 /// Adds the CORS headers unless `-http.disableCORS` is set.

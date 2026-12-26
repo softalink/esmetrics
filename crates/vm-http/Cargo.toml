@@ -18,7 +18,6 @@ rustls = { workspace = true }
 rustls-native-certs = { workspace = true }
 rustls-pemfile = { workspace = true }
 vm-encoding = { workspace = true }
-vm-fs = { workspace = true }
 vm-runtime = { workspace = true }
 vm-util = { workspace = true }
 yaml-rust2 = { workspace = true }

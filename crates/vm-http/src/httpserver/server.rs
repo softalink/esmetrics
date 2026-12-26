@@ -12,7 +12,6 @@ use crossbeam_channel::{Receiver, Sender};
 use parking_lot::{Condvar, Mutex};
 use vm_runtime::{clock, counter, errorf, fatalf, infof, panicf, warnf};
 
-use crate::wire::{Framing, SharedWire, Wire};
 use super::request::{Body, ConnBody, Request};
 use super::response::{ResponseWriter, status_text};
 use super::routes::{builtin_routes_handler, handler_wrapper};
@@ -20,6 +19,7 @@ use super::{Handler, ServeOptions, flags};
 use crate::headers::Headers;
 use crate::netutil::{self, BoxStream, TcpListener, UnixListener, shutdown_fd};
 use crate::url::Url;
+use crate::wire::{Framing, SharedWire, Wire};
 
 /// Stack size of a connection thread. Only the pages a handler has used count towards RSS.
 const STACK_SIZE: usize = 2 * 1024 * 1024;
@@ -126,9 +126,8 @@ fn serve_one(addr: &str, idx: usize, handler: Arc<Handler>, opts: &ServeOptions)
         if use_proxy_protocol {
             fatalf!("cannot use proxy protocol with Unix domain sockets for addr {unix_addr:?}");
         }
-        let listener = UnixListener::new("httpserver", unix_addr).unwrap_or_else(|err| {
-            fatalf!("cannot start http server on Unix domain socket {unix_addr:?}: {err:#}")
-        });
+        let listener = UnixListener::new("httpserver", unix_addr)
+            .unwrap_or_else(|err| fatalf!("cannot start http server on Unix domain socket {unix_addr:?}: {err:#}"));
         infof!("started server on Unix domain socket {unix_addr:?}");
         if !opts.disable_builtin_routes {
             infof!("pprof handlers are exposed on Unix domain socket {unix_addr:?} under /debug/pprof/");
@@ -442,7 +441,12 @@ fn accepts_gzip(headers: &Headers) -> bool {
 }
 
 /// Serves one request; returns the header storage if the connection can be reused.
-fn handle(state: &Arc<ServerState>, conn: &SharedWire, mut req: Request, conn_deadline: Option<u64>) -> Option<Headers> {
+fn handle(
+    state: &Arc<ServerState>,
+    conn: &SharedWire,
+    mut req: Request,
+    conn_deadline: Option<u64>,
+) -> Option<Headers> {
     req.body = Body::Conn(ConnBody(Arc::clone(conn)));
     let compress = !*flags::DISABLE_RESPONSE_COMPRESSION.get();
     let accept_gzip = compress && req.method != "HEAD" && accepts_gzip(&req.headers);
@@ -456,9 +460,7 @@ fn handle(state: &Arc<ServerState>, conn: &SharedWire, mut req: Request, conn_de
     } else {
         req.headers.has_token("Connection", "keep-alive")
     };
-    w.keep_alive = keep_alive_requested
-        && !*flags::DISABLE_KEEP_ALIVE.get()
-        && !state.closing.load(Ordering::Acquire);
+    w.keep_alive = keep_alive_requested && !*flags::DISABLE_KEEP_ALIVE.get() && !state.closing.load(Ordering::Acquire);
     if conn_deadline.is_some_and(|d| clock::now_secs() > d) {
         CONN_TIMEOUT_CLOSED_CONNS.inc();
         w.set_header("Connection", "close");

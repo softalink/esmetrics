@@ -68,7 +68,6 @@ fn parse_metadata_security_credentials_success() {
             secret_access_key: r#"wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY"#.to_owned(),
             token: r#"token"#.to_owned(),
             expiration: ms("2017-05-17T15:09:54Z"),
-            ..Credentials::default()
         }
     );
 }
@@ -176,7 +175,6 @@ fn get_api_credentials() {
             secret_access_key: r#"ROLESECRETACCESSKEY"#.to_owned(),
             token: r#"ROLETOKEN"#.to_owned(),
             expiration: ms("2019-11-09T13:34:41Z"),
-            ..Credentials::default()
         },
     );
     // webtoken credentials
@@ -192,7 +190,6 @@ fn get_api_credentials() {
             secret_access_key: r#"IRSASECRETACCESSKEY"#.to_owned(),
             token: r#"IRSATOKEN"#.to_owned(),
             expiration: ms("2021-03-01T13:38:15Z"),
-            ..Credentials::default()
         },
     );
     // webtoken credentials with assume role
@@ -209,7 +206,6 @@ fn get_api_credentials() {
             secret_access_key: r#"ROLESECRETACCESSKEY"#.to_owned(),
             token: r#"ROLETOKEN"#.to_owned(),
             expiration: ms("2019-11-09T13:34:41Z"),
-            ..Credentials::default()
         },
     );
 }
@@ -277,9 +273,9 @@ fn parse_arn_credentials_success() {
        QrmGdeehM4IC1NtBmUpp2wUE8phUZampKsburEDy0KPkyQDYwT7WZ0wq5VSXDvp75YU
        9HFvlRd8Tx6q6fE8YQcHNVXAkiY9q6d+xo0rKwT38xVqr7ZD0u0iPPkUL64lIZbqBAz
        +scqKmlzm8FDrypNC9Yjc8fPOLn9FX9KSYvKTr4rvx3iSIlTJabIQwj2ICCR/oLxBA==
-      "#.to_owned(),
+      "#
+            .to_owned(),
             expiration: ms("2019-11-09T13:34:41Z"),
-            ..Credentials::default()
         },
     );
     f(
@@ -288,9 +284,9 @@ fn parse_arn_credentials_success() {
         Credentials {
             access_key_id: r#"ASIABYASSDASF"#.to_owned(),
             secret_access_key: r#"asffasfasf/RvxIQpCid4iRMGm56nnRs2oKgV"#.to_owned(),
-            token: r#"asfafsassssssssss/MlyKUPOYAiEAq5HgS19Mf8SJ3kIKU3NCztDeZW5EUW4NrPrPyXQ8om0q/AQIjv//////////"#.to_owned(),
+            token: r#"asfafsassssssssss/MlyKUPOYAiEAq5HgS19Mf8SJ3kIKU3NCztDeZW5EUW4NrPrPyXQ8om0q/AQIjv//////////"#
+                .to_owned(),
             expiration: ms("2021-03-01T13:38:15Z"),
-            ..Credentials::default()
         },
     );
 }
@@ -299,18 +295,30 @@ fn parse_arn_credentials_success() {
 fn read_section() {
     let f = |data: &str, section: &str, expected: &[(&str, &str)]| {
         let result = crate::awsapi::credentials_file::read_section(data.as_bytes(), section);
-        let expected = (!expected.is_empty())
-            .then(|| expected.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect());
+        let expected =
+            (!expected.is_empty()).then(|| expected.iter().map(|(k, v)| ((*k).to_owned(), (*v).to_owned())).collect());
         assert_eq!(result, expected, "{section:?}");
     };
     // missing section
     f("[foo]\nkey=val\n", "spoon", &[]);
     // happy path
-    f("[default]\naws_access_key_id = HESOYAM\naws_secret_access_key = BAGUVIX\n", " default ", &[("aws_access_key_id", "HESOYAM"), ("aws_secret_access_key", "BAGUVIX")]);
+    f(
+        "[default]\naws_access_key_id = HESOYAM\naws_secret_access_key = BAGUVIX\n",
+        " default ",
+        &[("aws_access_key_id", "HESOYAM"), ("aws_secret_access_key", "BAGUVIX")],
+    );
     // comments and blank lines are skipped
-    f("# some comment\n[default]\n\npipeline = green\ntests = well written and stable", "default", &[("pipeline", "green"), ("tests", "well written and stable")]);
+    f(
+        "# some comment\n[default]\n\npipeline = green\ntests = well written and stable",
+        "default",
+        &[("pipeline", "green"), ("tests", "well written and stable")],
+    );
     // profile prefix used in config file
-    f("[profile account-one]\nsource_profile = root\nrole_arn = arn:aws:iam::000000000001:role/prometheus\n", "profile account-one", &[("source_profile", "root"), ("role_arn", "arn:aws:iam::000000000001:role/prometheus")]);
+    f(
+        "[profile account-one]\nsource_profile = root\nrole_arn = arn:aws:iam::000000000001:role/prometheus\n",
+        "profile account-one",
+        &[("source_profile", "root"), ("role_arn", "arn:aws:iam::000000000001:role/prometheus")],
+    );
     // multiple sections - only the matching one is returned
     f("[default]\nregion=us-east-1\n[profile foo]\nrole_arn=arn:foo\n", "profile foo", &[("role_arn", "arn:foo")]);
     // quirky line endings just in case
@@ -328,7 +336,12 @@ fn read_aws_config_file() {
         assert_eq!(got, (source_profile.to_owned(), role_arn.to_owned()), "{profile}");
     };
     // profile with source_profile and role_arn
-    f("[profile account-one]\nsource_profile = root\nrole_arn = arn:aws:iam::111:role/r\n", "account-one", "root", "arn:aws:iam::111:role/r");
+    f(
+        "[profile account-one]\nsource_profile = root\nrole_arn = arn:aws:iam::111:role/r\n",
+        "account-one",
+        "root",
+        "arn:aws:iam::111:role/r",
+    );
     // default profile
     f("[default]\nrole_arn = arn:aws:iam::222:role/r\n", "default", "", "arn:aws:iam::222:role/r");
     // profile not found returns empty strings
@@ -345,18 +358,26 @@ fn read_shared_credentials() {
         assert_eq!(crate::awsapi::credentials_file::read_shared_credentials(profile).unwrap(), expected, "{profile}");
     };
     // basic credentials
-    f("[root]\naws_access_key_id = AKID\naws_secret_access_key = SECRET\n", "root", Some(Credentials {
+    f(
+        "[root]\naws_access_key_id = AKID\naws_secret_access_key = SECRET\n",
+        "root",
+        Some(Credentials {
             access_key_id: r#"AKID"#.to_owned(),
             secret_access_key: r#"SECRET"#.to_owned(),
             ..Credentials::default()
-        }));
+        }),
+    );
     // credentials with session token
-    f("[root]\naws_access_key_id = AKID\naws_secret_access_key = SECRET\naws_session_token = TOKEN\n", "root", Some(Credentials {
+    f(
+        "[root]\naws_access_key_id = AKID\naws_secret_access_key = SECRET\naws_session_token = TOKEN\n",
+        "root",
+        Some(Credentials {
             access_key_id: r#"AKID"#.to_owned(),
             secret_access_key: r#"SECRET"#.to_owned(),
             token: r#"TOKEN"#.to_owned(),
             ..Credentials::default()
-        }));
+        }),
+    );
     // profile not found
     f("[other]\naws_access_key_id = AKID\naws_secret_access_key = SECRET\n", "missing", None);
 }
@@ -379,7 +400,11 @@ fn get_api_credentials_with_profile() {
 "#;
     let dir = tempfile::tempdir().unwrap();
     let config_path = dir.path().join("config");
-    std::fs::write(&config_path, "[profile myprofile]\nsource_profile = root\nrole_arn = arn:aws:iam::123:role/myrole\n").unwrap();
+    std::fs::write(
+        &config_path,
+        "[profile myprofile]\nsource_profile = root\nrole_arn = arn:aws:iam::123:role/myrole\n",
+    )
+    .unwrap();
     let creds_path = dir.path().join("credentials");
     std::fs::write(&creds_path, "[root]\naws_access_key_id = ROOTAKID\naws_secret_access_key = ROOTSECRET\n").unwrap();
     set_env("AWS_CONFIG_FILE", &config_path);
@@ -398,7 +423,6 @@ fn get_api_credentials_with_profile() {
             secret_access_key: r#"PROFILEROLESECRET"#.to_owned(),
             token: r#"PROFILEROLETOKEN"#.to_owned(),
             expiration: ms("2025-01-01T00:00:00Z"),
-            ..Credentials::default()
         }
     );
 }

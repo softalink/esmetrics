@@ -97,8 +97,7 @@ fn build_api_endpoint(custom: &str, region: &str, service: &str) -> String {
     if custom.is_empty() {
         return format!("https://{service}.{region}.amazonaws.com/");
     }
-    let mut endpoint =
-        if custom.contains("://") { custom.to_owned() } else { format!("https://{custom}") };
+    let mut endpoint = if custom.contains("://") { custom.to_owned() } else { format!("https://{custom}") };
     if !endpoint.ends_with('/') {
         endpoint.push('/');
     }
@@ -122,9 +121,8 @@ fn get_metadata_by_path(client: &Client, path: &str) -> Result<Vec<u8>> {
     let token_url = "http://169.254.169.254/latest/api/token";
     let mut request = Request::new("PUT", token_url)?;
     request.headers.set("X-aws-ec2-metadata-token-ttl-seconds", "60");
-    let response = client
-        .send(request)
-        .with_context(|| format!("cannot obtain IMDSv2 session token from {token_url:?}"))?;
+    let response =
+        client.send(request).with_context(|| format!("cannot obtain IMDSv2 session token from {token_url:?}"))?;
     let token = read_response_body(response, token_url)
         .with_context(|| format!("cannot read IMDSv2 session token from {token_url:?}"))?;
 
@@ -166,15 +164,13 @@ fn parse_metadata_security_credentials(data: &[u8]) -> Result<Credentials> {
             expiration: parse_expiration(&json_string(&json, "Expiration"))?,
         })
     };
-    parse().with_context(|| {
-        format!("cannot parse metadata security credentials from {:?}", String::from_utf8_lossy(data))
-    })
+    parse()
+        .with_context(|| format!("cannot parse metadata security credentials from {:?}", String::from_utf8_lossy(data)))
 }
 
 /// Parses the response of the `AssumeRole` or `AssumeRoleWithWebIdentity` action `role`.
 fn parse_arn_credentials(data: &[u8], role: &str) -> Result<Credentials> {
-    let context =
-        || format!("cannot parse AssumeRoleResponse response from {:?}", String::from_utf8_lossy(data));
+    let context = || format!("cannot parse AssumeRoleResponse response from {:?}", String::from_utf8_lossy(data));
     let root = xml::parse(data).with_context(context)?;
     let result = match role {
         "AssumeRole" => "AssumeRoleResult",
@@ -202,8 +198,8 @@ fn get_default_region(client: &Client) -> Result<String> {
 }
 
 fn get_instance_role_credentials(client: &Client) -> Result<Credentials> {
-    let role = get_metadata_by_path(client, "meta-data/iam/security-credentials/")
-        .context("cannot get instanceRoleName")?;
+    let role =
+        get_metadata_by_path(client, "meta-data/iam/security-credentials/").context("cannot get instanceRoleName")?;
     let role = String::from_utf8_lossy(&role);
     let data = get_metadata_by_path(client, &format!("meta-data/iam/security-credentials/{role}"))
         .with_context(|| format!("cannot get security credentials for instanceRoleName {role:?}"))?;
@@ -235,8 +231,7 @@ impl Config {
             ..Config::default()
         };
         if config.region.is_empty() {
-            config.region =
-                get_default_region(&config.client).context("cannot determine default AWS region")?;
+            config.region = get_default_region(&config.client).context("cannot determine default AWS region")?;
         }
         config.ec2_endpoint = build_api_endpoint(&options.ec2_endpoint, &config.region, "ec2");
         config.sts_endpoint = build_api_endpoint(&options.sts_endpoint, &config.region, "sts");
@@ -279,13 +274,10 @@ impl Config {
             api_url.push_str(&query_escape(next_page_token));
         }
         api_url.push_str("&Version=2016-11-15");
-        let request =
-            new_signed_get_request_with_time(&api_url, "ec2", &self.region, &creds, clock::now_secs())
-                .context("cannot create signed request")?;
-        let response = self
-            .client
-            .send(request)
-            .with_context(|| format!("cannot perform http request to {api_url:?}"))?;
+        let request = new_signed_get_request_with_time(&api_url, "ec2", &self.region, &creds, clock::now_secs())
+            .context("cannot create signed request")?;
+        let response =
+            self.client.send(request).with_context(|| format!("cannot perform http request to {api_url:?}"))?;
         read_response_body(response, &api_url)
     }
 
@@ -299,12 +291,10 @@ impl Config {
     pub(super) fn fresh_credentials(&self) -> Result<Arc<Credentials>> {
         let mut cached = self.creds.lock();
         // Static keys without a role never need refreshing.
-        let is_static = !self.default_access_key.is_empty()
-            && !self.default_secret_key.is_empty()
-            && self.role_arn.is_empty();
+        let is_static =
+            !self.default_access_key.is_empty() && !self.default_secret_key.is_empty() && self.role_arn.is_empty();
         if let Some(creds) = cached.as_ref()
-            && (is_static
-                || creds.expiration.is_none_or(|e| e - clock::now_millis() > EXPIRY_DELTA_MILLIS))
+            && (is_static || creds.expiration.is_none_or(|e| e - clock::now_millis() > EXPIRY_DELTA_MILLIS))
         {
             return Ok(Arc::clone(creds));
         }
@@ -339,11 +329,9 @@ impl Config {
         let mut role_arn = self.role_arn.clone();
         if !creds.access_key_id.is_empty() && !creds.secret_access_key.is_empty() {
         } else if !self.web_token_path.is_empty() {
-            let token = std::fs::read(&self.web_token_path).with_context(|| {
-                format!("cannot read webToken from path: {:?}", self.web_token_path)
-            })?;
-            return self
-                .web_identity_credentials(&String::from_utf8_lossy(&token), &self.irsa_role_arn);
+            let token = std::fs::read(&self.web_token_path)
+                .with_context(|| format!("cannot read webToken from path: {:?}", self.web_token_path))?;
+            return self.web_identity_credentials(&String::from_utf8_lossy(&token), &self.irsa_role_arn);
         } else if !full_uri.is_empty() {
             let mut token = getenv("AWS_CONTAINER_AUTHORIZATION_TOKEN");
             if token.is_empty() && !self.container_token_path.is_empty() {
@@ -371,8 +359,7 @@ impl Config {
                 .with_context(|| format!("cannot read shared credentials for profile {creds_profile:?}"))?
                 .ok_or_else(|| anyhow!("missing credentials for profile {creds_profile:?}"))?;
         } else {
-            creds = get_instance_role_credentials(&self.client)
-                .context("cannot obtain instance role credentials")?;
+            creds = get_instance_role_credentials(&self.client).context("cannot obtain instance role credentials")?;
         }
         if !role_arn.is_empty() {
             creds = self
@@ -397,10 +384,8 @@ impl Config {
     }
 
     fn sts_response(&self, request: Request, api_url: &str) -> Result<Vec<u8>> {
-        let response = self
-            .client
-            .send(request)
-            .with_context(|| format!("cannot perform http request to {api_url:?}"))?;
+        let response =
+            self.client.send(request).with_context(|| format!("cannot perform http request to {api_url:?}"))?;
         read_response_body(response, api_url)
     }
 
@@ -415,9 +400,9 @@ impl Config {
             return Ok(creds);
         }
         // A different role is assumed with these.
-        let mut chained = self.role_arn_credentials(&creds, &self.role_arn).with_context(|| {
-            format!("cannot assume chained role={:?} for roleARN={role_arn:?}", self.role_arn)
-        })?;
+        let mut chained = self
+            .role_arn_credentials(&creds, &self.role_arn)
+            .with_context(|| format!("cannot assume chained role={:?} for roleARN={role_arn:?}", self.role_arn))?;
         if chained.expiration > creds.expiration {
             chained.expiration = creds.expiration;
         }
@@ -426,9 +411,8 @@ impl Config {
 
     fn role_arn_credentials(&self, creds: &Credentials, role_arn: &str) -> Result<Credentials> {
         let api_url = self.sts_url("AssumeRole", role_arn);
-        let request =
-            new_signed_get_request_with_time(&api_url, "sts", &self.region, creds, clock::now_secs())
-                .context("cannot create signed request")?;
+        let request = new_signed_get_request_with_time(&api_url, "sts", &self.region, creds, clock::now_secs())
+            .context("cannot create signed request")?;
         parse_arn_credentials(&self.sts_response(request, &api_url)?, "AssumeRole")
     }
 }

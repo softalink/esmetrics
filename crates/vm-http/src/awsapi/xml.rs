@@ -141,7 +141,8 @@ mod tests {
 
     #[test]
     fn parses_elements() {
-        let e = parse(b"<?xml version=\"1.0\"?><!-- c --><a:r x='>'><b>1 &amp; &#x41;</b><b/><![CDATA[<]]></a:r>").unwrap();
+        let e =
+            parse(b"<?xml version=\"1.0\"?><!-- c --><a:r x='>'><b>1 &amp; &#x41;</b><b/><![CDATA[<]]></a:r>").unwrap();
         assert_eq!((e.name.as_str(), e.text.as_str()), ("r", "<"));
         assert_eq!(e.text_at(&["b"]), "1 & A");
         assert_eq!(e.children_named("b").count(), 2);

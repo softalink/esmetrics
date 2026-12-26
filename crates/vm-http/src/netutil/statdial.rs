@@ -59,11 +59,8 @@ pub fn dial_tcp(addr: &str, timeout: Duration) -> Result<TcpStream, DialError> {
     let network = tcp_network();
     let error = |source| DialError { network, addr: Some(addr.to_owned()), source };
     let deadline = Instant::now() + timeout;
-    let addrs: Vec<SocketAddr> = addr
-        .to_socket_addrs()
-        .map_err(error)?
-        .filter(|a| tcp6_enabled() || a.is_ipv4())
-        .collect();
+    let addrs: Vec<SocketAddr> =
+        addr.to_socket_addrs().map_err(error)?.filter(|a| tcp6_enabled() || a.is_ipv4()).collect();
     let mut last = io::Error::new(io::ErrorKind::AddrNotAvailable, "no suitable address found");
     for a in addrs {
         let left = deadline.saturating_duration_since(Instant::now()).max(Duration::from_millis(1));
@@ -91,9 +88,8 @@ pub fn dial_maybe_srv(addr: &str, timeout: Duration) -> Result<BoxStream, DialEr
         addr: None,
         source: io::Error::new(io::ErrorKind::NotFound, msg),
     };
-    let records = dns::resolver()
-        .lookup_srv(name)
-        .map_err(|e| error(format!("cannot resolve SRV addr {name}: {e}")))?;
+    let records =
+        dns::resolver().lookup_srv(name).map_err(|e| error(format!("cannot resolve SRV addr {name}: {e}")))?;
     if records.is_empty() {
         return Err(error(format!("missing SRV records for {name}")));
     }

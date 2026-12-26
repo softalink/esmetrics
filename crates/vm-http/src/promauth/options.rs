@@ -5,9 +5,9 @@ use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use parking_lot::Mutex;
+use vm_runtime::fscore::get_filepath;
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::{clock, warnf};
-use vm_runtime::fscore::get_filepath;
 use xxhash_rust::xxh64::{Xxh64, xxh64};
 
 use super::config::{Authorization, BasicAuthConfig, OAuth2Config, Secret, TlsConfig};
@@ -171,8 +171,7 @@ fn auth_from_authorization(base_dir: &str, az: &Authorization) -> Result<Auth> {
     let auth_type = if az.auth_type.is_empty() { "Bearer".to_owned() } else { az.auth_type.clone() };
     if az.credentials_file.is_empty() {
         let credentials = az.credentials.as_ref().map_or("", |s| &s.0);
-        let digest =
-            format!("custom(type={}, creds={})", Quoted(&az.auth_type), quoted_secret(&az.credentials));
+        let digest = format!("custom(type={}, creds={})", Quoted(&az.auth_type), quoted_secret(&az.credentials));
         return Ok(fixed_auth(format!("{auth_type} {credentials}"), digest));
     }
     if az.credentials.is_some() {

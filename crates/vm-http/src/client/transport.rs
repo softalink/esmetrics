@@ -17,9 +17,12 @@ use crate::wire::{Framing, Wire};
 
 const MAX_RESPONSE_HEADER_BYTES: usize = 10 << 20;
 const DIAL_TIMEOUT: Duration = Duration::from_secs(30);
+/// The idle connections of a transport, like Go's `MaxIdleConns`.
+const MAX_IDLE_CONNS: usize = 100;
 
 /// Which proxy a [`Transport`] uses.
 #[derive(Clone, Debug, Default)]
+#[allow(clippy::large_enum_variant)] // One per transport.
 pub enum Proxy {
     /// `HTTP_PROXY`, `HTTPS_PROXY` and `NO_PROXY`.
     #[default]
@@ -321,24 +324,38 @@ fn framing_of(method: &str, head: &Head) -> Result<Framing> {
     Ok(if n == 0 { Framing::Done } else { Framing::Length(n) })
 }
 
+/// Where a connection goes after its response.
+struct Reuse {
+    pool: Pool,
+    key: String,
+    max: usize,
+    idle_timeout: Duration,
+}
+
 /// The response body, which gives the connection back once read to the end.
 struct Body {
     wire: Option<Wire>,
-    reuse: Option<(Pool, String, usize)>,
+    reuse: Option<Reuse>,
 }
 
 impl Body {
     fn release(&mut self) {
         if let Some(mut wire) = self.wire.take()
-            && let Some((pool, key, max)) = self.reuse.take()
+            && let Some(Reuse { pool, key, max, idle_timeout }) = self.reuse.take()
             && wire.framing == Framing::Done
             && wire.buffered().is_empty()
         {
             wire.deadline = None;
             wire.release_buffer();
             let mut pool = pool.lock();
+            // Connections to hosts which aren't requested any more must not stay forever.
+            pool.retain(|_, conns| {
+                conns.retain(|c| c.since.elapsed() < idle_timeout);
+                !conns.is_empty()
+            });
+            let total: usize = pool.values().map(Vec::len).sum();
             let conns = pool.entry(key).or_default();
-            if conns.len() < max {
+            if conns.len() < max && total < MAX_IDLE_CONNS {
                 conns.push(Idle { since: Instant::now(), wire: Arc::new(Mutex::new(Some(wire))) });
             }
         }
@@ -433,7 +450,12 @@ impl RoundTripper for Transport {
                 Framing::Length(n) => Some(n),
                 _ => None,
             };
-            let reuse = (!close).then(|| (Arc::clone(&self.pool), key.clone(), self.max_idle_conns_per_host));
+            let reuse = (!close).then(|| Reuse {
+                pool: Arc::clone(&self.pool),
+                key: key.clone(),
+                max: self.max_idle_conns_per_host,
+                idle_timeout: self.idle_conn_timeout,
+            });
             let mut body = Body { wire: Some(wire), reuse };
             if content_length == Some(0) {
                 body.release();

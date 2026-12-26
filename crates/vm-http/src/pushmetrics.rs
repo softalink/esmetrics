@@ -105,8 +105,7 @@ fn add_extra_labels(src: &str, extra_labels: &str) -> String {
 
 impl Pusher {
     pub fn new(push_url: &str, options: &PushOptions) -> Result<Self> {
-        let url = Url::parse(push_url)
-            .map_err(|e| anyhow!("cannot parse pushURL={}: {e}", Quoted(push_url)))?;
+        let url = Url::parse(push_url).map_err(|e| anyhow!("cannot parse pushURL={}: {e}", Quoted(push_url)))?;
         if url.scheme != "http" && url.scheme != "https" {
             bail!("unsupported scheme in pushURL={}; expecting 'http' or 'https'", Quoted(push_url));
         }
@@ -355,11 +354,8 @@ mod tests {
             conn.write_all(b"HTTP/1.1 204 No Content\r\n\r\n").unwrap();
             String::from_utf8(data).unwrap()
         });
-        let options = PushOptions {
-            disable_compression: true,
-            headers: vec!["X-A: b".to_owned()],
-            ..PushOptions::default()
-        };
+        let options =
+            PushOptions { disable_compression: true, headers: vec!["X-A: b".to_owned()], ..PushOptions::default() };
         let pusher = Pusher::new(&url, &options).unwrap();
         pusher.push(|page| page.push_str("m 1\n"), Duration::from_secs(5)).unwrap();
         let request = server.join().unwrap();

@@ -5,9 +5,9 @@ use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use crossbeam_channel::{Receiver, TryRecvError};
 
-use crate::wire::SharedWire;
 use crate::headers::Headers;
 use crate::url::{Url, Values};
+use crate::wire::SharedWire;
 
 /// The largest urlencoded body parsed as a form, as in Go.
 const MAX_FORM_SIZE: u64 = 10 << 20;
@@ -188,8 +188,7 @@ impl Request {
 
     /// Whether the server is shutting down or the client has hung up, like a canceled context.
     pub fn is_canceled(&self) -> bool {
-        let shutdown =
-            self.shutdown.as_ref().is_some_and(|c| c.try_recv() == Err(TryRecvError::Disconnected));
+        let shutdown = self.shutdown.as_ref().is_some_and(|c| c.try_recv() == Err(TryRecvError::Disconnected));
         shutdown || self.fd.is_some_and(peer_hung_up)
     }
 

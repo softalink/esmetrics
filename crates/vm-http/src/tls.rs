@@ -160,8 +160,9 @@ impl TlsConfig {
     /// Starts TLS over `stream`. The handshake happens on the first read or write.
     pub fn connect<S: Stream>(&self, stream: S, host: &str) -> io::Result<ClientStream<S>> {
         let name = if self.server_name.is_empty() { host } else { &self.server_name };
-        let name = ServerName::try_from(name.to_owned())
-            .map_err(|e| io::Error::new(io::ErrorKind::InvalidInput, format!("tls: invalid server name {name:?}: {e}")))?;
+        let name = ServerName::try_from(name.to_owned()).map_err(|e| {
+            io::Error::new(io::ErrorKind::InvalidInput, format!("tls: invalid server name {name:?}: {e}"))
+        })?;
         let other = |e: String| io::Error::new(io::ErrorKind::InvalidData, format!("tls: {e}"));
         // A certificate which can't be loaded fails the connection, as in Go.
         if let Some(f) = &self.get_client_certificate {

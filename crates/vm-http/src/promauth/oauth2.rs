@@ -5,9 +5,9 @@ use anyhow::{Context, Result, anyhow, bail};
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
 use parking_lot::Mutex;
+use vm_runtime::clock;
 use vm_runtime::fscore::get_filepath;
 use vm_runtime::gofmt::Quoted;
-use vm_runtime::clock;
 
 use super::config::OAuth2Config;
 use super::options::{Config, Options, parse_headers};
@@ -86,13 +86,9 @@ impl OAuth2TokenSource {
     pub(super) fn new(base_dir: &str, o: &OAuth2Config) -> Result<Self> {
         o.validate()?;
         // The secret file may not exist yet, so it is read before each token request.
-        let client_secret_file = if o.client_secret_file.is_empty() {
-            String::new()
-        } else {
-            get_filepath(base_dir, &o.client_secret_file)
-        };
-        let options =
-            Options { base_dir: base_dir.to_owned(), tls_config: o.tls_config.clone(), ..Options::default() };
+        let client_secret_file =
+            if o.client_secret_file.is_empty() { String::new() } else { get_filepath(base_dir, &o.client_secret_file) };
+        let options = Options { base_dir: base_dir.to_owned(), tls_config: o.tls_config.clone(), ..Options::default() };
         let auth_config = options.new_config().context("cannot parse TLS config for OAuth2")?;
         let proxy_url = if o.proxy_url.is_empty() {
             None
@@ -138,9 +134,8 @@ impl OAuth2TokenSource {
     fn token(&self) -> Result<Token> {
         let mut state = self.state.lock();
         if !self.client_secret_file.is_empty() {
-            let secret = read_password_from_file_or_http(&self.client_secret_file).with_context(|| {
-                format!("cannot read OAuth2 secret from {}", Quoted(&self.client_secret_file))
-            })?;
+            let secret = read_password_from_file_or_http(&self.client_secret_file)
+                .with_context(|| format!("cannot read OAuth2 secret from {}", Quoted(&self.client_secret_file)))?;
             if secret != state.client_secret {
                 state.client_secret = secret;
                 state.token = None;

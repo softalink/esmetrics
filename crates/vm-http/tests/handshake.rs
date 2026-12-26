@@ -58,7 +58,8 @@ mod handshake {
         let _clock = FakeClock::install(1_000_000_000);
         let f = |server: Server, want_legacy: bool| {
             let mut dialer = Dialer::new(vec![server, server]);
-            let bc = vm_http::handshake::vminsert_client_with_dialer(|| dialer.dial(), 0).expect("error on client handshake");
+            let bc = vm_http::handshake::vminsert_client_with_dialer(|| dialer.dial(), 0)
+                .expect("error on client handshake");
             assert_eq!(bc.is_legacy, want_legacy);
             let mut results = dialer.threads.drain(..).map(|t| t.join().unwrap());
             if want_legacy {
@@ -91,7 +92,8 @@ mod handshake {
         });
         dialer.threads.remove(0).join().unwrap().expect("error on stalled server");
 
-        let bc = vm_http::handshake::vminsert_client_with_dialer(|| dialer.dial(), 0).expect("error on client handshake after retry");
+        let bc = vm_http::handshake::vminsert_client_with_dialer(|| dialer.dial(), 0)
+            .expect("error on client handshake after retry");
         assert!(!bc.is_legacy, "unexpected legacy mode after retry");
         dialer.threads.remove(0).join().unwrap().expect("error on server handshake after retry");
     }

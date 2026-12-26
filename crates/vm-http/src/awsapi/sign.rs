@@ -57,15 +57,9 @@ pub(super) fn sign_request_with_time(
     let query = request.url.query().encode().replace('+', "%20");
     let canonical_headers = format!("host:{}\nx-amz-date:{amzdate}\n", request.url.host);
     let signed_headers = "host;x-amz-date";
-    let canonical_request = [
-        request.method.as_str(),
-        &request.url.path,
-        &query,
-        &canonical_headers,
-        signed_headers,
-        payload_hash,
-    ]
-    .join("\n");
+    let canonical_request =
+        [request.method.as_str(), &request.url.path, &query, &canonical_headers, signed_headers, payload_hash]
+            .join("\n");
     let algorithm = "AWS4-HMAC-SHA256";
     let scope = format!("{datestamp}/{region}/{service}/aws4_request");
     let string_to_sign = [algorithm, &amzdate, &scope, &hash_hex(canonical_request.as_bytes())].join("\n");

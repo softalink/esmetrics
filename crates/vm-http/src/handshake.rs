@@ -201,9 +201,8 @@ pub fn vminsert_server(c: Arc<dyn Conn>, compression_level: i32) -> Result<Buffe
     let mut rpc_supported = false;
     let remote = c.remote_addr();
     let mut bc = generic_server(c, compression_level, |c| {
-        let hello = read_data(c, VMINSERT_HELLO.len()).map_err(|e| {
-            if is_eof(&e) { anyhow!(TcpHealthcheck) } else { e.context("cannot read hello") }
-        })?;
+        let hello = read_data(c, VMINSERT_HELLO.len())
+            .map_err(|e| if is_eof(&e) { anyhow!(TcpHealthcheck) } else { e.context("cannot read hello") })?;
         rpc_supported = hello == VMINSERT_HELLO.as_bytes();
         if !rpc_supported {
             if hello != VMINSERT_HELLO_LEGACY_VERSION.as_bytes() {

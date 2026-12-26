@@ -60,8 +60,8 @@ pub fn get_duration(r: &mut Request, arg_key: &str, default_value: i64) -> Resul
     let secs = match value.parse::<f64>() {
         Ok(secs) => secs,
         Err(_) => {
-            let nanos = timeutil::parse_duration(value)
-                .map_err(|e| anyhow!("cannot parse {arg_key:?}={value:?}: {e:#}"))?;
+            let nanos =
+                timeutil::parse_duration(value).map_err(|e| anyhow!("cannot parse {arg_key:?}={value:?}: {e:#}"))?;
             nanos as f64 / 1e9
         }
     };

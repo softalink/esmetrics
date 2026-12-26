@@ -4,8 +4,8 @@ use std::io::{self, Write};
 use flate2::{Compress, Compression, FlushCompress};
 use parking_lot::Mutex;
 
-use crate::wire::SharedWire;
 use crate::headers::Headers;
+use crate::wire::SharedWire;
 
 /// A response up to this size is sent with `Content-Length` in one write.
 const BUFFER_SIZE: usize = 4 * 1024;
@@ -163,9 +163,7 @@ impl ResponseWriter {
                 "cannot write response headers with statusCode={status}, since the response connection has been aborted"
             );
         } else if self.started {
-            vm_runtime::warnf!(
-                "cannot write response headers with statusCode={status}, since they were already sent"
-            );
+            vm_runtime::warnf!("cannot write response headers with statusCode={status}, since they were already sent");
         } else {
             self.status = status;
             self.started = true;
@@ -299,9 +297,8 @@ impl ResponseWriter {
         if let Some(mut gzip) = self.gzip.take() {
             let mut out = Vec::new();
             let flush = if sync { FlushCompress::Sync } else { FlushCompress::None };
-            let result = gzip
-                .write(&pending, &mut out, FlushCompress::None)
-                .and_then(|()| gzip.write(data, &mut out, flush));
+            let result =
+                gzip.write(&pending, &mut out, FlushCompress::None).and_then(|()| gzip.write(data, &mut out, flush));
             self.gzip = Some(gzip);
             result?;
             return self.send_chunk(head, &out);
@@ -426,8 +423,23 @@ fn detect_content_type(data: &[u8]) -> &'static str {
             && matches!(trimmed[tag.len()], b' ' | b'>')
     };
     let html = [
-        "<!DOCTYPE HTML", "<HTML", "<HEAD", "<SCRIPT", "<IFRAME", "<H1", "<DIV", "<FONT", "<TABLE", "<A", "<STYLE",
-        "<TITLE", "<B", "<BODY", "<BR", "<P", "<!--",
+        "<!DOCTYPE HTML",
+        "<HTML",
+        "<HEAD",
+        "<SCRIPT",
+        "<IFRAME",
+        "<H1",
+        "<DIV",
+        "<FONT",
+        "<TABLE",
+        "<A",
+        "<STYLE",
+        "<TITLE",
+        "<B",
+        "<BODY",
+        "<BR",
+        "<P",
+        "<!--",
     ];
     if html.iter().any(|t| is_tag(t)) {
         return "text/html; charset=utf-8";

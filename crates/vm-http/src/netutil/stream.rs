@@ -64,4 +64,3 @@ pub(crate) fn shutdown_fd(fd: RawFd) {
     // SAFETY: shutdown only takes the descriptor number; the caller keeps the socket open.
     unsafe { libc::shutdown(fd, libc::SHUT_RDWR) };
 }
-

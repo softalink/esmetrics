@@ -102,7 +102,9 @@ fn handler_wrapper_options_request() {
         let want = if cors_disabled { "" } else { "*" };
         let mut req = request("OPTIONS", "/api/v1/query_range");
         let mut w = ResponseWriter::recorder();
-        super::handler_wrapper(&mut w, &mut req, &|_, _| panic!("request handler must not be called for OPTIONS requests"));
+        super::handler_wrapper(&mut w, &mut req, &|_, _| {
+            panic!("request handler must not be called for OPTIONS requests")
+        });
         assert_eq!(w.status(), 204);
         for h in ["Access-Control-Allow-Origin", "Access-Control-Allow-Headers"] {
             assert_eq!(w.headers().value(h), want, "{h}");

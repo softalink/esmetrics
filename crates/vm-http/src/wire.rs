@@ -8,8 +8,6 @@ use parking_lot::Mutex;
 
 use crate::netutil::BoxStream;
 
-/// Read buffers up to this size are kept between the requests of a busy connection.
-const MAX_KEPT_BUFFER: usize = 8 * 1024;
 const READ_CHUNK: usize = 4 * 1024;
 const MAX_CHUNK_LINE: usize = 4 * 1024;
 
@@ -83,14 +81,11 @@ impl Wire {
         result
     }
 
-    /// Frees the buffer of an idle connection, unless it holds pipelined requests.
+    /// Frees the buffer of an idle connection, unless it holds pipelined data.
     pub fn release_buffer(&mut self) {
         if self.pos == self.buf.len() {
-            self.buf.clear();
+            self.buf = Vec::new();
             self.pos = 0;
-            if self.buf.capacity() > MAX_KEPT_BUFFER {
-                self.buf = Vec::new();
-            }
         }
     }
 

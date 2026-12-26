@@ -107,30 +107,47 @@ fn loadbalancer_transport_host_header() {
     };
 
     // SRV backends get the Host header from the SRV target
-    f("http://srv+_vmtest/api/v1/write", "", &srv_resolver, &[
-        ("vmserver1.example.com.:8428", "vmserver1.example.com:8428"),
-        ("vmserver2.example.com.:8429", "vmserver2.example.com:8429"),
-        ("vmserver3.example.com.:80", "vmserver3.example.com"),
-    ]);
+    f(
+        "http://srv+_vmtest/api/v1/write",
+        "",
+        &srv_resolver,
+        &[
+            ("vmserver1.example.com.:8428", "vmserver1.example.com:8428"),
+            ("vmserver2.example.com.:8429", "vmserver2.example.com:8429"),
+            ("vmserver3.example.com.:80", "vmserver3.example.com"),
+        ],
+    );
 
     // port 80 is kept, since it is not the default port for https
-    f("https://srv+_vmtest/api/v1/write", "", &srv_resolver, &[
-        ("vmserver1.example.com.:8428", "vmserver1.example.com:8428"),
-        ("vmserver2.example.com.:8429", "vmserver2.example.com:8429"),
-        ("vmserver3.example.com.:80", "vmserver3.example.com:80"),
-    ]);
+    f(
+        "https://srv+_vmtest/api/v1/write",
+        "",
+        &srv_resolver,
+        &[
+            ("vmserver1.example.com.:8428", "vmserver1.example.com:8428"),
+            ("vmserver2.example.com.:8429", "vmserver2.example.com:8429"),
+            ("vmserver3.example.com.:80", "vmserver3.example.com:80"),
+        ],
+    );
 
     // explicitly set Host header has priority over SRV target
-    f("http://srv+_vmtest/api/v1/write", "custom.example.com", &srv_resolver, &[
-        ("vmserver1.example.com.:8428", "custom.example.com"),
-        ("vmserver2.example.com.:8429", "custom.example.com"),
-        ("vmserver3.example.com.:80", "custom.example.com"),
-    ]);
+    f(
+        "http://srv+_vmtest/api/v1/write",
+        "custom.example.com",
+        &srv_resolver,
+        &[
+            ("vmserver1.example.com.:8428", "custom.example.com"),
+            ("vmserver2.example.com.:8429", "custom.example.com"),
+            ("vmserver3.example.com.:80", "custom.example.com"),
+        ],
+    );
 
     // DNS backends get the Host header from the request url
     let dns_resolver = TestDnsResolver { ips: vec!["1.1.1.1".parse().unwrap()], srvs: Vec::new() };
-    f("http://dns+vmsingle.example.com:8429/api/v1/write", "", &dns_resolver, &[(
-        "1.1.1.1:8429",
-        "vmsingle.example.com:8429",
-    )]);
+    f(
+        "http://dns+vmsingle.example.com:8429/api/v1/write",
+        "",
+        &dns_resolver,
+        &[("1.1.1.1:8429", "vmsingle.example.com:8429")],
+    );
 }

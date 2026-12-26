@@ -73,9 +73,7 @@ impl ProxyUrl {
     pub fn auth_header(&self, ac: Option<&Config>) -> Result<String> {
         let header = ac.map_or_else(|| Ok(String::new()), Config::get_auth_header)?;
         match self.url.as_ref().and_then(|u| u.user.as_ref()) {
-            Some(user) if !user.username.is_empty() => {
-                Ok(format!("Basic {}", STANDARD.encode(user.to_string())))
-            }
+            Some(user) if !user.username.is_empty() => Ok(format!("Basic {}", STANDARD.encode(user.to_string()))),
             _ => Ok(header),
         }
     }
@@ -103,8 +101,7 @@ impl ProxyUrl {
         } else {
             None
         };
-        let server_name =
-            split_host_port(&proxy_addr).map_or_else(|_| proxy_addr.clone(), |(host, _)| host.to_owned());
+        let server_name = split_host_port(&proxy_addr).map_or_else(|_| proxy_addr.clone(), |(host, _)| host.to_owned());
         let this = self.clone();
         Ok(Arc::new(move |addr, timeout| {
             let error = |msg: String| DialError {
@@ -131,9 +128,8 @@ impl ProxyUrl {
                 if !auth.is_empty() {
                     headers.add("Proxy-Authorization", &auth);
                 }
-                http_connect(&mut conn, addr, &headers).map_err(|e| {
-                    error(format!("error when sending CONNECT request to proxy {redacted:?}: {e:#}"))
-                })?;
+                http_connect(&mut conn, addr, &headers)
+                    .map_err(|e| error(format!("error when sending CONNECT request to proxy {redacted:?}: {e:#}")))?;
             }
             conn.set_read_timeout(None).map_err(|e| error(e.to_string()))?;
             conn.set_write_timeout(None).map_err(|e| error(e.to_string()))?;

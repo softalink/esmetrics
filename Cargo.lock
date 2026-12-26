@@ -804,7 +804,6 @@ dependencies = [
  "sha2",
  "tempfile",
  "vm-encoding",
- "vm-fs",
  "vm-runtime",
  "vm-util",
  "xxhash-rust",

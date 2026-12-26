@@ -24,8 +24,7 @@ pub(crate) fn http_connect(conn: &mut (impl Read + Write), dst_addr: &str, heade
     let mut response = Vec::new();
     let mut byte = [0];
     while !response.ends_with(b"\r\n\r\n") {
-        conn.read_exact(&mut byte)
-            .with_context(|| format!("cannot read CONNECT response for dstAddr={dst_addr:?}"))?;
+        conn.read_exact(&mut byte).with_context(|| format!("cannot read CONNECT response for dstAddr={dst_addr:?}"))?;
         response.push(byte[0]);
         if response.len() > MAX_CONNECT_RESPONSE {
             bail!("cannot read CONNECT response for dstAddr={dst_addr:?}: too long");
@@ -56,11 +55,7 @@ fn socks_reply_text(code: u8) -> &'static str {
 }
 
 /// Establishes a tunnel to `dst_addr` through the SOCKS5 proxy at the other end of `conn`.
-pub(crate) fn socks5_handshake(
-    conn: &mut (impl Read + Write),
-    auth: Option<&Userinfo>,
-    dst_addr: &str,
-) -> Result<()> {
+pub(crate) fn socks5_handshake(conn: &mut (impl Read + Write), auth: Option<&Userinfo>, dst_addr: &str) -> Result<()> {
     let greeting: &[u8] = if auth.is_some() { &[5, 2, 0, 2] } else { &[5, 1, 0] };
     conn.write_all(greeting)?;
     conn.flush()?;
@@ -135,9 +130,7 @@ pub(crate) fn socks5_handshake(
 }
 
 fn env(name: &str) -> String {
-    std::env::var(name)
-        .or_else(|_| std::env::var(name.to_ascii_lowercase()))
-        .unwrap_or_default()
+    std::env::var(name).or_else(|_| std::env::var(name.to_ascii_lowercase())).unwrap_or_default()
 }
 
 /// Go's `http.ProxyFromEnvironment`.
@@ -149,8 +142,7 @@ pub(crate) fn proxy_from_environment(url: &Url) -> Result<Option<Url>> {
     let parsed = Url::parse(&proxy).ok().filter(|u| !u.host.is_empty());
     let parsed = match parsed {
         Some(u) => u,
-        None => Url::parse(&format!("http://{proxy}"))
-            .map_err(|e| anyhow!("invalid proxy address {proxy:?}: {e}"))?,
+        None => Url::parse(&format!("http://{proxy}")).map_err(|e| anyhow!("invalid proxy address {proxy:?}: {e}"))?,
     };
     Ok(Some(parsed))
 }

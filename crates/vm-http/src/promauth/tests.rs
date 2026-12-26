@@ -372,23 +372,33 @@ fn config_get_auth_header_success() {
     // Zero config
     f(r#""#, "");
     // no auth config, non-zero tls config
-    f(r#"
+    f(
+        r#"
 tls_config:
   insecure_skip_verify: true
-"#, "");
+"#,
+        "",
+    );
     // no auth config, tls_config with non-existing files
-    f(r#"
+    f(
+        r#"
 tls_config:
   key_file: non-existing-file
   cert_file: non-existing-file
-"#, "");
+"#,
+        "",
+    );
     // no auth config, tls_config with non-existing ca file
-    f(r#"
+    f(
+        r#"
 tls_config:
   ca_file: non-existing-file
-"#, "");
+"#,
+        "",
+    );
     // inline oauth2 config
-    f(r#"
+    f(
+        r#"
 oauth2:
   client_id: some-id
   client_secret: some-secret
@@ -396,57 +406,86 @@ oauth2:
     foo: bar
   scopes: [foo, bar]
   token_url: replace-with-mock-url
-"#, "Bearer test-oauth2-token");
+"#,
+        "Bearer test-oauth2-token",
+    );
     // oauth2 config with secrets in the file
-    f(r#"
+    f(
+        r#"
 oauth2:
   client_id: some-id
   client_secret_file: testdata/test_secretfile.txt
   token_url: replace-with-mock-url
-"#, "Bearer test-oauth2-token");
+"#,
+        "Bearer test-oauth2-token",
+    );
     // inline basic auth
-    f(r#"
+    f(
+        r#"
 basic_auth:
   username: user
   password: password
-"#, "Basic dXNlcjpwYXNzd29yZA==");
+"#,
+        "Basic dXNlcjpwYXNzd29yZA==",
+    );
     // basic auth via username file
-    f(r#"
+    f(
+        r#"
 basic_auth:
   username_file: testdata/test_secretfile.txt
-"#, "Basic c2VjcmV0LWNvbnRlbnQ6");
+"#,
+        "Basic c2VjcmV0LWNvbnRlbnQ6",
+    );
     // basic auth via password file
-    f(r#"
+    f(
+        r#"
 basic_auth:
   username: user
   password_file: testdata/test_secretfile.txt
-"#, "Basic dXNlcjpzZWNyZXQtY29udGVudA==");
+"#,
+        "Basic dXNlcjpzZWNyZXQtY29udGVudA==",
+    );
     // basic auth via username file and password file
-    f(r#"
+    f(
+        r#"
 basic_auth:
   username_file: testdata/test_secretfile.txt
   password_file: testdata/test_secretfile.txt
-"#, "Basic c2VjcmV0LWNvbnRlbnQ6c2VjcmV0LWNvbnRlbnQ=");
+"#,
+        "Basic c2VjcmV0LWNvbnRlbnQ6c2VjcmV0LWNvbnRlbnQ=",
+    );
     // inline authorization config
-    f(r#"
+    f(
+        r#"
 authorization:
   type: My-Super-Auth
   credentials: some-password
-"#, "My-Super-Auth some-password");
+"#,
+        "My-Super-Auth some-password",
+    );
     // authorization config via file
-    f(r#"
+    f(
+        r#"
 authorization:
   type: Foo
   credentials_file: testdata/test_secretfile.txt
-"#, "Foo secret-content");
+"#,
+        "Foo secret-content",
+    );
     // inline bearer token
-    f(r#"
+    f(
+        r#"
 bearer_token: some-token
-"#, "Bearer some-token");
+"#,
+        "Bearer some-token",
+    );
     // bearer token via file
-    f(r#"
+    f(
+        r#"
 bearer_token_file: testdata/test_secretfile.txt
-"#, "Bearer secret-content");
+"#,
+        "Bearer secret-content",
+    );
 }
 
 fn strings(v: &[&str]) -> Vec<String> {
