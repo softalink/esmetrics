@@ -1,4 +1,5 @@
 //! Relabeling rules: YAML form and validation.
+use super::apply::Replacers;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -273,6 +274,7 @@ pub(super) struct ParsedRule {
     pub graphite_rules: Vec<LabelRule>,
     /// The Prometheus matcher of `regex`.
     pub regex: Matcher,
+    pub replacers: Replacers,
     pub has_capture_group_in_target_label: bool,
     pub has_capture_group_in_replacement: bool,
     pub has_label_reference_in_replacement: bool,
@@ -518,6 +520,7 @@ pub(super) fn parse_relabel_config(rc: &RelabelConfig) -> Result<ParsedRule> {
     }
     Ok(ParsedRule {
         rule_original: rc.to_yaml().concat(),
+        replacers: Replacers::new(custom.as_ref(), &replacement),
         has_capture_group_in_target_label: target_label.contains('$'),
         has_capture_group_in_replacement: replacement.contains('$'),
         has_label_reference_in_replacement: replacement.contains("{{"),

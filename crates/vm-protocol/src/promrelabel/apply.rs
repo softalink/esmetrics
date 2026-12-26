@@ -1,7 +1,9 @@
 //! Application of the parsed rules to a label set.
 use std::borrow::Cow;
+use std::sync::Arc;
 
 use vm_runtime::panicf;
+use vm_util::bytesutil::FastStringTransformer;
 
 use super::config::{Action, CustomRegex, ParsedConfigs, ParsedRule};
 use crate::prompb::Label;
@@ -70,10 +72,21 @@ pub(super) fn get_label_value<'l>(labels: &'l [Label], name: &[u8]) -> &'l [u8] 
     labels.iter().find(|l| *l.name == *name).map_or(b"", |l| &l.value)
 }
 
-fn set_label_value(labels: &mut Vec<Label>, offset: usize, name: &[u8], value: Vec<u8>) {
+fn set_label_value<'a>(labels: &mut Vec<Label<'a>>, offset: usize, name: &[u8], value: Cow<'a, [u8]>) {
     match labels[offset..].iter_mut().find(|l| *l.name == *name) {
-        Some(l) => l.value = Cow::Owned(value),
-        None => labels.push(Label { name: Cow::Owned(name.to_vec()), value: Cow::Owned(value) }),
+        Some(l) => l.value = value,
+        None => labels.push(Label { name: Cow::Owned(name.to_vec()), value }),
+    }
+}
+
+/// `s[start..]`, still borrowed if `s` is.
+fn suffix(s: Cow<'_, [u8]>, start: usize) -> Cow<'_, [u8]> {
+    match s {
+        Cow::Borrowed(b) => Cow::Borrowed(&b[start..]),
+        Cow::Owned(mut v) => {
+            v.drain(..start);
+            Cow::Owned(v)
+        }
     }
 }
 
@@ -118,68 +131,132 @@ fn expand(dst: &mut String, template: &str, captures: &regex::Captures) {
     dst.push_str(rest);
 }
 
+/// `from_utf8_lossy` with a fast check of the usual, valid case.
+fn text(b: &[u8]) -> Cow<'_, str> {
+    std::str::from_utf8(b).map_or_else(|_| String::from_utf8_lossy(b), Cow::Borrowed)
+}
+
+/// The result of replacing a whole string.
+enum Replaced<'r> {
+    Unchanged,
+    /// The input from this position.
+    Suffix(usize),
+    Literal(&'r str),
+    Expanded(Arc<str>),
+}
+
+impl Replaced<'_> {
+    fn as_str<'s>(&'s self, input: &'s str) -> &'s str {
+        match self {
+            Replaced::Unchanged => input,
+            Replaced::Suffix(start) => &input[*start..],
+            Replaced::Literal(s) => s,
+            Replaced::Expanded(s) => s,
+        }
+    }
+}
+
+/// The expansion of `template` for the match of the anchored regex on `source`; `None` is the
+/// default regex.
+fn expand_anchored(anchored: Option<&regex::Regex>, template: &str, source: &str) -> Option<String> {
+    let captures = anchored.unwrap_or_else(|| default_regex()).captures(source)?;
+    let mut dst = String::new();
+    expand(&mut dst, template, &captures);
+    Some(dst)
+}
+
+/// The results of a rule's replacements by input, as Go caches them.
+pub(super) struct Replacers {
+    full: FastStringTransformer<str>,
+    submatches: FastStringTransformer<str>,
+}
+
+impl Replacers {
+    pub(super) fn new(custom: Option<&CustomRegex>, replacement: &str) -> Self {
+        let anchored = custom.map(|c| Arc::clone(&c.anchored));
+        let original = custom.map(|c| Arc::clone(&c.original));
+        let (full_replacement, replacement) = (replacement.to_owned(), replacement.to_owned());
+        let full = FastStringTransformer::new(move |s: &str| {
+            let anchored: Option<&regex::Regex> = anchored.as_deref().map(|r| &**r);
+            expand_anchored(anchored, &full_replacement, s).unwrap_or_else(|| s.to_owned())
+        });
+        let submatches = FastStringTransformer::new(move |s: &str| {
+            let original: &regex::Regex = match &original {
+                Some(r) => r,
+                None => default_original_regex(),
+            };
+            let expand_match = |captures: &regex::Captures| {
+                let mut dst = String::new();
+                expand(&mut dst, &replacement, captures);
+                dst
+            };
+            original.replace_all(s, expand_match).into_owned()
+        });
+        Self { full, submatches }
+    }
+}
+
+impl std::fmt::Debug for Replacers {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str("Replacers")
+    }
+}
+
 impl ParsedRule {
     /// The expansion of `template` for the match of the anchored regex on `source`.
     fn expand_capture_groups(&self, template: &str, source: &str) -> String {
-        let captures = match &self.custom {
-            Some(c) => c.anchored.captures(source),
-            None => default_regex().captures(source),
-        };
-        let mut dst = String::new();
-        if let Some(captures) = captures {
-            expand(&mut dst, template, &captures);
-        }
-        dst
+        let anchored: Option<&regex::Regex> = self.custom.as_ref().map(|c| &**c.anchored);
+        expand_anchored(anchored, template, source).unwrap_or_default()
     }
 
-    /// Replaces the whole of `s` if it matches, as `labelmap` does.
-    fn replace_full_string(&self, s: &str) -> String {
+    /// Replaces the whole of `s` if it matches, as `labelmap` does. `matched` tells that the
+    /// regex is already known to match.
+    fn replace_full_string(&self, s: &str, matched: bool) -> Replaced<'_> {
         if let Some(c) = &self.custom {
             let CustomRegex { literal_prefix, literal_complete, original_source, .. } = c;
             if *literal_complete && !self.has_capture_group_in_replacement {
-                return if s == literal_prefix { self.replacement.clone() } else { s.to_owned() };
+                let matches = s == literal_prefix;
+                return if matches { Replaced::Literal(&self.replacement) } else { Replaced::Unchanged };
             }
-            let Some(suffix) = s.strip_prefix(literal_prefix.as_str()) else {
-                return s.to_owned();
+            let Some(rest) = s.strip_prefix(literal_prefix.as_str()) else {
+                return Replaced::Unchanged;
             };
             if self.replacement == "$1"
                 && let Some(re_suffix) = original_source.strip_prefix(literal_prefix.as_str())
             {
                 match re_suffix {
-                    "(.*)" => return suffix.to_owned(),
-                    "(.+)" => return if suffix.is_empty() { s.to_owned() } else { suffix.to_owned() },
+                    "(.*)" => return Replaced::Suffix(literal_prefix.len()),
+                    "(.+)" if rest.is_empty() => return Replaced::Unchanged,
+                    "(.+)" => return Replaced::Suffix(literal_prefix.len()),
                     _ => {}
                 }
             }
-            if !self.regex.match_string(s) || !c.anchored.is_match(s) {
-                return s.to_owned();
+            if !matched && !self.regex.match_string(s) {
+                return Replaced::Unchanged;
             }
         }
-        self.expand_capture_groups(&self.replacement, s)
+        Replaced::Expanded(self.replacers.full.transform(s))
     }
 
-    /// Replaces every match in `s`, as `replace_all` does.
-    fn replace_string_submatches(&self, s: &str) -> String {
-        let original: &regex::Regex = match &self.custom {
-            Some(c) => {
-                if c.literal_complete && !self.has_capture_group_in_replacement && !s.contains(&c.literal_prefix) {
-                    return s.to_owned();
-                }
-                &c.original
-            }
-            None => default_original_regex(),
-        };
-        original
-            .replace_all(s, |captures: &regex::Captures| {
-                let mut dst = String::new();
-                expand(&mut dst, &self.replacement, captures);
-                dst
-            })
-            .into_owned()
+    /// Replaces every match in `s`, as `replace_all` does. `None` if there is surely no match.
+    fn replace_string_submatches(&self, s: &str) -> Option<Arc<str>> {
+        if let Some(c) = &self.custom
+            && c.literal_complete
+            && !self.has_capture_group_in_replacement
+            && !s.contains(&c.literal_prefix)
+        {
+            return None;
+        }
+        Some(self.replacers.submatches.transform(s))
     }
 
-    fn concat(&self, src: &[Label]) -> Vec<u8> {
-        concat_label_values(src, &self.source_labels, &self.separator)
+    /// The joined values of the source labels, borrowed if possible.
+    fn concat<'a>(&self, src: &[Label<'a>]) -> Cow<'a, [u8]> {
+        if let [name] = self.source_labels.as_slice() {
+            let label = src.iter().find(|l| *l.name == *name.as_bytes());
+            return label.map_or(Cow::Borrowed(b""), |l| l.value.clone());
+        }
+        Cow::Owned(concat_label_values(src, &self.source_labels, &self.separator))
     }
 
     fn replace<'a>(&self, labels: &mut Vec<Label<'a>>, offset: usize) {
@@ -196,24 +273,51 @@ impl ParsedRule {
                 return set_label_value(labels, offset, self.target_label.as_bytes(), source);
             }
             if !self.has_capture_group_in_replacement {
-                let value = replacement.into_owned().into_bytes();
+                let value = Cow::Owned(replacement.into_owned().into_bytes());
                 return set_label_value(labels, offset, self.target_label.as_bytes(), value);
             }
         }
         if !self.regex.match_string(&source) {
             return;
         }
-        let source = String::from_utf8_lossy(&source);
-        let value = if replacement == self.replacement.as_str() {
-            self.replace_full_string(&source)
-        } else {
-            self.expand_capture_groups(&replacement, &source)
-        };
+        let text = text(&source);
         let name = match self.has_capture_group_in_target_label {
-            true => Cow::Owned(self.expand_capture_groups(&self.target_label, &source)),
+            true => Cow::Owned(self.expand_capture_groups(&self.target_label, &text)),
             false => Cow::Borrowed(self.target_label.as_str()),
         };
-        set_label_value(labels, offset, name.as_bytes(), value.into_bytes());
+        let value = if replacement == self.replacement.as_str() {
+            match self.replace_full_string(&text, true) {
+                // The source bytes are the text unless they were invalid UTF-8.
+                Replaced::Unchanged if matches!(text, Cow::Borrowed(_)) => source,
+                Replaced::Suffix(start) if matches!(text, Cow::Borrowed(_)) => suffix(source, start),
+                replaced => Cow::Owned(replaced.as_str(&text).as_bytes().to_vec()),
+            }
+        } else {
+            Cow::Owned(self.expand_capture_groups(&replacement, &text).into_bytes())
+        };
+        set_label_value(labels, offset, name.as_bytes(), value);
+    }
+
+    /// The new name `labelmap` gives to a label, if it differs.
+    fn map_label_name<'a>(&self, name: &Cow<'a, [u8]>) -> Option<Cow<'a, [u8]>> {
+        // Most names lack the literal prefix, which is cheap to tell from the bytes.
+        if let Some(c) = &self.custom
+            && !name.starts_with(c.literal_prefix.as_bytes())
+            && std::str::from_utf8(name).is_ok()
+        {
+            return None;
+        }
+        let text = text(name);
+        let replaced = self.replace_full_string(&text, false);
+        if replaced.as_str(&text) == text {
+            return None;
+        }
+        Some(match (replaced, name) {
+            (Replaced::Suffix(start), Cow::Borrowed(b)) if matches!(text, Cow::Borrowed(_)) => {
+                Cow::Borrowed(&b[start..])
+            }
+            (replaced, _) => Cow::Owned(replaced.as_str(&text).as_bytes().to_vec()),
+        })
     }
 
     pub(super) fn apply<'a>(&self, labels: &mut Vec<Label<'a>>, offset: usize) {
@@ -237,16 +341,18 @@ impl ParsedRule {
                 for rule in &self.graphite_rules {
                     let mut value = Vec::new();
                     rule.template.expand(&mut value, &matches);
-                    set_label_value(labels, offset, rule.target_label.as_bytes(), value);
+                    set_label_value(labels, offset, rule.target_label.as_bytes(), Cow::Owned(value));
                 }
             }
             Action::Replace => self.replace(labels, offset),
             Action::ReplaceAll => {
                 let source = self.concat(src);
-                let source = String::from_utf8_lossy(&source);
-                let value = self.replace_string_submatches(&source);
-                if value != *source {
-                    set_label_value(labels, offset, self.target_label.as_bytes(), value.into_bytes());
+                let source = text(&source);
+                if let Some(value) = self.replace_string_submatches(&source)
+                    && *value != *source
+                {
+                    let value = Cow::Owned(value.as_bytes().to_vec());
+                    set_label_value(labels, offset, self.target_label.as_bytes(), value);
                 }
             }
             Action::KeepIfContains | Action::DropIfContains => {
@@ -267,7 +373,7 @@ impl ParsedRule {
                 }
             }
             Action::KeepEqual | Action::DropEqual => {
-                let equal = self.concat(src) == get_label_value(src, self.target_label.as_bytes());
+                let equal = *self.concat(src) == *get_label_value(src, self.target_label.as_bytes());
                 if equal != (self.action == Action::KeepEqual) {
                     labels.truncate(offset);
                 }
@@ -284,25 +390,29 @@ impl ParsedRule {
             }
             Action::HashMod => {
                 let hash = xxh64(&self.concat(src)) % self.modulus;
-                set_label_value(labels, offset, self.target_label.as_bytes(), hash.to_string().into_bytes());
+                let value = Cow::Owned(hash.to_string().into_bytes());
+                set_label_value(labels, offset, self.target_label.as_bytes(), value);
             }
             Action::LabelMap => {
                 // Labels appended here aren't visited, as Go iterates over the original slice.
                 for i in offset..labels.len() {
-                    let name = String::from_utf8_lossy(&labels[i].name).into_owned();
-                    let new_name = self.replace_full_string(&name);
-                    if new_name != name {
-                        let value = labels[i].value.to_vec();
-                        set_label_value(labels, offset, new_name.as_bytes(), value);
+                    let Some(name) = self.map_label_name(&labels[i].name) else {
+                        continue;
+                    };
+                    let value = labels[i].value.clone();
+                    match labels[offset..].iter_mut().find(|l| l.name == name) {
+                        Some(l) => l.value = value,
+                        None => labels.push(Label { name, value }),
                     }
                 }
             }
             Action::LabelMapAll => {
                 for l in &mut labels[offset..] {
-                    let name = String::from_utf8_lossy(&l.name);
-                    let new_name = self.replace_string_submatches(&name);
-                    if new_name != *name {
-                        l.name = Cow::Owned(new_name.into_bytes());
+                    let name = text(&l.name);
+                    if let Some(new_name) = self.replace_string_submatches(&name)
+                        && *new_name != *name
+                    {
+                        l.name = Cow::Owned(new_name.as_bytes().to_vec());
                     }
                 }
             }
@@ -315,7 +425,8 @@ impl ParsedRule {
                     Action::Uppercase => source.to_uppercase(),
                     _ => source.to_lowercase(),
                 };
-                set_label_value(labels, offset, self.target_label.as_bytes(), value.into_bytes());
+                let value = Cow::Owned(value.into_bytes());
+                set_label_value(labels, offset, self.target_label.as_bytes(), value);
             }
         }
     }
