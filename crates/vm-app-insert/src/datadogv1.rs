@@ -1,0 +1,49 @@
+//! `app/vminsert/datadogv1`: DataDog `POST /api/v1/series`.
+use anyhow::Result;
+use vm_http::httpserver::Request;
+use vm_protocol::prompb::Label;
+use vm_protocol::protoparser::datadogutil::split_tag;
+use vm_protocol::protoparser::datadogv1::{Series, stream};
+
+use crate::common::{InsertCtx, protocol_metrics};
+use crate::relabel::Relabeler;
+use crate::request::{content_encoding, extra_labels};
+
+protocol_metrics!(METRICS, "datadogv1");
+
+pub(crate) fn insert_handler(req: &mut Request) -> Result<()> {
+    let extra_labels = extra_labels(req)?;
+    let encoding = content_encoding(req);
+    stream::parse(&mut req.body, &encoding, |series| insert_rows(series, &extra_labels))
+}
+
+fn insert_rows(series: &[Series], extra_labels: &[Label<'_>]) -> Result<()> {
+    let vms = vm_app_storage::storage();
+    let relabel = Relabeler::load();
+    let mut ctx = InsertCtx::new(&vms, &relabel);
+    let has_relabeling = relabel.has_relabeling();
+    let mut rows_total = 0;
+    for ss in series {
+        rows_total += ss.points.len();
+        ctx.labels.clear();
+        ctx.add_label("", &ss.metric);
+        ctx.add_label("host", &ss.host);
+        ctx.add_label("device", &ss.device);
+        for tag in &ss.tags {
+            let (mut name, value) = split_tag(tag);
+            if name == "host" {
+                name = "exported_host";
+            }
+            ctx.add_label(name, value);
+        }
+        for label in extra_labels {
+            ctx.add_label(&label.name, &label.value);
+        }
+        if !ctx.try_prepare_labels(has_relabeling) {
+            continue;
+        }
+        ctx.write_series(ss.points.iter().map(|p| (p.timestamp(), p.value())))?;
+    }
+    METRICS.add_rows(rows_total);
+    ctx.finish()
+}

@@ -13,8 +13,12 @@ crossbeam-channel = { workspace = true }
 parking_lot = { workspace = true }
 vm-encoding = { workspace = true }
 vm-fs = { workspace = true }
+libc = { workspace = true }
+vm-mergeset = { workspace = true }
 vm-http = { workspace = true }
-vm-protocol = { workspace = true }
 vm-runtime = { workspace = true }
 vm-storage = { workspace = true }
 vm-util = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

@@ -1,4 +1,6 @@
 //! `lib/envflag`: flags from the command line and, optionally, from environment variables.
+use std::io::Write;
+
 use crate::flagutil::{self, ArrayString, FlagValue};
 use crate::{envtemplate, flag};
 
@@ -19,37 +21,61 @@ flag!(
     "Comma-separated list of flag names with secret values. Values for these flags are hidden in logs and on /metrics page"
 );
 
+/// Why the flags can't be used.
+enum ParseError {
+    /// Go's `flag` package reports it on the usage output, followed by the usage.
+    Flag(String),
+    /// Go's `lib/envflag` reports it with `log.Fatalf`.
+    Fatal(String),
+}
+
 /// Parses environment variables and command-line flags. Command-line flags win.
 ///
-/// Must be called before any flag is read. Exits on invalid flags and on `-help`.
-pub fn parse() {
+/// Must be called before any flag is read. Exits on invalid flags and on `-help`, after writing
+/// `usage` and the help to stdout, since it is easier to grep or pipe.
+pub fn parse(usage: &str) {
     let args: Vec<String> = std::env::args().skip(1).collect();
-    // The logger isn't initialized yet, so errors go straight to stderr.
-    if let Err(err) = parse_flags(args) {
-        if err == flagutil::HELP_REQUESTED {
-            eprintln!("{}", crate::buildinfo::version());
-            eprint!("{}", flagutil::print_defaults());
-            std::process::exit(0);
+    // The logger isn't initialized yet.
+    match try_parse(args) {
+        Ok(()) => apply_secret_flags(SECRET_FLAGS.get()),
+        Err(ParseError::Flag(err)) => {
+            let is_help = err == flagutil::HELP_REQUESTED;
+            if !is_help {
+                print_stdout(&format!("{err}\n"));
+            }
+            print_stdout(&flagutil::usage(usage));
+            std::process::exit(if is_help { 0 } else { 2 });
         }
-        eprintln!("{err}");
-        std::process::exit(2);
+        Err(ParseError::Fatal(err)) => {
+            let now = crate::logger::format_utc_millis(crate::clock::now_nanos() / 1_000_000);
+            eprintln!("{} {err}", now[..19].replace('-', "/").replace('T', " "));
+            std::process::exit(1);
+        }
     }
-    apply_secret_flags(SECRET_FLAGS.get());
+}
+
+/// Unlike `print!`, it doesn't panic if the reader of a pipe is gone.
+fn print_stdout(s: &str) {
+    let _ = std::io::stdout().write_all(s.as_bytes());
 }
 
 /// `ParseFlagSet`: parses `args`, then fills the flags absent there from the environment.
 pub fn parse_flags(args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    try_parse(args).map_err(|(ParseError::Flag(err) | ParseError::Fatal(err))| err)
+}
+
+fn try_parse(args: impl IntoIterator<Item = String>) -> Result<(), ParseError> {
     let args = expand_args(args);
     // Before anything can fail, so that error messages hide the flags listed there.
     register_listed_secret_flags(&args);
-    let rest = flagutil::parse_args(args.clone())?;
+    let rest = flagutil::parse_args(args.clone()).map_err(ParseError::Flag)?;
     if !rest.is_empty() {
         let shown = flagutil::redact_args(&args);
-        let rest = &shown[shown.len() - rest.len()..];
-        return Err(format!(
-            "unprocessed command-line args left: {rest:?}; the most likely reason is missing `=` between boolean flag \
+        let rest = shown[shown.len() - rest.len()..].join(" ");
+        return Err(ParseError::Fatal(format!(
+            "unprocessed command-line args left: [{rest}]; the most likely reason is missing `=` between boolean flag \
              name and value; see https://pkg.go.dev/flag#hdr-Command_line_flag_syntax"
-        ));
+        )));
     }
     if !*ENABLE.get() {
         return Ok(());
@@ -68,7 +94,9 @@ pub fn parse_flags(args: impl IntoIterator<Item = String>) -> Result<(), String>
             flag.set(v).map_err(|e| {
                 let shown = flagutil::shown_flag_value(name, v);
                 let reason = if shown == v { format!(": {e}") } else { String::new() };
-                format!("cannot set flag {name} to {shown:?}, which is read from env var {var:?}{reason}")
+                ParseError::Fatal(format!(
+                    "cannot set flag {name} to {shown:?}, which is read from env var {var:?}{reason}"
+                ))
             })?;
         }
     }

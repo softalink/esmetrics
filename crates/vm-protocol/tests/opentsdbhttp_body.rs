@@ -10,7 +10,7 @@ use parking_lot::Mutex;
 use vm_protocol::ingestserver::opentsdbhttp::{self, HttpHandler};
 
 fn connect(server: &opentsdbhttp::Server) -> TcpStream {
-    let c = TcpStream::connect(server.local_addr().unwrap()).unwrap();
+    let c = TcpStream::connect(server.local_addr()).unwrap();
     c.set_read_timeout(Some(Duration::from_secs(5))).unwrap();
     c
 }
@@ -34,7 +34,7 @@ fn handler_reads_the_body_as_it_arrives() {
         tx.lock().send(rest)?;
         Ok(())
     });
-    let server = opentsdbhttp::must_start("127.0.0.1:0", handler);
+    let server = opentsdbhttp::must_start("127.0.0.1:0", false, handler);
     let recv = || rx.recv_timeout(Duration::from_secs(5)).expect("the handler didn't run");
 
     let mut c = connect(&server);
@@ -71,7 +71,7 @@ fn short_and_unread_bodies() {
         tx.lock().send(res.map_err(|e| e.kind()))?;
         Ok(())
     });
-    let server = opentsdbhttp::must_start("127.0.0.1:0", handler);
+    let server = opentsdbhttp::must_start("127.0.0.1:0", false, handler);
 
     for request in [
         "POST / HTTP/1.1\r\nContent-Length: 10\r\n\r\nab",

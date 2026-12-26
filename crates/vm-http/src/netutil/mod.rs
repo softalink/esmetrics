@@ -12,8 +12,8 @@ pub use proxyprotocol::{ProxyProtocolConn, read_proxy_proto};
 pub use statconn::{ConnMetrics, StatStream};
 pub use statdial::{DialError, DialFunc, dial_maybe_srv, dial_tcp, is_unix_socket_dial_error, new_stat_dial_func};
 pub use stream::{BoxStream, Stream};
-pub(crate) use stream::{shutdown_fd, shutdown_write};
-pub use tcplistener::{Accepted, TcpListener, enable_ipv6, tcp_network, tcp6_enabled, udp_network};
+pub use stream::{shutdown_fd, shutdown_write};
+pub use tcplistener::{Accepted, TcpListener, enable_ipv6, listen_udp, tcp_network, tcp6_enabled, udp_network};
 pub use unixlistener::UnixListener;
 
 /// Whether `err` is a remote side disconnect which isn't worth logging.

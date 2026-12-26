@@ -18,8 +18,8 @@ fn connections_need_one_descriptor() {
         }
         Ok(())
     });
-    let server = influx::must_start("127.0.0.1:0", handler);
-    let addr = server.local_addr().unwrap();
+    let server = influx::must_start("127.0.0.1:0", false, handler);
+    let addr = server.local_addr();
     // The server threads open files while starting; wait until they are done.
     std::thread::sleep(Duration::from_millis(500));
 

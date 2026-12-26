@@ -51,7 +51,7 @@ fn short(v: &str) -> &str {
 /// Handles `-version`. Must be called after flag parsing.
 pub fn init() {
     if *VERSION_FLAG.get() {
-        eprintln!("{}", version());
+        println!("{}", version());
         std::process::exit(0);
     }
 }

@@ -191,7 +191,9 @@ pub fn parse_args(args: impl IntoIterator<Item = String>) -> Result<Vec<String>,
             let shown = shown_flag_value(name, &value);
             // The reason may quote the value, so it is left out for a masked one.
             let reason = if shown == value { format!(": {e}") } else { String::new() };
-            format!("invalid value {shown:?} for flag -{name}{reason}")
+            let kind = if flag.is_bool() { "boolean value" } else { "value" };
+            let what = if flag.is_bool() { "" } else { "flag " };
+            format!("invalid {kind} {shown:?} for {what}-{name}{reason}")
         })?;
     }
     Ok(Vec::new())

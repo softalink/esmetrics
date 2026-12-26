@@ -48,14 +48,13 @@ pub fn has_help_flag(args: &[String]) -> bool {
     })
 }
 
-/// `flagutil.Usage`: prints `s`, and the description of all the flags if `-help` is passed.
-pub fn usage(s: &str) {
+/// The usage text `s` with the description of all the flags if `-h` or `-help` is passed to the app.
+pub fn usage(s: &str) -> String {
     let mut args = std::env::args();
     let program = args.next().unwrap_or_default();
-    eprintln!("{s}");
     if has_help_flag(&args.collect::<Vec<_>>()) {
-        eprint!("{}", print_defaults());
+        format!("{s}\n{}", print_defaults())
     } else {
-        eprintln!("Run \"{program} -help\" in order to see the description for all the available flags");
+        format!("{s}\nRun \"{program} -help\" in order to see the description for all the available flags\n")
     }
 }

@@ -764,17 +764,17 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
- "parking_lot",
+ "metricsql",
+ "tempfile",
  "vm-app-insert",
  "vm-app-select",
  "vm-app-storage",
  "vm-encoding",
- "vm-fs",
  "vm-http",
+ "vm-promql",
  "vm-protocol",
  "vm-runtime",
  "vm-storage",
- "vm-util",
 ]
 
 [[package]]
@@ -784,6 +784,7 @@ dependencies = [
  "anyhow",
  "crossbeam-channel",
  "parking_lot",
+ "tempfile",
  "vm-app-storage",
  "vm-encoding",
  "vm-fs",
@@ -801,11 +802,12 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
+ "libc",
  "metricsql",
  "parking_lot",
  "serde_json",
+ "tempfile",
  "vm-app-storage",
- "vm-cache",
  "vm-encoding",
  "vm-fs",
  "vm-graphite",
@@ -815,6 +817,7 @@ dependencies = [
  "vm-runtime",
  "vm-storage",
  "vm-util",
+ "xxhash-rust",
 ]
 
 [[package]]
@@ -823,11 +826,13 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
+ "libc",
  "parking_lot",
+ "tempfile",
  "vm-encoding",
  "vm-fs",
  "vm-http",
- "vm-protocol",
+ "vm-mergeset",
  "vm-runtime",
  "vm-storage",
  "vm-util",
@@ -994,6 +999,7 @@ dependencies = [
  "serde_json",
  "snap",
  "vm-encoding",
+ "vm-http",
  "vm-runtime",
  "vm-util",
  "xxhash-rust",
