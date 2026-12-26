@@ -1,0 +1,103 @@
+//! `lib/envflag`: flags from the command line and, optionally, from environment variables.
+use crate::flagutil::{self, ArrayString};
+use crate::{envtemplate, flag};
+
+flag!(
+    ENABLE: bool,
+    "envflag.enable",
+    false,
+    "Whether to enable reading flags from environment variables in addition to the command line. Command line flag \
+     values have priority over values from environment vars. Flags are read only from the command line if this flag \
+     isn't set. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#environment-variables \
+     for more details"
+);
+flag!(PREFIX: String, "envflag.prefix", String::new(), "Prefix for environment variables if -envflag.enable is set");
+flag!(
+    SECRET_FLAGS: ArrayString,
+    "secret.flags",
+    ArrayString::default(),
+    "Comma-separated list of flag names with secret values. Values for these flags are hidden in logs and on /metrics page"
+);
+
+/// Parses environment variables and command-line flags. Command-line flags win.
+///
+/// Must be called before any flag is read. Exits on invalid flags and on `-help`.
+pub fn parse() {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    // The logger isn't initialized yet, so errors go straight to stderr.
+    if let Err(err) = parse_flags(args) {
+        if err == flagutil::HELP_REQUESTED {
+            eprintln!("{}", crate::buildinfo::version());
+            eprint!("{}", flagutil::print_defaults());
+            std::process::exit(0);
+        }
+        eprintln!("{err}");
+        std::process::exit(2);
+    }
+    apply_secret_flags(SECRET_FLAGS.get());
+}
+
+/// `ParseFlagSet`: parses `args`, then fills the flags absent there from the environment.
+pub fn parse_flags(args: impl IntoIterator<Item = String>) -> Result<(), String> {
+    let args = expand_args(args);
+    let rest = flagutil::parse_args(args)?;
+    if !rest.is_empty() {
+        return Err(format!(
+            "unprocessed command-line args left: {rest:?}; the most likely reason is missing `=` between boolean flag \
+             name and value; see https://pkg.go.dev/flag#hdr-Command_line_flag_syntax"
+        ));
+    }
+    if !*ENABLE.get() {
+        return Ok(());
+    }
+    let prefix = PREFIX.get();
+    for (name, flag) in flagutil::all_flags() {
+        // The two envflag flags are read above, so they can't be set from the environment any more.
+        if flag.is_set() || name == ENABLE.name || name == PREFIX.name {
+            continue;
+        }
+        let var = env_flag_name(prefix, name);
+        if let Some(v) = envtemplate::lookup_env(&var) {
+            flag.set(v)
+                .map_err(|e| format!("cannot set flag {name} to {v:?}, which is read from env var {var:?}: {e}"))?;
+        }
+    }
+    Ok(())
+}
+
+/// Substitutes `%{ENV_VAR}` placeholders in the args, dropping the args which become empty.
+fn expand_args(args: impl IntoIterator<Item = String>) -> Vec<String> {
+    args.into_iter().map(|a| envtemplate::replace_string(&a)).filter(|a| !a.is_empty()).collect()
+}
+
+fn env_flag_name(prefix: &str, name: &str) -> String {
+    // Env var names cannot contain dots.
+    format!("{prefix}{}", name.replace('.', "_"))
+}
+
+/// Registers the flags listed in `-secret.flags`.
+fn apply_secret_flags(list: &ArrayString) {
+    for name in list.iter() {
+        flagutil::register_secret_flag(name);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::flagutil::{FlagValue, is_secret_flag, unregister_all_secret_flags};
+
+    #[test]
+    fn apply_secret_flags() {
+        let list = ArrayString::parse("foo,bar").unwrap();
+        assert!(!is_secret_flag("foo") && !is_secret_flag("bar"));
+        super::apply_secret_flags(&list);
+        assert!(is_secret_flag("foo") && is_secret_flag("bar"));
+        unregister_all_secret_flags();
+    }
+
+    #[test]
+    fn maps_flag_names_to_env_vars() {
+        assert_eq!(env_flag_name("VM_", "memory.allowedPercent"), "VM_memory_allowedPercent");
+    }
+}

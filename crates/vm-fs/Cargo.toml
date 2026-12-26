@@ -9,8 +9,11 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+inventory = { workspace = true }
 libc = { workspace = true }
 memmap2 = { workspace = true }
 parking_lot = { workspace = true }
 vm-runtime = { workspace = true }
-vm-util = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
