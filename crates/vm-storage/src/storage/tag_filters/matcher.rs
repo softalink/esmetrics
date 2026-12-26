@@ -29,7 +29,7 @@ pub(super) enum Matcher {
     Middle { middle: Vec<u8>, min_head: usize, min_tail: usize },
     /// An arbitrary regexp. The string must end with `suffix` and must contain `literals` in the given order,
     /// which is verified before applying the regexp.
-    Regexp { suffix: Vec<u8>, literals: Vec<Vec<u8>>, re: FastStringMatcher<[u8]> },
+    Regexp { suffix: Vec<u8>, literals: Vec<Vec<u8>>, re: Box<FastStringMatcher<[u8]>> },
 }
 
 impl std::fmt::Debug for Matcher {
@@ -119,7 +119,7 @@ pub(super) fn get_optimized_matcher(
             suffix = literals.pop().unwrap_or_default();
         }
     }
-    let re = FastStringMatcher::<[u8]>::new(move |b: &[u8]| re_match(b));
+    let re = Box::new(FastStringMatcher::<[u8]>::new(move |b: &[u8]| re_match(b)));
     (Matcher::Regexp { suffix: suffix.clone(), literals, re }, suffix, RE_MATCH_COST)
 }
 

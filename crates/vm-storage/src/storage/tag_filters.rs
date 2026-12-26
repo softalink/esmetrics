@@ -94,7 +94,6 @@ impl TagFilters {
             self.tfs.push(tf);
         }
         if !graphite_reverse_suffix.is_empty() {
-            // The suffix is reversed by bytes, so quote every byte outside of ASCII as is.
             let mut re = quote_meta(&graphite_reverse_suffix);
             re.extend_from_slice(b".*");
             let tf = TagFilter::new(&self.common_prefix, GRAPHITE_REVERSE_TAG_KEY, &re, false, true)

@@ -91,21 +91,34 @@ fn parse_digits(s: &str) -> Option<i64> {
     s.parse().ok()
 }
 
+/// Parses the `20060102150405` format. Returns seconds since the Unix epoch.
+pub(crate) fn parse_compact_date_time(s: &str) -> Option<i64> {
+    if s.len() != 14 || !s.is_ascii() {
+        return None;
+    }
+    let field = |start: usize, len: usize, min: i64, max: i64| {
+        parse_digits(&s[start..start + len]).filter(|v| (min..=max).contains(v))
+    };
+    let (year, month) = (field(0, 4, 0, 9999)?, field(4, 2, 1, 12)?);
+    let day = field(6, 2, 1, days_in_month(year, month))?;
+    let secs = field(8, 2, 0, 23)? * 3600 + field(10, 2, 0, 59)? * 60 + field(12, 2, 0, 59)?;
+    Some(days_from_civil(year, month, day) * 24 * 3600 + secs)
+}
+
+/// Formats `timestamp` in seconds since the Unix epoch as `20060102150405`.
+pub(crate) fn format_compact_date_time(timestamp: i64) -> String {
+    let (y, m, d) = civil_from_days(timestamp.div_euclid(24 * 3600));
+    let secs = timestamp.rem_euclid(24 * 3600);
+    format!("{y:04}{m:02}{d:02}{:02}{:02}{:02}", secs / 3600, secs / 60 % 60, secs % 60)
+}
+
 /// Parses the `20060102150405.000` format used in names of old parts. Returns milliseconds.
 pub(super) fn from_user_readable_timestamp(s: &str) -> Result<i64> {
-    let parse = || {
-        if s.len() != 18 || !s.is_ascii() || s.as_bytes()[14] != b'.' {
-            return None;
-        }
-        let field = |start: usize, len: usize, min: i64, max: i64| {
-            parse_digits(&s[start..start + len]).filter(|v| (min..=max).contains(v))
-        };
-        let (year, month) = (field(0, 4, 0, 9999)?, field(4, 2, 1, 12)?);
-        let day = field(6, 2, 1, days_in_month(year, month))?;
-        let secs = field(8, 2, 0, 23)? * 3600 + field(10, 2, 0, 59)? * 60 + field(12, 2, 0, 59)?;
-        Some(days_from_civil(year, month, day) * MSEC_PER_DAY + secs * 1000 + field(15, 3, 0, 999)?)
-    };
-    match parse() {
+    let parsed = s.split_once('.').and_then(|(date_time, msecs)| {
+        let msecs = parse_digits(msecs).filter(|_| msecs.len() == 3)?;
+        Some(parse_compact_date_time(date_time)? * 1000 + msecs)
+    });
+    match parsed {
         Some(timestamp) => Ok(timestamp),
         None => bail!("cannot parse {s:?} as \"20060102150405.000\""),
     }

@@ -3,8 +3,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use crossbeam_channel::RecvTimeoutError;
-use vm_runtime::{clock, panicf};
+use vm_runtime::panicf;
 use vm_util::timeutil::add_jitter_to_duration;
 
 use super::concurrency::{BIG_PARTS, INMEMORY_PARTS, SMALL_PARTS, Semaphore};
@@ -12,10 +11,8 @@ use super::select::get_parts_to_merge;
 use super::{
     PENDING_ROWS_FLUSH_INTERVAL, PartType, PartWrappers, Partition, PartitionIndex, Parts, data_flush_interval,
 };
+use crate::periodic::run_periodically;
 use crate::storage::merge::is_forcibly_stopped;
-
-/// Bounds the real time wait, so changes of the fake clock are noticed.
-const MAX_WAIT: Duration = Duration::from_secs(2);
 
 /// Unregisters the worker on drop.
 struct WorkerGuard<I: PartitionIndex>(Arc<Partition<I>>);
@@ -40,27 +37,12 @@ impl<I: PartitionIndex> Partition<I> {
         self.start_mergers(PartType::Small);
         self.start_mergers(PartType::Big);
 
-        self.spawn(|pt| pt.run_periodically(PENDING_ROWS_FLUSH_INTERVAL, || pt.flush_pending_rows(false)));
-        self.spawn(|pt| pt.run_periodically(data_flush_interval(), || pt.flush_inmemory_parts_to_files(false)));
+        self.spawn(|pt| run_periodically(&pt.stop_rx, PENDING_ROWS_FLUSH_INTERVAL, || pt.flush_pending_rows(false)));
+        self.spawn(|pt| {
+            run_periodically(&pt.stop_rx, data_flush_interval(), || pt.flush_inmemory_parts_to_files(false))
+        });
         let d = add_jitter_to_duration(Duration::from_secs(7 * 60));
-        self.spawn(move |pt| pt.run_periodically(d, || pt.remove_stale_parts()));
-    }
-
-    /// Calls `f` every `period` until the partition is stopped.
-    fn run_periodically(&self, period: Duration, f: impl Fn()) {
-        let period = period.as_nanos() as i64;
-        let mut deadline = clock::monotonic_nanos() + period;
-        loop {
-            let wait = Duration::from_nanos((deadline - clock::monotonic_nanos()).max(0) as u64);
-            if self.stop_rx.recv_timeout(wait.min(MAX_WAIT)) != Err(RecvTimeoutError::Timeout) {
-                return;
-            }
-            if clock::monotonic_nanos() >= deadline {
-                f();
-                // Skip missed ticks like time.Ticker does.
-                deadline = (deadline + period).max(clock::monotonic_nanos());
-            }
-        }
+        self.spawn(move |pt| run_periodically(&pt.stop_rx, d, || pt.remove_stale_parts()));
     }
 
     /// Resumes merges, which have been suspended in read-only mode.

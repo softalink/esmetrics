@@ -16,6 +16,8 @@ pub mod inmemory_part;
 pub mod merge;
 pub mod metaindex_row;
 pub mod metric_name;
+pub mod metricnamestats;
+pub mod metricsmetadata;
 pub mod part;
 pub mod part_header;
 mod part_search;
