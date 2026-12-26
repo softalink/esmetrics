@@ -14,3 +14,6 @@
 - 2026-12-26: Wave 1 merged. On real TSBS series the encoder gives 2.27 bits/sample (Go 2.76-2.81); unmarshal 0.73 ns/sample.
   Open from wave 1: https password sources (vm-http provides TLS, hook it into vm_runtime::fscore); logger StdErrorLogger;
   monotonic durations; appmetrics start time; a few low findings listed in the wave 1 workflow output.
+- 2026-12-26: Security review of vm-http, REQUIRED before wave 2a counts as merged: (1) `/debug/pprof/cmdline` must redact secret flags
+  (both `-flag=value` and `-flag value`); (2) `get_request_uri` must mask `authKey` in the query string for every method, including
+  percent-encoded spellings of the key. Go has both leaks; the port deliberately differs.
