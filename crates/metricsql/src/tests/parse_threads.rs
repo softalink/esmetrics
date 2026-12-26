@@ -37,7 +37,7 @@ fn ordinary_queries_start_no_thread() {
 }
 
 /// Queries of the given depth of every kind of nesting.
-fn nested_queries(n: usize) -> [String; 6] {
+fn nested_queries(n: usize) -> [String; 8] {
     [
         format!("{}a{}", "(".repeat(n), ")".repeat(n)),
         format!("{}a{}", "abs(".repeat(n), ")".repeat(n)),
@@ -49,6 +49,9 @@ fn nested_queries(n: usize) -> [String; 6] {
             (1..n / 4).map(|i| format!("f{i}(q) = f{}(abs(abs(abs(q))))", i - 1)).collect::<Vec<_>>().join(", "),
             (n / 4).max(1) - 1
         ),
+        // A chain of templates referring to each other.
+        format!("WITH (x0 = a, {}) x{n}", (1..=n).map(|i| format!("x{i} = x{}", i - 1)).collect::<Vec<_>>().join(", ")),
+        format!("{}a", "WITH (x = b) ".repeat(n)),
         // Nested chains make the tree deeper than the nesting of the parser.
         format!("{}a{}", "(".repeat(n / 10), " + a + a + a + a + a + a + a + a + a + a)".repeat(n / 10)),
     ]

@@ -10,6 +10,8 @@ pub(super) struct Case {
     pub(super) prettified: Option<&'static str>,
     /// The values of the label filters of the parsed expression.
     pub(super) values: &'static [&'static [u8]],
+    /// The label names and values of the filters of the optimized expression.
+    pub(super) optimized_filters: &'static [(&'static [u8], &'static [u8])],
 }
 
 #[rustfmt::skip]
@@ -20,6 +22,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"foo{a="\xff"}"#),
         prettified: Some(r#"foo{a="\xff"}"#),
         values: &[b"foo", b"\xff"],
+        optimized_filters: &[(b"__name__", b"foo"), (b"a", b"\xff")],
     },
     Case {
         query: r#"foo{a=~"\xff"}"#,
@@ -27,6 +30,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: None,
         prettified: Some(r#"foo{a=~"\xff"}"#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#"foo{a!="\xff\xfe", b="é\xc3"}"#,
@@ -34,6 +38,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"foo{a!="\xff\xfe",b="é\xc3"}"#),
         prettified: Some(r#"foo{a!="\xff\xfe",b="é\xc3"}"#),
         values: &[b"foo", b"\xff\xfe", b"\xc3\xa9\xc3"],
+        optimized_filters: &[(b"__name__", b"foo"), (b"a", b"\xff\xfe"), (b"b", b"\xc3\xa9\xc3")],
     },
     Case {
         query: r#"{__name__="\xff"}"#,
@@ -41,6 +46,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"\�"#),
         prettified: Some(r#"{"�"}"#),
         values: &[b"\xff"],
+        optimized_filters: &[(b"__name__", b"\xff")],
     },
     Case {
         query: r#"{"\xff"}"#,
@@ -48,6 +54,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"ÿ"#),
         prettified: Some(r#"ÿ"#),
         values: &[b"\xc3\xbf"],
+        optimized_filters: &[(b"__name__", b"\xc3\xbf")],
     },
     Case {
         query: r#"{"\xff", a="b"}"#,
@@ -55,6 +62,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"ÿ{a="b"}"#),
         prettified: Some(r#"ÿ{a="b"}"#),
         values: &[b"\xc3\xbf", b"b"],
+        optimized_filters: &[(b"__name__", b"\xc3\xbf"), (b"a", b"b")],
     },
     Case {
         query: r#"{"\xff"="a"}"#,
@@ -62,6 +70,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"{ÿ="a"}"#),
         prettified: Some(r#"{ÿ="a"}"#),
         values: &[b"a"],
+        optimized_filters: &[(b"\xc3\xbf", b"a")],
     },
     Case {
         query: r#"{"a\xffb"="a"}"#,
@@ -69,6 +78,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"{aÿb="a"}"#),
         prettified: Some(r#"{aÿb="a"}"#),
         values: &[b"a"],
+        optimized_filters: &[(b"a\xc3\xbfb", b"a")],
     },
     Case {
         query: r#""\xff""#,
@@ -76,6 +86,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#""\xff""#),
         prettified: Some(r#""\xff""#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#""\xc3" + "\xa9""#,
@@ -83,6 +94,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#""é""#),
         prettified: Some(r#""\xc3"+"\xa9""#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#""\303\251""#,
@@ -90,6 +102,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#""é""#),
         prettified: Some(r#""\303\251""#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#""\377""#,
@@ -97,6 +110,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#""\xff""#),
         prettified: Some(r#""\377""#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#"'\xff'"#,
@@ -104,6 +118,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#""\xff""#),
         prettified: Some(r#"'\xff'"#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#"`\xff`"#,
@@ -111,6 +126,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#""\\xff""#),
         prettified: Some(r#"`\xff`"#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#"foo{a="\xc3"+"\xa9"}"#,
@@ -118,6 +134,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"foo{a="é"}"#),
         prettified: Some(r#"foo{a="\xc3"+"\xa9"}"#),
         values: &[b"foo", b"\xc3\xa9"],
+        optimized_filters: &[(b"__name__", b"foo"), (b"a", b"\xc3\xa9")],
     },
     Case {
         query: r#"a + on(x) group_left(y) prefix "\xff" b"#,
@@ -125,6 +142,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"a + on(x) group_left(y) prefix "\xff" b"#),
         prettified: Some(r#"a + on(x) group_left(y) prefix "\xff" b"#),
         values: &[b"a", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"__name__", b"b")],
     },
     Case {
         query: r#"label_set(a, "x", "\xff") + b{x="1"}"#,
@@ -132,6 +150,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"label_set(a, "x", "\xff") + b{x="1",x="\xff"}"#),
         prettified: Some(r#"label_set(a, "x", "\xff") + b{x="1"}"#),
         values: &[b"a", b"b", b"1"],
+        optimized_filters: &[(b"__name__", b"a"), (b"__name__", b"b"), (b"x", b"1"), (b"x", b"\xff")],
     },
     Case {
         query: r#"label_set(a{f="1"}, "\xff", "v") + b"#,
@@ -139,6 +158,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"label_set(a{f="1"}, "\xff", "v") + b{f="1",\�="v"}"#),
         prettified: Some(r#"label_set(a{f="1"}, "\xff", "v") + b"#),
         values: &[b"a", b"1", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"f", b"1"), (b"__name__", b"b"), (b"f", b"1"), (b"\xff", b"v")],
     },
     Case {
         query: r#"WITH (x="\xff") foo{a=x}"#,
@@ -146,6 +166,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"foo{a="\xff"}"#),
         prettified: Some(r#"WITH (x = "\xff") foo{a=x}"#),
         values: &[b"foo", b"\xff"],
+        optimized_filters: &[(b"__name__", b"foo"), (b"a", b"\xff")],
     },
     Case {
         query: r#"WITH (x="\xc3") foo{a=x+"\xa9"}"#,
@@ -153,6 +174,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"foo{a="é"}"#),
         prettified: Some(r#"WITH (x = "\xc3") foo{a=x+"\xa9"}"#),
         values: &[b"foo", b"\xc3\xa9"],
+        optimized_filters: &[(b"__name__", b"foo"), (b"a", b"\xc3\xa9")],
     },
     Case {
         query: r#"WITH (x="\xff") x + x"#,
@@ -160,6 +182,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#""\xff\xff""#),
         prettified: Some(r#"WITH (x = "\xff") x + x"#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#"WITH (x={a="\xff"}) y{x}"#,
@@ -167,6 +190,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"y{a="\xff"}"#),
         prettified: Some(r#"WITH (x = {a="\xff"}) y{x}"#),
         values: &[b"y", b"\xff"],
+        optimized_filters: &[(b"__name__", b"y"), (b"a", b"\xff")],
     },
     Case {
         query: r#"WITH (x="\xff") {__name__=x}"#,
@@ -174,6 +198,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"\�"#),
         prettified: None,
         values: &[b"\xff"],
+        optimized_filters: &[(b"__name__", b"\xff")],
     },
     Case {
         query: r#"WITH (f(q)=q+"\xff") f("\xfe")"#,
@@ -181,6 +206,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#""\xfe\xff""#),
         prettified: Some(r#"WITH (f(q) = q + "\xff") f("\xfe")"#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#""a\xff" == "a\xff""#,
@@ -188,6 +214,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"1"#),
         prettified: Some(r#""a\xff" == "a\xff""#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#""\xfe" < "\xff""#,
@@ -195,6 +222,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"1"#),
         prettified: Some(r#""\xfe" < "\xff""#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#""\xff" + 1"#,
@@ -202,6 +230,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#""\xff" + 1"#),
         prettified: Some(r#""\xff" + 1"#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#"count_values("\xff", a{x="\xff"}) + b{x="1"}"#,
@@ -209,6 +238,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"count_values("\xff", a{x="\xff"}) + b{x="1"}"#),
         prettified: Some(r#"count_values("\xff", a{x="\xff"}) + b{x="1"}"#),
         values: &[b"a", b"\xff", b"b", b"1"],
+        optimized_filters: &[(b"__name__", b"a"), (b"x", b"\xff"), (b"__name__", b"b"), (b"x", b"1")],
     },
     Case {
         query: r#"sum(a{x="\xff"}) by (x) + b"#,
@@ -216,6 +246,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"sum(a{x="\xff"}) by(x) + b{x="\xff"}"#),
         prettified: Some(r#"sum(a{x="\xff"}) by(x) + b"#),
         values: &[b"a", b"\xff", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"x", b"\xff"), (b"__name__", b"b"), (b"x", b"\xff")],
     },
     Case {
         query: r#"foo{a="\xff" or b="\xfe"}"#,
@@ -223,6 +254,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"foo{a="\xff" or b="\xfe"}"#),
         prettified: Some(r#"foo{a="\xff" or b="\xfe"}"#),
         values: &[b"foo", b"\xff", b"foo", b"\xfe"],
+        optimized_filters: &[(b"__name__", b"foo"), (b"a", b"\xff"), (b"__name__", b"foo"), (b"b", b"\xfe")],
     },
     Case {
         query: r#"{"foo\u00e9\x80"}"#,
@@ -230,6 +262,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"fooé\x80"#),
         prettified: Some(r#"{"fooé"}"#),
         values: &[b"foo\xc3\xa9\xc2\x80"],
+        optimized_filters: &[(b"__name__", b"foo\xc3\xa9\xc2\x80")],
     },
     Case {
         query: r#"foo{a="\ud800"}"#,
@@ -237,6 +270,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: None,
         prettified: Some(r#"foo{a="\ud800"}"#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#"foo{a="\U00110000"}"#,
@@ -244,6 +278,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: None,
         prettified: Some(r#"foo{a="\U00110000"}"#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#"foo{a="\400"}"#,
@@ -251,6 +286,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: None,
         prettified: Some(r#"foo{a="\400"}"#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#"foo{a=~"\xc3"+"\xa9"}"#,
@@ -258,6 +294,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"foo{a=~"é"}"#),
         prettified: Some(r#"foo{a=~"\xc3"+"\xa9"}"#),
         values: &[b"foo", b"\xc3\xa9"],
+        optimized_filters: &[(b"__name__", b"foo"), (b"a", b"\xc3\xa9")],
     },
     Case {
         query: r#"foo{a!~"x\xc3"}"#,
@@ -265,6 +302,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: None,
         prettified: Some(r#"foo{a!~"x\xc3"}"#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#"label_keep(a{f="1"}, "\xff", "f") + b"#,
@@ -272,6 +310,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"label_keep(a{f="1"}, "\xff", "f") + b{f="1"}"#),
         prettified: Some(r#"label_keep(a{f="1"}, "\xff", "f") + b"#),
         values: &[b"a", b"1", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"f", b"1"), (b"__name__", b"b"), (b"f", b"1")],
     },
     Case {
         query: r#"label_del(a{f="1"}, "\xff") + b"#,
@@ -279,6 +318,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"label_del(a{f="1"}, "\xff") + b{f="1"}"#),
         prettified: Some(r#"label_del(a{f="1"}, "\xff") + b"#),
         values: &[b"a", b"1", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"f", b"1"), (b"__name__", b"b"), (b"f", b"1")],
     },
     Case {
         query: r#"label_set(label_set(a, "\xff", "v"), "\xff", "w") + b"#,
@@ -286,6 +326,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"label_set(label_set(a, "\xff", "v"), "\xff", "w") + b{\�="w"}"#),
         prettified: Some(r#"label_set(label_set(a, "\xff", "v"), "\xff", "w") + b"#),
         values: &[b"a", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"__name__", b"b"), (b"\xff", b"w")],
     },
     Case {
         query: r#"label_set(a, "__name__", "\xff") + b{x="1"}"#,
@@ -293,6 +334,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"label_set(a{x="1"}, "__name__", "\xff") + b{x="1"}"#),
         prettified: Some(r#"label_set(a, "__name__", "\xff") + b{x="1"}"#),
         values: &[b"a", b"b", b"1"],
+        optimized_filters: &[(b"__name__", b"a"), (b"x", b"1"), (b"__name__", b"b"), (b"x", b"1")],
     },
     Case {
         query: r#"a{x="1"} * on() group_left(*) prefix "\xff" b{y="2"}"#,
@@ -300,6 +342,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"a{x="1"} * on() group_left(*) prefix "\xff" b{y="2"}"#),
         prettified: Some(r#"a{x="1"} * on() group_left(*) prefix "\xff" b{y="2"}"#),
         values: &[b"a", b"1", b"b", b"2"],
+        optimized_filters: &[(b"__name__", b"a"), (b"x", b"1"), (b"__name__", b"b"), (b"y", b"2")],
     },
     Case {
         query: r#"a{x="1",y="2"} * on(z) group_left(x) prefix "\xff" b"#,
@@ -307,6 +350,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"a{x="1",y="2"} * on(z) group_left(x) prefix "\xff" b"#),
         prettified: Some(r#"a{x="1",y="2"} * on(z) group_left(x) prefix "\xff" b"#),
         values: &[b"a", b"1", b"2", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"x", b"1"), (b"y", b"2"), (b"__name__", b"b")],
     },
     Case {
         query: r#"{__name__="\xff"}[5m] offset 1h"#,
@@ -314,6 +358,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"\�[5m] offset 1h"#),
         prettified: Some(r#"{"�"}[5m] offset 1h"#),
         values: &[b"\xff"],
+        optimized_filters: &[(b"__name__", b"\xff")],
     },
     Case {
         query: r#"{__name__="\xe2\x82",a="1"}"#,
@@ -321,6 +366,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"\�\�{a="1"}"#),
         prettified: Some(r#"{"��", a="1"}"#),
         values: &[b"\xe2\x82", b"1"],
+        optimized_filters: &[(b"__name__", b"\xe2\x82"), (b"a", b"1")],
     },
     Case {
         query: r#"{__name__="\xff" or __name__="\xff",a="1"}"#,
@@ -328,6 +374,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"\�{a="1"}"#),
         prettified: Some(r#"{"�", a="1"}"#),
         values: &[b"\xff", b"\xff", b"1"],
+        optimized_filters: &[(b"__name__", b"\xff"), (b"__name__", b"\xff"), (b"a", b"1")],
     },
     Case {
         query: r#"{__name__="\xff" or __name__="\xfe"}"#,
@@ -335,6 +382,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"{__name__="\xff" or __name__="\xfe"}"#),
         prettified: Some(r#"{__name__="\xff" or __name__="\xfe"}"#),
         values: &[b"\xff", b"\xfe"],
+        optimized_filters: &[(b"__name__", b"\xff"), (b"__name__", b"\xfe")],
     },
     Case {
         query: r#"{__name__="\xff",__name__="\xfe"}"#,
@@ -342,6 +390,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: None,
         prettified: Some(r#"{"�", __name__="\xfe"}"#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#"WITH (f={__name__="\xff"}) sum(a) by (f)"#,
@@ -349,6 +398,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: None,
         prettified: Some(r#"WITH (f = {"�"}) sum(a) by(f)"#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#"WITH (x="\xff") sum(a) by (x)"#,
@@ -356,6 +406,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: None,
         prettified: Some(r#"WITH (x = "\xff") sum(a) by(x)"#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#"label_replace(a{x="1"}, "\xff", "$1", "x", "(.*)") + b"#,
@@ -363,6 +414,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"label_replace(a{x="1"}, "\xff", "$1", "x", "(.*)") + b{x="1"}"#),
         prettified: Some(r#"label_replace(a{x="1"}, "\xff", "$1", "x", "(.*)") + b"#),
         values: &[b"a", b"1", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"x", b"1"), (b"__name__", b"b"), (b"x", b"1")],
     },
     Case {
         query: r#"count_values("x", a{x="\xff",y="\xfe"}) + b"#,
@@ -370,6 +422,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"count_values("x", a{x="\xff",y="\xfe"}) + b"#),
         prettified: Some(r#"count_values("x", a{x="\xff",y="\xfe"}) + b"#),
         values: &[b"a", b"\xff", b"\xfe", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"x", b"\xff"), (b"y", b"\xfe"), (b"__name__", b"b")],
     },
     Case {
         query: r#""\xff" + "a" == "\xffa""#,
@@ -377,6 +430,7 @@ pub(super) const CASES: &[Case] = &[
         optimized: Some(r#"1"#),
         prettified: Some(r#""\xff"+"a" == "\xffa""#),
         values: &[],
+        optimized_filters: &[],
     },
     Case {
         query: r#"sum(rate(some_metric{some_label="\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"}[5m])) by (job)"#,
@@ -390,5 +444,80 @@ pub(super) const CASES: &[Case] = &[
   )
 ) by(job)"#),
         values: &[b"some_metric", b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff"],
+        optimized_filters: &[(b"__name__", b"some_metric"), (b"some_label", b"\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff\xff")],
+    },
+    Case {
+        query: r#"label_keep(label_set(a, "\xff", "v"), "\xfe") + b"#,
+        parsed: Some(r#"label_keep(label_set(a, "\xff", "v"), "\xfe") + b"#),
+        optimized: Some(r#"label_keep(label_set(a, "\xff", "v"), "\xfe") + b"#),
+        prettified: Some(r#"label_keep(label_set(a, "\xff", "v"), "\xfe") + b"#),
+        values: &[b"a", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"__name__", b"b")],
+    },
+    Case {
+        query: r#"label_del(label_set(a, "\xff", "v"), "\xfe") + b"#,
+        parsed: Some(r#"label_del(label_set(a, "\xff", "v"), "\xfe") + b"#),
+        optimized: Some(r#"label_del(label_set(a, "\xff", "v"), "\xfe") + b{\�="v"}"#),
+        prettified: Some(r#"label_del(label_set(a, "\xff", "v"), "\xfe") + b"#),
+        values: &[b"a", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"__name__", b"b"), (b"\xff", b"v")],
+    },
+    Case {
+        query: r#"label_set(label_set(a, "\xff", "v"), "\xfe", "w") + b"#,
+        parsed: Some(r#"label_set(label_set(a, "\xff", "v"), "\xfe", "w") + b"#),
+        optimized: Some(r#"label_set(label_set(a, "\xff", "v"), "\xfe", "w") + b{\�="w",\�="v"}"#),
+        prettified: Some(r#"label_set(label_set(a, "\xff", "v"), "\xfe", "w") + b"#),
+        values: &[b"a", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"__name__", b"b"), (b"\xfe", b"w"), (b"\xff", b"v")],
+    },
+    Case {
+        query: r#"label_del(label_set(a, "\ufffd", "v"), "\xff") + b"#,
+        parsed: Some(r#"label_del(label_set(a, "�", "v"), "\xff") + b"#),
+        optimized: Some(r#"label_del(label_set(a, "�", "v"), "\xff") + b{\�="v"}"#),
+        prettified: Some(r#"label_del(label_set(a, "\ufffd", "v"), "\xff") + b"#),
+        values: &[b"a", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"__name__", b"b"), (b"\xef\xbf\xbd", b"v")],
+    },
+    Case {
+        query: r#"label_set(a, "\xa9éx", "v", "é", "w") + b"#,
+        parsed: Some(r#"label_set(a, "\xa9éx", "v", "é", "w") + b"#),
+        optimized: Some(r#"label_set(a, "\xa9éx", "v", "é", "w") + b{\�éx="v",é="w"}"#),
+        prettified: Some(r#"label_set(a, "\xa9éx", "v", "é", "w") + b"#),
+        values: &[b"a", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"__name__", b"b"), (b"\xa9\xc3\xa9x", b"v"), (b"\xc3\xa9", b"w")],
+    },
+    Case {
+        query: r#"label_set(a, "\xffq", "v") * on() group_left(*) prefix "\xff" b"#,
+        parsed: Some(r#"label_set(a, "\xffq", "v") * on() group_left(*) prefix "\xff" b"#),
+        optimized: Some(r#"label_set(a, "\xffq", "v") * on() group_left(*) prefix "\xff" b"#),
+        prettified: Some(r#"label_set(a, "\xffq", "v") * on() group_left(*) prefix "\xff" b"#),
+        values: &[b"a", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"__name__", b"b")],
+    },
+    Case {
+        query: r#"label_set(b, "\xffq", "v", "q", "w") * on() group_left(*) prefix "\xff" label_set(a, "\xffq", "1", "q", "2")"#,
+        parsed: Some(r#"label_set(b, "\xffq", "v", "q", "w") * on() group_left(*) prefix "\xff" label_set(a, "\xffq", "1", "q", "2")"#),
+        optimized: Some(r#"label_set(b, "\xffq", "v", "q", "w") * on() group_left(*) prefix "\xff" label_set(a, "\xffq", "1", "q", "2")"#),
+        prettified: Some(r#"label_set(b, "\xffq", "v", "q", "w")
+  * on() group_left(*) prefix "\xff"
+label_set(a, "\xffq", "1", "q", "2")"#),
+        values: &[b"b", b"a"],
+        optimized_filters: &[(b"__name__", b"b"), (b"__name__", b"a")],
+    },
+    Case {
+        query: r#"a * on() group_left(q) prefix "\xff" label_set(b, "\xffq", "1", "\xfeq", "2")"#,
+        parsed: Some(r#"a * on() group_left(q) prefix "\xff" label_set(b, "\xffq", "1", "\xfeq", "2")"#),
+        optimized: Some(r#"a * on() group_left(q) prefix "\xff" label_set(b, "\xffq", "1", "\xfeq", "2")"#),
+        prettified: Some(r#"a * on() group_left(q) prefix "\xff" label_set(b, "\xffq", "1", "\xfeq", "2")"#),
+        values: &[b"a", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"__name__", b"b")],
+    },
+    Case {
+        query: r#"a{x="1"} + on(x) label_set(b, "\xff", "v")"#,
+        parsed: Some(r#"a{x="1"} + on(x) label_set(b, "\xff", "v")"#),
+        optimized: Some(r#"a{x="1"} + on(x) label_set(b{x="1"}, "\xff", "v")"#),
+        prettified: Some(r#"a{x="1"} + on(x) label_set(b, "\xff", "v")"#),
+        values: &[b"a", b"1", b"b"],
+        optimized_filters: &[(b"__name__", b"a"), (b"x", b"1"), (b"__name__", b"b"), (b"x", b"1")],
     },
 ];

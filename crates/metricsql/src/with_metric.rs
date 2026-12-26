@@ -53,7 +53,7 @@ fn expand_label_filterss(x: &mut Expander, was: &Templates, t: &MetricExpr) -> R
     // where __name__ is missing entirely (incuding regexes and negatives)
     if have_common_metric && !common_metric_name.is_empty() {
         for lfs in &mut me.label_filterss {
-            if !lfs.iter().any(|lf| lf.label == "__name__") {
+            if !lfs.iter().any(|lf| lf.label == b"__name__") {
                 lfs.insert(0, metric_name_filter(common_metric_name.as_slice()));
             }
         }

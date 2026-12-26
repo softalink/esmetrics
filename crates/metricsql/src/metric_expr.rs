@@ -12,8 +12,9 @@ use crate::with::extract_string_value;
 /// MetricsQL label filter like `foo="bar"`.
 #[derive(Clone, Debug, Default, PartialEq, Eq, Hash)]
 pub struct LabelFilter {
-    /// Label name of the filter.
-    pub label: String,
+    /// Label name of the filter. Function args such as `label_set(q, "\xff", "v")` can put any
+    /// bytes here.
+    pub label: Vec<u8>,
 
     /// Unquoted value of the filter. It may hold any bytes, unless the filter is a regexp.
     pub value: Vec<u8>,
@@ -28,13 +29,13 @@ pub struct LabelFilter {
 impl LabelFilter {
     /// Appends string representation of the filter to `dst`.
     pub fn append_string(&self, dst: &mut String) {
-        append_escaped_ident(dst, &self.label);
+        append_escaped_ident(dst, &to_runes(&self.label));
         append_label_filter_op(dst, self.is_negative, self.is_regexp);
         append_quote_bytes(dst, &self.value);
     }
 
     pub(crate) fn is_metric_name_filter(&self) -> bool {
-        self.label == "__name__" && !self.is_negative && !self.is_regexp
+        self.label == b"__name__" && !self.is_negative && !self.is_regexp
     }
 }
 
@@ -73,13 +74,13 @@ impl LabelFilterExpr {
 
     /// Converts an already expanded filter with the given value.
     pub(crate) fn to_label_filter(&self, value: Vec<u8>) -> Result<LabelFilter> {
-        let lf =
-            LabelFilter { label: self.label.clone(), value, is_negative: self.is_negative, is_regexp: self.is_regexp };
+        let label = self.label.clone().into_bytes();
+        let lf = LabelFilter { label, value, is_negative: self.is_negative, is_regexp: self.is_regexp };
         // Verify regexp.
         if lf.is_regexp
             && let Err(err) = check_regexp(&lf.value)
         {
-            return Err(anyhow!("invalid regexp in {}={}: {err}", lf.label, quote_bytes(&lf.value)));
+            return Err(anyhow!("invalid regexp in {}={}: {err}", self.label, quote_bytes(&lf.value)));
         }
         Ok(lf)
     }
@@ -189,7 +190,7 @@ impl MetricExpr {
 }
 
 pub(crate) fn metric_name_filter(name: impl Into<Vec<u8>>) -> LabelFilter {
-    LabelFilter { label: "__name__".to_owned(), value: name.into(), ..Default::default() }
+    LabelFilter { label: b"__name__".to_vec(), value: name.into(), ..Default::default() }
 }
 
 fn append_raw_filterss(dst: &mut String, lfss: &[Vec<LabelFilterExpr>]) {

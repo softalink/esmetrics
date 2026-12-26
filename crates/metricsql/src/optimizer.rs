@@ -3,7 +3,7 @@ use std::collections::HashSet;
 
 use crate::ast::{AggrFuncExpr, BinaryOpExpr, Expr};
 use crate::functions::{is_aggr_func, is_rollup_func, is_transform_func};
-use crate::gostr::{to_lower, to_runes};
+use crate::gostr::to_lower;
 use crate::metric_expr::LabelFilter;
 use crate::parse::parse;
 use crate::pushdown::pushdown_binary_op_filters_in_place;
@@ -214,9 +214,7 @@ fn common_filters_for_label_set(arg: &Expr, pairs: &[Expr]) -> Vec<LabelFilter> 
             continue;
         }
         lfs = drop_label_filters_for_label_name(lfs, name);
-        // Invalid bytes are only kept in values. Label names are printed the same way anyway.
-        let label = to_runes(&label.s).into_owned();
-        lfs.push(LabelFilter { label, value: value.s.clone(), ..Default::default() });
+        lfs.push(LabelFilter { label: label.s.clone(), value: value.s.clone(), ..Default::default() });
     }
     lfs
 }
@@ -261,11 +259,11 @@ fn trim_filters_by_join_modifier(mut lfs: Vec<LabelFilter>, be: &BinaryOpExpr) -
             if prefix.is_empty() {
                 // Without prefix, every copied label may overwrite the
                 // destination label. Labels from on(...) aren't copied.
-                return skip_tags.contains(lf.label.as_bytes());
+                return skip_tags.contains(lf.label.as_slice());
             }
             // With prefix, src label "a" may overwrite dst label
             // "<prefix>a", unless "a" belongs to on(...).
-            match lf.label.as_bytes().strip_prefix(prefix) {
+            match lf.label.strip_prefix(prefix) {
                 Some(src_label) if !src_label.is_empty() => skip_tags.contains(src_label),
                 _ => true,
             }
@@ -278,12 +276,12 @@ fn trim_filters_by_join_modifier(mut lfs: Vec<LabelFilter>, be: &BinaryOpExpr) -
         // The destination label isn't guaranteed to preserve its original
         // value after the join. It may be overwritten, or removed when the
         // source label is absent.
-        overwritten_labels.push(arg.clone());
+        overwritten_labels.push(arg.clone().into_bytes());
 
         // With a prefix, the copied source label is exposed under the
         // prefixed name, so that destination label may also be overwritten.
         if !prefix.is_empty() {
-            overwritten_labels.push(to_runes(&[prefix, arg.as_bytes()].concat()).into_owned());
+            overwritten_labels.push([prefix, arg.as_bytes()].concat());
         }
     }
     filter_label_filters_ignoring(lfs, &overwritten_labels)
@@ -291,7 +289,7 @@ fn trim_filters_by_join_modifier(mut lfs: Vec<LabelFilter>, be: &BinaryOpExpr) -
 
 fn common_filters_without_metric_name(lfss: &[Vec<LabelFilter>]) -> Vec<LabelFilter> {
     let without_name =
-        |lfs: &[LabelFilter]| lfs.iter().filter(|lf| lf.label != "__name__").cloned().collect::<Vec<_>>();
+        |lfs: &[LabelFilter]| lfs.iter().filter(|lf| lf.label != b"__name__").cloned().collect::<Vec<_>>();
     let Some((first, rest)) = lfss.split_first() else {
         return Vec::new();
     };
@@ -327,9 +325,9 @@ pub(crate) fn keep_label_filters_for_label_names(mut lfs: Vec<LabelFilter>, name
         let Expr::String(name) = name else {
             return Vec::new();
         };
-        set.insert(to_runes(&name.s));
+        set.insert(name.s.as_slice());
     }
-    lfs.retain(|lf| set.contains(lf.label.as_str()));
+    lfs.retain(|lf| set.contains(lf.label.as_slice()));
     lfs
 }
 
@@ -344,18 +342,17 @@ pub(crate) fn drop_label_filters_for_label_name(mut lfs: Vec<LabelFilter>, name:
     let Expr::String(name) = name else {
         return Vec::new();
     };
-    let name = to_runes(&name.s);
-    lfs.retain(|lf| lf.label != name);
+    lfs.retain(|lf| lf.label != name.s);
     lfs
 }
 
-fn filter_label_filters_on(mut lfs: Vec<LabelFilter>, args: &[String]) -> Vec<LabelFilter> {
-    lfs.retain(|lf| args.contains(&lf.label));
+fn filter_label_filters_on(mut lfs: Vec<LabelFilter>, args: &[impl AsRef<[u8]>]) -> Vec<LabelFilter> {
+    lfs.retain(|lf| args.iter().any(|arg| arg.as_ref() == lf.label));
     lfs
 }
 
-fn filter_label_filters_ignoring(mut lfs: Vec<LabelFilter>, args: &[String]) -> Vec<LabelFilter> {
-    lfs.retain(|lf| !args.contains(&lf.label));
+fn filter_label_filters_ignoring(mut lfs: Vec<LabelFilter>, args: &[impl AsRef<[u8]>]) -> Vec<LabelFilter> {
+    lfs.retain(|lf| !args.iter().any(|arg| arg.as_ref() == lf.label));
     lfs
 }
 
