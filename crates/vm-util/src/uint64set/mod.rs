@@ -2,6 +2,8 @@
 mod bucket16;
 mod bucket32;
 #[cfg(test)]
+mod subtract_tests;
+#[cfg(test)]
 mod tests;
 
 use anyhow::{Result, bail};
@@ -185,10 +187,9 @@ impl Set {
         }
         for ab in &a.buckets {
             if let Ok(n) = self.bucket_index(ab.hi) {
-                self.buckets[n].subtract(ab);
+                self.items_count -= self.buckets[n].subtract(ab);
             }
         }
-        self.fix_items_count();
     }
 
     /// Calls `f` for parts of the set in ascending order until it returns false.

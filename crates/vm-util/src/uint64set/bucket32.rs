@@ -148,13 +148,16 @@ impl Bucket32 {
         self.set_hint(0);
     }
 
-    /// Removes the values of `a`. Emptied buckets are kept for reuse.
-    pub(super) fn subtract(&mut self, a: &Self) {
+    /// Removes the values of `a` and returns the number of removed ones. Emptied buckets are kept
+    /// for reuse.
+    pub(super) fn subtract(&mut self, a: &Self) -> usize {
+        let mut removed = 0;
         for (&hi, ab) in a.b16his.iter().zip(&a.buckets) {
             if let Ok(n) = binary_search16(&self.b16his, hi) {
-                self.buckets[n].subtract(ab);
+                removed += self.buckets[n].subtract(ab);
             }
         }
+        removed
     }
 
     fn hi64(&self, hi16: u16) -> u64 {

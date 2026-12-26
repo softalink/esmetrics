@@ -47,26 +47,21 @@ impl ByteBuffer {
     /// The data read before an error stays in the buffer.
     pub fn read_from(&mut self, r: &mut impl Read) -> io::Result<u64> {
         let start = self.b.len();
-        let mut offset = start;
         // Pre-allocate at least 4KiB.
-        self.b.resize(self.b.capacity().max(4 * 1024).max(start), 0);
-        let res = loop {
-            let cap = self.b.len();
-            if cap - offset < cap / 16 {
+        self.b.reserve_exact((4 * 1024_usize).saturating_sub(start));
+        loop {
+            let (len, cap) = (self.b.len(), self.b.capacity());
+            if cap - len < cap / 16 {
                 // Grow by 30%: higher rates waste memory when reading big amounts of data.
-                let n = cap + cap * 3 / 10;
-                self.b.reserve_exact(n - cap);
-                self.b.resize(n, 0);
+                self.b.reserve_exact(cap + cap * 3 / 10 - len);
             }
-            match r.read(&mut self.b[offset..]) {
-                Ok(0) => break Ok((offset - start) as u64),
-                Ok(n) => offset += n,
-                Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
-                Err(err) => break Err(err),
+            // Read into the spare capacity only. `read_to_end` doesn't zero the part which isn't
+            // filled, retries interrupted reads and keeps the data read before an error.
+            let spare = self.b.capacity() - len;
+            if r.by_ref().take(spare as u64).read_to_end(&mut self.b)? < spare {
+                return Ok((self.b.len() - start) as u64);
             }
-        };
-        self.b.truncate(offset);
-        res
+        }
     }
 
     /// Returns a new reader for the buffer.
@@ -195,6 +190,47 @@ mod tests {
         assert_eq!(&bb.b[..prefix.len()], prefix);
         assert_eq!(&bb.b[prefix.len()..], s);
         pool.put(bb);
+    }
+
+    /// A small read into a big reused buffer must cost as much as the data, not as the capacity.
+    #[test]
+    fn read_from_leaves_the_unused_capacity_alone() {
+        let mut bb = ByteBuffer { b: vec![0xAA; 1 << 20] };
+        bb.reset();
+        let cap = bb.b.capacity();
+        assert_eq!(bb.read_from(&mut &[1u8; 1000][..]).unwrap(), 1000);
+        assert_eq!(bb.b, [1u8; 1000]);
+        assert_eq!(bb.b.capacity(), cap);
+        let last = bb.b.spare_capacity_mut().last().unwrap();
+        // SAFETY: the whole allocation was initialized by `vec!` above and it wasn't reallocated,
+        // as the capacity check shows.
+        assert_eq!(unsafe { last.assume_init() }, 0xAA);
+    }
+
+    /// Returns its data in pieces, then fails. One call is interrupted.
+    struct Failing(usize, bool);
+
+    impl Read for Failing {
+        fn read(&mut self, p: &mut [u8]) -> io::Result<usize> {
+            if !std::mem::replace(&mut self.1, true) {
+                return Err(io::ErrorKind::Interrupted.into());
+            }
+            if self.0 == 0 {
+                return Err(io::ErrorKind::BrokenPipe.into());
+            }
+            let n = self.0.min(p.len()).min(777);
+            p[..n].fill(7);
+            self.0 -= n;
+            Ok(n)
+        }
+    }
+
+    #[test]
+    fn read_from_keeps_the_data_read_before_an_error() {
+        let mut bb = ByteBuffer::default();
+        let err = bb.read_from(&mut Failing(100_000, false)).unwrap_err();
+        assert_eq!(err.kind(), io::ErrorKind::BrokenPipe);
+        assert_eq!(bb.b, vec![7; 100_000]);
     }
 
     #[test]

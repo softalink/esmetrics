@@ -181,17 +181,23 @@ impl Bucket16 {
         *self = res;
     }
 
-    pub(super) fn subtract(&mut self, a: &Self) {
+    /// Removes the values of `a` and returns the number of removed ones.
+    pub(super) fn subtract(&mut self, a: &Self) -> usize {
         match (&mut self.bits, &a.bits) {
-            (Some(bits), Some(abits)) => bits.iter_mut().zip(abits.iter()).for_each(|(w, a)| *w &= !a),
-            (_, None) => {
-                for &x in a.small() {
-                    self.del(x);
-                }
-            }
+            (Some(bits), Some(abits)) => bits
+                .iter_mut()
+                .zip(abits.iter())
+                .map(|(w, a)| {
+                    let removed = (*w & a).count_ones() as usize;
+                    *w &= !a;
+                    removed
+                })
+                .sum(),
+            (_, None) => a.small().iter().map(|&x| usize::from(self.del(x))).sum(),
             (None, Some(_)) => {
+                let old_len = usize::from(self.small_pool_len);
                 let mut n = 0;
-                for i in 0..usize::from(self.small_pool_len) {
+                for i in 0..old_len {
                     let x = self.small_pool[i];
                     if !a.has(x) {
                         self.small_pool[n] = x;
@@ -199,6 +205,7 @@ impl Bucket16 {
                     }
                 }
                 self.small_pool_len = n as u8;
+                old_len - n
             }
         }
     }
