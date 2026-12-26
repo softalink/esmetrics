@@ -1,0 +1,144 @@
+//! The client against odd and hostile servers, compared with Go's `net/http`.
+use std::io::{Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::Arc;
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use vm_http::client::{Client, Proxy, Transport};
+use vm_http::netutil::tls::get_server_tls_config;
+use vm_http::tls::{CertPool, TlsConfig};
+
+/// Runs `serve` on the first connection, after the request has arrived.
+fn server(serve: impl FnOnce(TcpStream) + Send + 'static) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}/", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        let (mut conn, _) = listener.accept().unwrap();
+        let _ = conn.read(&mut [0; 4096]);
+        serve(conn);
+    });
+    url
+}
+
+/// Sends the request on another thread, so that a hang fails the test instead of blocking it.
+fn get(client: Client, url: String) -> Result<(u16, Vec<u8>), String> {
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        let result = client.get(&url).map_err(|e| format!("{e:#}")).and_then(|r| {
+            let status = r.status;
+            r.bytes().map(|b| (status, b)).map_err(|e| e.to_string())
+        });
+        let _ = tx.send(result);
+    });
+    rx.recv_timeout(Duration::from_secs(20)).unwrap_or_else(|_| Err("test: the client hangs".to_owned()))
+}
+
+fn client(tls: TlsConfig) -> Client {
+    let mut transport = Transport::default();
+    transport.proxy = Proxy::None;
+    transport.tls = Arc::new(tls);
+    Client::new(Arc::new(transport))
+}
+
+#[test]
+fn gives_up_on_a_silent_tls_peer() {
+    // Accepted by the kernel, never answered.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let tls_url = format!("https://{}/", listener.local_addr().unwrap());
+    let start = Instant::now();
+    let err = get(client(TlsConfig::default()), tls_url).unwrap_err();
+    assert!(err.contains("net/http: TLS handshake timeout"), "{err}");
+    assert!(start.elapsed() >= Duration::from_secs(9), "{:?}", start.elapsed());
+    drop(listener);
+}
+
+#[test]
+fn caps_interim_responses() {
+    let url = server(|mut conn| {
+        let block = "HTTP/1.1 100 Continue\r\n\r\n".repeat(1000);
+        let start = Instant::now();
+        while start.elapsed() < Duration::from_secs(30) && conn.write_all(block.as_bytes()).is_ok() {}
+    });
+    let start = Instant::now();
+    let err = get(client(TlsConfig::default()), url).unwrap_err();
+    assert!(err.contains("server response headers exceeded 10485760 bytes"), "{err}");
+    assert!(start.elapsed() < Duration::from_secs(10), "{:?}", start.elapsed());
+}
+
+#[test]
+fn parses_a_huge_header_in_linear_time() {
+    let url = server(|mut conn| {
+        let head = format!("HTTP/1.1 200 OK\r\nX: {}\r\nContent-Length: 2\r\n\r\nok", "a".repeat(9_900_000));
+        let _ = conn.write_all(head.as_bytes());
+    });
+    let start = Instant::now();
+    assert_eq!(get(client(TlsConfig::default()), url).unwrap(), (200, b"ok".to_vec()));
+    // Parsing the head again after every read takes seconds.
+    assert!(start.elapsed() < Duration::from_millis(1500), "{:?}", start.elapsed());
+}
+
+#[test]
+fn frames_responses_like_go() {
+    let f = |head: &str, want: Result<&str, &str>| {
+        let response = format!("HTTP/1.1 200 OK\r\n{head}\r\n\r\nhello");
+        let url = server(move |mut conn| {
+            let _ = conn.write_all(response.as_bytes());
+        });
+        let got = get(client(TlsConfig::default()), url);
+        match (got, want) {
+            (Ok((200, body)), Ok(want)) => assert_eq!(body, want.as_bytes(), "{head}"),
+            (Err(err), Err(want)) => assert!(err.contains(want), "{head}: {err}"),
+            (got, _) => panic!("{head}: {got:?}"),
+        }
+    };
+    f("Content-Length: 5", Ok("hello"));
+    f("Content-Length: 5\r\nContent-Length: 5", Ok("hello"));
+    f("Content-Length: 5\r\nContent-Length: 3", Err("cannot contain multiple Content-Length headers"));
+    f("Content-Length: +5", Err("bad Content-Length"));
+    f("Content-Length: ", Err("invalid empty Content-Length"));
+    f("Transfer-Encoding: foo", Err("unsupported transfer encoding: \"foo\""));
+    f("Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked", Err("too many transfer encodings"));
+    f("Transfer-Encoding: gzip, chunked", Err("unsupported transfer encoding"));
+}
+
+/// An HTTPS server answering one request with the certificate `name`.
+fn https_server(name: &str) -> String {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/tls");
+    let config = get_server_tls_config(&format!("{dir}/{name}.pem"), &format!("{dir}/{name}.key"), "", &[]).unwrap();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("https://{}/", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        let (conn, _) = listener.accept().unwrap();
+        let mut tls = rustls::StreamOwned::new(rustls::ServerConnection::new(config).unwrap(), conn);
+        if tls.read(&mut [0; 4096]).is_ok() {
+            let _ = tls.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 2\r\nConnection: close\r\n\r\nok");
+            let _ = tls.flush();
+        }
+    });
+    url
+}
+
+fn trusting(name: &str) -> TlsConfig {
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/tls");
+    let mut tls = TlsConfig::default();
+    tls.root_cas = CertPool::from_pem(&std::fs::read(format!("{dir}/{name}.pem")).unwrap()).map(Arc::new);
+    tls
+}
+
+#[test]
+fn accepts_a_pinned_self_signed_ca_certificate() {
+    // What `openssl req -x509` produces: the server certificate is a CA and its own root.
+    let ok = get(client(trusting("selfsigned")), https_server("selfsigned"));
+    assert_eq!(ok, Ok((200, b"ok".to_vec())));
+
+    let err = get(client(trusting("ca")), https_server("selfsigned")).unwrap_err();
+    assert!(err.contains("invalid peer certificate"), "{err}");
+    let err = get(client(trusting("selfsigned_expired")), https_server("selfsigned_expired")).unwrap_err();
+    assert!(err.contains("expired") || err.contains("Expired"), "{err}");
+    let mut wrong_name = trusting("selfsigned");
+    wrong_name.server_name = "other.example".to_owned();
+    let err = get(client(wrong_name), https_server("selfsigned")).unwrap_err();
+    assert!(err.contains("not valid for name"), "{err}");
+}

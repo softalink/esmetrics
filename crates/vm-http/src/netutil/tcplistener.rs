@@ -1,0 +1,134 @@
+use std::io;
+use std::net::{self, SocketAddr, TcpStream};
+use std::sync::Arc;
+use std::time::Duration;
+
+use rustls::{ServerConfig, ServerConnection};
+use vm_runtime::metrics::{self, Counter};
+use vm_runtime::{flag, warnf};
+
+use super::{BoxStream, ConnMetrics, ProxyProtocolConn, StatStream, Stream, is_lone_port, is_tcp_v4_addr};
+use crate::tls::TlsStream;
+
+flag!(
+    ENABLE_TCP6: bool,
+    "enableTCP6",
+    false,
+    "Whether to enable IPv6 for listening and dialing. By default, only IPv4 TCP and UDP are used"
+);
+
+static FORCE_TCP6: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Enables IPv6 for dialing and listening.
+pub fn enable_ipv6() {
+    FORCE_TCP6.store(true, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn tcp6_enabled() -> bool {
+    FORCE_TCP6.load(std::sync::atomic::Ordering::Relaxed) || *ENABLE_TCP6.get()
+}
+
+pub fn udp_network() -> &'static str {
+    if tcp6_enabled() { "udp" } else { "udp4" }
+}
+
+pub fn tcp_network() -> &'static str {
+    if tcp6_enabled() { "tcp" } else { "tcp4" }
+}
+
+/// A TCP listener gathering connection stats, optionally with proxy protocol and TLS.
+pub struct TcpListener {
+    pub(crate) inner: net::TcpListener,
+    local_addr: SocketAddr,
+    use_proxy_protocol: bool,
+    tls: Option<Arc<ServerConfig>>,
+    accepts: Arc<Counter>,
+    accept_errors: Arc<Counter>,
+    cm: ConnMetrics,
+}
+
+/// Binds like Go's `net.Listen`: an empty host means all the addresses.
+fn bind(addr: &str) -> io::Result<net::TcpListener> {
+    let v6 = tcp6_enabled();
+    if is_lone_port(addr) {
+        let any = if v6 { "[::]" } else { "0.0.0.0" };
+        return net::TcpListener::bind(format!("{any}{addr}"));
+    }
+    let addrs: Vec<SocketAddr> = net::ToSocketAddrs::to_socket_addrs(addr)?.filter(|a| v6 || a.is_ipv4()).collect();
+    if addrs.is_empty() {
+        return Err(io::Error::new(io::ErrorKind::AddrNotAvailable, "no suitable address found"));
+    }
+    net::TcpListener::bind(&addrs[..])
+}
+
+impl TcpListener {
+    /// `name` is used in metrics and must be distinct for every listener.
+    pub fn new(name: &str, addr: &str, use_proxy_protocol: bool, tls: Option<Arc<ServerConfig>>) -> io::Result<Self> {
+        if !tcp6_enabled() && !is_lone_port(addr) && !is_tcp_v4_addr(addr) {
+            warnf!(
+                "listening address {addr:?} looks like IPv6, but IPv6 is disabled; the server will listen on IPv4 only. Pass -enableTCP6 command-line flag to enable IPv6 support"
+            );
+        }
+        let inner = bind(addr)?;
+        let labels = format!("name={name:?}, addr={addr:?}");
+        Ok(Self {
+            local_addr: inner.local_addr()?,
+            inner,
+            use_proxy_protocol,
+            tls,
+            accepts: metrics::get_or_create_counter(&format!("vm_tcplistener_accepts_total{{{labels}}}")),
+            accept_errors: metrics::get_or_create_counter(&format!(
+                "vm_tcplistener_errors_total{{{labels}, type=\"accept\"}}"
+            )),
+            cm: ConnMetrics::new("vm_tcplistener", name, addr),
+        })
+    }
+
+    pub fn local_addr(&self) -> SocketAddr {
+        self.local_addr
+    }
+
+    /// Accepts a connection. Nothing is read from it, so that a slow client can't stall the listener.
+    pub fn accept(&self) -> io::Result<Accepted> {
+        let result = self.inner.accept();
+        self.accepts.inc();
+        let (conn, peer) = result.inspect_err(|_| self.accept_errors.inc())?;
+        let _ = conn.set_nodelay(true);
+        super::stream::set_keepalive(&conn, Duration::from_secs(15));
+        Ok(Accepted {
+            stream: StatStream::new(conn, &self.cm),
+            peer,
+            use_proxy_protocol: self.use_proxy_protocol,
+            tls: self.tls.clone(),
+        })
+    }
+}
+
+/// An accepted TCP connection which still needs its protocol layers.
+pub struct Accepted {
+    stream: StatStream<TcpStream>,
+    peer: SocketAddr,
+    use_proxy_protocol: bool,
+    tls: Option<Arc<ServerConfig>>,
+}
+
+impl Accepted {
+    pub fn raw_fd(&self) -> std::os::fd::RawFd {
+        self.stream.raw_fd()
+    }
+
+    /// Adds proxy protocol and TLS, returning the connection and the client address.
+    /// Reads the proxy protocol header, so this belongs to the connection thread.
+    pub fn into_stream(self) -> io::Result<(BoxStream, SocketAddr)> {
+        let (stream, peer): (BoxStream, SocketAddr) = if self.use_proxy_protocol {
+            let mut conn = ProxyProtocolConn::new(self.stream, self.peer);
+            let remote = conn.remote_addr();
+            (Box::new(conn), remote)
+        } else {
+            (Box::new(self.stream), self.peer)
+        };
+        let Some(config) = self.tls else { return Ok((stream, peer)) };
+        let conn = ServerConnection::new(config).map_err(io::Error::other)?;
+        Ok((Box::new(TlsStream(rustls::StreamOwned::new(conn, stream))), peer))
+    }
+}
