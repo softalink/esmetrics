@@ -234,3 +234,12 @@ fn stopped_config_creates_no_client() {
         assert!(format!("{err:#}").contains("context canceled"), "{key}: {err:#}");
     }
 }
+
+/// A server may echo the request, credentials included, in the body of its error.
+#[test]
+fn scrape_errors_do_not_echo_the_response_body() {
+    let url = serve("401 Unauthorized\r\n".into(), "Bearer S3CRET_TOKEN", false);
+    let err = read(target(url, Duration::from_secs(5))).unwrap_err();
+    assert!(!err.contains("S3CRET_TOKEN"), "{err}");
+    assert!(err.contains("401") && err.contains("response body: 19 bytes"), "{err}");
+}

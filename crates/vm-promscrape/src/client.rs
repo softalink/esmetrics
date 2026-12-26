@@ -152,15 +152,13 @@ impl Client {
         let max = sw.max_scrape_size.max(0) as u64;
         if resp.status != 200 {
             get_or_create_counter(&format!("vm_promscrape_scrapes_total{{status_code=\"{}\"}}", resp.status)).inc();
-            let mut body = Vec::new();
-            if let Err(e) = resp.body.take(max + 1).read_to_end(&mut body) {
-                body = e.to_string().into_bytes();
-            }
+            // The body may echo the request, credentials included, so only its size is told.
+            let len = std::io::copy(&mut resp.body.take(max + 1), &mut std::io::sink())
+                .map_or_else(|_| "unreadable".to_owned(), |n| format!("{n} bytes"));
             bail!(
-                "unexpected status code returned when scraping {}: {}; expecting 200; response body: {}",
+                "unexpected status code returned when scraping {}: {}; expecting 200; response body: {len}",
                 Quoted(&shown),
-                resp.status,
-                Quoted(&String::from_utf8_lossy(&body))
+                resp.status
             );
         }
         METRICS.ok.inc();
