@@ -161,7 +161,9 @@ fn save_load() {
     let data = std::fs::read(&file).unwrap();
     let mut corrupted = data.clone();
     corrupted[data.len() / 2] ^= 1;
-    for bad in [&corrupted[..], &data[..data.len() - 8], &data[..data.len() / 2], &data[..10], b"", b"other-format-file"] {
+    for bad in
+        [&corrupted[..], &data[..data.len() - 8], &data[..data.len() / 2], &data[..10], b"", b"other-format-file"]
+    {
         std::fs::write(&file, bad).unwrap();
         assert_eq!(stats(&TsidCache::load(&path, 100 * MB)).entries_count, 0);
     }

@@ -37,12 +37,12 @@ mod tag_filter;
 mod tsdb_status;
 
 pub use env::IndexDbEnv;
+pub(super) use filters::{Filters, Span};
 pub use items::generate_tsid;
 pub use labels::StringSet;
 pub use metrics::IndexDbMetrics;
 pub use search::IndexSearch;
 pub(super) use search::PooledBuffers;
-pub(super) use filters::{Filters, Span};
 pub use tsdb_status::{TopHeapEntry, TsdbStatus};
 
 static MAX_TAG_FILTERS_CACHE_SIZE: AtomicUsize = AtomicUsize::new(0);

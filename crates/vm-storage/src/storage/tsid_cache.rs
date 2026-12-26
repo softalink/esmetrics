@@ -188,6 +188,29 @@ impl TsidCache {
         Some(f(series))
     }
 
+    /// Remembers that the given cached series is registered for `date` and `hour` if they are set.
+    pub(super) fn set_registered(
+        &self,
+        h: u64,
+        labels: &[u8],
+        metric_group: &[u8],
+        metric_id: u64,
+        (date, hour): (Option<u64>, Option<u64>),
+    ) {
+        let shard = self.read(h);
+        let Some((_, series)) = shard.get(h, labels).and_then(|e| e.find(metric_group, 0)) else { return };
+        // The series could be replaced by a concurrent thread.
+        if series.tsid.metric_id != metric_id {
+            return;
+        }
+        if let Some(date) = date {
+            series.set_registered_for_date(date);
+        }
+        if let Some(hour) = hour {
+            series.set_registered_for_hour(hour);
+        }
+    }
+
     pub(super) fn set(&self, h: u64, labels: &[u8], metric_group: &[u8], tsid: Tsid) {
         let epoch = self.epoch();
         let mut shard = self.shards[(h >> 40) as usize % SHARDS_COUNT].write();

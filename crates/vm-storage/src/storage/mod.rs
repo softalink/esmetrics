@@ -1,5 +1,6 @@
 //! `lib/storage`: storage of time series samples.
 //!
+//! [`Storage`] is the entry point. It consists of a [`table::Table`] with partitions, caches and background tasks.
 //! Samples are stored in parts, blocks and partitions. The inverted index from [`index_db`] is plugged into
 //! [`partition::Partition`] via [`partition::PartitionIndex`].
 pub mod block;
@@ -21,6 +22,7 @@ pub mod metaindex_row;
 pub mod metric_id_cache;
 pub mod metric_name;
 pub mod metric_name_search;
+mod metric_row;
 pub mod metricnamestats;
 pub mod metricsmetadata;
 pub mod part;
@@ -33,7 +35,17 @@ pub(crate) mod quote;
 mod raw_block;
 pub mod raw_row;
 mod rotating_cache;
+mod search;
+mod search_query;
+pub mod table;
+mod table_search;
 pub mod tag_filters;
 pub mod time;
+pub mod tsdb;
 pub mod tsid;
 mod tsid_cache;
+
+pub use metric_row::MetricRow;
+pub use search::Search;
+pub use search_query::{MetricBlock, SearchQuery, SearchTagFilter, TenantToken};
+pub use tsdb::{Metrics, OpenOptions, RowsInserter, Sample, Storage};

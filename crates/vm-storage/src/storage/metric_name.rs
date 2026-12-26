@@ -224,6 +224,13 @@ pub fn marshal_metric_name_raw<'a>(dst: &mut Vec<u8>, labels: impl IntoIterator<
     }
 }
 
+/// Appends the metric group to the raw name with other labels.
+///
+/// This gives the same result as [`marshal_metric_name_raw`] with the group as the last label.
+pub fn marshal_metric_group_raw(dst: &mut Vec<u8>, metric_group: &[u8]) {
+    marshal_metric_name_raw(dst, [(METRIC_GROUP_TAG_KEY, metric_group)]);
+}
+
 fn marshal_bytes_fast(dst: &mut Vec<u8>, s: &[u8]) {
     let Ok(len) = u16::try_from(s.len()) else {
         panicf!("BUG: s len {} cannot exceed {}", s.len(), u16::MAX);

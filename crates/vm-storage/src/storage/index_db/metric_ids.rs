@@ -49,6 +49,12 @@ impl IndexDb {
         Some(metric_ids)
     }
 
+    /// Returns true if metric ids for the given filters are cached.
+    #[cfg(test)]
+    pub(in crate::storage) fn has_cached_metric_ids(&self, tfss: &[Arc<TagFilters>], date: u64) -> bool {
+        self.tag_filters_to_metric_ids_cache.get_entry(self.marshal_tag_filters_key(tfss, date)).is_some()
+    }
+
     fn put_metric_ids_to_tag_filters_cache(&self, qt: &Tracer, metric_ids: Arc<Set>, key: &[u8]) {
         let n = metric_ids.len();
         qt.printf(format_args!("store {n} metricIDs in tagFiltersToMetricIDs cache"));
@@ -72,7 +78,7 @@ impl IndexDb {
     /// Searches metric ids by tag filters within the given time range.
     ///
     /// Returns an error if the number of unique ids exceeds `max_metrics`.
-    pub(super) fn search_metric_ids(
+    pub fn search_metric_ids(
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,

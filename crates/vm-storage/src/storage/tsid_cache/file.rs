@@ -143,7 +143,8 @@ impl TsidCache {
         let tmp_dir: PathBuf = path.with_file_name(tmp_name);
         remove_dir(&tmp_dir)?;
         std::fs::create_dir_all(&tmp_dir).with_context(|| format!("cannot create {tmp_dir:?}"))?;
-        self.save_to_file(&tmp_dir.join(FILENAME)).with_context(|| format!("cannot write cache data to {tmp_dir:?}"))?;
+        self.save_to_file(&tmp_dir.join(FILENAME))
+            .with_context(|| format!("cannot write cache data to {tmp_dir:?}"))?;
         // Drop the old contents, since renaming onto a non-empty dir fails.
         remove_dir(path)?;
         std::fs::rename(&tmp_dir, path).with_context(|| format!("cannot rename {tmp_dir:?} to {path:?}"))

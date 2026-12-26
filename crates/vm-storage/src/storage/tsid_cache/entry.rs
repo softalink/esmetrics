@@ -98,7 +98,8 @@ impl Entry {
         &self.labels
     }
 
-    pub(super) fn len(&self) -> usize {
+    #[inline]
+    pub(in crate::storage) fn len(&self) -> usize {
         self.series.len()
     }
 

@@ -285,6 +285,15 @@ impl IndexSearch<'_> {
         true
     }
 
+    /// Returns true if the metric id is registered in the index, which is enabled: either per-day or global.
+    pub(in crate::storage) fn has_series(&mut self, date: u64, metric_id: u64) -> bool {
+        if self.db.env.disable_per_day_index {
+            self.has_metric_id(metric_id)
+        } else {
+            self.has_date_metric_id(date, metric_id)
+        }
+    }
+
     /// Returns true if the metric id is registered in the global index.
     pub fn has_metric_id(&mut self, metric_id: u64) -> bool {
         if self.db.metric_id_cache.has(metric_id) {

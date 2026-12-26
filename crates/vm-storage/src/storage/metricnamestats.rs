@@ -144,7 +144,7 @@ impl Tracker {
     }
 
     /// Saves the state on disk.
-    pub fn must_close(self) {
+    pub fn must_close(&self) {
         self.must_save(&self.store.read());
     }
 
