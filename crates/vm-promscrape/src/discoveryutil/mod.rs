@@ -7,6 +7,7 @@ pub use client::{
     BLOCKING_CLIENT_READ_TIMEOUT, Client, Context, DEFAULT_CLIENT_READ_TIMEOUT, HttpClient, RequestCallback,
     ResponseCallback, get_http_client,
 };
+pub(crate) use client::{Sockets, dial_func};
 pub use config_map::ConfigMap;
 #[cfg(test)]
 pub use util::test_equal_labelss;

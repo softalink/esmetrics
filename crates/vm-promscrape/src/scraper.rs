@@ -72,6 +72,7 @@ pub fn stop() {
     if global.thread.join().is_err() {
         errorf!("the scraper thread panicked");
     }
+    discovery::stop_all();
 }
 
 struct ConfigMetrics {

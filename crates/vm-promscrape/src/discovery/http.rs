@@ -192,7 +192,8 @@ impl SdConfig {
 
 impl super::SdConfig for SdConfig {
     fn must_start(&self, base_dir: &str, _: &super::ScrapeWorkFunc) {
-        let started = ApiConfig::new(self, base_dir).map_err(|e| format!("cannot create API config for http_sd: {e:#}"));
+        let started =
+            ApiConfig::new(self, base_dir).map_err(|e| format!("cannot create API config for http_sd: {e:#}"));
         let running = started.map(|cfg| {
             let cfg = Arc::new(cfg);
             let worker = Arc::clone(&cfg);

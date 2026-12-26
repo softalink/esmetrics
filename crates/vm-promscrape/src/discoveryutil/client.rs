@@ -96,7 +96,7 @@ impl Context {
 
 /// The sockets of a client, so that `stop` can interrupt the requests in progress.
 #[derive(Default)]
-struct Sockets {
+pub(crate) struct Sockets {
     stopped: bool,
     handles: Vec<Socket>,
 }
@@ -127,6 +127,13 @@ impl Socket {
 }
 
 impl Sockets {
+    /// Interrupts the reads of all the connections and fails the later dials.
+    pub(crate) fn stop(sockets: &Mutex<Sockets>) {
+        let mut sockets = sockets.lock();
+        sockets.stopped = true;
+        sockets.handles.drain(..).for_each(|s| s.shutdown());
+    }
+
     fn add(sockets: &Mutex<Sockets>, socket: io::Result<Socket>) -> io::Result<()> {
         let socket = socket?;
         let mut sockets = sockets.lock();
@@ -146,7 +153,8 @@ impl Sockets {
     }
 }
 
-fn dial_func(unix_path: Option<String>, sockets: Arc<Mutex<Sockets>>) -> DialFunc {
+/// A dial function whose connections can be interrupted through `sockets`.
+pub(crate) fn dial_func(unix_path: Option<String>, sockets: Arc<Mutex<Sockets>>) -> DialFunc {
     Arc::new(move |addr: &str, timeout: Duration| {
         let error = |network, source| DialError { network, addr: Some(redact_url(addr).into_owned()), source };
         if let Some(path) = &unix_path {
@@ -286,9 +294,7 @@ impl Client {
     /// Cancels the requests in progress.
     pub fn stop(&self) {
         self.context.cancel();
-        let mut sockets = self.sockets.lock();
-        sockets.stopped = true;
-        sockets.handles.drain(..).for_each(|s| s.shutdown());
+        Sockets::stop(&self.sockets);
     }
 
     fn limited(

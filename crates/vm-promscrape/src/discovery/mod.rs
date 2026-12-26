@@ -13,8 +13,9 @@
 //! The `*_sd_configs` keys, their order in the marshaled config and the names of the scraper
 //! groups come from [`SD_KEYS`]; a key without a provider is accepted, kept for `/config`
 //! and yields no targets.
-mod common;
+pub(crate) mod common;
 mod http;
+mod kubernetes;
 #[cfg(test)]
 mod testutil;
 
@@ -128,4 +129,9 @@ pub(crate) fn parse(kind: usize, v: &Yaml) -> Result<Arc<dyn SdConfig>> {
         Some(p) => (p.parse)(v),
         None => Ok(Arc::new(Unsupported { key, raw: v.clone() })),
     }
+}
+
+/// Stops what outlives the configs, at shutdown.
+pub(crate) fn stop_all() {
+    kubernetes::stop_all();
 }
