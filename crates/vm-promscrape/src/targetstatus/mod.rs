@@ -11,7 +11,7 @@ use crate::scrapework::ScrapeWorker;
 
 mod dropped;
 mod handlers;
-mod html;
+pub(crate) mod html;
 mod labels;
 #[cfg(test)]
 mod tests;
