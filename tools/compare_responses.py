@@ -14,6 +14,7 @@ import argparse, collections, concurrent.futures, http.client, http.server, json
 import subprocess, sys, tempfile, threading, time
 from urllib.parse import urlencode
 
+sys.dont_write_bytecode = True  # keeps the source tree clean
 import compare_payloads as payloads
 
 HOME = os.path.expanduser("~/esmetrics-ref")
