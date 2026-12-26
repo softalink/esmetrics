@@ -103,16 +103,28 @@ mod tests {
         f(&["a=%{123}"], &["a=%{123}"]);
     }
 
-    // The Go tests replace the global map; the ports use the functions behind the public ones.
+    /// The Go test replaces the global map. Here the variables are read once per process, so the test runs itself again
+    /// with the needed environment.
     #[test]
     fn lookup_env() {
-        let m = vars(&[("foo", "bar")]);
-        assert_eq!(m.get(b"foo".as_slice()).map(Vec::as_slice), Some(b"bar".as_slice()));
-        assert_eq!(m.get(b"bar".as_slice()), None);
-        assert_eq!(super::lookup_env("esmetrics_surely_unset"), None);
-        assert_eq!(super::lookup_env("PATH").is_some(), std::env::var_os("PATH").is_some());
+        const CHILD: &str = "ESMETRICS_LOOKUP_ENV_CHILD";
+        if std::env::var_os(CHILD).is_some() {
+            assert_eq!(super::lookup_env("foo"), Some("bar"));
+            assert_eq!(super::lookup_env("bar"), None);
+            return;
+        }
+        let output = std::process::Command::new(std::env::current_exe().unwrap())
+            .args(["--exact", "envtemplate::tests::lookup_env"])
+            .env(CHILD, "1")
+            .env("foo", "bar")
+            .env_remove("bar")
+            .output()
+            .unwrap();
+        let stdout = String::from_utf8_lossy(&output.stdout);
+        assert!(output.status.success() && stdout.contains("1 passed"), "{stdout}");
     }
 
+    // The Go test replaces the global map; the port uses the function behind the public ones.
     #[test]
     fn replace_success() {
         let m = vars(&[("foo", "bar"), ("foo.bar_1", "baz"), ("foo-bar_2", "test")]);

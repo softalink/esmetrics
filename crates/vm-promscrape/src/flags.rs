@@ -103,3 +103,36 @@ flag!(pub(crate) MAX_DROPPED_TARGETS: i64, "promscrape.maxDroppedTargets", 10000
     "The maximum number of droppedTargets to show at /api/v1/targets page. \
      Increase this value if your setup drops more scrape targets during relabeling and you need investigating labels for all the dropped targets. \
      Note that the increased number of tracked dropped targets may result in increased memory usage");
+
+/// The value for jobs without `series_limit`.
+pub(crate) fn series_limit_per_target() -> i64 {
+    #[cfg(test)]
+    if let Some(n) = SERIES_LIMIT_PER_TARGET_OVERRIDE.get() {
+        return n;
+    }
+    *SERIES_LIMIT_PER_TARGET.get()
+}
+
+#[cfg(test)]
+thread_local! {
+    static SERIES_LIMIT_PER_TARGET_OVERRIDE: std::cell::Cell<Option<i64>> = const { std::cell::Cell::new(None) };
+}
+
+/// Replaces `-promscrape.seriesLimitPerTarget` in the current thread until it is dropped.
+#[cfg(test)]
+pub(crate) struct SeriesLimitPerTargetOverride(());
+
+#[cfg(test)]
+impl SeriesLimitPerTargetOverride {
+    pub(crate) fn set(n: i64) -> Self {
+        SERIES_LIMIT_PER_TARGET_OVERRIDE.set(Some(n));
+        Self(())
+    }
+}
+
+#[cfg(test)]
+impl Drop for SeriesLimitPerTargetOverride {
+    fn drop(&mut self) {
+        SERIES_LIMIT_PER_TARGET_OVERRIDE.set(None);
+    }
+}

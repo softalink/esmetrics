@@ -130,7 +130,7 @@ fn labels_compressor_cleanup() {
 #[test]
 fn labels_compressor_cleanup_same_key() {
     const WORKERS: usize = 4;
-    const ROUNDS: usize = 500;
+    const ROUNDS: usize = 10_000;
     let lc = LabelsCompressor::default();
     for i in 0..ROUNDS {
         let l = labels(&[("pod", &format!("pod-{i}"))]);

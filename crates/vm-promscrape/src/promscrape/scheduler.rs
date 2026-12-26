@@ -95,6 +95,8 @@ fn many_targets_share_few_threads() {
     // Stale markers are parsed by the process-wide workers, which other tests start and stop.
     let _state = PROCESS_STATE.lock();
     const TARGETS: usize = 2000;
+    // Both ends of the connections are in this process.
+    vm_runtime::procutil::raise_open_files_limit().unwrap();
     let pushed = Arc::new(Pushed::default());
     let group = ScraperGroup::new("many_targets", record(&pushed), Arc::new(AtomicBool::new(false)));
     let cfg = static_config(&metrics_server(), TARGETS, "");

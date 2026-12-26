@@ -1,4 +1,4 @@
-//! `lib/procutil`: signals.
+//! `lib/procutil`: signals. Also the process limits, which the Go runtime handles on its own.
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -89,6 +89,23 @@ pub fn self_sighup() {
 /// Returns a channel which receives a value on every SIGHUP.
 pub fn new_sighup_chan() -> Receiver<i32> {
     notify(&[libc::SIGHUP])
+}
+
+/// Raises the soft limit on the number of open files to the hard one.
+///
+/// The Go runtime does this on startup. The usual soft limit of 1024 is too low for a server.
+pub fn raise_open_files_limit() -> std::io::Result<()> {
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: `limit` is a valid out pointer.
+    if unsafe { libc::getrlimit(libc::RLIMIT_NOFILE, &mut limit) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    limit.rlim_cur = limit.rlim_max;
+    // SAFETY: `limit` is a valid limit.
+    if unsafe { libc::setrlimit(libc::RLIMIT_NOFILE, &limit) } != 0 {
+        return Err(std::io::Error::last_os_error());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

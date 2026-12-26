@@ -34,7 +34,11 @@ impl Drop for Server {
 
 impl Server {
     fn start(data: &Path, args: &[&str]) -> Self {
-        let mut process = command(args)
+        Self::spawn(command(args), data)
+    }
+
+    fn spawn(mut command: Command, data: &Path) -> Self {
+        let mut process = command
             .arg(format!("-storageDataPath={}", data.display()))
             .args(["-httpListenAddr=127.0.0.1:0", "-retentionPeriod=100y"])
             .stderr(Stdio::piped())
@@ -179,4 +183,19 @@ fn shutdown_breaks_unfinished_exports() {
     assert!((1 << 20..150 << 20).contains(&size), "the export wasn't canceled: {size} bytes; {log}");
     assert!(!tail.ends_with("\r\n0\r\n\r\n"), "the export looks complete: {tail}");
     assert!(tail.contains("context canceled") && tail.contains("the connection has been aborted"), "{tail}");
+}
+
+/// The Go runtime raises the soft limit to the hard one. Without this ~1000 idle connections use up the descriptors, which
+/// the storage needs for its files.
+#[test]
+fn raises_open_files_limit() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut c = Command::new("sh");
+    c.args(["-c", "ulimit -Sn 1024 && exec \"$0\" \"$@\"", env!("CARGO_BIN_EXE_victoria-metrics")]);
+    let s = Server::spawn(c, dir.path());
+    let limits = std::fs::read_to_string(format!("/proc/{}/limits", s.process.id())).unwrap();
+    let line = limits.lines().find_map(|l| l.strip_prefix("Max open files")).unwrap();
+    let limits: Vec<&str> = line.split_whitespace().collect();
+    assert_ne!(limits[1], "1024", "the hard limit is too low for this test");
+    assert_eq!(limits[0], limits[1], "soft and hard limits");
 }

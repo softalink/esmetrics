@@ -168,7 +168,7 @@ impl<I: PartitionIndex> Partition<I> {
         self.flush_pending_items.done();
     }
 
-    pub(super) fn flush_inmemory_rows_to_files(self: &Arc<Self>) {
+    pub(in crate::storage) fn flush_inmemory_rows_to_files(self: &Arc<Self>) {
         self.flush_pending_rows(true);
         self.flush_inmemory_parts_to_files(true);
     }

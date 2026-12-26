@@ -4,8 +4,9 @@ use std::time::Duration;
 
 use vm_protocol::promutil::Labels;
 
-use super::config::{DEFAULT_SCRAPE_INTERVAL, DEFAULT_SCRAPE_TIMEOUT, max_scrape_size};
+use super::config::{DEFAULT_SCRAPE_INTERVAL, DEFAULT_SCRAPE_TIMEOUT, get_static_scrape_work, max_scrape_size};
 use crate::ScrapeWork;
+use crate::flags::SeriesLimitPerTargetOverride;
 
 pub(super) fn static_scrape_work_rows(f: &dyn Fn(&str, &[ScrapeWork])) {
     // Scrape config with non-existing cert_file must be properly parsed, since the cert_file can become valid later
@@ -609,6 +610,13 @@ scrape_configs:
             ..ScrapeWork::default()
         }],
     );
+    // The explicit zero overrides -promscrape.seriesLimitPerTarget.
+    let _limit = SeriesLimitPerTargetOverride::set(1000);
+    let sws = get_static_scrape_work(
+        b"scrape_configs:\n- job_name: foo\n  static_configs:\n  - targets: [\"foo.bar:1234\"]\n",
+        "non-existing-file",
+    );
+    assert_eq!(sws.unwrap()[0].series_limit, 1000, "the flag isn't used by default");
     f(
         r#"
 scrape_configs:

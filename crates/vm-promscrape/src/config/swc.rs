@@ -186,7 +186,7 @@ pub(super) fn get_scrape_work_config(
         stream_parse: sc.stream_parse,
         scrape_align_interval: positive(sc.scrape_align_interval).unwrap_or_default(),
         scrape_offset: positive(sc.scrape_offset).unwrap_or_default(),
-        series_limit: sc.series_limit.unwrap_or_else(|| *SERIES_LIMIT_PER_TARGET.get()),
+        series_limit: sc.series_limit.unwrap_or_else(series_limit_per_target),
         no_stale_markers: sc.no_stale_markers.unwrap_or_else(|| *NO_STALE_MARKERS.get()),
         target_scrape_timeout_limit_warned: AtomicBool::new(false),
     })

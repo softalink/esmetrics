@@ -238,6 +238,43 @@ fn snapshot_includes_items_flushed_concurrently() {
     });
 }
 
+/// Threads flush the items of each other when shards become full.
+#[test]
+fn flush_to_files_includes_items_moved_by_other_threads() {
+    let dir = TestDir::new();
+    let options = Options {
+        flush_interval: Duration::from_secs(3600),
+        flush_callback: None,
+        flush_callback_interval: Duration::ZERO,
+        prepare_block: None,
+        is_read_only: Arc::default(),
+        raw_items: RawItemsConfig { shards: 2, max_blocks_per_shard: 2 },
+    };
+    let tb = Table::must_open_with(&dir.path("table"), options);
+    let items_added = AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for n in 0..4 {
+            let (tb, items_added) = (&tb, &items_added);
+            s.spawn(move || {
+                for i in 0..2000 {
+                    let mut item = format!("item {n} {i} ").into_bytes();
+                    item.resize(MAX_INMEMORY_BLOCK_SIZE / 3, b'x');
+                    tb.add_items([item.as_slice()]);
+                    items_added.fetch_add(1, Ordering::Release);
+                    if n > 0 || i % 20 > 0 {
+                        continue;
+                    }
+                    let want = items_added.load(Ordering::Acquire) as u64;
+                    tb.flush_to_files();
+                    let got: u64 = tb.inner.parts.lock().file.iter().map(|pw| pw.p.ph.items_count).sum();
+                    assert!(got >= want, "flush {i}: got {got} items in files; want at least {want}");
+                }
+            });
+        }
+    });
+    tb.must_close();
+}
+
 #[test]
 fn cancelled_snapshot_returns_the_error() {
     let dir = TestDir::new();

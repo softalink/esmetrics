@@ -11,6 +11,7 @@ use super::*;
 use crate::go_rand::Rand;
 use crate::testutil::*;
 
+mod crash;
 mod data_patterns;
 mod delete;
 mod future;

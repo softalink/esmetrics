@@ -219,6 +219,11 @@ impl Table {
         self.inner.pending_items_flushes.wait();
     }
 
+    /// Stores all the items added before the call to files, including those which other threads are flushing.
+    pub fn flush_to_files(&self) {
+        self.inner.flush_visible_items_to_files();
+    }
+
     /// Resumes background merges after the read-only flag is reset.
     pub fn notify_read_write_mode(&self) {
         self.inner.start_mergers(PartKind::Inmemory);
