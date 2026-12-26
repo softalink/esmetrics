@@ -1,12 +1,12 @@
 //! Runs the scrapes of any number of targets on a bounded number of threads.
 //!
 //! One thread keeps the timers. A due target is queued for a pool of workers, which grows
-//! while scrapes wait for their responses and shrinks when idle. A target occupies one worker
-//! at most, so the number of targets bounds the pool; a lower limit would let hung targets
-//! delay the healthy ones.
+//! while scrapes wait for their responses, up to [`MAX_WORKERS`], and shrinks when idle.
+//! Each scrape which takes longer than [`STALLED_AFTER`] raises that limit by one, so that hung
+//! targets don't delay the healthy ones. A target occupies one worker at most.
 //! Like a Go ticker, a target buffers at most one tick while it is being scraped.
 use std::cmp::Reverse;
-use std::collections::{BinaryHeap, VecDeque};
+use std::collections::{BTreeMap, BinaryHeap, VecDeque};
 use std::sync::{Arc, LazyLock};
 use std::thread;
 use std::time::Duration;
@@ -20,6 +20,12 @@ use crate::flags::CLUSTER_NAME;
 use crate::scrapework::{METRICS, ScrapeWorker};
 use crate::targetstatus::tsm_global;
 
+/// Scrapes mostly wait for the network, so there are many more workers than CPUs.
+const MAX_WORKERS: usize = 1024;
+/// A scrape which takes this long is taken to wait for its target.
+const STALLED_AFTER: Duration = Duration::from_secs(1);
+/// How often the pool is checked for stalled scrapes while targets wait for a worker.
+const STALL_CHECK_INTERVAL: Duration = Duration::from_millis(100);
 const WORKER_IDLE_TIMEOUT: Duration = Duration::from_secs(30);
 const WORKER_STACK_SIZE: usize = 512 << 10;
 
@@ -108,6 +114,9 @@ struct Queue {
     ready: VecDeque<(Arc<Task>, i64)>,
     workers: usize,
     idle: usize,
+    /// The start of each scrape in progress, in monotonic nanoseconds, in the order of starting.
+    running: BTreeMap<u64, i64>,
+    run_seq: u64,
 }
 
 #[derive(Default)]
@@ -165,10 +174,19 @@ impl Scheduler {
         let mut queue = self.queue.lock();
         loop {
             let now = clock::monotonic_nanos();
+            self.replace_stalled(&mut queue, now);
+            // Nothing else notices that the scrapes of a full pool have stalled.
+            let full = !queue.ready.is_empty() && queue.workers >= MAX_WORKERS;
             match queue.timers.peek() {
-                None => self.timer_changed.wait(&mut queue),
+                None if !full => self.timer_changed.wait(&mut queue),
+                None => {
+                    self.timer_changed.wait_for(&mut queue, STALL_CHECK_INTERVAL);
+                }
                 Some(Reverse(t)) if t.deadline > now => {
-                    let wait = Duration::from_nanos((t.deadline - now) as u64);
+                    let mut wait = Duration::from_nanos((t.deadline - now) as u64);
+                    if full {
+                        wait = wait.min(STALL_CHECK_INTERVAL);
+                    }
                     self.timer_changed.wait_for(&mut queue, wait);
                 }
                 Some(_) => {
@@ -203,23 +221,44 @@ impl Scheduler {
     }
 
     fn wake_worker(&'static self, queue: &mut Queue) {
-        if queue.ready.len() > queue.idle {
-            let builder = thread::Builder::new().name("scraper".into()).stack_size(WORKER_STACK_SIZE);
-            match builder.spawn(move || self.run_worker()) {
-                Ok(_) => queue.workers += 1,
-                Err(e) => errorf!("cannot start a scrape worker thread: {}", e),
-            }
+        if queue.ready.len() > queue.idle && queue.workers < MAX_WORKERS {
+            self.spawn_worker(queue);
         }
         self.work_ready.notify_one();
+    }
+
+    /// Adds workers beyond [`MAX_WORKERS`] for the waiting targets, one per stalled scrape.
+    fn replace_stalled(&'static self, queue: &mut Queue, now: i64) {
+        let waiting = queue.ready.len().saturating_sub(queue.idle);
+        if waiting == 0 || queue.workers < MAX_WORKERS {
+            return;
+        }
+        let since = now - STALLED_AFTER.as_nanos() as i64;
+        let stalled = queue.running.values().take_while(|&&start| start <= since).count();
+        for _ in 0..waiting.min((MAX_WORKERS + stalled).saturating_sub(queue.workers)) {
+            self.spawn_worker(queue);
+        }
+    }
+
+    fn spawn_worker(&'static self, queue: &mut Queue) {
+        let builder = thread::Builder::new().name("scraper".into()).stack_size(WORKER_STACK_SIZE);
+        match builder.spawn(move || self.run_worker()) {
+            Ok(_) => queue.workers += 1,
+            Err(e) => errorf!("cannot start a scrape worker thread: {}", e),
+        }
     }
 
     fn run_worker(&'static self) {
         let mut queue = self.queue.lock();
         loop {
             if let Some((task, tick)) = queue.ready.pop_front() {
+                queue.run_seq += 1;
+                let run = queue.run_seq;
+                queue.running.insert(run, clock::monotonic_nanos());
                 drop(queue);
                 let again = task.scrape(tick);
                 queue = self.queue.lock();
+                queue.running.remove(&run);
                 // At the back, so that a slow target doesn't keep a worker to itself.
                 if let Some(tick) = again {
                     queue.ready.push_back((task, tick));
