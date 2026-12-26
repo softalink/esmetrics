@@ -17,3 +17,7 @@
 - 2026-12-26: Security review of vm-http, REQUIRED before wave 2a counts as merged: (1) `/debug/pprof/cmdline` must redact secret flags
   (both `-flag=value` and `-flag value`); (2) `get_request_uri` must mask `authKey` in the query string for every method, including
   percent-encoded spellings of the key. Go has both leaks; the port deliberately differs.
+- 2026-12-26: Second security review of vm-http, also REQUIRED at merge: (3) promauth: mask the inline TLS `key` when marshaling config, and
+  secret-bearing `headers` / `proxy_headers` / `endpoint_params` values, unless a ported Go test pins the raw output (then record that);
+  config-reload comparison must use the unmasked value, so a changed key is still noticed. (4) promauth errors must not print
+  `bearer_token` / `credentials` values; auth digests must not carry plaintext secrets.
