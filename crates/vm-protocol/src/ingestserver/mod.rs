@@ -1,102 +1,32 @@
 //! `lib/ingestserver`: TCP and UDP servers of the ingestion protocols.
-//!
-//! The listeners are plain sockets: `lib/netutil` (proxy protocol, TCP6 and its metrics) isn't
-//! available to this crate.
+mod conns_map;
 pub mod graphite;
 pub mod influx;
 pub mod opentsdb;
 pub mod opentsdbhttp;
 
-use std::collections::{BTreeMap, HashMap};
+use std::fmt::Display;
 use std::io::{self, Read};
-use std::net::{IpAddr, Shutdown, TcpListener, TcpStream, UdpSocket};
-use std::os::fd::AsRawFd;
+use std::net::{SocketAddr, UdpSocket};
+use std::os::fd::{BorrowedFd, RawFd};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use parking_lot::Mutex;
+use vm_http::netutil::{Accepted, BoxStream, TcpListener, listen_udp};
+use vm_runtime::gofmt::Quoted;
 use vm_runtime::metrics::{Counter, get_or_create_counter};
 use vm_runtime::{cgroup, clock, errorf, fatalf, infof};
+
+pub use conns_map::{ConnGuard, ConnsMap};
 
 /// Handles the data of a TCP connection or of a UDP packet.
 pub type InsertHandler = Arc<dyn Fn(&mut dyn Read) -> anyhow::Result<()> + Send + Sync>;
 
-/// The open connections of a server.
-#[derive(Default)]
-pub struct ConnsMap {
-    client_name: &'static str,
-    inner: Mutex<(HashMap<u64, Arc<TcpStream>>, bool)>,
-    next_id: AtomicU64,
-}
-
-impl ConnsMap {
-    pub fn new(client_name: &'static str) -> Self {
-        Self { client_name, ..Self::default() }
-    }
-
-    /// Registers the connection; `None` after [`ConnsMap::close_all`].
-    ///
-    /// The descriptor is shared rather than duplicated, so this can't fail when descriptors run out.
-    pub fn add(&self, c: &Arc<TcpStream>) -> Option<u64> {
-        let mut inner = self.inner.lock();
-        if inner.1 {
-            return None;
-        }
-        let id = self.next_id.fetch_add(1, Ordering::Relaxed);
-        inner.0.insert(id, Arc::clone(c));
-        Some(id)
-    }
-
-    pub fn delete(&self, id: u64) {
-        self.inner.lock().0.remove(&id);
-    }
-
-    /// Closes all connections, spreading the client IPs over `shutdown_duration`.
-    pub fn close_all(&self, shutdown_duration: Duration) {
-        let conns: Vec<Arc<TcpStream>> = {
-            let mut inner = self.inner.lock();
-            inner.1 = true;
-            inner.0.drain().map(|(_, c)| c).collect()
-        };
-        let mut by_ip: BTreeMap<Option<IpAddr>, Vec<Arc<TcpStream>>> = BTreeMap::new();
-        for c in conns {
-            by_ip.entry(c.peer_addr().ok().map(|a| a.ip())).or_default().push(c);
-        }
-        let name = self.client_name;
-        let close = |conns: &[Arc<TcpStream>]| {
-            for c in conns {
-                let addr = c.peer_addr().map(|a| a.to_string()).unwrap_or_default();
-                // The connection may already be closed by the peer.
-                let _ = c.shutdown(Shutdown::Both);
-                infof!("closed {} connection {}", name, addr);
-            }
-        };
-        if shutdown_duration.is_zero() || by_ip.len() < 2 {
-            by_ip.values().for_each(|c| close(c));
-            return;
-        }
-        let interval = shutdown_duration / (by_ip.len() as u32 - 1);
-        let start = clock::monotonic_nanos();
-        infof!("closing {} {} connections with {}ms interval between them", by_ip.len(), name, interval.as_millis());
-        for (i, c) in by_ip.values().enumerate() {
-            if i > 0 {
-                clock::sleep(interval);
-            }
-            close(c);
-        }
-        let elapsed = (clock::monotonic_nanos() - start) as f64 / 1e9;
-        infof!("closed {} {} connections in {}s", by_ip.len(), name, elapsed);
-    }
-}
-
-/// Go's listen addresses may omit the host.
-fn socket_addr(addr: &str) -> String {
-    match addr.strip_prefix(':') {
-        Some(port) => format!("0.0.0.0:{port}"),
-        None => addr.to_owned(),
-    }
+/// Go's `%q` of an address.
+fn quoted(v: impl Display) -> String {
+    Quoted(&v.to_string()).to_string()
 }
 
 /// `vm_ingestserver_requests_total` and `vm_ingestserver_request_errors_total`.
@@ -115,39 +45,54 @@ impl Counters {
     }
 }
 
-/// Serves one TCP connection.
-type ServeConn = Arc<dyn Fn(&TcpStream) + Send + Sync>;
+/// The local address of the socket, for error messages.
+fn local_addr_of(fd: RawFd) -> String {
+    // SAFETY: the caller owns the open connection with this descriptor.
+    let socket = unsafe { BorrowedFd::borrow_raw(fd) };
+    let addr = socket.try_clone_to_owned().and_then(|fd| std::net::TcpStream::from(fd).local_addr());
+    addr.map(|a| a.to_string()).unwrap_or_default()
+}
+
+/// An accepted connection, registered until it is closed.
+struct Conn {
+    // Dropped before the connection.
+    guard: ConnGuard,
+    accepted: Accepted,
+}
+
+/// Serves one TCP connection from the given client. The guard must be dropped before the stream.
+type ServeConn = Arc<dyn Fn(BoxStream, SocketAddr, ConnGuard) + Send + Sync>;
 
 /// Accepts connections until the listener is shut down, serving each in its own thread.
-fn accept_loop(ln: TcpListener, conns: &Arc<ConnsMap>, stopping: &AtomicBool, name: &'static str, serve: ServeConn) {
+fn accept_loop(ln: &TcpListener, conns: &Arc<ConnsMap>, stopping: &AtomicBool, name: &str, serve: &ServeConn) {
     let mut threads: Vec<JoinHandle<()>> = Vec::new();
-    for c in ln.incoming() {
+    loop {
+        let accepted = ln.accept();
         if stopping.load(Ordering::SeqCst) {
             break;
         }
-        let c = match c {
+        let accepted = match accepted {
             Ok(c) => c,
             Err(e) => {
-                errorf!("{}: error when accepting TCP connections: {}", name, e);
+                errorf!("{}: temporary error when listening for TCP addr {}: {}", name, quoted(ln.local_addr()), e);
                 clock::sleep(Duration::from_secs(1));
                 continue;
             }
         };
-        let c = Arc::new(c);
-        let Some(id) = conns.add(&c) else { break };
-        let (map, serve) = (Arc::clone(conns), Arc::clone(&serve));
+        let Some(guard) = conns.add(accepted.raw_fd(), accepted.peer_addr()) else { break };
+        let conn = Conn { guard, accepted };
+        let serve = Arc::clone(serve);
         threads.retain(|t| !t.is_finished());
         let thread = std::thread::Builder::new().spawn(move || {
-            serve(&c);
-            map.delete(id);
+            let Conn { guard, accepted } = conn;
+            // Only TLS can fail here, and these servers don't use it.
+            if let Ok((stream, peer)) = accepted.into_stream() {
+                serve(stream, peer, guard);
+            }
         });
         match thread {
             Ok(t) => threads.push(t),
-            Err(e) => {
-                // The closure holding the connection is gone; dropping the map entry closes it.
-                conns.delete(id);
-                errorf!("{}: cannot start a thread for the TCP connection: {}", name, e);
-            }
+            Err(e) => errorf!("{}: cannot start a thread for the TCP connection: {}", name, e),
         }
     }
     for t in threads {
@@ -156,7 +101,69 @@ fn accept_loop(ln: TcpListener, conns: &Arc<ConnsMap>, stopping: &AtomicBool, na
     }
 }
 
-fn udp_loop(socket: &UdpSocket, stopping: &AtomicBool, name: &str, counters: &Counters, handler: &InsertHandler) {
+/// A TCP listener with the thread accepting its connections.
+struct TcpServer {
+    listener: Arc<TcpListener>,
+    stopping: Arc<AtomicBool>,
+    conns: Arc<ConnsMap>,
+    thread: JoinHandle<()>,
+}
+
+impl TcpServer {
+    fn start(listener: TcpListener, protocol: &'static str, serve: ServeConn) -> Self {
+        let listener = Arc::new(listener);
+        let stopping = Arc::new(AtomicBool::new(false));
+        let conns = ConnsMap::new(protocol);
+        let thread = {
+            let (ln, stopping, conns) = (Arc::clone(&listener), Arc::clone(&stopping), Arc::clone(&conns));
+            std::thread::spawn(move || accept_loop(&ln, &conns, &stopping, protocol, &serve))
+        };
+        Self { listener, stopping, conns, thread }
+    }
+
+    /// Stops accepting connections. The accepted ones go on.
+    fn close_listener(&self) {
+        self.stopping.store(true, Ordering::SeqCst);
+        self.listener.shutdown();
+    }
+
+    /// Closes the connections and waits for their threads.
+    fn close_conns(self) {
+        self.conns.close_all(Duration::ZERO);
+        let _ = self.thread.join();
+    }
+}
+
+/// A UDP socket with the threads reading it.
+struct UdpServer {
+    socket: Arc<UdpSocket>,
+    stopping: Arc<AtomicBool>,
+    threads: Vec<JoinHandle<()>>,
+}
+
+impl UdpServer {
+    fn start(socket: UdpSocket, name: &'static str, protocol: &'static str, handler: &InsertHandler) -> Self {
+        let socket = Arc::new(socket);
+        let stopping = Arc::new(AtomicBool::new(false));
+        let threads = (0..cgroup::available_cpus().max(1))
+            .map(|_| {
+                let (socket, stopping, handler) = (Arc::clone(&socket), Arc::clone(&stopping), Arc::clone(handler));
+                std::thread::spawn(move || udp_loop(&socket, &stopping, name, protocol, &handler))
+            })
+            .collect();
+        Self { socket, stopping, threads }
+    }
+
+    fn stop(self) {
+        self.stopping.store(true, Ordering::SeqCst);
+        for t in self.threads {
+            let _ = t.join();
+        }
+    }
+}
+
+fn udp_loop(socket: &UdpSocket, stopping: &AtomicBool, name: &str, protocol: &str, handler: &InsertHandler) {
+    let counters = Counters::new(protocol, "udp");
     let mut buf = vec![0; 64 * 1024];
     while !stopping.load(Ordering::SeqCst) {
         let (n, addr) = match socket.recv_from(&mut buf) {
@@ -171,90 +178,46 @@ fn udp_loop(socket: &UdpSocket, stopping: &AtomicBool, name: &str, counters: &Co
         counters.requests.inc();
         if let Err(e) = handler(&mut &buf[..n]) {
             counters.errors.inc();
-            errorf!("error in UDP {} conn {}: {:#}", name, addr, e);
+            let local = socket.local_addr().map(quoted).unwrap_or_default();
+            errorf!("error in UDP {} conn {}<->{}: {:#}", name, local, quoted(addr), e);
         }
     }
 }
 
-fn must_listen_tcp(name: &str, addr: &str) -> TcpListener {
-    match TcpListener::bind(socket_addr(addr)) {
+/// Listens on TCP and then on UDP. `kind` is "server" or "collector".
+fn must_listen(
+    name: &str,
+    kind: &str,
+    protocol: &str,
+    addr: &str,
+    use_proxy_protocol: bool,
+) -> (TcpListener, UdpSocket) {
+    infof!("starting TCP {} {} at {}", name, kind, quoted(addr));
+    let tcp = match TcpListener::new(protocol, addr, use_proxy_protocol, None) {
         Ok(ln) => ln,
-        Err(e) => fatalf!("cannot start TCP {} server at {}: {}", name, addr, e),
+        Err(e) => fatalf!("cannot start TCP {} {} at {}: {}", name, kind, quoted(addr), e),
+    };
+    // Go has no such message for InfluxDB.
+    let logs_start = protocol != "influx";
+    if logs_start {
+        infof!("started TCP {} {} at {}", name, kind, quoted(tcp.local_addr()));
     }
-}
 
-/// A TCP listener and a UDP socket on one address, with the threads serving them.
-pub struct Server {
-    name: &'static str,
-    addr: String,
-    listener: TcpListener,
-    stopping: Arc<AtomicBool>,
-    conns: Arc<ConnsMap>,
-    threads: Vec<JoinHandle<()>>,
-}
-
-impl Server {
-    /// Starts serving: TCP connections go to `serve_conn` and UDP packets to `udp_handler`.
-    fn must_start(
-        name: &'static str,
-        protocol: &'static str,
-        addr: &str,
-        serve_conn: ServeConn,
-        udp_handler: InsertHandler,
-    ) -> Server {
-        infof!("starting TCP {} server at {}", name, addr);
-        let listener = must_listen_tcp(name, addr);
-        infof!("starting UDP {} server at {}", name, addr);
-        // Bind UDP to the port the TCP listener got, which matters when `addr` asks for any port.
-        let udp = listener.local_addr().and_then(UdpSocket::bind).and_then(|s| {
-            s.set_read_timeout(Some(Duration::from_millis(100)))?;
-            Ok(s)
-        });
-        let udp = match udp {
-            Ok(udp) => Arc::new(udp),
-            Err(e) => fatalf!("cannot start UDP {} server at {}: {}", name, addr, e),
-        };
-        let stopping = Arc::new(AtomicBool::new(false));
-        let conns = Arc::new(ConnsMap::new(protocol));
-        let accept = match listener.try_clone() {
-            Ok(ln) => {
-                let (conns, stopping) = (Arc::clone(&conns), Arc::clone(&stopping));
-                std::thread::spawn(move || accept_loop(ln, &conns, &stopping, name, serve_conn))
+    infof!("starting UDP {} {} at {}", name, kind, quoted(addr));
+    let udp = listen_udp(addr).and_then(|s| {
+        // The threads notice the stop between reads.
+        s.set_read_timeout(Some(Duration::from_millis(100)))?;
+        let local_addr = s.local_addr()?;
+        Ok((s, local_addr))
+    });
+    match udp {
+        Ok((udp, local_addr)) => {
+            if logs_start {
+                infof!("started UDP {} {} at {}", name, kind, quoted(local_addr));
             }
-            Err(e) => fatalf!("cannot start TCP {} server at {}: {}", name, addr, e),
-        };
-        let mut threads = vec![accept];
-        for _ in 0..cgroup::available_cpus().max(1) {
-            let (udp, stopping) = (Arc::clone(&udp), Arc::clone(&stopping));
-            let handler = Arc::clone(&udp_handler);
-            let counters = Counters::new(protocol, "udp");
-            threads.push(std::thread::spawn(move || udp_loop(&udp, &stopping, name, &counters, &handler)));
+            (tcp, udp)
         }
-        Server { name, addr: addr.to_owned(), listener, stopping, conns, threads }
-    }
-
-    pub fn local_addr(&self) -> io::Result<std::net::SocketAddr> {
-        self.listener.local_addr()
-    }
-
-    pub fn must_stop(self) {
-        infof!("stopping TCP and UDP {} servers at {}...", self.name, self.addr);
-        self.stopping.store(true, Ordering::SeqCst);
-        shutdown_listener(&self.listener);
-        self.conns.close_all(Duration::ZERO);
-        for t in self.threads {
-            let _ = t.join();
-        }
-        infof!("TCP and UDP {} servers at {} have been stopped", self.name, self.addr);
-    }
-}
-
-fn shutdown_listener(ln: &TcpListener) {
-    // SAFETY: the descriptor belongs to the live listener. Linux fails the pending `accept`
-    // of a listening socket that is shut down.
-    let res = unsafe { libc::shutdown(ln.as_raw_fd(), libc::SHUT_RDWR) };
-    if res != 0 {
-        errorf!("cannot close TCP listener: {}", io::Error::last_os_error());
+        Err(e) => fatalf!("cannot start UDP {} {} at {}: {}", name, kind, quoted(addr), e),
     }
 }
 
@@ -263,23 +226,64 @@ fn counted_conn(
     name: &'static str,
     protocol: &str,
     handler: InsertHandler,
-) -> impl Fn(&mut dyn Read, &TcpStream) + Send + Sync + use<> {
+) -> impl Fn(&mut BoxStream, SocketAddr) + Send + Sync + use<> {
     let counters = Counters::new(protocol, "tcp");
-    move |r, c| {
+    move |c, peer| {
         counters.requests.inc();
-        if let Err(e) = handler(r) {
+        if let Err(e) = handler(c) {
             counters.errors.inc();
-            let addr = c.peer_addr().map(|a| a.to_string()).unwrap_or_default();
-            errorf!("error in TCP {} conn {}: {:#}", name, addr, e);
+            let local = local_addr_of(vm_http::netutil::Stream::raw_fd(c));
+            errorf!("error in TCP {} conn {}<->{}: {:#}", name, quoted(local), quoted(peer), e);
         }
     }
 }
 
-/// A server of a line protocol.
-fn must_start_lines(name: &'static str, protocol: &'static str, addr: &str, handler: InsertHandler) -> Server {
-    let serve = counted_conn(name, protocol, Arc::clone(&handler));
-    let serve_conn = Arc::new(move |c: &TcpStream| serve(&mut { c }, c));
-    Server::must_start(name, protocol, addr, serve_conn, handler)
+/// The TCP and UDP servers of a line protocol on one address.
+pub struct Server {
+    name: &'static str,
+    addr: String,
+    tcp: TcpServer,
+    udp: UdpServer,
+}
+
+impl Server {
+    fn must_start(
+        name: &'static str,
+        protocol: &'static str,
+        addr: &str,
+        use_proxy_protocol: bool,
+        handler: &InsertHandler,
+    ) -> Server {
+        let (tcp, udp) = must_listen(name, "server", protocol, addr, use_proxy_protocol);
+        let serve = counted_conn(name, protocol, Arc::clone(handler));
+        let serve_conn: ServeConn = Arc::new(move |mut c, peer, _guard| serve(&mut c, peer));
+        Server {
+            name,
+            addr: quoted(addr),
+            tcp: TcpServer::start(tcp, protocol, serve_conn),
+            udp: UdpServer::start(udp, name, protocol, handler),
+        }
+    }
+
+    pub fn local_addr(&self) -> SocketAddr {
+        self.tcp.listener.local_addr()
+    }
+
+    pub fn udp_local_addr(&self) -> io::Result<SocketAddr> {
+        self.udp.socket.local_addr()
+    }
+
+    pub fn must_stop(self) {
+        let Self { name, addr, tcp, udp } = self;
+        infof!("stopping TCP {} server at {}...", name, addr);
+        tcp.close_listener();
+        infof!("stopping UDP {} server at {}...", name, addr);
+        tcp.close_conns();
+        infof!("stopped TCP {} server at {}", name, addr);
+        udp.stop();
+        infof!("stopped UDP {} server at {}", name, addr);
+        infof!("TCP and UDP {} servers at {} have been stopped", name, addr);
+    }
 }
 
 #[cfg(test)]

@@ -1,17 +1,17 @@
 //! `lib/ingestserver/opentsdbhttp`: a minimal HTTP/1.1 server for `/api/put`.
-//!
-//! `lib/httpserver` isn't available to this crate, so basic auth isn't checked here.
-use std::io::{self, BufRead, BufReader, Read, Write};
-use std::net::{Shutdown, SocketAddr, TcpListener, TcpStream};
+use std::collections::HashMap;
+use std::io::{self, BufRead, BufReader, Read};
+use std::net::SocketAddr;
+use std::os::fd::RawFd;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
-use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use parking_lot::{Condvar, Mutex};
+use vm_http::httpserver::{Request, ResponseWriter, check_basic_auth, errorf, status_text};
+use vm_http::netutil::{Stream, TcpListener, shutdown_fd, shutdown_write};
 use vm_runtime::{clock, fatalf, infof};
-use vm_util::httperror::ErrorWithStatusCode;
 
-use super::{ConnsMap, Counters, accept_loop, must_listen_tcp, shutdown_listener};
+use super::{Counters, TcpServer, quoted};
 
 /// A request whose body hasn't been read yet.
 pub struct HttpRequest<'a> {
@@ -30,6 +30,10 @@ const MAX_HEADER_BYTES: u64 = 1 << 20;
 const MAX_SKIPPED_BODY_BYTES: u64 = 256 << 10;
 /// How long `net/http` lets the client read the response before closing a connection with unread data.
 const RST_AVOIDANCE_DELAY: Duration = Duration::from_millis(500);
+const READ_HEADER_TIMEOUT: Duration = Duration::from_secs(5);
+const IDLE_TIMEOUT: Duration = Duration::from_secs(60);
+/// How long the active requests may take when the server stops.
+const SHUTDOWN_TIMEOUT: Duration = Duration::from_secs(5);
 
 fn invalid(msg: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, msg.to_owned())
@@ -46,7 +50,10 @@ fn read_line(r: &mut impl BufRead) -> io::Result<String> {
 }
 
 struct Head {
+    method: String,
     uri: String,
+    authorization: String,
+    forwarded_for: String,
     content_encoding: String,
     keep_alive: bool,
     chunked: bool,
@@ -59,11 +66,14 @@ struct Head {
 fn read_head(r: &mut impl BufRead) -> io::Result<Head> {
     let request_line = read_line(r)?;
     let mut parts = request_line.split(' ');
-    let (Some(_method), Some(uri), Some(version)) = (parts.next(), parts.next(), parts.next()) else {
+    let (Some(method), Some(uri), Some(version)) = (parts.next(), parts.next(), parts.next()) else {
         return Err(invalid("malformed request line"));
     };
     let mut head = Head {
+        method: method.to_owned(),
         uri: uri.to_owned(),
+        authorization: String::new(),
+        forwarded_for: String::new(),
         content_encoding: String::new(),
         keep_alive: version == "HTTP/1.1",
         chunked: false,
@@ -86,6 +96,8 @@ fn read_head(r: &mut impl BufRead) -> io::Result<Head> {
         let value = value.trim();
         match name.to_ascii_lowercase().as_str() {
             "content-length" => head.length = value.parse().map_err(|_| invalid("bad Content-Length"))?,
+            "authorization" => head.authorization = value.to_owned(),
+            "x-forwarded-for" => head.forwarded_for = value.to_owned(),
             "content-encoding" => head.content_encoding = value.to_owned(),
             "transfer-encoding" => head.chunked = value.eq_ignore_ascii_case("chunked"),
             "connection" => head.keep_alive = !value.eq_ignore_ascii_case("close"),
@@ -98,8 +110,8 @@ fn read_head(r: &mut impl BufRead) -> io::Result<Head> {
 }
 
 /// The body of one request.
-struct Body<'r, R> {
-    r: &'r mut R,
+struct Body<'r, S> {
+    r: &'r mut BufReader<S>,
     /// The unread bytes of the current chunk, or of the whole body if it isn't chunked.
     remaining: u64,
     chunked: bool,
@@ -107,15 +119,15 @@ struct Body<'r, R> {
     in_chunk: bool,
     done: bool,
     failed: bool,
-    /// Where `100 Continue` goes before the first read, if the client waits for it.
-    send_continue: Option<&'r TcpStream>,
+    /// The client waits for `100 Continue`, which goes before the first read.
+    send_continue: bool,
 }
 
-impl<'r, R: BufRead> Body<'r, R> {
-    fn new(r: &'r mut R, head: &Head, c: &'r TcpStream) -> Self {
+impl<'r, S: Stream> Body<'r, S> {
+    fn new(r: &'r mut BufReader<S>, head: &Head) -> Self {
         let remaining = if head.chunked { 0 } else { head.length };
         let done = !head.chunked && remaining == 0;
-        let send_continue = head.expect_continue.then_some(c);
+        let send_continue = head.expect_continue;
         Self { r, remaining, chunked: head.chunked, in_chunk: false, done, failed: false, send_continue }
     }
 
@@ -135,8 +147,8 @@ impl<'r, R: BufRead> Body<'r, R> {
     }
 
     fn read_data(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        if let Some(mut c) = self.send_continue.take() {
-            c.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
+        if std::mem::take(&mut self.send_continue) {
+            self.r.get_mut().write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
         }
         if self.chunked && self.remaining == 0 && !self.done {
             self.next_chunk()?;
@@ -157,7 +169,7 @@ impl<'r, R: BufRead> Body<'r, R> {
     /// Reads what is left of the body; false if the connection can't serve another request.
     fn skip(&mut self) -> bool {
         // A body the client wasn't asked for doesn't come.
-        if self.failed || self.send_continue.is_some() {
+        if self.failed || self.send_continue {
             return false;
         }
         // One byte more tells whether the body goes on.
@@ -166,7 +178,7 @@ impl<'r, R: BufRead> Body<'r, R> {
     }
 }
 
-impl<R: BufRead> Read for Body<'_, R> {
+impl<S: Stream> Read for Body<'_, S> {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         if self.failed {
             return Err(io::ErrorKind::UnexpectedEof.into());
@@ -177,49 +189,162 @@ impl<R: BufRead> Read for Body<'_, R> {
     }
 }
 
-/// The status of an `ErrorWithStatusCode` in `e`, also inside an I/O error.
-fn status_of(e: &anyhow::Error) -> Option<u16> {
-    let in_io =
-        || e.chain().find_map(|e| e.downcast_ref::<io::Error>()?.get_ref()?.downcast_ref::<ErrorWithStatusCode>());
-    e.downcast_ref::<ErrorWithStatusCode>().or_else(in_io).map(|e| e.status_code)
+/// The connections of a server, for a graceful shutdown like the one of `net/http`.
+#[derive(Default)]
+pub(super) struct HttpConns {
+    state: Mutex<HttpConnsState>,
+    changed: Condvar,
 }
 
-/// Serves the requests of one connection; `r` reads from `c`.
-pub(super) fn serve_conn(r: impl Read, mut c: &TcpStream, handler: &HttpHandler) {
-    let counters = Counters::new("opentsdbhttp", "tcp");
-    if c.set_read_timeout(Some(Duration::from_secs(60))).is_err() {
-        return;
+#[derive(Default)]
+struct HttpConnsState {
+    /// Whether the connection waits for a request.
+    is_idle: HashMap<RawFd, bool>,
+    is_closing: bool,
+}
+
+/// Unregisters the connection when dropped, which must be before the connection is closed.
+struct HttpConn<'a> {
+    conns: &'a HttpConns,
+    fd: RawFd,
+}
+
+impl Drop for HttpConn<'_> {
+    fn drop(&mut self) {
+        self.conns.state.lock().is_idle.remove(&self.fd);
+        self.conns.changed.notify_all();
     }
-    let mut r = BufReader::new(r);
-    // A read error means the client is gone or isn't speaking HTTP.
-    while let Ok(head) = read_head(&mut r) {
-        counters.requests.inc();
-        let mut body = Body::new(&mut r, &head, c);
-        let mut req = HttpRequest { uri: head.uri, content_encoding: head.content_encoding, body: &mut body };
-        let res = handler(&mut req);
-        let keep_alive = body.skip() && head.keep_alive;
-        let close = if keep_alive { "" } else { "Connection: close\r\n" };
-        let response = match res {
-            Ok(()) => format!("HTTP/1.1 204 No Content\r\n{close}\r\n"),
-            Err(e) => {
-                counters.errors.inc();
-                let message = format!("{e:#}\n");
-                // Go's `httpserver.Errorf` sends the status of the error, if it has one.
-                let status = if status_of(&e) == Some(503) { "503 Service Unavailable" } else { "400 Bad Request" };
-                format!(
-                    "HTTP/1.1 {status}\r\nContent-Type: text/plain; charset=utf-8\r\n\
-                     Content-Length: {}\r\n{close}\r\n{message}",
-                    message.len()
-                )
+}
+
+impl HttpConn<'_> {
+    /// Returns false if the server is stopping.
+    fn set_idle(&self, is_idle: bool) -> bool {
+        let mut state = self.conns.state.lock();
+        state.is_idle.insert(self.fd, is_idle);
+        !state.is_closing
+    }
+}
+
+impl HttpConns {
+    /// Closes the idle connections and waits for the active requests. Returns false on timeout.
+    fn shutdown(&self) -> bool {
+        let deadline = Instant::now() + SHUTDOWN_TIMEOUT;
+        let mut state = self.state.lock();
+        state.is_closing = true;
+        for (fd, _) in state.is_idle.iter().filter(|(_, is_idle)| **is_idle) {
+            // The connections are unregistered under this lock before they are closed.
+            shutdown_fd(*fd);
+        }
+        while !state.is_idle.is_empty() {
+            if self.changed.wait_until(&mut state, deadline).timed_out() {
+                return false;
             }
-        };
-        if c.write_all(response.as_bytes()).is_err() {
+        }
+        true
+    }
+
+    /// `httpServer.MustStop`, after the listener is closed.
+    pub(super) fn must_shutdown(&self, addr: SocketAddr) {
+        if !self.shutdown() {
+            fatalf!("cannot close HTTP OpenTSDB server at {}: context deadline exceeded", quoted(addr));
+        }
+    }
+}
+
+/// The request as the shared helpers of `lib/httpserver` want it.
+fn to_request(head: &Head, peer: SocketAddr) -> Request {
+    let mut r = match Request::new(&head.method, "/") {
+        Ok(r) => r,
+        Err(e) => unreachable!("BUG: the target is valid: {e:#}"),
+    };
+    r.request_uri.clone_from(&head.uri);
+    r.remote_addr = peer.to_string();
+    for (name, value) in [("Authorization", &head.authorization), ("X-Forwarded-For", &head.forwarded_for)] {
+        if !value.is_empty() {
+            r.headers.set(name, value);
+        }
+    }
+    r
+}
+
+/// Runs the handler. Returns the response to send.
+fn handle<S: Stream>(
+    head: Head,
+    peer: SocketAddr,
+    body: &mut Body<'_, S>,
+    handler: &HttpHandler,
+    counters: &Counters,
+) -> ResponseWriter {
+    let mut w = ResponseWriter::recorder();
+    let mut r = to_request(&head, peer);
+    if !check_basic_auth(&mut w, &r) {
+        return w;
+    }
+    counters.requests.inc();
+    let mut req = HttpRequest { uri: head.uri, content_encoding: head.content_encoding, body };
+    match handler(&mut req) {
+        Ok(()) => w.write_header(204),
+        Err(e) => {
+            counters.errors.inc();
+            errorf(&mut w, &mut r, &e);
+        }
+    }
+    w
+}
+
+fn response_bytes(w: &ResponseWriter, keep_alive: bool) -> Vec<u8> {
+    let mut out = format!("HTTP/1.1 {} {}\r\n", w.status(), status_text(w.status()));
+    for (name, value) in w.headers().iter() {
+        out.push_str(&format!("{name}: {value}\r\n"));
+    }
+    if w.status() != 204 {
+        out.push_str(&format!("Content-Length: {}\r\n", w.body().len()));
+    }
+    if !keep_alive {
+        out.push_str("Connection: close\r\n");
+    }
+    out.push_str("\r\n");
+    let mut out = out.into_bytes();
+    out.extend_from_slice(w.body());
+    out
+}
+
+/// Serves the requests of one connection.
+pub(super) fn serve_conn(c: impl Stream, peer: SocketAddr, conns: &HttpConns, handler: &HttpHandler) {
+    let counters = Counters::new("opentsdbhttp", "tcp");
+    let fd = c.raw_fd();
+    let mut r = BufReader::new(c);
+    let conn = HttpConn { conns, fd };
+    let mut idle_timeout = READ_HEADER_TIMEOUT;
+    loop {
+        if !conn.set_idle(true) || r.get_ref().set_read_timeout(Some(idle_timeout)).is_err() {
+            return;
+        }
+        // An error means that the client is gone, is too slow or isn't speaking HTTP.
+        if !r.fill_buf().is_ok_and(|b| !b.is_empty()) {
+            return;
+        }
+        idle_timeout = IDLE_TIMEOUT;
+        if !conn.set_idle(false) || r.get_ref().set_read_timeout(Some(READ_HEADER_TIMEOUT)).is_err() {
+            return;
+        }
+        let Ok(head) = read_head(&mut r) else { return };
+        // The time for the body is up to the handler.
+        if r.get_ref().set_read_timeout(None).is_err() {
+            return;
+        }
+        let wants_keep_alive = head.keep_alive;
+        let mut body = Body::new(&mut r, &head);
+        let response = handle(head, peer, &mut body, handler, &counters);
+        let keep_alive = body.skip() && wants_keep_alive;
+        let has_unread_data = !body.done;
+        if r.get_mut().write_all(&response_bytes(&response, keep_alive)).is_err() {
             return;
         }
         if !keep_alive {
-            if !body.done {
+            if has_unread_data {
                 // Closing with unread data resets the connection, which may lose the response.
-                let _ = c.shutdown(Shutdown::Write);
+                shutdown_write(fd);
                 clock::sleep(RST_AVOIDANCE_DELAY);
             }
             return;
@@ -229,39 +354,38 @@ pub(super) fn serve_conn(r: impl Read, mut c: &TcpStream, handler: &HttpHandler)
 
 /// An HTTP server for OpenTSDB.
 pub struct Server {
-    listener: TcpListener,
-    stopping: Arc<AtomicBool>,
-    conns: Arc<ConnsMap>,
-    thread: JoinHandle<()>,
+    tcp: TcpServer,
+    http_conns: Arc<HttpConns>,
 }
 
-pub fn must_start(addr: &str, handler: HttpHandler) -> Server {
-    infof!("starting HTTP OpenTSDB server at {}", addr);
-    let listener = must_listen_tcp("HTTP OpenTSDB", addr);
-    let stopping = Arc::new(AtomicBool::new(false));
-    let conns = Arc::new(ConnsMap::new("opentsdbhttp"));
-    let serve = Arc::new(move |c: &TcpStream| serve_conn(c, c, &handler));
-    let thread = match listener.try_clone() {
-        Ok(ln) => {
-            let (conns, stopping) = (Arc::clone(&conns), Arc::clone(&stopping));
-            std::thread::spawn(move || accept_loop(ln, &conns, &stopping, "opentsdbhttp", serve))
-        }
-        Err(e) => fatalf!("cannot start HTTP OpenTSDB collector at {}: {}", addr, e),
+/// Starts an OpenTSDB HTTP server on `addr`.
+pub fn must_start(addr: &str, use_proxy_protocol: bool, handler: HttpHandler) -> Server {
+    infof!("starting HTTP OpenTSDB server at {}", quoted(addr));
+    let listener = match TcpListener::new("opentsdbhttp", addr, use_proxy_protocol, None) {
+        Ok(ln) => ln,
+        Err(e) => fatalf!("cannot start HTTP OpenTSDB collector at {}: {}", quoted(addr), e),
     };
-    Server { listener, stopping, conns, thread }
+    let http_conns = Arc::new(HttpConns::default());
+    let conns = Arc::clone(&http_conns);
+    let serve = Arc::new(move |c, peer, guard| {
+        // From now on the connection is in `conns`.
+        drop(guard);
+        serve_conn(c, peer, &conns, &handler);
+    });
+    Server { tcp: TcpServer::start(listener, "opentsdbhttp", serve), http_conns }
 }
 
 impl Server {
-    pub fn local_addr(&self) -> io::Result<SocketAddr> {
-        self.listener.local_addr()
+    pub fn local_addr(&self) -> SocketAddr {
+        self.tcp.listener.local_addr()
     }
 
     pub fn must_stop(self) {
-        infof!("stopping HTTP OpenTSDB server...");
-        self.stopping.store(true, Ordering::SeqCst);
-        shutdown_listener(&self.listener);
-        self.conns.close_all(Duration::ZERO);
-        let _ = self.thread.join();
-        infof!("OpenTSDB HTTP server has been stopped");
+        let addr = self.local_addr();
+        infof!("stopping HTTP OpenTSDB server at {}...", quoted(addr));
+        self.tcp.close_listener();
+        self.http_conns.must_shutdown(addr);
+        self.tcp.close_conns();
+        infof!("OpenTSDB HTTP server at {} has been stopped", quoted(addr));
     }
 }

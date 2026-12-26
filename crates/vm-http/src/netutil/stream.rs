@@ -73,13 +73,13 @@ pub(crate) fn set_keepalive(conn: &TcpStream, period: Duration) {
 }
 
 /// Shuts down both directions of a socket owned elsewhere, waking any thread blocked on it.
-pub(crate) fn shutdown_fd(fd: RawFd) {
+pub fn shutdown_fd(fd: RawFd) {
     // SAFETY: shutdown only takes the descriptor number; the caller keeps the socket open.
     unsafe { libc::shutdown(fd, libc::SHUT_RDWR) };
 }
 
 /// Shuts down the sending side of a socket owned elsewhere.
-pub(crate) fn shutdown_write(fd: RawFd) {
+pub fn shutdown_write(fd: RawFd) {
     // SAFETY: shutdown only takes the descriptor number; the caller keeps the socket open.
     unsafe { libc::shutdown(fd, libc::SHUT_WR) };
 }

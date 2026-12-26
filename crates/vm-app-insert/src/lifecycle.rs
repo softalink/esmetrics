@@ -6,7 +6,6 @@ use parking_lot::{Mutex, RwLock};
 use vm_protocol::ingestserver::{self, InsertHandler};
 use vm_protocol::protoparser::opentelemetry::stream::init_decode_options;
 use vm_protocol::protoparser::protoparserutil::{start_unmarshal_workers, stop_unmarshal_workers};
-use vm_runtime::fatalf;
 use vm_runtime::flagutil::Flag;
 use vm_storage::timeserieslimits;
 
@@ -36,42 +35,43 @@ fn handler(f: fn(&mut dyn Read) -> anyhow::Result<()>) -> InsertHandler {
     Arc::new(f)
 }
 
-/// The listeners have no support for the proxy protocol yet. Reading the header as data would
-/// corrupt it, so the flag is refused.
-fn check_proxy_protocol(name: &str, enabled: bool) {
-    if enabled {
-        fatalf!("-{}.useProxyProtocol isn't supported yet", name);
-    }
-}
-
 fn start_servers() -> Vec<Stopper> {
     let mut servers: Vec<Stopper> = Vec::new();
     let addr = GRAPHITE_LISTEN_ADDR.get();
     if !addr.is_empty() {
-        check_proxy_protocol("graphiteListenAddr", *GRAPHITE_USE_PROXY_PROTOCOL.get());
-        let s = ingestserver::graphite::must_start(addr, handler(|r| crate::graphite::insert_handler(r)));
+        let s = ingestserver::graphite::must_start(
+            addr,
+            *GRAPHITE_USE_PROXY_PROTOCOL.get(),
+            handler(|r| crate::graphite::insert_handler(r)),
+        );
         servers.push(Box::new(move || s.must_stop()));
     }
     let addr = INFLUX_LISTEN_ADDR.get();
     if !addr.is_empty() {
-        check_proxy_protocol("influxListenAddr", *INFLUX_USE_PROXY_PROTOCOL.get());
-        let s = ingestserver::influx::must_start(addr, handler(|r| crate::influx::insert_handler_for_reader(r)));
+        let s = ingestserver::influx::must_start(
+            addr,
+            *INFLUX_USE_PROXY_PROTOCOL.get(),
+            handler(|r| crate::influx::insert_handler_for_reader(r)),
+        );
         servers.push(Box::new(move || s.must_stop()));
     }
     let addr = OPENTSDB_LISTEN_ADDR.get();
     if !addr.is_empty() {
-        check_proxy_protocol("opentsdbListenAddr", *OPENTSDB_USE_PROXY_PROTOCOL.get());
         let s = ingestserver::opentsdb::must_start(
             addr,
-            handler(|r| crate::opentsdb::insert_handler(r)),
+            *OPENTSDB_USE_PROXY_PROTOCOL.get(),
+            &handler(|r| crate::opentsdb::insert_handler(r)),
             Arc::new(crate::opentsdbhttp::insert_handler),
         );
         servers.push(Box::new(move || s.must_stop()));
     }
     let addr = OPENTSDB_HTTP_LISTEN_ADDR.get();
     if !addr.is_empty() {
-        check_proxy_protocol("opentsdbHTTPListenAddr", *OPENTSDB_HTTP_USE_PROXY_PROTOCOL.get());
-        let s = ingestserver::opentsdbhttp::must_start(addr, Arc::new(crate::opentsdbhttp::insert_handler));
+        let s = ingestserver::opentsdbhttp::must_start(
+            addr,
+            *OPENTSDB_HTTP_USE_PROXY_PROTOCOL.get(),
+            Arc::new(crate::opentsdbhttp::insert_handler),
+        );
         servers.push(Box::new(move || s.must_stop()));
     }
     servers

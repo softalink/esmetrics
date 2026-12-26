@@ -1,6 +1,7 @@
 //! `server.go`: accepting and serving the connections of `vmselect`.
 use std::io;
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
+use std::os::fd::AsRawFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::JoinHandle;
@@ -98,7 +99,7 @@ pub(super) struct Shared {
     disable_response_compression: bool,
     limit_tx: Sender<()>,
     limit_rx: Receiver<()>,
-    conns: ConnsMap,
+    conns: Arc<ConnsMap>,
     open_conns: Arc<AtomicUsize>,
     stopping: AtomicBool,
 }
@@ -242,12 +243,11 @@ fn accept_loop(ln: &TcpListener, shared: &Arc<Shared>) {
         if shared.is_stopping() {
             break;
         }
-        let conn = match accepted.and_then(|a| a.into_stream()) {
-            Ok((stream, peer)) => ServerConn::new(stream, peer.to_string()),
-            Err(e) => Err(e),
-        };
-        let conn = match conn {
-            Ok(conn) => Arc::new(conn),
+        let conn = accepted
+            .and_then(|a| a.into_stream())
+            .and_then(|(stream, peer)| Ok((Arc::new(ServerConn::new(stream, peer.to_string())?), peer)));
+        let (conn, peer) = match conn {
+            Ok(conn) => conn,
             Err(e) => {
                 errorf!("cannot process vmselect conns at {}: {}", ln.local_addr(), e);
                 clock::sleep(Duration::from_secs(1));
@@ -255,19 +255,20 @@ fn accept_loop(ln: &TcpListener, shared: &Arc<Shared>) {
             }
         };
         // Accepted connections aren't logged, since `vmselect` re-establishes idle ones often.
-        let Some(id) = shared.conns.add(conn.socket()) else { break };
+        let Some(guard) = shared.conns.add(conn.socket().as_raw_fd(), peer) else { break };
         shared.open_conns.fetch_add(1, Ordering::Relaxed);
         let thread_shared = Arc::clone(shared);
         threads.retain(|t| !t.is_finished());
+        // Kept until the guard is gone, also when the thread can't start.
+        let _open_conn = Arc::clone(&conn);
         let thread = std::thread::Builder::new().name("vmselect-conn".to_owned()).spawn(move || {
             thread_shared.serve_conn(&conn);
-            thread_shared.conns.delete(id);
+            drop(guard);
             thread_shared.open_conns.fetch_sub(1, Ordering::Relaxed);
         });
         match thread {
             Ok(t) => threads.push(t),
             Err(e) => {
-                shared.conns.delete(id);
                 shared.open_conns.fetch_sub(1, Ordering::Relaxed);
                 errorf!("cannot start a thread for the vmselect connection: {}", e);
             }

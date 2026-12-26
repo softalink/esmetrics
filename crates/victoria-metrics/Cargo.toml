@@ -21,3 +21,4 @@ vm-util = { workspace = true }
 vm-app-insert = { workspace = true }
 vm-app-select = { workspace = true }
 vm-app-storage = { workspace = true }
+vm-promql = { workspace = true }

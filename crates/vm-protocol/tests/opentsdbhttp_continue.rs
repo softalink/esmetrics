@@ -29,8 +29,8 @@ fn expect_continue_and_error_status() {
         anyhow::ensure!(body == b"hello", "bad body {body:?}");
         Ok(())
     });
-    let server = opentsdbhttp::must_start("127.0.0.1:0", handler);
-    let address = server.local_addr().unwrap();
+    let server = opentsdbhttp::must_start("127.0.0.1:0", false, handler);
+    let address = server.local_addr();
     let connect = || {
         let conn = TcpStream::connect(address).unwrap();
         conn.set_read_timeout(Some(Duration::from_secs(5))).unwrap();

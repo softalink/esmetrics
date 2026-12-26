@@ -1,5 +1,6 @@
 use std::io;
 use std::net::{self, SocketAddr, TcpStream};
+use std::os::fd::AsRawFd;
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -47,18 +48,24 @@ pub struct TcpListener {
     cm: ConnMetrics,
 }
 
-/// Binds like Go's `net.Listen`: an empty host means all the addresses.
-fn bind(addr: &str) -> io::Result<net::TcpListener> {
+/// The addresses Go's `net.Listen` binds to: an empty host means all the addresses.
+fn listen_addrs(addr: &str) -> io::Result<Vec<SocketAddr>> {
     let v6 = tcp6_enabled();
-    if is_lone_port(addr) {
-        let any = if v6 { "[::]" } else { "0.0.0.0" };
-        return net::TcpListener::bind(format!("{any}{addr}"));
-    }
-    let addrs: Vec<SocketAddr> = net::ToSocketAddrs::to_socket_addrs(addr)?.filter(|a| v6 || a.is_ipv4()).collect();
+    let addr = match is_lone_port(addr) {
+        true if v6 => format!("[::]{addr}"),
+        true => format!("0.0.0.0{addr}"),
+        false => addr.to_owned(),
+    };
+    let addrs: Vec<SocketAddr> = net::ToSocketAddrs::to_socket_addrs(&addr)?.filter(|a| v6 || a.is_ipv4()).collect();
     if addrs.is_empty() {
         return Err(io::Error::new(io::ErrorKind::AddrNotAvailable, "no suitable address found"));
     }
-    net::TcpListener::bind(&addrs[..])
+    Ok(addrs)
+}
+
+/// `net.ListenPacket(netutil.GetUDPNetwork(), addr)`.
+pub fn listen_udp(addr: &str) -> io::Result<net::UdpSocket> {
+    net::UdpSocket::bind(&listen_addrs(addr)?[..])
 }
 
 impl TcpListener {
@@ -69,7 +76,7 @@ impl TcpListener {
                 "listening address {addr:?} looks like IPv6, but IPv6 is disabled; the server will listen on IPv4 only. Pass -enableTCP6 command-line flag to enable IPv6 support"
             );
         }
-        let inner = bind(addr)?;
+        let inner = net::TcpListener::bind(&listen_addrs(addr)?[..])?;
         let labels = format!("name={name:?}, addr={addr:?}");
         Ok(Self {
             local_addr: inner.local_addr()?,
@@ -86,6 +93,11 @@ impl TcpListener {
 
     pub fn local_addr(&self) -> SocketAddr {
         self.local_addr
+    }
+
+    /// Wakes the thread blocked in [`accept`](Self::accept) with an error. No connection is accepted afterwards.
+    pub fn shutdown(&self) {
+        super::shutdown_fd(self.inner.as_raw_fd());
     }
 
     /// Accepts a connection. Nothing is read from it, so that a slow client can't stall the listener.
@@ -115,6 +127,11 @@ pub struct Accepted {
 impl Accepted {
     pub fn raw_fd(&self) -> std::os::fd::RawFd {
         self.stream.raw_fd()
+    }
+
+    /// The address of the connection itself, which is the proxy with the proxy protocol.
+    pub fn peer_addr(&self) -> SocketAddr {
+        self.peer
     }
 
     /// Adds proxy protocol and TLS, returning the connection and the client address.

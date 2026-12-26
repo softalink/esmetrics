@@ -28,8 +28,8 @@ fn refused_thread_closes_the_connection() {
         dst.lock().push(s);
         Ok(())
     });
-    let server = influx::must_start("127.0.0.1:0", handler);
-    let addr = server.local_addr().unwrap();
+    let server = influx::must_start("127.0.0.1:0", false, handler);
+    let addr = server.local_addr();
     assert!(closed_by_server(addr, b"before 1\n"));
 
     let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };

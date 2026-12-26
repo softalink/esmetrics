@@ -1,7 +1,7 @@
 //! `lib/ingestserver/influx`.
-use super::{InsertHandler, Server, must_start_lines};
+use super::{InsertHandler, Server};
 
 /// Starts TCP and UDP InfluxDB line protocol servers on `addr`.
-pub fn must_start(addr: &str, handler: InsertHandler) -> Server {
-    must_start_lines("InfluxDB", "influx", addr, handler)
+pub fn must_start(addr: &str, use_proxy_protocol: bool, handler: InsertHandler) -> Server {
+    Server::must_start("InfluxDB", "influx", addr, use_proxy_protocol, &handler)
 }

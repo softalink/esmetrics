@@ -137,7 +137,7 @@ macro_rules! from_str_flag {
 from_str_flag! {
     i64 => "int", "0", parse_go_int, ToString::to_string;
     u64 => "uint", "0", parse_go_uint, ToString::to_string;
-    usize => "uint", "0", parse_uint_as, ToString::to_string;
+    usize => "int", "0", parse_uint_as, ToString::to_string;
     f64 => "float", "0", |s| s.parse().map_err(|_| "parse error".to_owned()), |v| format_g(*v);
     String => "string", "", |s| Ok(s.to_owned()), Clone::clone;
 }

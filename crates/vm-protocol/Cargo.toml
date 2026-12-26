@@ -19,6 +19,7 @@ parking_lot = { workspace = true }
 regex = { workspace = true }
 serde_json = { workspace = true }
 vm-encoding = { workspace = true }
+vm-http = { workspace = true }
 vm-runtime = { workspace = true }
 vm-util = { workspace = true }
 xxhash-rust = { workspace = true }

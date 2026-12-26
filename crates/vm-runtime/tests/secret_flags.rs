@@ -79,7 +79,7 @@ fn leftover_arguments_are_masked() {
         assert!(err.starts_with("unprocessed command-line args left: ["), "{err}");
     }
     let err = parse_error(&["-my.abool", "true", "-my.config=x"]);
-    assert!(err.contains("[\"true\", \"-my.config=x\"]"), "{err}");
+    assert!(err.contains("[true -my.config=x]"), "{err}");
 }
 
 #[test]
