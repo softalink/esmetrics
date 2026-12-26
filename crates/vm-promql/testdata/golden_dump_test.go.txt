@@ -1,0 +1,298 @@
+package promql
+
+import (
+	"bufio"
+	"fmt"
+	"math"
+	"math/rand"
+	"os"
+	"sort"
+	"strconv"
+	"strings"
+	"testing"
+	"time"
+	"unicode"
+
+	"github.com/VictoriaMetrics/metricsql"
+
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/storage"
+)
+
+func hx(v float64) string {
+	if math.IsNaN(v) {
+		return "n"
+	}
+	return fmt.Sprintf("%x", math.Float64bits(v))
+}
+
+func hxs(a []float64) string {
+	s := make([]string, len(a))
+	for i, v := range a {
+		s[i] = hx(v)
+	}
+	return strings.Join(s, ",")
+}
+
+var mnEmpty storage.MetricName
+
+func TestDumpGolden(t *testing.T) {
+	f, err := os.Create(os.Getenv("GOLDEN_OUT"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	w := bufio.NewWriter(f)
+	defer func() { w.Flush(); f.Close() }()
+
+	// math functions
+	r := rand.New(rand.NewSource(1))
+	var xs []float64
+	xs = append(xs, 0, math.Copysign(0, -1), 1, -1, 0.5, -0.5, 2, 21, 22, 0.625, 0.7, 1<<28, 1<<29, 1<<30, 1e18, 1e300, -1e300, math.Inf(1), math.Inf(-1), math.NaN(), 5e-324, 88.5, 709.7, -745)
+	for i := 0; i < 60; i++ {
+		xs = append(xs, r.NormFloat64(), r.Float64()*100, -r.Float64()*100, r.Float64(), math.Exp(r.Float64()*80-40))
+	}
+	for i := 0; i < 20; i++ {
+		xs = append(xs, r.Float64()*1e12)
+	}
+	fns := []struct {
+		n string
+		f func(float64) float64
+	}{{"exp", math.Exp}, {"ln", math.Log}, {"log2", math.Log2}, {"log10", math.Log10}, {"sin", math.Sin}, {"cos", math.Cos}, {"tan", math.Tan},
+		{"asin", math.Asin}, {"acos", math.Acos}, {"atan", math.Atan}, {"sinh", math.Sinh}, {"cosh", math.Cosh}, {"tanh", math.Tanh},
+		{"asinh", math.Asinh}, {"acosh", math.Acosh}, {"atanh", math.Atanh},
+		{"pow10", func(x float64) float64 { return math.Pow10(int(math.Max(-400, math.Min(400, x)))) }},
+		{"f2i", func(x float64) float64 { return math.Float64frombits(uint64(int64(x))) }},
+		{"f2u", func(x float64) float64 { return math.Float64frombits(uint64(x)) }},
+		{"powx", func(x float64) float64 { return math.Pow(x, 0.3) }},
+		{"powy", func(x float64) float64 { return math.Pow(1.7, x) }},
+	}
+	for _, x := range xs {
+		fmt.Fprintf(w, "M %x", math.Float64bits(x))
+		for _, fn := range fns {
+			fmt.Fprintf(w, " %s:%s", fn.n, hx(fn.f(x)))
+		}
+		fmt.Fprintln(w)
+	}
+
+	// float formatting
+	fr := rand.New(rand.NewSource(2))
+	vals := []float64{0, math.Copysign(0, -1), 1, 1e5, 1e6, 123456, 1234567, 1e-4, 1e-5, 1e21, 1e22, 1e23, 100, 0.1, -2.5, 5e-324, 1.7976931348623157e308, -1191261211408115.25}
+	for i := 0; i < 300; i++ {
+		vals = append(vals, math.Float64frombits(fr.Uint64()), fr.NormFloat64()*1e15, math.Round(fr.NormFloat64()*1e7)/100, float64(fr.Int63())/4)
+	}
+	for _, v := range vals {
+		if !math.IsNaN(v) {
+			fmt.Fprintf(w, "G %x %s %s\n", math.Float64bits(v), strconv.FormatFloat(v, 'g', -1, 64), strconv.FormatFloat(v, 'f', -1, 64))
+		}
+	}
+
+	// math/rand
+	for _, seed := range []int64{0, 1, -7, 1234567} {
+		for k, name := range []string{"float64", "norm", "exp"} {
+			rr := rand.New(rand.NewSource(seed))
+			fs := []func() float64{rr.Float64, rr.NormFloat64, rr.ExpFloat64}
+			var a []float64
+			for i := 0; i < 20000; i++ {
+				v := fs[k]()
+				if i < 20 || i%997 == 0 || math.Abs(v) > 7 {
+					a = append(a, v)
+				}
+			}
+			fmt.Fprintf(w, "R %d %s %s\n", seed, name, hxs(a))
+		}
+	}
+
+	// sort.Slice and sort.SliceStable permutations with many ties
+	for _, n := range []int{0, 1, 5, 12, 13, 20, 49, 50, 51, 100, 257, 1000} {
+		for _, mod := range []int{1, 3, 10, 1000000} {
+			for _, shape := range []int{0, 1, 2} {
+				keys := make([]int, n)
+				for i := range keys {
+					switch shape {
+					case 0:
+						keys[i] = r.Intn(mod)
+					case 1:
+						keys[i] = (i * mod / (n + 1))
+					default:
+						keys[i] = (n - i) % mod
+					}
+				}
+				for kind, fn := range []func(any, func(i, j int) bool){sort.Slice, sort.SliceStable} {
+					idx := make([]int, n)
+					for i := range idx {
+						idx[i] = i
+					}
+					fn(idx, func(i, j int) bool { return keys[idx[i]] < keys[idx[j]] })
+					fmt.Fprintf(w, "S %d %s %s\n", kind, joinInts(keys), joinInts(idx))
+				}
+			}
+		}
+	}
+
+	// time zones
+	for _, name := range []string{"UTC", "Europe/London", "Europe/Dublin", "America/New_York", "Asia/Kolkata", "Australia/Lord_Howe", "Africa/Casablanca", "America/Sao_Paulo", "Pacific/Chatham"} {
+		loc, err := time.LoadLocation(name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		var a []string
+		for ts := int64(-3000000000); ts < 8000000000; ts += 41234567 {
+			_, off := time.Unix(ts, 0).In(loc).Zone()
+			a = append(a, fmt.Sprintf("%d:%d", ts, off))
+		}
+		fmt.Fprintf(w, "Z %s %s\n", name, strings.Join(a, ","))
+	}
+
+	// case mapping of every rune
+	var diff []string
+	for c := rune(0); c <= unicode.MaxRune; c++ {
+		if c >= 0xd800 && c < 0xe000 {
+			continue
+		}
+		u, l := unicode.ToUpper(c), unicode.ToLower(c)
+		if u != c || l != c {
+			diff = append(diff, fmt.Sprintf("%d:%d:%d", c, u, l))
+		}
+	}
+	fmt.Fprintf(w, "U %s\n", strings.Join(diff, ","))
+
+	// rollups
+	datasets := [][2]any{}
+	for d := 0; d < 4; d++ {
+		n := 90
+		ts := make([]int64, n)
+		vs := make([]float64, n)
+		cur, v := int64(1000), 100.0
+		for i := 0; i < n; i++ {
+			switch d {
+			case 0:
+				cur += 15000
+				v += r.Float64() * 10
+			case 1:
+				cur += 10000 + r.Int63n(2000)
+				if r.Intn(12) == 0 {
+					cur += 200000
+				}
+				v += r.Float64()*10 - 1
+				if r.Intn(15) == 0 {
+					v = r.Float64()
+				}
+			case 2:
+				if r.Intn(5) != 0 {
+					cur += r.Int63n(30000)
+				}
+				v = math.Round(r.NormFloat64()*3) / 4
+			default:
+				cur += 1 + r.Int63n(100)*r.Int63n(1000)
+				v = r.NormFloat64() * 1e15
+			}
+			ts[i], vs[i] = cur, v
+		}
+		datasets = append(datasets, [2]any{ts, vs})
+		fmt.Fprintf(w, "D %s %s\n", joinInt64s(ts), hxs(vs))
+	}
+	names := make([]string, 0, len(rollupFuncs))
+	for name := range rollupFuncs {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	configs := [][5]int64{ // start, end, step, window, lookbackDelta
+		{0, 600000, 30000, 0, 0}, {60000, 900000, 7000, 45000, 0}, {100000, 1300000, 60000, 300000, 100000},
+		{500000, 500000, 300000, 120000, 0}, {0, 1500000, 100000, 1000, 20000},
+	}
+	for _, name := range names {
+		for ci, c := range configs {
+			d := (ci + len(name)) % len(datasets)
+			ts := datasets[d][0].([]int64)
+			vs := append([]float64{}, datasets[d][1].([]float64)...)
+			start, end, step, window, lookback := c[0], c[1], c[2], c[3], c[4]
+			points := int((end-start)/step + 1)
+			scalar := func(x float64) []*timeseries {
+				a := make([]float64, points)
+				for i := range a {
+					a[i] = x
+				}
+				return []*timeseries{{Values: a, Timestamps: make([]int64, points)}}
+			}
+			str := func(s string) []*timeseries {
+				t := scalar(nan)
+				t[0].MetricName.MetricGroup = []byte(s)
+				return t
+			}
+			var args []any
+			me := &metricsql.RollupExpr{}
+			switch name {
+			case "holt_winters":
+				args = []any{me, scalar(0.3), scalar(0.6)}
+			case "predict_linear":
+				args = []any{me, scalar(60)}
+			case "duration_over_time":
+				args = []any{me, scalar(20)}
+			case "quantile_over_time", "hoeffding_bound_lower", "hoeffding_bound_upper":
+				args = []any{scalar(0.9), me}
+			case "quantiles_over_time":
+				args = []any{str("phi"), scalar(0.1), scalar(0.9), me}
+			case "count_values_over_time":
+				args = []any{str("v"), me}
+			case "aggr_over_time":
+				args = []any{str(""), me}
+			default:
+				if strings.HasPrefix(name, "count_") && name != "count_over_time" || strings.HasPrefix(name, "share_") || strings.HasPrefix(name, "sum_") && name != "sum_over_time" {
+					args = []any{me, scalar(0.25)}
+				} else {
+					args = []any{me}
+				}
+			}
+			rf, err := rollupFuncs[name](args)
+			if err != nil {
+				t.Fatalf("%s: %s", name, err)
+			}
+			q := name + "(m)"
+			if name == "aggr_over_time" {
+				q = `aggr_over_time(("rate","increase","avg_over_time","tmax_over_time"),m)`
+			}
+			expr, err := metricsql.Parse(q)
+			if err != nil {
+				t.Fatal(err)
+			}
+			shared := getTimestamps(start, end, step, 10000)
+			pre, rcs, err := getRollupConfigs(name, rf, expr, start, end, step, 10000, window, lookback, shared)
+			if err != nil {
+				t.Fatalf("%s: %s", name, err)
+			}
+			pre(vs, ts)
+			for ri, rc := range rcs {
+				var out []float64
+				var scanned uint64
+				extra := ""
+				if tsm := newTimeseriesMap(name, false, shared, &mnEmpty); tsm != nil {
+					scanned = rc.DoTimeseriesMap(tsm, vs, ts)
+					var lines []string
+					for _, s := range tsm.AppendTimeseriesTo(nil) {
+						lines = append(lines, string(s.MetricName.Tags[0].Value)+"="+hxs(s.Values))
+					}
+					sort.Strings(lines)
+					extra = strings.Join(lines, ";")
+				} else {
+					out, scanned = rc.Do(nil, vs, ts)
+				}
+				fmt.Fprintf(w, "F|%s|%d|%d|%d|%d,%d,%d,%d,%d|%d|%s|%s\n", q, d, ri, len(rcs), start, end, step, window, lookback, scanned, hxs(out), extra)
+			}
+		}
+	}
+}
+
+func joinInts(a []int) string {
+	s := make([]string, len(a))
+	for i, v := range a {
+		s[i] = fmt.Sprint(v)
+	}
+	return strings.Join(s, ",")
+}
+
+func joinInt64s(a []int64) string {
+	s := make([]string, len(a))
+	for i, v := range a {
+		s[i] = fmt.Sprint(v)
+	}
+	return strings.Join(s, ",")
+}
