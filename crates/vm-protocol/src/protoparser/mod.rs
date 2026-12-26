@@ -20,3 +20,4 @@ pub mod promremotewrite {
 pub mod protoparserutil;
 pub mod rows;
 pub mod vmimport;
+pub mod zabbixconnector;
