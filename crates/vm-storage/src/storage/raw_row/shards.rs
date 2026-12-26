@@ -21,7 +21,7 @@ fn new_flush_deadline_ms() -> i64 {
 
 pub(in crate::storage) struct RawRowsShards {
     flush_deadline_ms: AtomicI64,
-    shards: Vec<CachePadded<RawRowsShard>>,
+    pub(super) shards: Vec<CachePadded<RawRowsShard>>,
     rowss_to_flush: Mutex<Vec<RawRows>>,
 }
 
@@ -84,19 +84,32 @@ impl RawRowsShards {
         flush(rowss_to_merge);
     }
 
-    /// Passes the rows, which are pending for longer than the flush interval, to `flush`.
+    /// Passes all the pending rows to `flush` if some of them are pending for longer than the flush interval.
+    ///
+    /// Go flushes every shard on its own schedule. Here a due shard flushes the others too, so a crash doesn't lose rows
+    /// that are older than the ones which survive.
     ///
     /// All the rows are flushed if `is_final` is set.
     pub(in crate::storage) fn flush(&self, flush: impl Fn(Vec<RawRows>), is_final: bool) {
-        let current_time_ms = clock::now_millis();
+        let mut current_time_ms = clock::now_millis();
         let mut dst = Vec::new();
-        if is_final || current_time_ms >= self.flush_deadline_ms.load(Ordering::Relaxed) {
+        if is_final || self.is_flush_due(current_time_ms) {
             dst = std::mem::take(&mut *self.rowss_to_flush.lock());
+            current_time_ms = i64::MAX;
         }
         for shard in &self.shards {
             shard.append_raw_rows_to_flush(&mut dst, current_time_ms, is_final);
         }
         flush(dst);
+    }
+
+    fn is_flush_due(&self, current_time_ms: i64) -> bool {
+        let is_passed = |deadline_ms: &AtomicI64| current_time_ms >= deadline_ms.load(Ordering::Relaxed);
+        (is_passed(&self.flush_deadline_ms) && !self.rowss_to_flush.lock().is_empty())
+            || self
+                .shards
+                .iter()
+                .any(|shard| is_passed(&shard.flush_deadline_ms) && !shard.inner.lock().rows.is_empty())
     }
 }
 

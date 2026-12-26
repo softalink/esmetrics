@@ -188,3 +188,31 @@ fn direct_conversion_equals_to_merge() {
         assert!(rows(direct) == rows(merged), "retention_deadline={retention_deadline}");
     }
 }
+
+/// Rows added later must not be flushed before rows added earlier to another shard. Otherwise a crash loses older rows
+/// while newer ones survive.
+#[test]
+fn due_shard_flushes_the_other_shards_too() {
+    let shards = RawRowsShards::new();
+    let add = |shard: usize, timestamp: i64, deadline_ms: i64| {
+        let shard = &shards.shards[shard].0;
+        shard.add_rows(shard.inner.lock(), &[RawRow { timestamp, ..RawRow::default() }]);
+        shard.flush_deadline_ms.store(deadline_ms, Ordering::Relaxed);
+    };
+    if shards.shards.len() < 2 {
+        return;
+    }
+    let flushed = || {
+        let count = std::cell::Cell::new(0);
+        shards.flush(|rowss| count.set(count.get() + rowss.iter().map(RawRows::len).sum::<usize>()), false);
+        count.get()
+    };
+
+    // Nothing is due. An empty shard with an expired deadline must not trigger the flush.
+    add(0, 1, i64::MAX);
+    assert_eq!((flushed(), shards.len()), (0, 1));
+
+    // The second shard is due, so the first one is flushed with it.
+    add(1, 2, 0);
+    assert_eq!((flushed(), shards.len()), (2, 0));
+}

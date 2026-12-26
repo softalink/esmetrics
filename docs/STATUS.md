@@ -47,3 +47,10 @@
 - 2026-12-26: App layer merged: 977/978 Go tests ported, 1 excluded, 0 ignored; 47/47 apptest TestSingle* pass; 8300 TSBS responses byte-identical.
   jemalloc is now the allocator: 4000-host peak RSS 437 MB (glibc 611, Go 1078; load plus 40 double-groupby-5 queries).
   Next: promscrape wiring (agent), then 3 alternating Go/Rust runs on an idle machine, then the 3-day confirmation and a final audit.
+- 2026-12-26: Benchmark round r1 (commit 06a0cfc, 3 alternating runs, idle machine, cpu-only 4000 hosts, 1 day; medians Go -> Rust; ranges never
+  overlap): load CPU 671 -> 113 s, query CPU 807 -> 359 s, peak RSS 1049 -> 600 MB (anon 1027 -> 477), storage settled 190 -> 131 MB,
+  merged 129 -> 106 MB, ingest 2.03 -> 12.5 M/s, all 11 query types faster (0.44x-0.94x).
+- Guard rails: the official Go binary read the Rust-written data dir: 40000 series, 345.6M samples identical to its own. Crash test
+  (`bench/crash_loss.py`, kill -9 at random times): same loss window as Go (max 11.5 s both). It showed holes (older rows lost while newer
+  survived), because raw-row shards flushed on separate schedules; fixed by flushing all shards together.
+- Next: independent final audit, fixes, then the final 3-run benchmark on the default 3-day dataset with the final binary.
