@@ -147,6 +147,18 @@ impl Cache {
         self.bucket(h).del(h);
     }
 
+    /// Makes [`Cache::reset`] block until the returned guard is dropped.
+    #[cfg(test)]
+    pub(crate) fn block_reset(&self) -> impl Drop + '_ {
+        self.buckets[0].inner.read()
+    }
+
+    /// Reports whether a [`Cache::reset`] waits for the guard of [`Cache::block_reset`].
+    #[cfg(test)]
+    pub(crate) fn is_reset_blocked(&self) -> bool {
+        self.buckets[0].inner.try_read().is_none()
+    }
+
     /// Removes all the entries and frees their memory.
     pub fn reset(&self) {
         for b in &self.buckets {

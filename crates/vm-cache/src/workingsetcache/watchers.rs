@@ -100,7 +100,7 @@ impl Shared {
         }
     }
 
-    fn expire(&self) {
+    pub(super) fn expire(&self) {
         let mut h = self.history.lock();
         if self.mode() != MODE_SPLIT {
             return;
@@ -109,10 +109,11 @@ impl Shared {
         let Generations { curr, prev } = self.snapshot();
         self.update_history(&mut h, &prev, Some(&curr));
         h.prev_stats_at_rotation = stats_of(&curr);
-        self.modify(|g| {
-            prev.reset();
-            *g = Generations { curr: prev, prev: curr };
-        });
+        // As in Go, readers aren't blocked while the memory is freed: hide the old `prev` from them,
+        // reset it without holding their locks and only then make it current.
+        self.modify(|g| g.prev = curr);
+        prev.reset();
+        self.modify(|g| g.curr = prev);
     }
 
     fn watch_prev(&self, s: &mut Schedule) {
@@ -146,7 +147,7 @@ impl Shared {
     /// 1. switch to switching mode, move `curr` to `prev` and create `curr` of the doubled size;
     /// 2. wait until `curr` is populated with as much data as the old capacity;
     /// 3. switch to whole mode and drop `prev`.
-    fn watch_size(&self, s: &mut Schedule) {
+    pub(super) fn watch_size(&self, s: &mut Schedule) {
         let mut h = self.history.lock();
         match self.mode() {
             MODE_SPLIT => {
@@ -162,10 +163,8 @@ impl Shared {
                 // `max_bytes` is used instead of the doubled size of `curr`, since otherwise the
                 // saved cache couldn't be loaded with the `max_bytes` limit.
                 let doubled = new_cache(self.max_bytes);
-                self.modify(|g| {
-                    prev.reset();
-                    *g = Generations { curr: doubled, prev: curr };
-                });
+                self.modify(|g| *g = Generations { curr: doubled, prev: curr });
+                prev.reset();
             }
             MODE_SWITCHING => {
                 let Generations { curr, prev } = self.snapshot();

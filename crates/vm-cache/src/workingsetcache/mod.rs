@@ -2,6 +2,8 @@
 //!
 //! Entries which aren't accessed during the expire duration are evicted; recently accessed ones
 //! survive it. See [`watchers`] for the background tasks.
+#[cfg(test)]
+mod tests;
 mod watchers;
 
 use std::path::Path;
