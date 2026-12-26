@@ -109,3 +109,20 @@ fn render_json() {
     );
     assert_eq!(err("/render?format=json&maxDataPoints=0"), "maxDataPoints must be greater than 0; got 0.000000");
 }
+
+/// The expected body is the output of Go's template for the same series.
+#[test]
+fn render_response_is_the_bytes_of_the_go_template() {
+    let mut s = crate::graphite::series::Series::new(
+        "n\u{1}".to_owned(),
+        crate::graphiteql::Expr::None,
+        vec![1500, 2000, 3000],
+        vec![1e21, 1e-7, f64::INFINITY],
+        1,
+    );
+    s.tags = [("b", "2"), ("a", "<")].map(|(k, v)| (k.to_owned(), v.to_owned())).into();
+    assert_eq!(
+        super::render_json_response(crate::graphite::source::single_series(s), ""),
+        r#"[{"target":"n\u0001","tags":{"a":"\u003c","b":"2"},"datapoints":[[1000000000000000000000,1],[0.0000001,2],[null,3]]}]"#
+    );
+}

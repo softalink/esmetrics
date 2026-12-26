@@ -68,7 +68,7 @@ fn find_expand_and_index() {
         concat!(
             r#"[{"id":"a.b.","text":"b","allowChildren":1,"expandable":1,"leaf":0},"#,
             r#"{"id":"a.d","text":"d","allowChildren":1,"expandable":1,"leaf":0},"#,
-            r#"{"id":"a.*","text":"*","allowChildren":1,"expandable":1,"leaf":0}]"#
+            r#"{"id":"a.*","text": "*","allowChildren":1,"expandable":1,"leaf":0}]"#
         )
     );
     assert_eq!(
@@ -81,4 +81,55 @@ fn find_expand_and_index() {
     let (body, content_type) = call(super::metrics_index_handler, &s, "/metrics/index.json?jsonp=cb");
     assert_eq!(body, r#"cb(["a.b.c","a.d","a.d.e"])"#);
     assert_eq!(content_type, "text/javascript; charset=utf-8");
+}
+
+/// The expected bodies are the output of Go's templates for the same input.
+#[test]
+fn responses_are_the_bytes_of_go_templates() {
+    let paths: Vec<String> = ["a.b", "a.b.", "a.c<'>", "a.d."].map(String::from).to_vec();
+    assert_eq!(
+        super::find_response_tree_json(&paths, ".", true),
+        r#"[{"id":"a.b","text":"b","allowChildren":1,"expandable":1,"leaf":0},{"id":"a.c\u003c\u0027>","text":"c\u003c\u0027>","allowChildren":0,"expandable":0,"leaf":1},{"id":"a.d.","text":"d","allowChildren":1,"expandable":1,"leaf":0},{"id":"a.*","text": "*","allowChildren":1,"expandable":1,"leaf":0}]"#
+    );
+    assert_eq!(
+        super::find_response_completer(&paths, ".", true),
+        r#"{"metrics":[{"path":"a.b","name":"b","is_leaf":1},{"path":"a.b.","name":"b","is_leaf":0},{"path":"a.c\u003c\u0027>","name":"c\u003c\u0027>","is_leaf":1},{"path":"a.d.","name":"d","is_leaf":0},{"name": "*"}]}"#
+    );
+}
+
+#[test]
+fn tag_responses() {
+    let s = storage();
+    let storage: Arc<dyn GraphiteStorage> = s.clone();
+    let run = |handler: Handler, method: &str, target: &str| {
+        let mut r = Request::new(method, target).unwrap();
+        let mut w = ResponseWriter::recorder();
+        handler(&storage, &Deadline::default(), 1_000_000_000_000, &mut w, &mut r).unwrap();
+        String::from_utf8(w.body().to_vec()).unwrap()
+    };
+    use crate::graphite as g;
+    assert_eq!(run(g::tags_handler, "GET", "/tags?limit=1"), r#"[{"tag":"name"}]"#);
+    assert_eq!(
+        run(g::tags_auto_complete_tags_handler, "GET", "/tags/autoComplete/tags?tagPrefix=a.b"),
+        r#"["name","\"q\""]"#
+    );
+    assert_eq!(run(g::tags_auto_complete_values_handler, "GET", "/t?tag=x&expr=name%3Da"), "[]");
+    assert_eq!(run(g::tags_find_series_handler, "GET", "/t?expr=name!%3D~a&limit=2"), r#"["a.b.c","a.d"]"#);
+    assert_eq!(run(g::tags_tag_series_handler, "GET", "/t?path=m%3Bz%3D1%3Ba%3D2"), r#""m;a=2;z=1""#);
+    assert_eq!(run(g::tags_tag_multi_series_handler, "GET", "/t?path=m&path=n"), r#"["m","n"]"#);
+    assert_eq!(run(g::tags_del_series_handler, "GET", "/t?path=m%3Ba%3D2&extra_label=e%3D1"), "true");
+    let mut r = Request::new("GET", "/tags/x?limit=1").unwrap();
+    let mut w = ResponseWriter::recorder();
+    g::tag_values_handler(&storage, &Deadline::default(), 0, "x", &mut w, &mut r).unwrap();
+    assert_eq!(w.body(), br#"{"tag":"x","values":[{"count":1,"value":"a"}]}"#);
+    let calls = s.calls();
+    for call in [
+        "graphite_tags a\\.b 100000",
+        "search_metric_names __name__=\"a\"",
+        "search_metric_names __name__!~\"^(?:a).*\"",
+        "register [(\"__name__\", \"m\"), (\"a\", \"2\"), (\"z\", \"1\")]",
+        "delete_series __name__=\"m\",a=\"2\",e=\"1\"",
+    ] {
+        assert!(calls.iter().any(|c| c == call), "missing {call}: {calls:?}");
+    }
 }

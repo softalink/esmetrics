@@ -191,3 +191,16 @@ fn safe_path_expression_from_string() {
     assert_eq!(truncate_path_expression(input.to_owned(), 0), input);
     assert_eq!(safe_string(input.to_owned()), input);
 }
+
+#[test]
+fn the_deepest_expressions_fit_the_stack() {
+    let ec = config(Arc::new(TestStorage::default()), 120_000, 210_000, 30_000);
+    // Test threads have the default stack size of 2 MiB.
+    let chained = format!("constantLine(1){}", "|absolute".repeat(498));
+    let nested = format!("{}constantLine(1){}", "sumSeries(".repeat(498), ")".repeat(498));
+    let grouped = format!("{}constantLine(1){}", "groupByNode(".repeat(400), ",0)".repeat(400));
+    for query in [chained, nested, grouped] {
+        let got = exec_expr(&ec, &query).and_then(fetch_all_series);
+        assert_eq!(got.unwrap_or_else(|e| panic!("{e:#}")).len(), 1);
+    }
+}

@@ -455,7 +455,8 @@ fn find_response_tree_json(paths: &[String], delimiter: &str, add_wildcards: boo
         }
         let id = format!("{}*", path.rfind(delimiter).map_or("", |n| &path[..=n]));
         let is_node = paths.iter().any(|p| p.ends_with(delimiter));
-        nodes.push(tree_node(&id, "\"*\"", is_node));
+        // The template has a space before this text.
+        nodes.push(tree_node(&id, " \"*\"", is_node));
     }
     format!("[{}]", nodes.join(","))
 }
