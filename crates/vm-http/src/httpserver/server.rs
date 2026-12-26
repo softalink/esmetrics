@@ -313,6 +313,7 @@ fn read_request(conn: &SharedWire, headers: Headers) -> Result<Request, ReadErro
             c.pos += len;
             c.framing = framing;
             c.expect_continue = expect && framing != Framing::Done;
+            c.response_sent = false;
             // The body has no time limit of its own.
             let _ = c.stream.set_read_timeout(None);
             return Ok(req);

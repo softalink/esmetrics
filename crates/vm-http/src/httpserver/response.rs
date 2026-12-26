@@ -254,7 +254,9 @@ impl ResponseWriter {
 
     fn send(&mut self, data: &[u8]) -> io::Result<()> {
         let Sink::Conn(conn) = &self.sink else { return Ok(()) };
-        conn.lock().write_all(data).inspect_err(|e| {
+        let mut conn = conn.lock();
+        conn.response_sent = true;
+        conn.write_all(data).inspect_err(|e| {
             self.failed = Some(e.kind());
             self.keep_alive = false;
         })

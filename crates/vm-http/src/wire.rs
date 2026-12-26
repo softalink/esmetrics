@@ -34,6 +34,8 @@ pub(crate) struct Wire {
     pub framing: Framing,
     /// The client waits for `100 Continue` before sending the body.
     pub expect_continue: bool,
+    /// The response head is on the wire, so no interim response may follow.
+    pub response_sent: bool,
     /// When set, reads and writes fail after it.
     pub deadline: Option<Instant>,
 }
@@ -50,7 +52,15 @@ fn malformed(what: &str) -> io::Error {
 
 impl Wire {
     pub fn new(stream: BoxStream) -> Self {
-        Self { stream, buf: Vec::new(), pos: 0, framing: Framing::Done, expect_continue: false, deadline: None }
+        Self {
+            stream,
+            buf: Vec::new(),
+            pos: 0,
+            framing: Framing::Done,
+            expect_continue: false,
+            response_sent: false,
+            deadline: None,
+        }
     }
 
     /// Limits the next socket operation to the time left until `deadline`.
@@ -184,7 +194,7 @@ impl Wire {
         if out.is_empty() || self.framing == Framing::Done {
             return Ok(0);
         }
-        if std::mem::take(&mut self.expect_continue) {
+        if std::mem::take(&mut self.expect_continue) && !self.response_sent {
             self.stream.write_all(b"HTTP/1.1 100 Continue\r\n\r\n")?;
             self.stream.flush()?;
         }
