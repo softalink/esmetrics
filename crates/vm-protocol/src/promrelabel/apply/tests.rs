@@ -250,3 +250,36 @@ fn parsed_relabel_configs_apply_for_multiple_series() {
         &["smth"],
     );
 }
+
+/// The shortcut of `labelmap` for `literal(...)` regexes gives what the regex expansion gives.
+#[test]
+fn labelmap_suffix_templates_expand_like_the_regex() {
+    let regexes = ["inst(.+)", "inst(.*)", "inst(an.+)", "inst(a|b.*)", "(.+)", "instance()", "in(s)(.+)", "in.t(.+)"];
+    let templates = ["x$1", "${1}_y", "$1", "a$1b", "$10", "$1x", "$$1", "$1$1", "$0", "${1", "a-$1-b", "lit"];
+    let names = ["instance", "inst", "insta", "instb1", "job", "inst\nx", "insté", "xinstance"];
+    for regex in regexes {
+        for template in templates {
+            let config = format!("- action: labelmap\n  regex: '{regex}'\n  replacement: '{template}'\n");
+            let pcs = parse_relabel_configs_data(config.as_bytes()).unwrap();
+            let anchored = regex::Regex::new(&format!("^(?:{regex})$")).unwrap();
+            for name in names {
+                // As in Go, the `$1` shortcut doesn't look for newlines.
+                if template == "$1" && name.contains('\n') {
+                    continue;
+                }
+                let mut labels = vec![Label::owned(name, "v")];
+                pcs.apply(&mut labels, 0);
+                let mut want = vec![name.to_owned()];
+                if let Some(captures) = anchored.captures(name) {
+                    let mut new_name = String::new();
+                    captures.expand(template, &mut new_name);
+                    if new_name != name && !new_name.is_empty() {
+                        want.push(new_name);
+                    }
+                }
+                let got: Vec<_> = labels.iter().map(|l| String::from_utf8_lossy(&l.name).into_owned()).collect();
+                assert_eq!(got, want, "{regex} {template} {name:?}");
+            }
+        }
+    }
+}

@@ -172,14 +172,68 @@ fn expand_anchored(anchored: Option<&regex::Regex>, template: &str, source: &str
     Some(dst)
 }
 
+/// A regex of the form `literal(...)` with a replacement which uses `$1` once, such as `x$1` for
+/// `inst(.+)`. The expansion of a match is a concatenation, cheaper than a lookup in the
+/// replacements cache.
+struct SuffixTemplate {
+    /// The length of the literal before the group.
+    skip: usize,
+    before: Box<str>,
+    after: Box<str>,
+}
+
+impl SuffixTemplate {
+    fn new(source: &str, replacement: &str) -> Option<Self> {
+        let (literal, group) = source.split_at(source.find('(')?);
+        let body = group.strip_prefix('(')?.strip_suffix(')')?;
+        // Without brackets and escapes inside, the last parenthesis closes the first one.
+        if !literal.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'_' || b == b':')
+            || body.starts_with('?')
+            || body.contains(['(', ')', '[', '\\'])
+        {
+            return None;
+        }
+        let (before, reference) = replacement.split_once('$')?;
+        let after = reference.strip_prefix("{1}").or_else(|| {
+            // `$1x` names the group `1x`.
+            reference.strip_prefix('1').filter(|a| !a.starts_with(|c: char| c.is_alphanumeric() || c == '_'))
+        })?;
+        (!after.contains('$')).then(|| Self { skip: literal.len(), before: before.into(), after: after.into() })
+    }
+
+    /// Whether [`SuffixTemplate::expand`] may be used on `name`: `.` may not match a newline, and
+    /// the general path replaces invalid UTF-8.
+    fn handles(name: &[u8]) -> bool {
+        !name.contains(&b'\n') && std::str::from_utf8(name).is_ok()
+    }
+
+    /// The replacement of `name`, which the regex matches. The suffix alone stays borrowed.
+    fn expand<'a>(&self, name: &Cow<'a, [u8]>) -> Cow<'a, [u8]> {
+        if self.before.is_empty() && self.after.is_empty() {
+            return match name {
+                Cow::Borrowed(b) => Cow::Borrowed(&b[self.skip..]),
+                Cow::Owned(v) => Cow::Owned(v[self.skip..].to_vec()),
+            };
+        }
+        let suffix = &name[self.skip..];
+        let mut dst = Vec::with_capacity(self.before.len() + suffix.len() + self.after.len());
+        dst.extend_from_slice(self.before.as_bytes());
+        dst.extend_from_slice(suffix);
+        dst.extend_from_slice(self.after.as_bytes());
+        Cow::Owned(dst)
+    }
+}
+
 /// The results of a rule's replacements by input, as Go caches them.
 pub(super) struct Replacers {
     full: FastStringTransformer<str>,
     submatches: FastStringTransformer<str>,
+    suffix_template: Option<SuffixTemplate>,
 }
 
 impl Replacers {
     pub(super) fn new(custom: Option<&CustomRegex>, replacement: &str) -> Self {
+        let suffix_template = custom.and_then(|c| SuffixTemplate::new(&c.original_source, replacement));
         let anchored = custom.map(|c| Arc::clone(&c.anchored));
         let original = custom.map(|c| Arc::clone(&c.original));
         let (full_replacement, replacement) = (replacement.to_owned(), replacement.to_owned());
@@ -199,7 +253,7 @@ impl Replacers {
             };
             original.replace_all(s, expand_match).into_owned()
         });
-        Self { full, submatches }
+        Self { full, submatches, suffix_template }
     }
 }
 
@@ -318,10 +372,16 @@ impl ParsedRule {
     /// The new name `labelmap` gives to a label, if it differs.
     fn map_label_name<'a>(&self, name: &Cow<'a, [u8]>) -> Option<Cow<'a, [u8]>> {
         // Most names lack the literal prefix, which is cheap to tell from the bytes, as Go does.
-        if let Some(c) = &self.custom
-            && !name.starts_with(c.literal_prefix.as_bytes())
-        {
-            return None;
+        if let Some(c) = &self.custom {
+            if !name.starts_with(c.literal_prefix.as_bytes()) {
+                return None;
+            }
+            if let Some(template) = &self.replacers.suffix_template
+                && SuffixTemplate::handles(name)
+            {
+                let new_name = self.regex.match_string(name).then(|| template.expand(name))?;
+                return (*new_name != **name).then_some(new_name);
+            }
         }
         let text = text(name);
         let replaced = self.replace_full_string(&text, false);
