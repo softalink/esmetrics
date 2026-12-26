@@ -200,6 +200,44 @@ fn snapshot_includes_inmemory_parts_in_merge() {
     assert_eq!(total_items_count(&tb), PARTS_COUNT as u64);
 }
 
+/// A snapshot includes everything added before it is requested, even if other threads are flushing it.
+#[test]
+fn snapshot_includes_items_flushed_concurrently() {
+    const THREADS: usize = 3;
+    let dir = TestDir::new();
+    let tb = open_table(&dir.path("table"), None);
+    let items_added = AtomicUsize::new(0);
+    let stop = AtomicBool::new(false);
+    std::thread::scope(|s| {
+        for n in 0..THREADS {
+            let (tb, items_added, stop) = (&tb, &items_added, &stop);
+            s.spawn(move || {
+                for i in 0.. {
+                    if stop.load(Ordering::Relaxed) {
+                        return;
+                    }
+                    let items: Vec<_> = (0..100).map(|j| format!("item {n} {i} {j}").into_bytes()).collect();
+                    tb.add_items(items.iter().map(Vec::as_slice));
+                    items_added.fetch_add(items.len(), Ordering::Release);
+                    tb.debug_flush();
+                }
+            });
+        }
+        let results: Vec<_> = (0..30)
+            .map(|i| {
+                let path = dir.path(&format!("snapshot{i}"));
+                let want = items_added.load(Ordering::Acquire) as u64;
+                tb.create_snapshot_at(&path, || Ok(())).unwrap();
+                (total_items_count(&open_table(&path, None)), want)
+            })
+            .collect();
+        stop.store(true, Ordering::Relaxed);
+        for (i, (got, want)) in results.into_iter().enumerate() {
+            assert!(got >= want, "snapshot {i} has {got} items; want at least {want}");
+        }
+    });
+}
+
 #[test]
 fn cancelled_snapshot_returns_the_error() {
     let dir = TestDir::new();

@@ -100,11 +100,13 @@ impl TableInner {
         self.flush_inmemory_parts_to_files(true);
     }
 
-    /// Stores all the items to files, including the in-memory parts which are being merged by other threads.
+    /// Stores all the items to files, including those which are being flushed or merged by other threads.
     ///
-    /// Go doesn't wait for these merges, so its snapshots may miss items which are already visible to search.
+    /// Go doesn't wait for other threads, so its snapshots may miss items which are already visible to search.
     pub(super) fn flush_visible_items_to_files(self: &Arc<Self>) {
         self.flush_pending_items(true);
+        // Wait for the items which are being flushed by other threads and aren't visible yet.
+        self.pending_items_flushes.wait();
         // A merged part inherits the earliest deadline of its sources, so the parts with later deadlines
         // contain only newer items. There is no need to wait for them.
         let deadline = self.deadline();
