@@ -20,7 +20,7 @@ use crate::targetstatus::tsm_global;
 pub(super) type ExpectedMetadata<'a> = &'a [(MetricType, &'a str, &'a str)];
 
 /// The metadata flag and the unmarshal workers are process-wide.
-static PROCESS_STATE: Mutex<()> = Mutex::new(());
+pub(super) static PROCESS_STATE: Mutex<()> = Mutex::new(());
 
 struct Workers;
 
@@ -171,6 +171,9 @@ pub(super) fn check_scrape(
         let mut want: Vec<_> = p.metadata.drain(..n).collect();
         got.sort_by(|a, b| a.1.cmp(&b.1));
         want.sort_by(|a, b| a.1.cmp(&b.1));
+        if wr.metadata.iter().any(|m| !m.unit.is_empty()) {
+            p.errors.push("unexpected metadata unit".to_owned());
+        }
         if got != want {
             p.errors.push(format!("unexpected metadata pushed: got {got:?} want {want:?}"));
         }

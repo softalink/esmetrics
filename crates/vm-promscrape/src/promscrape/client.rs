@@ -29,10 +29,10 @@ impl Conn for StreamOwned<ServerConnection, TcpStream> {
 }
 
 fn server_config() -> Arc<ServerConfig> {
-    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/../vm-http/src/netutil");
+    let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/tls");
     let read = |file: &str| std::fs::read(format!("{dir}/{file}")).unwrap();
-    let certs = rustls_pemfile::certs(&mut read("testdata_test.crt").as_slice()).collect::<Result<_, _>>().unwrap();
-    let key = rustls_pemfile::private_key(&mut read("testdata_test.key").as_slice()).unwrap().unwrap();
+    let certs = rustls_pemfile::certs(&mut read("server.crt").as_slice()).collect::<Result<_, _>>().unwrap();
+    let key = rustls_pemfile::private_key(&mut read("server.key").as_slice()).unwrap().unwrap();
     let builder =
         ServerConfig::builder_with_provider(vm_http::tls::provider()).with_safe_default_protocol_versions().unwrap();
     Arc::new(builder.with_no_client_auth().with_single_cert(certs, key).unwrap())

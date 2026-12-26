@@ -294,19 +294,22 @@ fn discovered_targets(o: &mut String, tsr: &TargetsStatus) {
         o.push_str(r#"<div class="alert alert-warning" role="alert">Discovered targets are unavailable, set <b>-promscrape.dropOriginalLabels=false</b> command-line flag to enable it</div>"#);
         return;
     }
-    let (total, max) = (dropped_targets().total_targets(), *MAX_DROPPED_TARGETS.get());
-    if total as i64 > max {
-        let _ = write!(
-            o,
-            r#"<div class="alert alert-warning" role="alert">Dropped targets' list below is incomplete, because the number of dropped targets exceeds <b>-promscrape.maxDroppedTargets={max}</b>.<br/>If you want to see the full list of dropped targets, then increase <b>-promscrape.maxDroppedTargets</b> command-line flag value to at least <b>{total}</b>.<br/>Note that this may increase memory usage.</div>"#
-        );
-    }
+    incomplete_list_warning(o, dropped_targets().total_targets(), *MAX_DROPPED_TARGETS.get());
     let dropped = dropped_targets().list();
     o.push_str(r#"<div class="row mt-4"><div class="col-12">"#);
     for (i, (name, job)) in by_job(tsr, &dropped).iter().enumerate() {
         discovered_job_targets(o, i, name, job);
     }
     o.push_str("</div></div>");
+}
+
+pub(super) fn incomplete_list_warning(o: &mut String, total: usize, max: i64) {
+    if total as i64 > max {
+        let _ = write!(
+            o,
+            r#"<div class="alert alert-warning" role="alert">Dropped targets' list below is incomplete, because the number of dropped targets exceeds <b>-promscrape.maxDroppedTargets={max}</b>.<br/>If you want to see the full list of dropped targets, then increase <b>-promscrape.maxDroppedTargets</b> command-line flag value to at least <b>{total}</b>.<br/>Note that this may increase memory usage.</div>"#
+        );
+    }
 }
 
 fn discovered_job_targets(o: &mut String, num: usize, name: &str, job: &DiscoveredJob) {
@@ -335,7 +338,7 @@ fn discovered_job_targets(o: &mut String, num: usize, name: &str, job: &Discover
         } else {
             let (reason, member_nums) = t.dropped.map_or(("", &[][..]), |(r, n)| (r.as_str(), n));
             let _ = write!(o, r#"<span class="badge bg-warning">DROPPED ({reason})</span>"#);
-            exists_at(o, member_nums);
+            exists_at(o, member_nums, CLUSTER_MEMBER_URL_TEMPLATE.get());
         }
         o.push_str(r#"</td><td class="labels">"#);
         format_labels(o, &original_labels(t.original_labels));
@@ -347,12 +350,11 @@ fn discovered_job_targets(o: &mut String, num: usize, name: &str, job: &Discover
     o.push_str("</tbody></table></div>");
 }
 
-fn exists_at(o: &mut String, member_nums: &[i64]) {
+pub(super) fn exists_at(o: &mut String, member_nums: &[i64], template: &str) {
     if member_nums.is_empty() {
         return;
     }
     o.push_str(r#"<br/><span title="The target exists at vmagent instances with the given -promscrape.cluster.memberNum values">exists at "#);
-    let template = CLUSTER_MEMBER_URL_TEMPLATE.get();
     for (i, n) in member_nums.iter().enumerate() {
         if template.is_empty() {
             let _ = write!(o, "shard-{n}");

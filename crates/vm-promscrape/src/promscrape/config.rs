@@ -555,7 +555,7 @@ scrape_configs:
   proxy_url: https://foo.bar:3434/assdf/dsfd?sdf=dsf
   relabel_configs:
   - source_labels: [foo, aaa]
-    regex: [foo, bar]
+    regex: "foo\nbar"
     if: '{foo=~"bar",baz!="z"}'
   sample_limit: 10
   gce_sd_configs:

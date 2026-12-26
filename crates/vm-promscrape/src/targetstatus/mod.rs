@@ -13,6 +13,8 @@ mod dropped;
 mod handlers;
 mod html;
 mod labels;
+#[cfg(test)]
+mod tests;
 
 #[cfg(test)]
 pub(crate) use dropped::DroppedTargets;

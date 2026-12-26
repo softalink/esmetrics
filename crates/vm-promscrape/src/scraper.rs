@@ -4,13 +4,13 @@ use std::io::Write;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI32, Ordering};
 use std::thread::{self, JoinHandle};
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, bounded, never, select, tick};
 use parking_lot::{Mutex, RwLock};
 use vm_runtime::metrics::{Counter, Gauge, Histogram, Set, register_set};
 use vm_runtime::metrics::{get_or_create_counter, get_or_create_gauge, get_or_create_histogram};
-use vm_runtime::{cgroup, errorf, fatalf, infof, procutil};
+use vm_runtime::{cgroup, clock, errorf, fatalf, infof, procutil};
 use vm_util::fasttime;
 
 use crate::client::Client;
@@ -157,9 +157,9 @@ fn run_scraper(config_file: &str, push_data: PushDataFn, global_stop: &Receiver<
     }
     cfg.must_stop();
     infof!("stopping Prometheus scrapers");
-    let start = Instant::now();
+    let start = clock::monotonic_nanos();
     scs.stop();
-    infof!("stopped Prometheus scrapers in {:.3} seconds", start.elapsed().as_secs_f64());
+    infof!("stopped Prometheus scrapers in {:.3} seconds", (clock::monotonic_nanos() - start) as f64 / 1e9);
 }
 
 /// Which targets a scraper group handles.
@@ -253,7 +253,7 @@ fn run_scrape_config(
     let Ok(mut cfg) = configs.recv() else { return };
     let mut prev = Vec::new();
     let mut update = |cfg: &Config| {
-        let start = vm_runtime::clock::now_nanos();
+        let start = clock::now_nanos();
         let sws = source.get_scrape_work(cfg, &prev);
         group.update(&sws);
         prev = sws;

@@ -8,6 +8,7 @@ use std::time::{Duration, Instant};
 use parking_lot::Mutex;
 use vm_protocol::prompb::WriteRequest;
 
+use super::scrapework::PROCESS_STATE;
 use crate::config::Config;
 use crate::scraper::ScraperGroup;
 use crate::scrapework::PushDataFn;
@@ -91,6 +92,8 @@ fn static_config(address: &str, targets: usize, extra: &str) -> Config {
 
 #[test]
 fn many_targets_share_few_threads() {
+    // Stale markers are parsed by the process-wide workers, which other tests start and stop.
+    let _state = PROCESS_STATE.lock();
     const TARGETS: usize = 2000;
     let pushed = Arc::new(Pushed::default());
     let group = ScraperGroup::new("many_targets", record(&pushed), Arc::new(AtomicBool::new(false)));
@@ -115,6 +118,8 @@ fn many_targets_share_few_threads() {
 /// A target which doesn't answer neither delays the others nor the stop.
 #[test]
 fn hanging_target_blocks_nothing() {
+    // Stale markers are parsed by the process-wide workers, which other tests start and stop.
+    let _state = PROCESS_STATE.lock();
     let hanging = TcpListener::bind("127.0.0.1:0").unwrap();
     let pushed = Arc::new(Pushed::default());
     let group = ScraperGroup::new("hanging", record(&pushed), Arc::new(AtomicBool::new(false)));
@@ -133,6 +138,8 @@ fn hanging_target_blocks_nothing() {
 /// The whole life of the scraper: start, reload on SIGHUP, stop.
 #[test]
 fn init_reload_on_sighup_and_stop() {
+    // Stale markers are parsed by the process-wide workers, which other tests start and stop.
+    let _state = PROCESS_STATE.lock();
     let address = metrics_server();
     let dir = tempfile::tempdir().unwrap();
     let path = dir.path().join("prometheus.yml");
@@ -174,4 +181,41 @@ fn init_reload_on_sighup_and_stop() {
     wait_for("the new config data", || config_data().contains("localhost"));
     assert_eq!(crate::pending_scrape_configs(), 0);
     crate::stop();
+}
+
+/// The default path: gzip is asked for once and decompressed during processing.
+#[test]
+fn gzipped_response_is_scraped() {
+    let _state = PROCESS_STATE.lock();
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    let requests = Arc::new(Mutex::new(Vec::new()));
+    let seen = Arc::clone(&requests);
+    std::thread::spawn(move || {
+        for conn in listener.incoming() {
+            let mut conn = conn.unwrap();
+            let seen = Arc::clone(&seen);
+            std::thread::spawn(move || {
+                let mut buf = [0; 4096];
+                while let Ok(n @ 1..) = conn.read(&mut buf) {
+                    seen.lock().push(String::from_utf8_lossy(&buf[..n]).to_ascii_lowercase());
+                    let mut gz = flate2::write::GzEncoder::new(Vec::new(), flate2::Compression::default());
+                    gz.write_all(b"foo 1\n").unwrap();
+                    let body = gz.finish().unwrap();
+                    let head =
+                        format!("HTTP/1.1 200 OK\r\nContent-Encoding: gzip\r\nContent-Length: {}\r\n\r\n", body.len());
+                    if conn.write_all(head.as_bytes()).and_then(|()| conn.write_all(&body)).is_err() {
+                        break;
+                    }
+                }
+            });
+        }
+    });
+    let pushed = Arc::new(Pushed::default());
+    let group = ScraperGroup::new("gzipped", record(&pushed), Arc::new(AtomicBool::new(false)));
+    group.update(&static_config(&address, 1, "").get_static_scrape_work());
+    wait_for("the gzipped sample", || !pushed.up.lock().is_empty());
+    group.stop();
+    let request = requests.lock()[0].clone();
+    assert_eq!(request.matches("accept-encoding: gzip\r\n").count(), 1, "{request}");
 }

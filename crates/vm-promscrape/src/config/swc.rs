@@ -228,7 +228,12 @@ fn int_label(labels: &Labels, name: &str, default: i64) -> Result<i64> {
     if s.is_empty() {
         return Ok(default);
     }
-    s.parse().map_err(|e| anyhow!("cannot parse {name}={}: {e}", Quoted(&s)))
+    s.parse().map_err(|e: std::num::ParseIntError| {
+        use std::num::IntErrorKind::{NegOverflow, PosOverflow};
+        let reason =
+            if matches!(e.kind(), PosOverflow | NegOverflow) { "value out of range" } else { "invalid syntax" };
+        anyhow!("cannot parse {name}={}: strconv.Atoi: parsing {}: {reason}", Quoted(&s), Quoted(&s))
+    })
 }
 
 fn duration_label(labels: &Labels, name: &str) -> Result<Option<(String, i64)>> {
@@ -329,7 +334,11 @@ impl ScrapeWorkConfig {
             "" => {}
             "1" | "t" | "T" | "true" | "TRUE" | "True" => stream_parse = true,
             "0" | "f" | "F" | "false" | "FALSE" | "False" => stream_parse = false,
-            s => bail!("cannot parse __stream_parse__={}: invalid syntax", Quoted(s)),
+            s => bail!(
+                "cannot parse __stream_parse__={}: strconv.ParseBool: parsing {}: invalid syntax",
+                Quoted(s),
+                Quoted(s)
+            ),
         }
         let unix_socket = get(&labels, "__unix_socket__");
 

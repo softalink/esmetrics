@@ -2,7 +2,6 @@
 use std::collections::{BTreeMap, HashSet};
 use std::path::Path;
 use std::sync::Arc;
-use std::time::Instant;
 
 use anyhow::{Context, Result, anyhow, bail};
 use vm_http::promauth::{HttpClientConfig, ProxyClientConfig};
@@ -10,7 +9,7 @@ use vm_http::proxy::ProxyUrl;
 use vm_protocol::promrelabel::{RelabelConfig, relabel_configs_to_yaml};
 use vm_protocol::promutil::{Duration, Labels};
 use vm_runtime::gofmt::Quoted;
-use vm_runtime::{envtemplate, errorf, fscore, infof};
+use vm_runtime::{clock, envtemplate, errorf, fscore, infof};
 
 use crate::discovery::{ScrapeWorkFunc, SdConfig};
 use crate::flags::{DRY_RUN, PROMSCRAPE_CONFIG_FILE, STRICT_PARSE};
@@ -35,6 +34,10 @@ pub(crate) struct Config {
     pub(crate) scrape_config_files: Vec<String>,
     /// The directory the config was loaded from.
     pub(crate) base_dir: String,
+}
+
+fn seconds_since(start_nanos: i64) -> f64 {
+    (clock::monotonic_nanos() - start_nanos) as f64 / 1e9
 }
 
 /// The `global` section.
@@ -178,7 +181,7 @@ impl Config {
     }
 
     pub(crate) fn must_start(&self) {
-        let start = Instant::now();
+        let start = clock::monotonic_nanos();
         infof!("starting service discovery routines...");
         for sc in &self.scrape_configs {
             self.start_scrape_config(sc);
@@ -187,13 +190,13 @@ impl Config {
         infof!(
             "started {} service discovery routines in {:.3} seconds",
             self.scrape_configs.len(),
-            start.elapsed().as_secs_f64()
+            seconds_since(start)
         );
     }
 
     /// Restarts the discovery of the jobs which differ from `prev`; returns whether there are any.
     pub(crate) fn must_restart(&mut self, prev: &Config) -> bool {
-        let start = Instant::now();
+        let start = clock::monotonic_nanos();
         let mut prev_by_name: BTreeMap<&str, &Arc<ScrapeConfig>> =
             prev.scrape_configs.iter().map(|sc| (sc.job_name.as_str(), sc)).collect();
         // A change of the global config restarts all the jobs.
@@ -229,7 +232,7 @@ impl Config {
         infof!(
             "updated {} service discovery routines in {:.3} seconds, started={}, stopped={}, restarted={}",
             updated,
-            start.elapsed().as_secs_f64(),
+            seconds_since(start),
             started,
             stopped,
             restarted
@@ -238,7 +241,7 @@ impl Config {
     }
 
     pub(crate) fn must_stop(&self) {
-        let start = Instant::now();
+        let start = clock::monotonic_nanos();
         infof!("stopping service discovery routines...");
         for sc in &self.scrape_configs {
             sc.must_stop();
@@ -246,7 +249,7 @@ impl Config {
         infof!(
             "stopped {} service discovery routines in {:.3} seconds",
             self.scrape_configs.len(),
-            start.elapsed().as_secs_f64()
+            seconds_since(start)
         );
     }
 
