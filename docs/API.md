@@ -456,3 +456,47 @@ Changed texts:
 - Logged request URIs also mask the `p` parameter.
 
 docs/API.md was not edited, as it is outside my crates.
+
+## vm-promscrape
+APP LAYER (crate vm_promscrape)
+- Startup: parse flags, then start_unmarshal_workers() from vm_protocol, then init(push_data). push_data is Arc<dyn Fn(Option<&vm_http::auth::Token>, &prompb::WriteRequest) + Send + Sync> and may be called concurrently.
+- stop() on shutdown sends no stale markers. SIGHUP reload and -promscrape.configCheckInterval are handled inside.
+- Also exported: check_config(), is_dry_run(), pending_scrape_configs(), write_config_data(&mut impl Write) for /config (secrets masked).
+- HTTP handlers: write_human_readable_targets_status (/targets), write_service_discovery, write_api_v1_targets(w, state, scrape_pool), write_target_response (returns Result), write_target_relabel_debug, write_metric_relabel_debug(w, r, rw_global, rw_url_list).
+
+FOR THE DISCOVERY AGENT (same crate)
+- Add src/discovery/<name>.rs and `mod <name>;` in discovery/mod.rs, so test paths match the manifest.
+- Implement discovery::SdConfig: get_labels(base_dir), to_yaml() with Go field order and secrets masked, eq_config() comparing secrets unmasked, and optionally must_start / must_stop. Kubernetes also implements get_scrape_work_objects() and receives a ScrapeWorkFunc in must_start.
+- Register with inventory::submit!{ discovery::SdProvider { key, parse, check_interval } }, where key is one of discovery::SD_KEYS. Each provider owns its -promscrape.*SDCheckInterval flag. No core edits are needed.
+- discoveryutil offers Client (get_api_response*, blocking variants, stop, context), Context (cancel, sleep, done), ConfigMap<V> keyed by the SD config's address (delete in must_stop), join_host_port, sanitize_label_name, add_tags_to_labels, is_ipv6_host, escape_ipv6_host, get_http_client and the test-only test_equal_labelss.
+- yamlconv (crate-private) has put/text/plain/mask_secrets helpers for to_yaml.
+
+DELIBERATE DEVIATIONS FROM GO (secrets)
+- The default instance label drops URL userinfo, which changes the stored series for such targets.
+- /targets, /service-discovery, /api/v1/targets, lastError, the endpoint and label searches, and logs use masked URLs and labels.
+- /config masks inline TLS keys, URL userinfo, secret params and only known credential header names (Authorization, Proxy-Authorization, Cookie, X-Api-Key, X-Auth-Token, Api-Key, X-Vault-Token, X-Consul-Token, X-Amz-Security-Token). Other headers stay raw because the ported Go test pins `proxy_headers: 'My-Auth-Header: top-secret'`. STATUS item 3 asks for this to be recorded.
+- Target ids come from a counter instead of the pointer address.
+
+WORKSPACE
+- Cargo.lock changed: vm-promscrape now uses inventory, libc, serde_json and xxhash-rust, with dev-dependencies base64, flate2, rustls, rustls-pemfile and tempfile, all from the workspace list.
+- testdata/tls holds a copy of vm-http's test certificate and key for the TLS proxy tests.
+No changes to the app-layer API of vm_promscrape.
+
+Crate-internal changes:
+- discovery::parse(kind, v, strict) takes the strictness flag, and config/parse.rs passes it.
+- SdProvider and the SdConfig trait are unchanged.
+- discoveryutil::{Sockets, dial_func} are now pub(crate).
+- discoveryutil::ResponseCallback is now &dyn Fn(&mut Response), so Kuma can turn a 304 into a 200. This is a public type change.
+- scraper::stop() also calls discovery::stop_all().
+
+New modules in discovery/: common, lazy (blanket SdConfig impl with one client map per mechanism), watch (Consul and Nomad service watchers), raw (stoppable HTTP client), filter.
+
+Dependencies: Cargo.toml and Cargo.lock now add base64, sha1 and serde to vm-promscrape, and move rustls and rustls-pemfile from dev-dependencies to dependencies (GCE JWT signing). All come from [workspace.dependencies].
+
+Test data: kubeconfig fixtures are copied to crates/vm-promscrape/testdata/kubeconfig.
+Changed in vm-promscrape: ConfigMap::get and ConfigMap::delete now take &ConfigKey (new type) instead of a usize address, and discovery::common::address is removed. New: Client::cancel(&Context), which cancels a context and interrupts its requests; Lazy::key(); discoveryutil/sockets.rs (dial_func and Sockets moved there); relabel_debug/html.rs; testdata/relabel_debug/*.html. write_metric_relabel_debug and write_target_relabel_debug keep their signatures and now serve HTML unless format=json.
+
+Requests to other crates:
+- vm-http: a configurable response-header size limit on Transport.
+- vm-http: redact token_url and proxy_url in OAuth2 errors at the source.
+- vm-protocol: quote highlighted label values as Go's quicktemplate %q does. The HTML renderer could also move there next to the JSON one.
