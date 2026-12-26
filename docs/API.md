@@ -128,3 +128,79 @@ Breaking changes, with no other crate depending on metricsql yet:
 - `compile_regexp` and `compile_regexp_anchored` still take `&str`.
 
 For consumers: label names and values may be invalid UTF-8. To match such input the way Go's regexp does, convert each invalid byte to one U+FFFD first. `String::from_utf8_lossy` is not the same, because it can merge several bytes into one replacement character.
+
+## vm-mergeset
+Exports of vm_mergeset: Table, TableSearch, TableMetrics, Item, PrepareBlockCallback, FlushCallback, set_index_blocks_cache_size, set_data_blocks_cache_size, set_data_blocks_sparse_cache_size (all take usize; 0 = default).
+
+TYPES
+- Item { start: u32, end: u32 }, with bytes(self, data: &[u8]) -> &[u8].
+- type PrepareBlockCallback = Arc<dyn Fn(&mut Vec<u8>, &mut Vec<Item>) + Send + Sync>. It edits data and items in place, where Go returns them. The result must be sorted, and the first and last items must be unchanged.
+- type FlushCallback = Box<dyn Fn() + Send + Sync>.
+
+TABLE
+- Table::must_open(path: impl AsRef<Path>, flush_interval: Duration, flush_callback: Option<FlushCallback>, flush_callback_interval: Duration, prepare_block: Option<PrepareBlockCallback>, is_read_only: Arc<AtomicBool>) -> Table. Duration::ZERO as flush_callback_interval means 10 s. flush_interval is at least 1 s.
+- must_close(self). Dropping a Table also flushes and closes it, unless the thread is panicking. It panics if a TableSearch still holds parts, so close or drop searches first.
+- path() -> &Path
+- add_items<'a>(&self, impl IntoIterator<Item = &'a [u8]>). Items needn't be collected into a Vec. Items over 64 KiB are logged and dropped.
+- debug_flush(&self), notify_read_write_mode(&self)
+- update_metrics(&self, &mut TableMetrics). TableMetrics has Go's fields in snake_case, plus total_items_count(). Counters add up over tables; cache fields are overwritten, as in Go. Cache size, requests and misses read 0 until the first search.
+- create_snapshot_at(&self, dst: impl AsRef<Path>, check_cancelled: impl Fn() -> anyhow::Result<()>) -> anyhow::Result<()>. The closure replaces ctx: return Err("context canceled") or similar to stop. legacy_create_snapshot_at has the same signature and also logs.
+- Go's deprecated MustCreateSnapshotAt isn't ported.
+
+TABLESEARCH (Default, reusable; owns references to parts, so it doesn't borrow the table and can be pooled)
+- TableSearch::new(&Table, sparse: bool), or init(&mut self, &Table, sparse: bool), which closes the previous search and keeps the buffers.
+- seek(&mut self, k: &[u8]) returns nothing; its error is returned by the next next_item.
+- next_item(&mut self) -> anyhow::Result<bool>; false = no more items. There is no separate Error() method. Errors persist until the next init.
+- first_item_with_prefix(&mut self, prefix: &[u8]) -> anyhow::Result<bool>; false = Go's io.EOF.
+- item(&self) -> &[u8], valid until the next call that moves the cursor.
+- must_close(&mut self); also done on drop.
+
+DEPENDENCIES: vm-mergeset now uses serde and serde_json, with tempfile for tests (all workspace dependencies), and no longer lists crossbeam-channel.
+
+After review:
+No signature changes. There are two deliberate differences from Go v1.159.0:
+(1) Table::create_snapshot_at and legacy_create_snapshot_at wait for concurrent pending-item flushes and for running merges of in-memory parts, so they can block for that long. Calling debug_flush and then taking a snapshot no longer loses items.
+(2) Data blocks with items_block_size == 0 (all items identical) bypass the indexdb/dataBlocks and dataBlocksSparse caches, so they do not count in those caches' request and miss metrics.
+The on-disk format is unchanged. Go v1.159.0 still returns wrong items for tables containing such blocks, whichever program wrote them; that is a bug in Go's reader.
+
+## vm-storage-data
+MODULES
+- vm_storage::storage::{tsid, time, block, block_header, block_ref, block_stream_reader, block_stream_writer, merge, dedup, inmemory_part, part, part_header, metaindex_row, raw_row, partition, partition_search, metric_name, tag_filters, index_key, filenames, metricnamestats, metricsmetadata}
+- vm_storage::{snapshotutil, timeserieslimits, backupnames}
+- New dependencies, all from the workspace: flate2, serde, serde_json, xxhash-rust; tempfile for tests.
+
+PARTITION
+- Partition<I: PartitionIndex> is always used as Arc<Partition<I>>. The trait has: type Metrics, deleted_metric_ids() -> Arc<uint64set::Set>, notify_read_write_mode, debug_flush, create_snapshot_at(check_canceled, path), update_metrics, must_close(&self). Reach the index via pt.idb().
+- Partition::must_create(timestamp, small, big, indexdb, env, open_index) and must_open(small_parts, big_parts, indexdb_parts, env, open_index). open_index: FnOnce(IndexArgs { id, tr, name, path }) -> I.
+- env is Arc<PartitionEnv { retention_msecs, is_read_only: AtomicBool }>, shared by the storage with all its partitions.
+- Methods: add_rows(&[RawRow]), debug_flush, must_close, delete_data (Go's Drop; call it after must_close), force_merge_all_parts(&AtomicBool), is_final_dedup_needed, set_dedup_scheduled, create_snapshot_at(&dyn Fn() -> Result<()>, small, big, indexdb), update_metrics(&mut PartitionMetrics<I::Metrics>), has_timestamp, time_range, name, *_path. Also partition::set_data_flush_interval.
+- Pass rows in reused chunks. Slot lookup is almost free when series come in the same order as before.
+
+SEARCH
+- PartitionSearch::new(&pt, &Arc<Vec<Tsid>>, tr)?, next_block() -> Result<bool>, block_ref() -> Option<&BlockRef>, sort_key() for merging partitions in table search. tsids must be sorted. Drop it before must_close; there is no MustClose or Error.
+- BlockRef: must_read_block(&mut Block), marshal, from_marshaled(PartRef, data), part_ref(). PartRef is Arc<Part>, so cloning a BlockRef costs one atomic increment. Files of merged parts are deleted when the last Arc<Part> is dropped.
+- Block: unmarshal_data()?, append_rows_with_time_range_filter, rows(), header(), marshal_portable/unmarshal_portable. Consecutive blocks with equal timestamps_block_offset share marshaled timestamps, but min_timestamp and marshal type may differ, so compare those too before reusing decoded timestamps.
+
+PARTS AND MERGES
+- InmemoryPart::{from_rows, from_raw_rows, from_raw_rowss, must_store_to_disk}; RawRows::{with_max_capacity, extend, recycle}.
+- BlockStreamReader::{from_inmemory_part(Arc), from_file_part(path)}; next_block() -> Result<bool>.
+- BlockStreamWriter::{from_inmemory_part(&mut mp, level), from_file_part(path, nocache, level)}; must_close() returns PartHeader.
+- merge_block_streams consumes the writer and returns PartHeader. Check for a stopped merge with merge::is_forcibly_stopped(&err).
+
+INDEX HELPERS (from index_db.go, needed by tag_filters; extend rather than duplicate)
+- index_key: NS_PREFIX_*, COMPOSITE_TAG_KEY_PREFIX, GRAPHITE_REVERSE_TAG_KEY, marshal_common_prefix, marshal_/unmarshal_composite_tag_key, reverse_bytes, marshal_tag_value, unmarshal_tag_value.
+- TagFilters::{new, add, add_graphite_query, reset}; TagFilter::{new, less, is_match, match_suffix, marshal} with public fields. or_suffixes and regexp_prefix are bytes. convert_to_composite_tag_filterss takes and returns Arc<TagFilters>. search.go's TagFilter type is NOT ported and will need another name.
+- MetricName { metric_group, tags: Vec<Tag { key, value }> }: use clone_from for CopyFrom. get_tag_value returns Option. set_tag is SetTagBytes. marshal_metric_name_raw takes an iterator of (name, value) byte slices and treats __name__ as the empty name.
+
+METRICS TO EXPORT IN STORAGE
+- dedup::DEDUPS_DURING_MERGE; block_stream_writer::{TIMESTAMPS_BLOCKS_MERGED, TIMESTAMPS_BYTES_SAVED}; tag_filters::{COMPOSITE_FILTER_SUCCESS_CONVERSIONS, COMPOSITE_FILTER_MISSING_CONVERSIONS, regexp_cache_*, regexp_prefixes_cache_*}.
+
+SIDE PACKAGES (no dependency on vm-protocol)
+- timeserieslimits::is_exceeding takes a cloneable ExactSizeIterator of (name, value) byte slices. is_metric_metadata_exceeding(name, help, unit) and is_prometheus_metadata_exceeding(metric, help) take byte slices.
+- metricnamestats::Tracker: Go's nil tracker is Option<Tracker> at the caller. `le` is Option<u64> (Go's negative value is None). must_close(self) saves the state.
+- metricsmetadata::Row.metric_type is u32 (prompb.MetricType). Storage::get returns Vec<Arc<Row>>, and limit 0 means unlimited. clean_by_timeout is a hidden hook for fake-clock tests.
+- dedup::deduplicate_samples works in place and returns the new length; the caller truncates.
+- snapshotutil::time returns Unix seconds.
+
+After review:
+No public API change. The new find() is private to storage::tag_filters. From the review, for the next agent (not changed or verified here): timeserieslimits::is_exceeding has no limits before init(), while Go's package defaults are 40 labels, 256-byte names and 4096-byte values, so init() must run before the self-scraper.
