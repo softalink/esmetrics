@@ -13,6 +13,7 @@ use anyhow::{Context, Result};
 use vm_runtime::errorf;
 use vm_runtime::metrics::{Counter, get_or_create_counter};
 
+use crate::arena::recycle_vec;
 use crate::quote_bytes;
 
 /// An influx tag.
@@ -56,18 +57,6 @@ pub struct Rows<'a> {
     rows: Vec<RowRec<'a>>,
     tags: Vec<Tag<'a>>,
     fields: Vec<Field<'a>>,
-}
-
-/// Arrays bigger than this many items are not kept for reuse.
-const MAX_RETAINED_ITEMS: usize = 256 * 1024;
-
-fn recycle_vec<T, U>(mut v: Vec<T>) -> Vec<U> {
-    if v.capacity() > MAX_RETAINED_ITEMS {
-        return Vec::new();
-    }
-    v.clear();
-    // The in-place collect of an empty vector keeps its allocation.
-    v.into_iter().filter_map(|_| None).collect()
 }
 
 impl<'a> Rows<'a> {

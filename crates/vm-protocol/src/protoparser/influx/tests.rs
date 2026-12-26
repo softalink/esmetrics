@@ -49,7 +49,6 @@ fn unescape_tag_value() {
     let f = |s: &str, s_expected: &str| {
         let mut scratch = Vec::new();
         let mut uc = Arena::for_test(&mut scratch, true, false);
-        uc.reserve(s.len());
         assert_eq!(uc.unescape(s.as_bytes()), s_expected.as_bytes(), "{s:?}");
     };
     f("", "");

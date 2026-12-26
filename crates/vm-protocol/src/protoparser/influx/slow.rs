@@ -2,11 +2,12 @@
 use anyhow::{Context, Result, anyhow, bail};
 
 use super::{Field, Rows, Tag};
+use crate::arena::Arena as Names;
 use crate::{fastfloat, quote_bytes as q};
 
-/// Space for unescaped names. Unescaping only shrinks, so the input length is enough.
+/// The state of the slow parser for one block.
 pub(super) struct Arena<'a> {
-    free: &'a mut [u8],
+    names: Names<'a>,
     has_escape_chars: bool,
     has_quoted_fields: bool,
 }
@@ -14,54 +15,44 @@ pub(super) struct Arena<'a> {
 impl<'a> Arena<'a> {
     pub(super) fn new(s: &[u8], scratch: &'a mut Vec<u8>) -> Self {
         let has_escape_chars = find(s, b'\\').is_some();
-        scratch.clear();
-        if has_escape_chars {
-            scratch.resize(s.len(), 0);
-        }
-        Self { free: scratch.as_mut_slice(), has_escape_chars, has_quoted_fields: false }
+        let names = Names::new(scratch, if has_escape_chars { s.len() } else { 0 });
+        Self { names, has_escape_chars, has_quoted_fields: false }
     }
 
-    /// An arena with fixed flags; call `reserve` before `unescape`.
+    /// An arena with fixed flags.
     #[cfg(test)]
     pub(super) fn for_test(scratch: &'a mut Vec<u8>, has_escape_chars: bool, has_quoted_fields: bool) -> Self {
-        scratch.resize(1024, 0);
-        Self { free: scratch.as_mut_slice(), has_escape_chars, has_quoted_fields }
-    }
-
-    #[cfg(test)]
-    pub(super) fn reserve(&self, n: usize) {
-        assert!(n <= self.free.len());
+        Self { names: Names::new(scratch, 1024), has_escape_chars, has_quoted_fields }
     }
 
     pub(super) fn unescape(&mut self, s: &'a [u8]) -> &'a [u8] {
         if !self.has_escape_chars || find(s, b'\\').is_none() {
             return s;
         }
-        let free = std::mem::take(&mut self.free);
-        let mut len = 0;
-        let mut put = |c: u8| {
-            free[len] = c;
-            len += 1;
-        };
-        let mut rest = s.iter().copied();
-        while let Some(c) = rest.next() {
-            if c != b'\\' {
-                put(c);
-                continue;
-            }
-            match rest.next() {
-                None => put(b'\\'),
-                Some(ch) => {
-                    if !matches!(ch, b' ' | b',' | b'=' | b'\\') {
-                        put(b'\\');
+        self.names.alloc(|free| {
+            let mut len = 0;
+            let mut put = |c: u8| {
+                free[len] = c;
+                len += 1;
+            };
+            let mut rest = s.iter().copied();
+            while let Some(c) = rest.next() {
+                if c != b'\\' {
+                    put(c);
+                    continue;
+                }
+                match rest.next() {
+                    None => put(b'\\'),
+                    Some(ch) => {
+                        if !matches!(ch, b' ' | b',' | b'=' | b'\\') {
+                            put(b'\\');
+                        }
+                        put(ch);
                     }
-                    put(ch);
                 }
             }
-        }
-        let (head, tail) = free.split_at_mut(len);
-        self.free = tail;
-        head
+            len
+        })
     }
 }
 

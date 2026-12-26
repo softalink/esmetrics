@@ -1,6 +1,9 @@
 //! Ingestion protocols, prompb and relabeling.
+mod arena;
 pub mod fastfloat;
+pub mod prommetadata;
 pub mod prompb;
+mod protobuf;
 pub mod protoparser;
 pub mod writeconcurrencylimiter;
 
