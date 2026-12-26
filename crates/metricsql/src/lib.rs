@@ -29,6 +29,7 @@ mod prettifier;
 mod pushdown;
 mod regexp_cache;
 mod simplify;
+mod unicode_classes;
 mod unicode_tables;
 mod utils;
 mod with;

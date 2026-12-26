@@ -3,6 +3,8 @@ mod aggr_table;
 mod binary_op_table;
 mod checks;
 mod checks_parser;
+mod go_regex_class_table;
+mod go_regex_classes;
 mod lexer_table;
 mod optimizer_table1;
 mod optimizer_table2;

@@ -1,6 +1,8 @@
 //! Go (RE2) regexp syntax on top of the `regex` crate.
 use anyhow::{Result, anyhow};
 
+use crate::unicode_classes::UNICODE_CLASSES;
+
 /// A compiled regexp written in the Go syntax.
 #[derive(Clone, Debug)]
 pub struct Regexp {
@@ -52,17 +54,25 @@ struct Translator<'a> {
     repeated_end: usize,
 }
 
-/// The general categories Go accepts in `\p{name}`, besides script names.
-const CATEGORIES: [&str; 38] = [
-    "Any", "C", "Cc", "Cf", "Co", "Cs", "L", "Ll", "Lm", "Lo", "Lt", "Lu", "M", "Mc", "Me", "Mn", "N", "Nd", "Nl",
-    "No", "P", "Pc", "Pd", "Pe", "Pf", "Pi", "Po", "Ps", "S", "Sc", "Sk", "Sm", "So", "Z", "Zl", "Zp", "Zs", "Cn",
-];
-
 /// The names Go accepts in `[[:name:]]`.
 const POSIX_CLASSES: [&str; 14] = [
     "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph", "lower", "print", "punct", "space", "upper", "word",
     "xdigit",
 ];
+
+/// `canonicalName` of `regexp/syntax`, so that the case, `_`, `-` and spaces don't matter in class names.
+fn canonical_name(name: &str) -> String {
+    let mut chars = name.chars().filter(|&c| !matches!(c, '_' | '-' | ' '));
+    let first = chars.next().map(|c| c.to_ascii_uppercase());
+    first.into_iter().chain(chars.map(|c| c.to_ascii_lowercase())).collect()
+}
+
+/// Returns the class of `regex` matching Go's `\p{name}`.
+fn unicode_class_of(name: &str) -> Option<&'static str> {
+    let name = canonical_name(name);
+    let i = UNICODE_CLASSES.binary_search_by_key(&name.as_str(), |&(n, _)| n).ok()?;
+    Some(UNICODE_CLASSES[i].1)
+}
 
 fn translate(expr: &str) -> Result<String> {
     let mut t = Translator { expr, rest: expr.chars(), out: String::with_capacity(expr.len() + 8), repeated_end: 0 };
@@ -310,21 +320,17 @@ impl Translator<'_> {
             None => rest.chars().next().map_or(("", 0), |c| (&rest[..c.len_utf8()], c.len_utf8())),
         };
         self.rest = rest[len..].chars();
-        let bare = name.strip_prefix('^').unwrap_or(name);
-        let is_script = || {
-            bare.len() > 2
-                && bare.starts_with(|c: char| c.is_ascii_uppercase())
-                && bare.bytes().all(|b| b.is_ascii_alphabetic() || b == b'_')
-                && regex::Regex::new(&format!(r"\p{{sc={bare}}}")).is_ok()
-        };
-        if !CATEGORIES.contains(&bare) && !is_script() {
-            return Err(self.error("invalid character class range", self.since(start)));
-        }
         // `\p{^name}` is the negation.
+        let bare = name.strip_prefix('^').unwrap_or(name);
         let negated = (p == 'P') != (bare.len() != name.len());
-        self.out.push_str(if negated { r"\P{" } else { r"\p{" });
-        self.out.push_str(bare);
-        self.out.push('}');
+        let Some(class) = unicode_class_of(bare) else {
+            return Err(self.error("invalid character class range", self.since(start)));
+        };
+        if negated {
+            self.push_class(class, true);
+        } else {
+            self.out.push_str(class);
+        }
         Ok(())
     }
 
