@@ -290,9 +290,7 @@ impl ScrapeWorkConfig {
             return Ok(None);
         }
         let shown_url = redact_url(&scrape_url);
-        if let Err(e) = Url::parse(&scrape_url) {
-            // The parse error would repeat the URL with its credentials.
-            let e = e.to_string().replace(&scrape_url, &shown_url);
+        if let Some(e) = url_error(&scrape_url, &shown_url) {
             bail!("invalid target url={} for job={}: {e}", Quoted(&shown_url), Quoted(&self.job_name));
         }
 
@@ -411,5 +409,31 @@ impl ScrapeWorkConfig {
             unix_socket,
             job_name_original: self.job_name.clone(),
         })))
+    }
+}
+
+/// Why `url` can't be parsed. The parser quotes the parts it rejects, which may be pieces of
+/// a password, so the text is that for `shown`, the URL without its credentials.
+fn url_error(url: &str, shown: &str) -> Option<String> {
+    Url::parse(url).err()?;
+    Some(match Url::parse(shown) {
+        Err(e) => e.to_string(),
+        Ok(_) => "cannot parse the URL".to_owned(),
+    })
+}
+
+#[cfg(test)]
+mod url_error_tests {
+    use super::*;
+
+    #[test]
+    fn url_errors_quote_no_password() {
+        for url in ["http://u:SK05/x@h/m", "http://u:SK06?x@h/m", "http://u:SK p@h/m"] {
+            let e = url_error(url, &redact_url(url)).expect(url);
+            assert!(!e.contains("SK"), "{e}");
+        }
+        let e = url_error("http://h:x/m", "http://h:x/m").unwrap();
+        assert!(e.contains(r#"invalid port ":x" after host"#), "{e}");
+        assert_eq!(url_error("http://h/m", "http://h/m"), None);
     }
 }
