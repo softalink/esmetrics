@@ -91,12 +91,19 @@ fn suffix(s: Cow<'_, [u8]>, start: usize) -> Cow<'_, [u8]> {
 }
 
 fn concat_label_values(labels: &[Label], names: &[String], separator: &str) -> Vec<u8> {
-    let mut dst = Vec::new();
+    // The usual few values are looked up once and copied into a buffer of the exact size.
+    let mut values: [&[u8]; 4] = [b""; 4];
+    let mut len = separator.len() * names.len().saturating_sub(1);
+    for (value, name) in values.iter_mut().zip(names) {
+        *value = get_label_value(labels, name.as_bytes());
+        len += value.len();
+    }
+    let mut dst = Vec::with_capacity(len);
     for (i, name) in names.iter().enumerate() {
         if i > 0 {
             dst.extend_from_slice(separator.as_bytes());
         }
-        dst.extend_from_slice(get_label_value(labels, name.as_bytes()));
+        dst.extend_from_slice(values.get(i).copied().unwrap_or_else(|| get_label_value(labels, name.as_bytes())));
     }
     dst
 }
@@ -310,10 +317,9 @@ impl ParsedRule {
 
     /// The new name `labelmap` gives to a label, if it differs.
     fn map_label_name<'a>(&self, name: &Cow<'a, [u8]>) -> Option<Cow<'a, [u8]>> {
-        // Most names lack the literal prefix, which is cheap to tell from the bytes.
+        // Most names lack the literal prefix, which is cheap to tell from the bytes, as Go does.
         if let Some(c) = &self.custom
             && !name.starts_with(c.literal_prefix.as_bytes())
-            && std::str::from_utf8(name).is_ok()
         {
             return None;
         }
