@@ -204,3 +204,117 @@ SIDE PACKAGES (no dependency on vm-protocol)
 
 After review:
 No public API change. The new find() is private to storage::tag_filters. From the review, for the next agent (not changed or verified here): timeserieslimits::is_exceeding has no limits before init(), while Go's package defaults are 40 labels, 256-byte names and 4096-byte values, so init() must run before the self-scraper.
+
+## vm-http
+## vm-http
+
+SERVER (`vm_http::httpserver`)
+- `serve(&addrs, handler(|w: &mut ResponseWriter, r: &mut Request| -> bool {..}), ServeOptions{use_proxy_protocol, disable_builtin_routes})` binds synchronously (fatal on error), logs "started server at http://<addr>/" and returns. `local_addr(addr)` gives the bound port for ":0". `stop(&addrs)` does the graceful shutdown. The app declares -httpListenAddr itself and calls `check_health(&addrs)` for -healthcheck.
+- Request: public fields `method, url (url.path is decoded and has pathPrefix removed), request_uri, headers, host, remote_addr, content_length, body`. `body: Body` implements `Read`, streams from the socket and can be moved to another thread. Methods: `path(), header(name), query(), form_value(key) (&mut self), form(), post_form(), parse_form(), basic_auth(), is_canceled(), cancel_channel()`. Tests: `Request::new(method, target)?.with_header(..).with_body(..)` and `ResponseWriter::recorder()` with `status()/headers()/body()`.
+- ResponseWriter implements `io::Write`; `set_header, headers_mut, write_header(status), error(msg, status) (http.Error), flush, abort, started()`. gzip, chunking, Content-Length and Content-Type sniffing are automatic. `write!` on it needs `use std::io::Write`.
+- Errors: `errorf(w, r, &anyhow::Error)`, `send_error`, `with_status_code(err, code)`, `invalid_param_error`, `send_prometheus_error(w, r, &err)`, `UserReadableError{err}`, `redirect`, `get_quoted_remote_addr`, `get_request_uri(&mut r)`, `log_error`, `write_api_help`.
+- Also `check_auth_flag(w, r, &Password)`, `check_basic_auth`, `check_csrf`, `enable_cors`, `get_path_prefix`, `register_auth_key_protected_paths(f)` (once, before serve), `parse_path(_and_headers)`, `is_tls(idx)`. The built-in routes include /metrics (appmetrics) and /flags.
+
+CLIENT (`vm_http::client`)
+- `Request::new(method, url)?.with_body(bytes)`, fields `headers, host, deadline`. `Client{transport: Arc<dyn RoundTripper>, timeout, follow_redirects}`, `Client::default().send(req)`. Non-2xx is not an error. `Response{status, headers, content_length, body: Box<dyn Read + Send>}`, `.bytes()`. `Response::new(status, body)` for fake round trippers.
+- `Transport::default()` then assign fields (`dial, tls, proxy: Proxy::{Environment,None,Url}, proxy_connect_headers, disable_keep_alives, max_idle_conns_per_host, response_header_timeout, disable_compression`). It can't be built with struct update syntax. gzip is requested and decoded transparently.
+- `read_file_or_http` / `read_password_from_file_or_http` (with https), `fetch_url`.
+
+OTHER
+- `url::{Url, Userinfo, Values, query_escape, path_escape, query_unescape}` is Go's net/url subset. `headers::Headers` is used by server and client.
+- `httputil::{get_int, get_bool, get_duration (ms), get_time (ms), get_query_arg_or_header(_array), check_url, new_transport(metrics_prefix), new_load_balancer_transport(rt, &url) -> (rt, url)}`.
+- `promauth`: `HttpClientConfig / ProxyClientConfig / OAuth2Config / TlsConfig / BasicAuthConfig / Authorization` with `from_yaml(&Yaml)`, `set_yaml_field(key, &Yaml) -> Result<bool>` (for Go's `yaml:",inline"`), `to_yaml(&mut Hash)` (secrets masked) and `new_config(base_dir) -> Config`. `Config`: `set_headers(&mut client::Request, set_auth)`, `get_auth_header()`, `get_tls_config()`, `headers_no_auth_string()`, `new_round_tripper(Transport)`; `Display` is the equality key. `promauth::yaml::{parse, string, boolean, string_list, mapping, fill}` gives yaml.UnmarshalStrict behaviour for other config parsers.
+- `proxy::ProxyUrl` (`str::parse`, `auth_header`, `set_headers`, `new_dial_func(Option<Arc<Config>>)`).
+- `netutil::{split_host_port, join_host_port, normalize_addr, is_trivial_network_error, TcpListener, UnixListener, DialFunc, dial_maybe_srv, new_stat_dial_func, tcp_network, enable_ipv6, dns::{Resolver, resolver, set_resolver}}`. `tls::{TlsConfig, CertPool, x509_key_pair}` is the client TLS config.
+- `auth::{Token::new, Token::new_possible_multitenant, token_string}`.
+- `writeconcurrencylimiter::{Reader::new(r)?, inc_concurrency, dec_concurrency}`; a queue timeout is a 503 `ErrorWithStatusCode`, also through `io::Error`.
+- `pushmetrics::{init_secret_flags (before logger init), init, init_with, stop, stop_and_push}`.
+- `awsapi::{Config::new(ConfigOptions), get_ec2_api_response, sign_request(&mut Request, payload_hash), hash_hex, Filter, get_filters_query_string, xml::parse}` (the XML reader is reusable for EC2 responses).
+- `htmlcomponents::{common_header, navbar, error_notification}(&mut String, ..)`.
+- `handshake::{Conn, SocketConn, pipe, BufferedConn, vminsert_*/vmselect_* , is_tcp_healthcheck, is_client_network_error}`; deadlines are `vm_runtime::clock::monotonic_nanos` values.
+
+STARTUP: nothing extra is needed besides `pushmetrics::init_secret_flags()` and `pushmetrics::init()`.
+
+After review:
+- url::Values: the tuple field `.0` is now private. Use iter() or iter_bytes(). New: get_bytes, get_all_bytes, add_bytes, parse_bytes_into. get, get_all and iter show invalid UTF-8 as U+FFFD, while lookups compare bytes.
+- url: new query_escape_bytes and Url::path_bytes(). Use path_bytes() for label names taken from the path.
+- Headers: new add_bytes and value_bytes.
+- Request: new form_value_bytes. form_value now reads multipart/form-data when the form has not been parsed yet, as Go's FormValue does, and this consumes the body.
+- promauth::yaml::parse: plain non-null scalars are now Yaml::Real holding the source text, and Yaml::String means quoted or !!str. It never returns Integer or Boolean, so other config parsers must use yaml::string and yaml::boolean, or parse numbers from the text.
+- netutil Stream trait: new handshake(deadline) and close_notify(), with no-op defaults. Any wrapper placed around a TLS stream must forward them.
+- Chunked parsing is now as strict as Go's on the client as well as the server.
+- Client TLS handshakes now happen at connect time, limited to 10 s or the request deadline if sooner. The server limits its handshake to 5 s.
+
+## vm-protocol
+STARTUP
+- Call protoparser::protoparserutil::start_unmarshal_workers() and stop_unmarshal_workers(). Without workers, stream parsers run inline on the calling thread.
+- Call protoparser::opentelemetry::stream::init_decode_options() after flag parsing.
+
+INFLUX
+- protoparser::influx::stream::parse(reader, encoding, is_stream_mode, precision, db, callback).
+- callback: Fn(&str db, &influx::Rows) -> Result<()> + Send + Sync + 'static. In stream mode it may run concurrently.
+- Rows::iter() yields Row { measurement: &[u8], tags: &[Tag{key,value}], fields: &[Field{key,value:f64}], timestamp } in ms. Slices borrow the request buffer, so the insert layer can hash measurement and tags once per line.
+
+OTHER PARSERS
+- prometheus::stream::parse(r, default_ts, encoding, limit_concurrency, enable_metadata, callback(&Rows, &[Metadata]), err_logger).
+- graphite, opentsdb, opentsdbhttp and csvimport share protoparser::rows::Rows: Row { metric, tags: &[prompb::Label], value, timestamp }.
+- vmimport and zabbixconnector give &[Row] with owned bytes. datadog* and newrelic give owned structs.
+- promremotewrite::stream::parse and opentelemetry::stream::parse_stream give &prompb::WriteRequest: timeseries() yields { labels, samples }, plus metadata. The OpenTelemetry callback can run several times per request.
+- native::stream::parse gives Block { metric_name, data, time_range } undecoded. The callback must decode them with vm-storage, filter by time range, and return the row count or BlockError::{Parse, Process}.
+
+HTTP LAYER
+- Parsers take impl Read plus plain strings (encoding, content type, CSV format arg), not a request object.
+- protoparserutil has get_extra_labels(decoded_path, query_args), parse_request_uri, get_timestamp(arg) and handle_vm_proto_server_handshake(arg).
+- Response bodies are returned as strings: influxutil::{write_database_names, HEALTH_CHECK_RESPONSE} and opentelemetry::firehose::response_body.
+- A limiter timeout is a writeconcurrencylimiter::ErrorWithStatusCode (503) inside the anyhow chain. Print errors with {:#}.
+
+LABELS AND RELABELING
+- prompb::Label { name, value } are Cow<[u8]>. MetricMetadata name, help and unit changed to Cow<[u8]>.
+- promutil::Labels<'a> { labels: Vec<Label<'a>> }.
+- promrelabel::ParsedConfigs::apply(&mut Vec<Label>, offset); finalize_labels and sort_labels work in place.
+- IfExpression::{parse, from_metric_expr, matches}.
+
+SHARED HELPERS
+- vm_protocol::fastfloat is a port of valyala fastfloat. Other crates should use it instead of str::parse where Go does.
+
+After review:
+Public breaks. No other crate in this worktree uses vm-protocol, but branches that add users need these.
+- ingestserver::opentsdbhttp: HttpRequest is now HttpRequest<'a> { uri, content_encoding, body: &'a mut dyn Read }, and HttpHandler takes &mut HttpRequest<'_>. The handler must read the body and enforce size limits, which protoparser::opentsdbhttp::stream::parse(req.body, ..) does.
+- ingestserver::ConnsMap::add takes &Arc<TcpStream>.
+- protoparser::vmimport: unmarshal_rows is removed. Use Rows::unmarshal(&block), iter() yielding Row { tags, values, timestamps }, and recycle(). Tag has Cow fields, and the stream callback takes &Rows.
+- protoparser::zabbixconnector: unmarshal_rows is removed. Use Rows::unmarshal(&block, &mut scratch, &options). Row and Tag are borrowed, and the stream callback takes &Rows.
+- promrelabel::ParsedConfigs::apply and apply_debug now borrow the configs for the labels' lifetime (&'a self), so the configs must outlive the label vector.
+
+## vm-promql
+All in vm_promql::promql.
+
+Running a query: `exec(&Tracer, &EvalConfig, q, is_first_point_only) -> Result<Vec<Timeseries>>`. It returns Timeseries { metric_name, values, timestamps: Arc<[i64]> } in place of netstorage.Result, with tags sorted. EvalConfig::storage (Option<Arc<dyn QueryStorage>>) must be set on every config, even for queries without a selector, because subqueries take the worker count from it. `adjust_start_end(start, end, step)` and `validate_max_points_per_series` are for the Prometheus handlers.
+
+For netstorage, implement in series_source:
+- `QueryStorage { search(&Tracer, &SearchQuery, &Deadline) -> Result<Box<dyn SeriesSet>>; max_workers() -> usize }`, Send + Sync.
+- `SeriesSet { len(); run_parallel(Box<Self>, &Tracer, &SeriesFn) -> Result<()> }`. Dropping the set cancels the search.
+- The callback is `dyn Fn(&mut Series, worker_id) -> Result<()> + Sync`, where Series { metric_name, values: Vec<f64>, timestamps: Vec<i64> } is a per-worker buffer to reuse. The callback modifies it, including dropping stale NaNs.
+- worker_id must be below max_workers(), and one worker handles one series at a time. Give series i to worker i % workers, as Go does, so unsorted output keeps Go's order.
+- SearchQuery::new clamps a negative start to 0 and turns max_metrics 0 into 2e9, as storage.NewSearchQuery does.
+- search.maxWorkersPerQuery is not registered; netstorage owns it.
+
+Rollup result cache (rollup_result_cache): call `init_rollup_result_cache(path)` at startup, with an empty path for no persistence, and `stop_rollup_result_cache()` at shutdown. `reset_rollup_result_cache()` serves the reset endpoint. The insert path calls `reset_rollup_result_cache_if_needed(&[R])` where R: IngestedRow { timestamp(), describe() }.
+
+Errors: use `err.downcast_ref::<UserReadableError>()` or `::<InvalidParamError>()`; these work through added context, and only the outermost UserReadableError is reachable.
+
+Startup: call parse_cache::register_metrics() and metricsql::register_regexp_cache_metrics().
+
+Flags registered here now (registering them again panics): search.disableCache, search.maxPointsSubqueryPerTimeseries, search.maxMemoryPerQuery, search.logQueryMemoryUsage, search.noStaleMarkers, search.minWindowForInstantRollupOptimization, search.maxBinaryOpPushdownLabelValues, search.maxResponseSeries, search.disableImplicitConversion, search.logImplicitConversion, search.cacheTimestampOffset, search.disableAutoCacheReset, search.resetRollupResultCacheOnStartup, in addition to the ones from the function library.
+
+Workspace: Cargo.lock changed because vm-promql now depends on vm-fs and has a serde_json dev-dependency.
+
+After review:
+vm_promql::searchutil::Deadline has new methods: cancel() (no effect once the deadline has passed), is_done() (canceled or timed out) and err() -> Option<anyhow::Error>. exceeded() still means timeout only, so callers that must stop should use is_done() or err().
+
+New vm_promql::promql::CanceledError ("context canceled"): the HTTP layer should detect it with err.downcast_ref::<CanceledError>() and neither count nor log the request.
+
+The QueryStorage and SeriesSet signatures are unchanged; the SeriesSet docs now require returning Deadline::err when stopping early.
+
+Evaluation threads: at most 1024 per process. The extra stack-size thread that exec starts for long queries is not counted, and exec returns an error if it cannot start.
+
+crates/vm-promql/src/gocompat/zoneinfo.zip (408467 bytes) is lib/time/zoneinfo.zip from the Go 1.27.5 toolchain (tzdata 2026c), byte-identical to the data in its time/tzdata package. It is embedded with include_bytes!, adds no dependency, and should be updated when the pinned Go version changes. Other crates that need Go time zone behaviour cannot use it yet, because the loader is crate-private.
