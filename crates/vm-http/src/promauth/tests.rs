@@ -685,3 +685,16 @@ fn new_tls_transport() {
     // Go checks `TLSClientConfig != nil`; here it always exists, so check that it can be used.
     transport.tls.client_config().unwrap();
 }
+
+#[test]
+fn options_debug_output_hides_secrets() {
+    let options = Options {
+        bearer_token: "S3CRET1".into(),
+        headers: vec!["X-Token: S3CRET2".into()],
+        basic_auth: Some(BasicAuthConfig { password: Some(Secret("S3CRET3".into())), ..Default::default() }),
+        bearer_token_file: "http://u:S3CRET4@h/token".into(),
+        ..Options::default()
+    };
+    let out = format!("{options:?}");
+    assert!(!out.contains("S3CRET") && out.contains("X-Token"), "{out}");
+}

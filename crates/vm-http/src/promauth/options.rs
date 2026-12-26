@@ -142,7 +142,7 @@ impl Config {
 }
 
 /// The inputs of [`Options::new_config`].
-#[derive(Clone, Debug, Default)]
+#[derive(Clone, Default)]
 pub struct Options {
     /// Where the relative file paths start; the current directory if empty.
     pub base_dir: String,
@@ -154,6 +154,23 @@ pub struct Options {
     pub tls_config: Option<TlsConfig>,
     /// `Name: value` headers.
     pub headers: Vec<String>,
+}
+
+impl std::fmt::Debug for Options {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        // Only the names of the headers: any of their values may be a credential.
+        let headers: Vec<&str> = self.headers.iter().filter_map(|h| h.split_once(':').map(|(name, _)| name)).collect();
+        f.debug_struct("Options")
+            .field("base_dir", &self.base_dir)
+            .field("authorization", &self.authorization)
+            .field("basic_auth", &self.basic_auth)
+            .field("bearer_token", &(!self.bearer_token.is_empty()).then_some("<secret>"))
+            .field("bearer_token_file", &redact::url(&self.bearer_token_file))
+            .field("oauth2", &self.oauth2)
+            .field("tls_config", &self.tls_config)
+            .field("header_names", &headers)
+            .finish()
+    }
 }
 
 /// A file path or url inside a digest: quoted, and with any credentials replaced by their digest.

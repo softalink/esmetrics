@@ -12,7 +12,7 @@ use crate::discovery::common::parse_proxy_url;
 use crate::redact::{read_file_or_http, redact_url};
 
 /// What the API server and its auth need from a kubeconfig file.
-#[derive(Debug, Default, PartialEq)]
+#[derive(Default, PartialEq)]
 pub(crate) struct KubeConfig {
     pub basic_auth: Option<BasicAuthConfig>,
     pub server: String,
@@ -20,6 +20,19 @@ pub(crate) struct KubeConfig {
     pub token_file: String,
     pub tls_config: Option<TlsConfig>,
     pub proxy_url: Option<ProxyUrl>,
+}
+
+impl std::fmt::Debug for KubeConfig {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("KubeConfig")
+            .field("basic_auth", &self.basic_auth)
+            .field("server", &redact_url(&self.server))
+            .field("token", &(!self.token.is_empty()).then_some("<secret>"))
+            .field("token_file", &redact_url(&self.token_file))
+            .field("tls_config", &self.tls_config)
+            .field("proxy_url", &self.proxy_url)
+            .finish()
+    }
 }
 
 fn field<'a>(v: &'a Yaml, key: &str) -> Option<&'a Yaml> {
@@ -145,3 +158,20 @@ fn build_kube_config(cfg: &Yaml) -> Result<KubeConfig> {
 #[cfg(test)]
 #[path = "kubeconfig_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+mod debug_tests {
+    use super::*;
+
+    #[test]
+    fn debug_output_hides_secrets() {
+        let config = KubeConfig {
+            server: "http://u:S3CRET1@h".into(),
+            token: "S3CRET2".into(),
+            token_file: "http://u:S3CRET3@h/t".into(),
+            ..KubeConfig::default()
+        };
+        let out = format!("{config:?}");
+        assert!(!out.contains("S3CRET"), "{out}");
+    }
+}
