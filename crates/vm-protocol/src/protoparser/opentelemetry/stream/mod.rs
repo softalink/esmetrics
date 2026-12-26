@@ -140,6 +140,16 @@ pub fn parse_stream(
     process_body: Option<ProcessBody>,
     callback: impl FnMut(&WriteRequest<'_>) -> Result<()>,
 ) -> Result<()> {
+    parse_stream_with(r, encoding, process_body, Naming::from_flags(), callback)
+}
+
+fn parse_stream_with(
+    r: impl Read,
+    encoding: &str,
+    process_body: Option<ProcessBody>,
+    naming: Naming,
+    callback: impl FnMut(&WriteRequest<'_>) -> Result<()>,
+) -> Result<()> {
     let max = MAX_REQUEST_SIZE.get();
     read_uncompressed_data(r, encoding, max, MAX_REQUEST_SIZE.name, |data| {
         let processed;
@@ -150,7 +160,7 @@ pub fn parse_stream(
             }
             None => data,
         };
-        parse_data(data, decode_options(), Naming::from_flags(), callback)
+        parse_data(data, decode_options(), naming, callback)
     })
     .context("cannot decode OpenTelemetry protocol data")
 }
@@ -181,3 +191,6 @@ fn parse_data(
         None => Ok(()),
     }
 }
+
+#[cfg(test)]
+mod tests;
