@@ -13,6 +13,7 @@
 //! The `*_sd_configs` keys, their order in the marshaled config and the names of the scraper
 //! groups come from [`SD_KEYS`]; a key without a provider is accepted, kept for `/config`
 //! and yields no targets.
+mod azure;
 pub(crate) mod common;
 mod consul;
 mod consulagent;
@@ -23,6 +24,7 @@ mod dockerswarm;
 mod ec2;
 mod eureka;
 mod filter;
+mod gce;
 mod hetzner;
 mod http;
 mod kubernetes;
