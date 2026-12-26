@@ -13,7 +13,6 @@ use yaml_rust2::yaml::Hash;
 use super::common::{HttpSettings, finish, from_json, int, opt_string, put_num, put_str, register, with_scheme};
 use super::lazy::Lazy;
 use crate::discoveryutil::{Client, ConfigKey, join_host_port};
-use crate::redact::redact_url;
 
 flag!(pub(crate) SD_CHECK_INTERVAL: Duration, "promscrape.digitaloceanSDCheckInterval", Duration::from_secs(60),
     "Interval for checking for changes in digital ocean. This works only if digitalocean_sd_configs is configured in '-promscrape.config' file. See https://docs.victoriametrics.com/victoriametrics/sd_configs/#digitalocean_sd_configs for details");
@@ -104,14 +103,13 @@ impl ListDropletResponse {
         if next.is_empty() {
             return Ok(String::new());
         }
-        let u = Url::parse(next).map_err(|_| anyhow!("cannot parse digital ocean next url: {}", redact_url(next)))?;
+        let u = Url::parse(next).map_err(|_| anyhow!("cannot parse digital ocean next url of {} bytes", next.len()))?;
         Ok(u.request_uri())
     }
 }
 
 fn parse_api_response(data: &[u8]) -> Result<ListDropletResponse> {
-    from_json(data)
-        .map_err(|e| anyhow!("failed parse digitalocean api response: {:?}, err: {e}", String::from_utf8_lossy(data)))
+    from_json(data).map_err(|e| anyhow!("failed parse digitalocean api response: {} bytes, err: {e}", data.len()))
 }
 
 fn get_droplets(get_api_response: impl Fn(&str) -> Result<Vec<u8>>) -> Result<Vec<Droplet>> {

@@ -17,7 +17,7 @@ use super::node::Node;
 use super::pod::Pod;
 use super::service::Service;
 use super::watcher::GroupState;
-use crate::discovery::common::from_value;
+use crate::discovery::common::{JsonError, from_value};
 use crate::discoveryutil::sanitize_label_name;
 
 #[derive(Clone, Debug, Default, Deserialize, PartialEq)]
@@ -136,9 +136,9 @@ struct List<T> {
 
 /// Parses the first JSON value of `r` as a list of `T`.
 pub(crate) fn parse_list<T: Kind>(r: impl Read) -> Result<(ObjectsByKey, ListMeta)> {
-    let fail = |e: serde_json::Error| anyhow!("cannot unmarshal {}: {e}", T::LIST);
+    let fail = |e: JsonError| anyhow!("cannot unmarshal {}: {e}", T::LIST);
     let mut v = match serde_json::Deserializer::from_reader(r).into_iter::<Value>().next() {
-        Some(v) => v.map_err(fail)?,
+        Some(v) => v.map_err(JsonError::from).map_err(fail)?,
         None => return Err(anyhow!("cannot unmarshal {}: EOF", T::LIST)),
     };
     let list: List<T> = from_value(&mut v).map_err(fail)?;

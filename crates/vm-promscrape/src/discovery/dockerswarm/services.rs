@@ -101,7 +101,7 @@ pub(super) struct PortConfig {
 }
 
 pub(super) fn parse_services_response(data: &[u8]) -> Result<Vec<Service>> {
-    from_json(data).map_err(|e| anyhow!("cannot parse services: {e}"))
+    from_json(data).map_err(|e| anyhow!("cannot parse services from {} bytes: {e}", data.len()))
 }
 
 /// The address of `a.b.c.d/n` or its IPv6 form, like `net.ParseCIDR`.

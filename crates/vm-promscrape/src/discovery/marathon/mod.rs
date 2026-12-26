@@ -182,9 +182,8 @@ fn get_apps_list(clients: &[Client]) -> Result<AppList> {
     let client = &clients[pick as usize % clients.len()];
     let path = "/v2/apps/?embed=apps.tasks";
     let resp = client.get_api_response(path).map_err(|e| anyhow!("cannot get Marathon response from {path}: {e:#}"))?;
-    from_json(&resp).map_err(|e| {
-        anyhow!("cannot unmarshal AppList obtained from {path:?}: {e}; response={:?}", String::from_utf8_lossy(&resp))
-    })
+    from_json(&resp)
+        .map_err(|e| anyhow!("cannot unmarshal AppList obtained from {path:?}: {e}; response={} bytes", resp.len()))
 }
 
 impl SdConfig {

@@ -26,9 +26,8 @@ pub(super) struct AvailabilityZone {
 }
 
 pub(super) fn parse_availability_zones_response(data: &[u8]) -> Result<AvailabilityZonesResponse> {
-    let root = parse(data).map_err(|e| {
-        anyhow!("cannot unmarshal DescribeAvailabilityZonesResponse from {:?}: {e:#}", String::from_utf8_lossy(data))
-    })?;
+    let root = parse(data)
+        .map_err(|e| anyhow!("cannot unmarshal DescribeAvailabilityZonesResponse from {} bytes: {e:#}", data.len()))?;
     let zones = root.child("availabilityZoneInfo").into_iter().flat_map(|i| i.children_named("item"));
     let zone = |e: &vm_http::awsapi::xml::Element| AvailabilityZone {
         zone_name: e.text_at(&["zoneName"]).to_owned(),

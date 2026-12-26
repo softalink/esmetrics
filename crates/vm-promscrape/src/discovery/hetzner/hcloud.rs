@@ -112,7 +112,7 @@ struct HCloudPagination {
 }
 
 fn parse<T: DeserializeOwned>(data: &[u8], what: &str) -> Result<T> {
-    from_json(data).map_err(|e| anyhow!("cannot unmarshal {what} from {:?}: {e}", String::from_utf8_lossy(data)))
+    from_json(data).map_err(|e| anyhow!("cannot unmarshal {what} from {} bytes: {e}", data.len()))
 }
 
 /// The networks and the next page.

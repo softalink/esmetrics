@@ -149,9 +149,10 @@ fn list<T: DeserializeOwned>(api: &ApiConfig, path: &str, what: &str) -> Result<
     let mut all = Vec::new();
     let mut next = path.to_owned();
     loop {
-        let resp = get(api, &next).map_err(|e| anyhow!("cannot execute azure api request at {next}: {e:#}"))?;
+        let resp =
+            get(api, &next).map_err(|e| anyhow!("cannot execute azure api request at {}: {e:#}", redact_url(&next)))?;
         let page: ListApiResponse = from_json(&resp).map_err(|e| {
-            anyhow!("cannot parse azure api response {:?} obtained from {next}: {e}", String::from_utf8_lossy(&resp))
+            anyhow!("cannot parse azure api response of {} bytes obtained from {}: {e}", resp.len(), redact_url(&next))
         })?;
         for mut item in page.value {
             all.push(from_value(&mut item).map_err(|e| anyhow!("cannot parse {what} list API response: {e}"))?);
@@ -161,7 +162,7 @@ fn list<T: DeserializeOwned>(api: &ApiConfig, path: &str, what: &str) -> Result<
         }
         // `nextLink` is an absolute URL, but the client takes paths.
         let url = Url::parse(&page.next_link)
-            .map_err(|_| anyhow!("cannot parse nextLink from response {:?}", redact_url(&page.next_link)))?;
+            .map_err(|_| anyhow!("cannot parse nextLink of {} bytes from response", page.next_link.len()))?;
         if !url.host.is_empty() && url.hostname() != api.api_server_host {
             bail!("unexpected nextLink host {:?}, expecting {:?}", url.hostname(), api.api_server_host);
         }
@@ -173,10 +174,10 @@ fn enrich(api: &ApiConfig, vm: &mut VirtualMachine) -> Result<()> {
     let version = if vm.scale_set.is_empty() { "2021-08-01" } else { "2021-03-01" };
     for nic in &vm.properties.network_profile.network_interfaces {
         let path = format!("{}?api-version={version}&$expand=ipConfigurations/publicIPAddress", nic.id);
-        let resp = get(api, &path).map_err(|e| anyhow!("cannot execute api request at {path} :{e:#}"))?;
-        let nic: NetworkInterface = from_json(&resp).map_err(|e| {
-            anyhow!("cannot parse network-interface api response {:?}: {e}", String::from_utf8_lossy(&resp))
-        })?;
+        let resp =
+            get(api, &path).map_err(|e| anyhow!("cannot execute api request at {} :{e:#}", redact_url(&path)))?;
+        let nic: NetworkInterface = from_json(&resp)
+            .map_err(|e| anyhow!("cannot parse network-interface api response of {} bytes: {e}", resp.len()))?;
         if nic.properties.primary {
             vm.ip_addresses.extend(nic.properties.ip_configurations.into_iter().map(|c| VmIpAddress {
                 public_ip: c.properties.public_ip_address.properties.ip_address,

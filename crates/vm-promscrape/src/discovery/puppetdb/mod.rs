@@ -159,7 +159,8 @@ impl Lazy for SdConfig {
             req.headers.set("Accept", "application/json");
             req.headers.set("Content-Type", "application/json");
         })?;
-        let resources: Vec<Resource> = from_json(&resp)?;
+        let resources: Vec<Resource> =
+            from_json(&resp).map_err(|e| anyhow!("cannot parse PuppetDB response of {} bytes: {e}", resp.len()))?;
         Ok(resources.iter().map(|r| resource_labels(r, api)).collect())
     }
 

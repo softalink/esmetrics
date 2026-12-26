@@ -104,25 +104,25 @@ fn build_api_endpoint(custom: &str, region: &str, service: &str) -> String {
     endpoint
 }
 
-/// Reads the body of a successful response. `holds_credentials` keeps the body of a failed one
-/// out of the error.
-fn read_response_body(response: Response, api_url: &str, holds_credentials: bool) -> Result<Vec<u8>> {
+/// Reads the body of a successful response. The body of a failed one stays out of the error.
+fn read_response_body(response: Response, api_url: &str) -> Result<Vec<u8>> {
     let status = response.status;
     let api_url = redact::url(api_url);
     let data = response.bytes().with_context(|| format!("cannot read response from {api_url:?}"))?;
     if status != 200 {
-        if holds_credentials {
-            bail!(
-                "unexpected status code for {api_url:?}; got {status}; want 200; response body: {} bytes",
-                data.len()
-            );
-        }
-        bail!(
-            "unexpected status code for {api_url:?}; got {status}; want 200; response body: {:?}",
-            String::from_utf8_lossy(&data)
-        );
+        bail!("unexpected status code for {api_url:?}; got {status}; want 200; response body: {} bytes", data.len());
     }
     Ok(data)
+}
+
+/// Sends `request`. The transport may name the URL in its errors, so it is redacted there.
+fn send(client: &Client, request: Request, api_url: &str) -> Result<Response> {
+    let shown = redact::url(api_url);
+    let (full, named) = (request.url.to_string(), request.url.redacted());
+    client.send(request).map_err(|e| {
+        let text = format!("{e:#}").replace(&full, &shown).replace(&named, &shown).replace(api_url, &shown);
+        anyhow!("cannot perform http request to {shown:?}: {text}")
+    })
 }
 
 /// A request of the instance metadata service with an IMDSv2 session token.
@@ -132,14 +132,14 @@ fn get_metadata_by_path(client: &Client, path: &str) -> Result<Vec<u8>> {
     request.headers.set("X-aws-ec2-metadata-token-ttl-seconds", "60");
     let response =
         client.send(request).with_context(|| format!("cannot obtain IMDSv2 session token from {token_url:?}"))?;
-    let token = read_response_body(response, token_url, true)
+    let token = read_response_body(response, token_url)
         .with_context(|| format!("cannot read IMDSv2 session token from {token_url:?}"))?;
 
     let api_url = format!("http://169.254.169.254/latest/{path}");
     let mut request = Request::get(&api_url)?;
     request.headers.set("X-aws-ec2-metadata-token", &String::from_utf8_lossy(&token));
     let response = client.send(request).with_context(|| format!("cannot obtain response for {api_url:?}"))?;
-    read_response_body(response, &api_url, true)
+    read_response_body(response, &api_url)
 }
 
 /// The value of `name`, matching the key case-insensitively like Go's `encoding/json`.
@@ -157,7 +157,7 @@ fn parse_expiration(s: &str) -> Result<Option<i64>> {
     if s.is_empty() {
         return Ok(None);
     }
-    timeutil::parse_time_msec(s).map(Some).with_context(|| format!("cannot parse expiration {s:?}"))
+    timeutil::parse_time_msec(s).map(Some).with_context(|| format!("cannot parse expiration of {} bytes", s.len()))
 }
 
 fn parse_metadata_security_credentials(data: &[u8]) -> Result<Credentials> {
@@ -213,7 +213,7 @@ fn get_instance_role_credentials(client: &Client) -> Result<Credentials> {
         get_metadata_by_path(client, "meta-data/iam/security-credentials/").context("cannot get instanceRoleName")?;
     let role = String::from_utf8_lossy(&role);
     let data = get_metadata_by_path(client, &format!("meta-data/iam/security-credentials/{role}"))
-        .with_context(|| format!("cannot get security credentials for instanceRoleName {role:?}"))?;
+        .with_context(|| format!("cannot get security credentials for instanceRoleName of {} bytes", role.len()))?;
     parse_metadata_security_credentials(&data)
 }
 
@@ -223,8 +223,9 @@ fn get_credentials_by_path(client: &Client, uri: &str, token: &str) -> Result<Cr
     if !token.is_empty() {
         request.headers.add("Authorization", token);
     }
-    let response = client.send(request).with_context(|| format!("cannot get credentials from {}", redact::url(uri)))?;
-    parse_metadata_security_credentials(&read_response_body(response, uri, true)?)
+    let response =
+        send(client, request, uri).with_context(|| format!("cannot get credentials from {}", redact::url(uri)))?;
+    parse_metadata_security_credentials(&read_response_body(response, uri)?)
 }
 
 impl Config {
@@ -287,9 +288,8 @@ impl Config {
         api_url.push_str("&Version=2016-11-15");
         let request = new_signed_get_request_with_time(&api_url, "ec2", &self.region, &creds, clock::now_secs())
             .context("cannot create signed request")?;
-        let response =
-            self.client.send(request).with_context(|| format!("cannot perform http request to {api_url:?}"))?;
-        read_response_body(response, &api_url, false)
+        let response = send(&self.client, request, &api_url)?;
+        read_response_body(response, &api_url)
     }
 
     /// Signs `request` for the configured service, given the hex SHA-256 of its body.
@@ -395,9 +395,8 @@ impl Config {
     }
 
     fn sts_response(&self, request: Request, api_url: &str) -> Result<Vec<u8>> {
-        let response =
-            self.client.send(request).with_context(|| format!("cannot perform http request to {api_url:?}"))?;
-        read_response_body(response, api_url, true)
+        let response = send(&self.client, request, api_url)?;
+        read_response_body(response, api_url)
     }
 
     /// `AssumeRoleWithWebIdentity`, as used by IRSA in Kubernetes.

@@ -77,7 +77,7 @@ struct Service {
 }
 
 fn parse_services(data: &[u8]) -> Result<Vec<Service>> {
-    from_json(data).map_err(|e| anyhow!("cannot unmarshal Services from {:?}: {e}", String::from_utf8_lossy(data)))
+    from_json(data).map_err(|e| anyhow!("cannot unmarshal Services from {} bytes: {e}", data.len()))
 }
 
 impl Service {
@@ -144,9 +144,8 @@ impl Source for Nomad {
     fn service_names(&self, index: &mut i64) -> Result<Option<Vec<String>>> {
         let path = format!("/v1/services{}", self.query_args);
         let Some(data) = self.query(self.client.context(), &path, index)? else { return Ok(None) };
-        let lists: Vec<ServiceList> = from_json(&data).map_err(|e| {
-            anyhow!("cannot parse response from {path:?}: {e}; data={:?}", String::from_utf8_lossy(&data))
-        })?;
+        let lists: Vec<ServiceList> = from_json(&data)
+            .map_err(|e| anyhow!("cannot parse response from {path:?}: {e}; data={} bytes", data.len()))?;
         Ok(Some(lists.into_iter().flat_map(|l| l.services).map(|s| s.service_name).collect()))
     }
 

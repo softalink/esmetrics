@@ -137,9 +137,9 @@ impl ApiConfig {
         let resp = self.client.send(req).map_err(|e| anyhow!("cannot query openstack api url {shown}: {e:#}"))?;
         if resp.status != 200 {
             bail!(
-                "unexpected status code for {shown:?}; got {}; want 200; response body: {:?}",
+                "unexpected status code for {shown:?}; got {}; want 200; response body: {} bytes",
                 resp.status,
-                String::from_utf8_lossy(&resp.body)
+                resp.body.len()
             );
         }
         Ok(resp.body)

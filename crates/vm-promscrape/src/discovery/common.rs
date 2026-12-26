@@ -6,6 +6,7 @@ use std::collections::BTreeMap;
 use anyhow::{Result, anyhow};
 use serde::de::DeserializeOwned;
 use serde_json::Value;
+use serde_json::error::Category;
 use vm_http::promauth::{
     Authorization, BasicAuthConfig, Config as AuthConfig, HttpClientConfig, OAuth2Config, ProxyClientConfig, Secret,
     yaml,
@@ -233,14 +234,64 @@ fn remove_nulls(v: &mut Value) {
     }
 }
 
+/// A JSON error which doesn't quote the input. The messages of serde for values of a wrong
+/// type hold the value, so only their kind is kept.
+#[derive(Debug)]
+pub(crate) struct JsonError {
+    message: String,
+    is_eof: bool,
+}
+
+impl JsonError {
+    /// Whether the input ended too early.
+    pub fn is_eof(&self) -> bool {
+        self.is_eof
+    }
+}
+
+impl From<serde_json::Error> for JsonError {
+    fn from(e: serde_json::Error) -> Self {
+        let message = match e.classify() {
+            // These messages are fixed texts with a position.
+            Category::Syntax | Category::Eof | Category::Io => e.to_string(),
+            Category::Data => {
+                const KINDS: [&str; 7] = [
+                    "invalid type",
+                    "invalid value",
+                    "invalid length",
+                    "unknown variant",
+                    "unknown field",
+                    "missing field",
+                    "duplicate field",
+                ];
+                let text = e.to_string();
+                let kind = KINDS.into_iter().find(|k| text.starts_with(k)).unwrap_or("unexpected data");
+                match e.line() {
+                    0 => format!("{kind} in the JSON document"),
+                    line => format!("{kind} at line {line} column {}", e.column()),
+                }
+            }
+        };
+        JsonError { message, is_eof: e.is_eof() }
+    }
+}
+
+impl std::fmt::Display for JsonError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&self.message)
+    }
+}
+
+impl std::error::Error for JsonError {}
+
 /// Like `json.Unmarshal`: `null` leaves a field at its zero value, so `T` must default
 /// its missing fields.
-pub(crate) fn from_json<T: DeserializeOwned>(data: &[u8]) -> serde_json::Result<T> {
+pub(crate) fn from_json<T: DeserializeOwned>(data: &[u8]) -> Result<T, JsonError> {
     let mut v: Value = serde_json::from_slice(data)?;
     from_value(&mut v)
 }
 
-pub(crate) fn from_value<T: DeserializeOwned>(v: &mut Value) -> serde_json::Result<T> {
+pub(crate) fn from_value<T: DeserializeOwned>(v: &mut Value) -> Result<T, JsonError> {
     remove_nulls(v);
-    T::deserialize(&*v)
+    Ok(T::deserialize(&*v)?)
 }

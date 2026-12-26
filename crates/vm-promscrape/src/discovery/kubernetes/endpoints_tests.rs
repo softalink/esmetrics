@@ -439,3 +439,11 @@ fn get_endpoints_labels_pod_in_other_namespace() {
         ms.into_iter().for_each(check_namespace_labels);
     }
 }
+
+#[test]
+fn parse_errors_do_not_quote_the_response() {
+    for body in [r#"{"items":"S3CRET_BODY"}"#, r#""S3CRET_BODY""#, r#"{"S3CRET_BODY"#] {
+        let err = format!("{:#}", parse_list::<Endpoints>(body.as_bytes()).err().unwrap());
+        assert!(!err.contains("S3CRET_BODY"), "{err}");
+    }
+}

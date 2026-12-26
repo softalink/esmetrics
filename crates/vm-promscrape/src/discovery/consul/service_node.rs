@@ -80,7 +80,7 @@ pub(crate) struct Check {
 }
 
 pub(crate) fn parse_service_nodes(data: &[u8]) -> Result<Vec<ServiceNode>> {
-    from_json(data).map_err(|e| anyhow!("cannot unmarshal ServiceNodes from {:?}: {e}", String::from_utf8_lossy(data)))
+    from_json(data).map_err(|e| anyhow!("cannot unmarshal ServiceNodes from {} bytes: {e}", data.len()))
 }
 
 /// The status of a service with these checks, as Consul computes it.

@@ -64,7 +64,7 @@ pub(super) fn get_signed<T: DeserializeOwned>(api: &ApiConfig, path: &str) -> Re
             req.headers.set("X-Ovh-Signature", &signature);
         })
         .map_err(|e| anyhow!("cannot process {path}: {e:#}"))?;
-    from_json(&resp).map_err(|e| anyhow!("cannot unmarshal response from {path}: {e}"))
+    from_json(&resp).map_err(|e| anyhow!("cannot unmarshal response of {} bytes from {path}: {e}", resp.len()))
 }
 
 /// The host addresses of a list of addresses and prefixes.

@@ -84,7 +84,7 @@ pub(super) struct NodeManagerStatus {
 }
 
 pub(super) fn parse_nodes(data: &[u8]) -> Result<Vec<Node>> {
-    from_json(data).map_err(|e| anyhow!("cannot parse nodes: {e}"))
+    from_json(data).map_err(|e| anyhow!("cannot parse nodes from {} bytes: {e}", data.len()))
 }
 
 pub(super) fn add_node_labels(nodes: &[Node], port: i64) -> Vec<Labels<'static>> {

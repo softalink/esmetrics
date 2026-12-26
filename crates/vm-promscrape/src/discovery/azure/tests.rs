@@ -422,3 +422,12 @@ fn secrets_stay_out_of_errors_and_yaml() {
         assert!(!s.contains("SEKRET"), "{s}");
     }
 }
+
+#[test]
+fn token_expiry_errors_do_not_echo_the_response() {
+    for body in [r#"{"expires_in":"S3CRET_BODY"}"#, r#"{"expires_on":"S3CRET_BODY"}"#] {
+        let tr: TokenResponse = serde_json::from_str(body).unwrap();
+        let err = parse_token_expiry(&tr).unwrap_err().to_string();
+        assert!(!err.contains("S3CRET_BODY"), "{err}");
+    }
+}

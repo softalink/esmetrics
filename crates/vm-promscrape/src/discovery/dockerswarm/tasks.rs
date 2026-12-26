@@ -81,7 +81,7 @@ pub(super) struct TaskContainerSpec {
 }
 
 pub(super) fn parse_tasks(data: &[u8]) -> Result<Vec<Task>> {
-    from_json(data).map_err(|e| anyhow!("cannot parse tasks: {e}"))
+    from_json(data).map_err(|e| anyhow!("cannot parse tasks from {} bytes: {e}", data.len()))
 }
 
 pub(super) fn add_services_labels_for_task(services: &[Service]) -> Vec<Labels<'static>> {

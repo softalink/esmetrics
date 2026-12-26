@@ -44,15 +44,13 @@ fn expiration_msec(rfc3339: &str) -> Result<i64> {
     vm_util::timeutil::parse_time_msec(rfc3339).map_err(|_| anyhow!("invalid expiration time"))
 }
 
-/// The body of a `200` response. The bodies of the errors of credential endpoints aren't
-/// shown.
-fn check(resp: RawResponse, url: &str, is_secret: bool) -> Result<Vec<u8>> {
+/// The body of a `200` response. The bodies of the errors aren't shown.
+fn check(resp: RawResponse, url: &str) -> Result<Vec<u8>> {
     if resp.status == 200 {
         return Ok(resp.body);
     }
-    let body =
-        if is_secret { format!("{} bytes", resp.body.len()) } else { String::from_utf8_lossy(&resp.body).into_owned() };
-    bail!("unexpected status code for {:?}; got {}; want 200; response body: {body}", redact_url(url), resp.status)
+    let len = resp.body.len();
+    bail!("unexpected status code for {:?}; got {}; want 200; response body: {len} bytes", redact_url(url), resp.status)
 }
 
 fn parse_secret<T: DeserializeOwned>(data: &[u8], what: &str, url: &str) -> Result<T> {
@@ -118,9 +116,9 @@ fn service_endpoints(client: &RawClient, api_endpoint: &str) -> Result<HashMap<S
     let shown = redact_url(&endpoints_url);
     let req = Request::get(&endpoints_url).map_err(|_| anyhow!("cannot parse {shown:?}"))?;
     let resp = client.send(req).map_err(|e| anyhow!("cannot query {shown:?}: {e:#}"))?;
-    let data = check(resp, &endpoints_url, false)?;
-    let endpoints: Endpoints = from_json(&data)
-        .map_err(|e| anyhow!("cannot parse API endpoints list: {e}; data={}", String::from_utf8_lossy(&data)))?;
+    let data = check(resp, &endpoints_url)?;
+    let endpoints: Endpoints =
+        from_json(&data).map_err(|e| anyhow!("cannot parse API endpoints list: {e}; data={} bytes", data.len()))?;
     Ok(endpoints.endpoints.into_iter().map(|e| (e.id, format!("{}://{}", url.scheme, e.address))).collect())
 }
 
@@ -175,7 +173,7 @@ impl ApiConfig {
         let mut req = Request::get(&url)?;
         req.headers.set("Metadata-Flavor", "Google");
         let resp = self.client.send(req).map_err(|e| anyhow!("cannot obtain GCE token from {url}: {e:#}"))?;
-        let data = check(resp, &url, true).map_err(|e| anyhow!("cannot read GCE token from {url}: {e:#}"))?;
+        let data = check(resp, &url).map_err(|e| anyhow!("cannot read GCE token from {url}: {e:#}"))?;
         let token: GceToken = parse_secret(&data, "GCE token", &url)?;
         if token.token_type != "Bearer" {
             bail!("unsupported GCE token type received from {url}; supported: \"Bearer\"");
@@ -190,7 +188,7 @@ impl ApiConfig {
             .client
             .send(Request::get(&url)?)
             .map_err(|e| anyhow!("cannot read Amazon EC2 IMDBSv1 token from {url}: {e:#}"))?;
-        let data = check(resp, &url, true)?;
+        let data = check(resp, &url)?;
         let token: Ec2Token = parse_secret(&data, "Amazon EC2 IMDBSv1 token", &url)?;
         Ok(Credentials { token: token.token, expiration_msec: expiration_msec(&token.expiration)? })
     }
@@ -206,7 +204,7 @@ impl ApiConfig {
             .client
             .send(req)
             .map_err(|e| anyhow!("cannot send request to yandex cloud iam api {shown:?}: {e:#}"))?;
-        let data = check(resp, &url, true)?;
+        let data = check(resp, &url)?;
         let token: IamToken = parse_secret(&data, "iam token", &url)?;
         Ok(Credentials { token: token.iam_token, expiration_msec: expiration_msec(&token.expires_at)? })
     }
@@ -217,7 +215,7 @@ impl ApiConfig {
         let mut req = Request::get(url).map_err(|_| anyhow!("cannot parse {shown:?}"))?;
         req.headers.set("Authorization", &format!("Bearer {token}"));
         let resp = self.client.send(req).map_err(|e| anyhow!("cannot query yandex cloud api url {shown}: {e:#}"))?;
-        check(resp, url, false)
+        check(resp, url)
     }
 
     /// All the items of the list at `url`, following the page tokens.
@@ -228,9 +226,9 @@ impl ApiConfig {
             let data = self.get(&next).map_err(|e| anyhow!("cannot get {what}: {e:#}"))?;
             let page: P = from_json(&data).map_err(|e| {
                 anyhow!(
-                    "cannot parse {what} response from {:?}: {e}; response body: {}",
+                    "cannot parse {what} response from {:?}: {e}; response body: {} bytes",
                     redact_url(&next),
-                    String::from_utf8_lossy(&data)
+                    data.len()
                 )
             })?;
             let (items, token) = page.into_parts();

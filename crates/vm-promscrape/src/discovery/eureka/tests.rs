@@ -119,3 +119,17 @@ fn add_instance_labels() {
         ])],
     );
 }
+
+#[test]
+fn errors_do_not_echo_the_response_body() {
+    for body in [
+        "<a>&S3CRET_BODY;</a>",
+        "<a></S3CRET_BODY>",
+        "S3CRET_BODY",
+        "<applications><application><instance><port>S3CRET_BODY</port></instance></application></applications>",
+    ] {
+        let err = format!("{:#}", super::xml::parse_api_response(body.as_bytes()).unwrap_err());
+        assert!(!err.contains("S3CRET_BODY"), "{err}");
+        assert!(err.contains(&format!("{} bytes", body.len())), "{err}");
+    }
+}

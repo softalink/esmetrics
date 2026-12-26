@@ -63,7 +63,7 @@ struct Target {
 }
 
 /// The targets, the version and the nonce of a discovery response.
-fn parse_targets_labels(data: &[u8]) -> serde_json::Result<(Vec<Labels<'static>>, String, String)> {
+fn parse_targets_labels(data: &[u8]) -> Result<(Vec<Labels<'static>>, String, String)> {
     let resp: DiscoveryResponse = from_json(data)?;
     let mut ms = Vec::new();
     for r in &resp.resources {
@@ -157,7 +157,7 @@ impl Watcher {
         let (labels, version, nonce) = parse_targets_labels(&data).map_err(|e| {
             self.parse_errors.inc();
             let server = redact_url(self.client.api_server());
-            anyhow!("cannot parse Kuma discovery response received from {server:?}: {e}")
+            anyhow!("cannot parse Kuma discovery response of {} bytes received from {server:?}: {e}", data.len())
         })?;
         *self.labels.lock() = Arc::new(labels);
         *self.latest.lock() = (version, nonce);

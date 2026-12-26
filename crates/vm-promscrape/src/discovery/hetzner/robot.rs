@@ -38,8 +38,8 @@ struct RobotSubnet {
 }
 
 fn parse_robot_servers(data: &[u8]) -> Result<Vec<RobotServer>> {
-    let entries: Vec<RobotServerEntry> = from_json(data)
-        .map_err(|e| anyhow!("cannot unmarshal RobotServer list from {:?}: {e}", String::from_utf8_lossy(data)))?;
+    let entries: Vec<RobotServerEntry> =
+        from_json(data).map_err(|e| anyhow!("cannot unmarshal RobotServer list from {} bytes: {e}", data.len()))?;
     Ok(entries.into_iter().map(|e| e.server).collect())
 }
 

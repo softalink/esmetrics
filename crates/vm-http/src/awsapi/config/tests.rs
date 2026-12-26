@@ -504,3 +504,36 @@ fn get_fresh_api_credentials_fetches_imds() {
     assert_eq!(creds.secret_access_key, "IMDSSECRETACCESSKEY");
     assert_eq!(creds.token, "IMDSTOKEN");
 }
+
+struct StatusRoundTripper {
+    status: u16,
+}
+
+impl RoundTripper for StatusRoundTripper {
+    fn round_trip(&self, request: &Request) -> Result<Response> {
+        if self.status == 0 {
+            bail!("cannot connect to {}", request.url);
+        }
+        Ok(Response::new(self.status, "S3CRET_BODY"))
+    }
+}
+
+fn ec2_error(status: u16) -> String {
+    let config = Config {
+        ec2_endpoint: "http://user:hunter2@ec2endpoint/".to_owned(),
+        default_access_key: "ak".to_owned(),
+        default_secret_key: "sk".to_owned(),
+        client: Client::new(Arc::new(StatusRoundTripper { status })),
+        ..Config::default()
+    };
+    format!("{:#}", config.get_ec2_api_response("DescribeAvailabilityZones", "", "").unwrap_err())
+}
+
+#[test]
+fn ec2_errors_hide_the_body_and_the_endpoint_credentials() {
+    for status in [0, 500] {
+        let err = ec2_error(status);
+        assert!(!err.contains("hunter2") && !err.contains("S3CRET_BODY"), "{err}");
+    }
+    assert!(ec2_error(500).contains("response body: 11 bytes"));
+}

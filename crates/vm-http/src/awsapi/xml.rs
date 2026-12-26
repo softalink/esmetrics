@@ -49,7 +49,7 @@ fn decode_entities(s: &str, out: &mut String) -> Result<()> {
                 let code = code.or_else(|| entity.strip_prefix('#').map(str::parse));
                 match code.and_then(Result::ok).and_then(char::from_u32) {
                     Some(c) => c,
-                    None => bail!("XML syntax error: invalid character entity &{entity};"),
+                    None => bail!("XML syntax error: invalid character entity"),
                 }
             }
         };
@@ -106,7 +106,7 @@ pub fn parse(data: &[u8]) -> Result<Element> {
             let element = if let Some(name) = tag.strip_prefix('/') {
                 let name = local(name.trim_end());
                 let Some(element) = stack.pop().filter(|e| e.name == name) else {
-                    bail!("XML syntax error: unexpected closing tag </{name}>");
+                    bail!("XML syntax error: unexpected closing tag");
                 };
                 element
             } else {
@@ -148,6 +148,14 @@ mod tests {
         assert_eq!(e.children_named("b").count(), 2);
         for bad in ["", "foobar", "<a>", "<a></b>", "<a>&x;</a>"] {
             assert!(parse(bad.as_bytes()).is_err(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn errors_do_not_quote_the_document() {
+        for bad in ["<a>&S3CRET;</a>", "<a></S3CRET>"] {
+            let err = parse(bad.as_bytes()).unwrap_err().to_string();
+            assert!(!err.contains("S3CRET"), "{err}");
         }
     }
 }
