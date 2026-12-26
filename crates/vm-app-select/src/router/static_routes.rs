@@ -2,7 +2,7 @@
 use std::io::Write as _;
 
 use vm_graphite::graphite::{function_details_handler, functions_handler};
-use vm_http::httpserver::{Request, ResponseWriter, enable_cors, redirect, send_error};
+use vm_http::httpserver::{Request, ResponseWriter, enable_cors, errorf, redirect, send_error};
 use vm_promql::promql::active_queries::write_active_queries_json;
 use vm_promscrape::{write_metric_relabel_debug, write_target_relabel_debug};
 
