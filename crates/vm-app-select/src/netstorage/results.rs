@@ -143,7 +143,10 @@ impl Results {
         let mut stats = Stats::default();
         // Perform own work at first.
         let queues = shared.queues.len();
-        for queue in (id..queues).step_by(shared.threads) {
+        // A lone thread starts with the last queue, since the Go scheduler runs the goroutine started
+        // last at first. This is visible as the first series of a response to `metric[d]`.
+        let last = (shared.threads == 1).then_some(queues - 1);
+        for queue in last.into_iter().chain((id..queues).step_by(shared.threads)) {
             self.drain_queue(shared, queue, queue, &mut b, &mut stats);
         }
         let own = stats.samples.len();

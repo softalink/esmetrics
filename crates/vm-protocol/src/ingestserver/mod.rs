@@ -7,7 +7,7 @@ pub mod opentsdbhttp;
 
 use std::fmt::Display;
 use std::io::{self, Read};
-use std::net::{SocketAddr, UdpSocket};
+use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::os::fd::{BorrowedFd, RawFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -156,7 +156,19 @@ impl UdpServer {
 
     fn stop(self) {
         self.stopping.store(true, Ordering::SeqCst);
+        let mut addr = match self.socket.local_addr() {
+            Ok(addr) => addr,
+            Err(e) => fatalf!("cannot obtain the local address of the UDP socket: {}", e),
+        };
+        if addr.ip().is_unspecified() {
+            addr.set_ip(if addr.is_ipv4() { Ipv4Addr::LOCALHOST.into() } else { Ipv6Addr::LOCALHOST.into() });
+        }
         for t in self.threads {
+            // An empty packet wakes one of the threads. It may get lost if the socket buffer is full.
+            while !t.is_finished() {
+                let _ = self.socket.send_to(&[], addr);
+                clock::sleep(Duration::from_millis(1));
+            }
             let _ = t.join();
         }
     }
@@ -165,10 +177,10 @@ impl UdpServer {
 fn udp_loop(socket: &UdpSocket, stopping: &AtomicBool, name: &str, protocol: &str, handler: &InsertHandler) {
     let counters = Counters::new(protocol, "udp");
     let mut buf = vec![0; 64 * 1024];
-    while !stopping.load(Ordering::SeqCst) {
+    loop {
         let (n, addr) = match socket.recv_from(&mut buf) {
+            _ if stopping.load(Ordering::SeqCst) => break,
             Ok(v) => v,
-            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => continue,
             Err(e) => {
                 counters.errors.inc();
                 errorf!("cannot read {} UDP data: {}", name, e);
@@ -205,8 +217,6 @@ fn must_listen(
 
     infof!("starting UDP {} {} at {}", name, kind, quoted(addr));
     let udp = listen_udp(addr).and_then(|s| {
-        // The threads notice the stop between reads.
-        s.set_read_timeout(Some(Duration::from_millis(100)))?;
         let local_addr = s.local_addr()?;
         Ok((s, local_addr))
     });

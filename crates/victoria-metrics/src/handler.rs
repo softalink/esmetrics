@@ -21,10 +21,9 @@ const USEFUL_ENDPOINTS: &[(&str, &str)] = &[
     ("-/reload", "reload configuration"),
 ];
 
-/// Go's `%q` of a string slice.
+/// `%q` of a string slice in Go's log messages: the logger turns the slice into a string first.
 pub fn quote_list(items: &[String]) -> String {
-    let quoted: Vec<String> = items.iter().map(|s| Quoted(s).to_string()).collect();
-    format!("[{}]", quoted.join(" "))
+    Quoted(&format!("[{}]", items.join(" "))).to_string()
 }
 
 /// Whether the handler of the path verifies the corresponding `-*AuthKey` flag on its own.
@@ -99,6 +98,6 @@ mod tests {
 
     #[test]
     fn quotes_like_go() {
-        assert_eq!(quote_list(&[":8428".to_owned(), "a\"b".to_owned()]), r#"[":8428" "a\"b"]"#);
+        assert_eq!(quote_list(&[":8428".to_owned(), "a\"b".to_owned()]), r#""[:8428 a\"b]""#);
     }
 }
