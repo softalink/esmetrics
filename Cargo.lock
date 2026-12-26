@@ -863,14 +863,19 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
+ "flate2",
+ "inventory",
+ "libc",
  "parking_lot",
- "serde",
+ "rustls",
  "serde_json",
+ "tempfile",
  "vm-encoding",
  "vm-http",
  "vm-protocol",
  "vm-runtime",
  "vm-util",
+ "xxhash-rust",
  "yaml-rust2",
 ]
 

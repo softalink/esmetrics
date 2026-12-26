@@ -1,0 +1,279 @@
+//! Emitting [`Yaml`] trees in the shape of `gopkg.in/yaml.v2`, and masking the secrets in them.
+//!
+//! The trees come from `vm_http::promauth::yaml`, where [`Yaml::Real`] is the source text of
+//! a plain scalar and [`Yaml::String`] is a string which must stay one.
+use std::fmt::Write;
+
+use yaml_rust2::Yaml;
+use yaml_rust2::yaml::Hash;
+
+use crate::redact::{is_secret_name, redact_url};
+
+pub(crate) const SECRET: &str = "<secret>";
+
+pub(crate) fn text(s: impl Into<String>) -> Yaml {
+    Yaml::String(s.into())
+}
+
+/// A scalar which needs no quoting, such as a number or a boolean.
+pub(crate) fn plain(s: impl ToString) -> Yaml {
+    Yaml::Real(s.to_string())
+}
+
+pub(crate) fn put(h: &mut Hash, key: &str, value: Yaml) {
+    h.insert(text(key), value);
+}
+
+/// Whether yaml.v2 would read the plain scalar `s` as something other than a string.
+fn resolves_to_non_string(s: &str) -> bool {
+    const WORDS: [&str; 34] = [
+        "~", "null", "Null", "NULL", "y", "Y", "yes", "Yes", "YES", "true", "True", "TRUE", "on", "On", "ON", "n",
+        "N", "no", "No", "NO", "false", "False", "FALSE", "off", "Off", "OFF", ".nan", ".NaN", ".NAN", ".inf",
+        ".Inf", ".INF", "-.inf", "+.inf",
+    ];
+    if s.is_empty() || WORDS.contains(&s) || matches!(s, "-.Inf" | "-.INF" | "+.Inf" | "+.INF" | "<<") {
+        return true;
+    }
+    if !s.starts_with(|c: char| c.is_ascii_digit() || matches!(c, '+' | '-' | '.')) {
+        return false;
+    }
+    let p = s.replace('_', "");
+    let digits = p.trim_start_matches(['+', '-']);
+    let radix = |prefix: &str, radix: u32| {
+        digits.strip_prefix(prefix).is_some_and(|d| !d.is_empty() && d.chars().all(|c| c.is_digit(radix)))
+    };
+    let number = p.parse::<f64>().is_ok() && digits.starts_with(|c: char| c.is_ascii_digit() || c == '.');
+    // Timestamps and the base 60 floats of YAML 1.1.
+    let date = s.len() >= 8
+        && s.as_bytes()[..4].iter().all(u8::is_ascii_digit)
+        && s.as_bytes()[4] == b'-'
+        && s.chars().all(|c| c.is_ascii_digit() || " -:.TtZz+".contains(c));
+    let base60 = digits.contains(':') && digits.chars().all(|c| c.is_ascii_digit() || c == ':' || c == '.');
+    number || date || base60 || radix("0x", 16) || radix("0o", 8) || radix("0b", 2)
+}
+
+fn needs_quotes(s: &str, flow: bool) -> bool {
+    let mut chars = s.chars();
+    let first = chars.next();
+    let second = chars.next();
+    let indicator = match first {
+        Some('#' | ',' | '[' | ']' | '{' | '}' | '&' | '*' | '!' | '|' | '>' | '\'' | '"' | '%' | '@' | '`') => true,
+        Some('?' | ':' | '-') => second.is_none_or(|c| c == ' ') || (flow && first != Some('-')),
+        _ => false,
+    };
+    indicator
+        || s.starts_with(' ')
+        || s.ends_with(' ')
+        || s.ends_with(':')
+        || s.contains(": ")
+        || s.contains(" #")
+        || s.starts_with("---")
+        || s.starts_with("...")
+        || (flow && s.contains([',', '[', ']', '{', '}', '?', ':']))
+}
+
+fn double_quoted(s: &str) -> String {
+    let mut out = String::from("\"");
+    for c in s.chars() {
+        match c {
+            '"' => out.push_str("\\\""),
+            '\\' => out.push_str("\\\\"),
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            c if c.is_control() => {
+                let _ = write!(out, "\\x{:02X}", c as u32);
+            }
+            c => out.push(c),
+        }
+    }
+    out.push('"');
+    out
+}
+
+fn string_scalar(s: &str, indent: usize, flow: bool) -> String {
+    if s.chars().any(|c| c.is_control() && c != '\n' && c != '\t') || resolves_to_non_string(s) {
+        return double_quoted(s);
+    }
+    if s.contains('\n') {
+        if flow || s.starts_with([' ', '\n']) {
+            return double_quoted(s);
+        }
+        let chomp = match () {
+            () if !s.ends_with('\n') => "-",
+            () if s.ends_with("\n\n") => "+",
+            () => "",
+        };
+        let mut out = format!("|{chomp}");
+        for line in s.strip_suffix('\n').unwrap_or(s).split('\n') {
+            out.push('\n');
+            if !line.is_empty() {
+                out.push_str(&" ".repeat(indent + 2));
+                out.push_str(line);
+            }
+        }
+        return out;
+    }
+    if s.contains('\t') {
+        return double_quoted(s);
+    }
+    if needs_quotes(s, flow) {
+        return format!("'{}'", s.replace('\'', "''"));
+    }
+    s.to_owned()
+}
+
+fn scalar(v: &Yaml, indent: usize, flow: bool) -> String {
+    match v {
+        Yaml::String(s) => string_scalar(s, indent, flow),
+        Yaml::Real(s) if s.contains('\n') => string_scalar(s, indent, flow),
+        Yaml::Real(s) => s.clone(),
+        Yaml::Integer(n) => n.to_string(),
+        Yaml::Boolean(b) => b.to_string(),
+        Yaml::Hash(_) => "{}".to_owned(),
+        Yaml::Array(_) => "[]".to_owned(),
+        _ => "null".to_owned(),
+    }
+}
+
+fn is_block(v: &Yaml) -> bool {
+    match v {
+        Yaml::Hash(h) => !h.is_empty(),
+        Yaml::Array(a) => !a.is_empty(),
+        _ => false,
+    }
+}
+
+fn emit_block(out: &mut String, v: &Yaml, indent: usize, mut inline: bool) {
+    let pad = |out: &mut String, inline: &mut bool| {
+        if !std::mem::take(inline) {
+            out.push_str(&" ".repeat(indent));
+        }
+    };
+    match v {
+        Yaml::Hash(h) => {
+            for (k, v) in h {
+                pad(out, &mut inline);
+                out.push_str(&scalar(k, indent, false));
+                out.push(':');
+                // Go declares `source_labels` with the `flow` tag.
+                let flow = k.as_str() == Some("source_labels") && matches!(v, Yaml::Array(_));
+                if flow {
+                    let items: Vec<String> =
+                        v.as_vec().into_iter().flatten().map(|v| scalar(v, indent, true)).collect();
+                    let _ = writeln!(out, " [{}]", items.join(", "));
+                } else if is_block(v) {
+                    out.push('\n');
+                    let child = if matches!(v, Yaml::Array(_)) { indent } else { indent + 2 };
+                    emit_block(out, v, child, false);
+                } else {
+                    out.push(' ');
+                    out.push_str(&scalar(v, indent, false));
+                    out.push('\n');
+                }
+            }
+        }
+        Yaml::Array(items) => {
+            for item in items {
+                pad(out, &mut inline);
+                out.push_str("- ");
+                if is_block(item) {
+                    emit_block(out, item, indent + 2, true);
+                } else {
+                    out.push_str(&scalar(item, indent, false));
+                    out.push('\n');
+                }
+            }
+        }
+        v => {
+            pad(out, &mut inline);
+            out.push_str(&scalar(v, indent, false));
+            out.push('\n');
+        }
+    }
+}
+
+/// The document of `v`, ending with a newline.
+pub(crate) fn emit(v: &Yaml) -> String {
+    if !is_block(v) {
+        return format!("{}\n", scalar(v, 0, false));
+    }
+    let mut out = String::new();
+    emit_block(&mut out, v, 0, false);
+    out
+}
+
+/// Header names whose values are credentials.
+const SECRET_HEADERS: [&str; 9] = [
+    "authorization",
+    "proxy-authorization",
+    "cookie",
+    "x-api-key",
+    "x-auth-token",
+    "api-key",
+    "x-vault-token",
+    "x-consul-token",
+    "x-amz-security-token",
+];
+
+fn mask_header(v: &Yaml) -> Yaml {
+    let Some(s) = v.as_str() else { return v.clone() };
+    match s.split_once(':') {
+        Some((name, _)) if SECRET_HEADERS.contains(&name.trim().to_ascii_lowercase().as_str()) => {
+            text(format!("{name}: {SECRET}"))
+        }
+        _ => v.clone(),
+    }
+}
+
+/// Fields of the discovery configs which hold credentials.
+const SECRET_FIELDS: [&str; 10] = [
+    "password",
+    "credentials",
+    "bearer_token",
+    "client_secret",
+    "token",
+    "secret_key",
+    "access_key",
+    "application_secret",
+    "application_key",
+    "consumer_key",
+];
+
+/// Masks what `vm_http` leaves in the marshaled form: inline TLS keys, credential headers
+/// and parameters, userinfo in URLs.
+pub(crate) fn mask_secrets(v: &mut Yaml, parent: &str) {
+    match v {
+        Yaml::Hash(h) => {
+            let keys: Vec<Yaml> = h.keys().cloned().collect();
+            for k in keys {
+                let name = scalar(&k, 0, false);
+                let Some(value) = h.get_mut(&k) else { continue };
+                let in_tls = parent.ends_with("tls_config") && name == "key";
+                let in_params = matches!(parent, "params" | "endpoint_params") && is_secret_name(&name);
+                let is_field = SECRET_FIELDS.contains(&name.as_str()) && !parent.ends_with("labels");
+                if !value.is_null() && (in_tls || in_params || is_field) {
+                    *value = match value {
+                        Yaml::Array(_) => Yaml::Array(vec![text(SECRET)]),
+                        _ => text(SECRET),
+                    };
+                    continue;
+                }
+                mask_secrets(value, &name);
+            }
+        }
+        Yaml::Array(items) => {
+            for item in items {
+                match parent {
+                    "headers" | "proxy_headers" => *item = mask_header(item),
+                    "targets" => mask_secrets(item, "url"),
+                    _ => mask_secrets(item, parent),
+                }
+            }
+        }
+        Yaml::String(s) | Yaml::Real(s) if parent == "url" || parent.ends_with("_url") || parent == "server" => {
+            *s = redact_url(s).into_owned();
+        }
+        _ => {}
+    }
+}

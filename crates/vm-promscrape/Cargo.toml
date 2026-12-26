@@ -10,12 +10,19 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 crossbeam-channel = { workspace = true }
+inventory = { workspace = true }
+libc = { workspace = true }
 parking_lot = { workspace = true }
-serde = { workspace = true }
 serde_json = { workspace = true }
 vm-encoding = { workspace = true }
 vm-http = { workspace = true }
 vm-protocol = { workspace = true }
 vm-runtime = { workspace = true }
 vm-util = { workspace = true }
+xxhash-rust = { workspace = true }
 yaml-rust2 = { workspace = true }
+
+[dev-dependencies]
+flate2 = { workspace = true }
+rustls = { workspace = true }
+tempfile = { workspace = true }
