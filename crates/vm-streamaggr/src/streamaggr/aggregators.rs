@@ -32,6 +32,11 @@ pub(super) fn redact_path(path: &str) -> String {
     let Some((scheme, rest)) = path.split_once("://") else { return path.to_owned() };
     let end = rest.find(['/', '?', '#']).unwrap_or(rest.len());
     let (authority, tail) = rest.split_at(end);
+    // An `@` further on may mean that an unescaped `/`, `?` or `#` of a password ended the
+    // authority too early, so no part of the url is known to be safe.
+    if tail.contains('@') {
+        return format!("{scheme}://xxxxx");
+    }
     let authority = match authority.rsplit_once('@') {
         Some((_, host)) => format!("xxxxx@{host}"),
         None => authority.to_owned(),

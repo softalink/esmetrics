@@ -293,6 +293,36 @@ fn config_path_secrets_are_hidden() {
 }
 
 #[test]
+fn unescaped_delimiters_in_passwords_are_hidden() {
+    // An `@` after the first `/`, `?` or `#` may end the userinfo or be a part of what follows, so
+    // nothing after the scheme can be shown.
+    for url in [
+        "http://Us3r:PaSs/ReTp@127.0.0.1:1/x",
+        "http://Us3r:PaSs?ReTp@127.0.0.1:1/x",
+        "http://Us3r:PaSs#ReTp@127.0.0.1:1/x",
+        "http://Us3r:PaSs@Mid/ReTp@127.0.0.1:1/x",
+        "http://127.0.0.1:1/x?tok=Us3r@ReTp",
+    ] {
+        assert_eq!(redact_path(url), "http://xxxxx", "{url}");
+        let Err(e) = load_from_file(url, noop(), None, "global") else { panic!("expecting an error for {url}") };
+        let e = format!("{e:#}");
+        for secret in ["Us3r", "PaSs", "Mid", "ReTp"] {
+            assert!(!e.contains(secret), "{e}");
+        }
+    }
+    let url = "http://Us3r:PaSs/ReTp@127.0.0.1:1/x";
+    let a = load(b"- interval: 1m\n  outputs: [total]\n", url, noop(), Options::default(), "redact_alias", None)
+        .unwrap()
+        .unwrap();
+    assert_eq!(a.file_path(), "http://xxxxx");
+    let mut metrics = String::new();
+    vm_runtime::metrics::write_prometheus(&mut metrics);
+    let lines: Vec<&str> = metrics.lines().filter(|l| l.contains("redact_alias")).collect();
+    assert!(!lines.is_empty());
+    assert!(lines.iter().all(|l| l.contains("path=\"http://xxxxx\"") && !l.contains("ReTp")), "{lines:?}");
+}
+
+#[test]
 fn go_time() {
     let error = |s| format!("{:#}", duration_option("interval", s).unwrap_err());
     assert_eq!(error("1foo"), r#"cannot parse `interval: "1foo"`: time: unknown unit "foo" in duration "1foo""#);
