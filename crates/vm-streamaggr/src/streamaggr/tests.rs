@@ -15,6 +15,7 @@ use super::dedup::DedupAggr;
 use super::duration::{duration_option, truncate};
 use super::flush_lag::FlushLag;
 use super::push::Rec;
+use super::sched::run_workers;
 use super::testutil::{Series, append_cloned, must_parse_prom_metrics, series_to_string, views};
 use super::{Aggregators, Deduplicator, Options, PushFunc, load_from_data, load_from_file};
 
@@ -366,6 +367,39 @@ fn config_merge_keys_like_yaml_v2() {
     let labels = "- input_relabel_configs: [{action: graphite, match: a, labels: {<<: {a: b}, a: c}}]\n";
     assert_eq!(error(labels), "yaml: unmarshal errors: key \"a\" already set in map");
     assert!(configs("- name: a\n  \"name\": b\n").is_err(), "a field set twice without a merge");
+}
+
+#[test]
+fn flush_helpers_are_bounded_process_wide() {
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let cpus = vm_runtime::cgroup::available_cpus();
+    let (live, peak) = (AtomicUsize::new(0), AtomicUsize::new(0));
+    let callers = 8;
+    let calls_done = AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..callers {
+            s.spawn(|| {
+                let caller = std::thread::current().id();
+                run_workers(cpus, || {
+                    let helper = std::thread::current().id() != caller;
+                    if helper {
+                        peak.fetch_max(live.fetch_add(1, Ordering::SeqCst) + 1, Ordering::SeqCst);
+                    }
+                    std::thread::sleep(Duration::from_millis(50));
+                    if helper {
+                        live.fetch_sub(1, Ordering::SeqCst);
+                    } else {
+                        calls_done.fetch_add(1, Ordering::SeqCst);
+                    }
+                });
+            });
+        }
+    });
+    assert_eq!(calls_done.load(Ordering::SeqCst), callers, "every caller runs the work itself");
+    let peak = peak.load(Ordering::SeqCst);
+    assert!(peak < cpus, "{peak} helper threads on {cpus} CPUs");
+    assert!(peak > 0 || cpus == 1, "no helpers");
 }
 
 #[test]

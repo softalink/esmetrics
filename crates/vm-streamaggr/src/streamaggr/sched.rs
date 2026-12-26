@@ -5,12 +5,12 @@
 //! [`super::synctest`]) it counts the running threads and keeps the deadlines of the blocked ones.
 use std::collections::BTreeMap;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
-use std::thread::JoinHandle;
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
+use std::thread::{JoinHandle, Scope};
 use std::time::Duration;
 
 use parking_lot::{Condvar, Mutex};
-use vm_runtime::clock;
+use vm_runtime::{cgroup, clock, warnf};
 
 pub(super) static FAKE: AtomicBool = AtomicBool::new(false);
 
@@ -182,39 +182,72 @@ struct Group {
     parent_waits: bool,
 }
 
-/// Runs `f` on the calling thread and on `n - 1` helper threads, and waits for all of them.
+/// The helper threads of all the [`run_workers`] calls of the process.
+static HELPERS: AtomicUsize = AtomicUsize::new(0);
+
+/// The right to run one helper thread. There is one less than CPUs, since the callers work too.
+/// Go bounds all the concurrent flushes with one channel of the same size.
+struct Permit;
+
+impl Permit {
+    fn take() -> Option<Self> {
+        let limit = cgroup::available_cpus().saturating_sub(1);
+        let taken = HELPERS.try_update(Ordering::SeqCst, Ordering::SeqCst, |n| (n < limit).then(|| n + 1));
+        taken.ok().map(|_| Self)
+    }
+}
+
+impl Drop for Permit {
+    fn drop(&mut self) {
+        HELPERS.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
+/// Starts a helper in `scope`; false if the thread couldn't be created.
+fn spawn_helper<'s>(scope: &'s Scope<'s, '_>, f: impl FnOnce() + Send + 's) -> bool {
+    let spawned = std::thread::Builder::new().name("streamaggr-help".to_owned()).spawn_scoped(scope, f);
+    spawned.inspect_err(|e| warnf!("cannot start a stream aggregation flush thread: {}", e)).is_ok()
+}
+
+/// Runs `f` on the calling thread and on up to `n - 1` helper threads, and waits for all of them.
+/// `f` must share its work between however many threads run it: there are fewer helpers, or none,
+/// while other calls use them.
 pub(super) fn run_workers(n: usize, f: impl Fn() + Sync) {
-    if n <= 1 {
+    // Not waiting for a permit: a call always progresses on its own thread.
+    let permits: Vec<Permit> = (1..n).map_while(|_| Permit::take()).collect();
+    if permits.is_empty() {
         f();
         return;
     }
     if !is_fake() {
         std::thread::scope(|s| {
-            for _ in 1..n {
-                s.spawn(&f);
+            let f = &f;
+            for permit in permits {
+                spawn_helper(s, move || {
+                    let _permit = permit;
+                    f();
+                });
             }
             f();
         });
         return;
     }
     // The parent is a flusher thread here, so it is counted as running.
-    let group = Arc::new(Mutex::new(Group { pending: n - 1, parent_waits: false }));
-    SCHED.lock().running += n - 1;
+    let group = Arc::new(Mutex::new(Group { pending: permits.len(), parent_waits: false }));
+    SCHED.lock().running += permits.len();
     std::thread::scope(|s| {
-        for _ in 1..n {
+        for permit in permits {
             let group = Arc::clone(&group);
             let f = &f;
-            s.spawn(move || {
+            let finished = Arc::clone(&group);
+            let started = spawn_helper(s, move || {
+                let _permit = permit;
                 f();
-                let mut s = SCHED.lock();
-                let mut g = group.lock();
-                g.pending -= 1;
-                // The last worker hands its running slot over to the waiting parent.
-                if !(g.pending == 0 && g.parent_waits) {
-                    s.running = s.running.saturating_sub(1);
-                    CHANGED.notify_all();
-                }
+                finish_helper(&finished);
             });
+            if !started {
+                finish_helper(&group);
+            }
         }
         f();
         let mut s = SCHED.lock();
@@ -225,4 +258,15 @@ pub(super) fn run_workers(n: usize, f: impl Fn() + Sync) {
             CHANGED.notify_all();
         }
     });
+}
+
+fn finish_helper(group: &Mutex<Group>) {
+    let mut s = SCHED.lock();
+    let mut g = group.lock();
+    g.pending -= 1;
+    // The last worker hands its running slot over to the waiting parent.
+    if !(g.pending == 0 && g.parent_waits) {
+        s.running = s.running.saturating_sub(1);
+        CHANGED.notify_all();
+    }
 }
