@@ -10,9 +10,10 @@ use vm_storage::storage::block_header::{BlockHeader, MARSHALED_BLOCK_HEADER_SIZE
 use vm_storage::storage::block_ref::BlockRef;
 use vm_storage::storage::time::TimeRange;
 
-/// The number of the timestamps blocks to remember. A series may have blocks in several parts, so the
-/// next series repeats the timestamps blocks of all of them.
-const REMEMBERED_TIMESTAMPS: usize = 4;
+/// The number of the timestamps blocks to remember. More than one is needed, since the next series
+/// repeats all the timestamps blocks of the previous one. More of them only take memory: they are
+/// needed for series with blocks in many parts, and these blocks are small.
+const REMEMBERED_TIMESTAMPS: usize = 2;
 
 /// The identity of a timestamps block with everything its decoding depends on.
 #[derive(Clone, Copy, PartialEq, Eq)]

@@ -31,9 +31,9 @@ pub(super) struct Buffers {
     merge: MergeBuffers,
 }
 
-/// The buffers of finished workers. Their number is bounded, so the memory needed by the maximum
-/// number of concurrent queries isn't held forever.
-static BUFFERS: Pool<Box<Buffers>> = Pool::new(16);
+/// The buffers of finished workers. There must be enough of them for the usual number of concurrent
+/// queries, since buffers freed by short-living threads fragment the heap.
+static BUFFERS: Pool<Box<Buffers>> = Pool::new(64);
 
 /// Bigger buffers aren't kept.
 const MAX_POOLED_SAMPLES: usize = 128 * 1024;
