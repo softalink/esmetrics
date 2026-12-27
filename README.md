@@ -39,6 +39,13 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
   empty, and **the official alert `TooHighGoroutineSchedulingLatency` never fires**. Alert on CPU usage or CPU pressure of
   the process instead.
 - **Secrets:** they are masked in logs, errors and the shown configs, also where Go prints them.
+- **Client connections:** their number is limited to half of the open files limit (`ulimit -n`) and of the thread limits (`ulimit -u`,
+  cgroup `pids.max`, `kernel.threads-max`, `kernel.pid_max`, a quarter of `vm.max_map_count`), over all the listeners.
+  A `vmselect` connection counts as 4. The connections above the limit are closed at once, so the storage doesn't run out of
+  files and threads. `vm_rejected_conns_total` counts them, also the ones for which no thread could be started.
+- **Registration of metric names** (`vmselect` RPC): names with timestamps outside `1970-01-02..2262-03-31`, the range allowed for samples, are
+  skipped, logged and counted in `vm_rows_ignored_total`. Go creates partitions for them, which makes it panic for extreme
+  timestamps, either immediately or at the next start.
 - **Binary:** it is linked dynamically with glibc (2.34 or newer), while the official binary is static.
 
 ## Performance

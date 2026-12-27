@@ -60,15 +60,14 @@
 - 2026-12-26: Final audit on agent-2.home: tests, completeness and benchmark audits finished; robustness is running. The SECURITY audit did NOT
   finish (stopped by a safety classifier), so items (14)-(16) and the promscrape wiring still have no fresh security review. Its saved logs
   (`~/esmetrics-ref/review/final-security-work/run`) show crashes; each kills the whole process. OPEN, fix before the final benchmark:
-  (17) CRITICAL: very long regexes in label filters overflow the stack of an `http-conn` thread (`dp/log`). Go stays up or returns an
+  (17) CRITICAL (fixed, see 2026-12-27): very long regexes in label filters overflow the stack of an `http-conn` thread (`dp/log`). Go stays up or returns an
   error; compare. Bound the recursion in parsing, simplification, compilation and drop, and return an ordinary error.
-  (18) HIGH: rows from the vmselect RPC test with extreme timestamps reach partition creation with a saturated month name (`small/-292275055_05`)
+  (18) HIGH (fixed, see 2026-12-27): rows from the vmselect RPC test with extreme timestamps reach partition creation with a saturated month name (`small/-292275055_05`)
   and panic in `must_mkdir_fail_if_exist` (`T1/log-crash-rpc-2`). Check what Go does with the same timestamps, on every ingestion path.
-  (19) HIGH, limit on files done, the rest open, see below: running out of threads (`fl/log`, `failed to spawn thread`) or of file descriptors (`fl3/log`, `cannot create file`) under
+  (19) HIGH (fixed, see 2026-12-27): running out of threads (`fl/log`, `failed to spawn thread`) or of file descriptors (`fl3/log`, `cannot create file`) under
   many connections aborts the process. Raise RLIMIT_NOFILE as Go does, cap connections below the limits, and shed load instead of panicking.
 - 2026-12-27: Findings of the tests, completeness, robustness and benchmark audits fixed (branch fix-audit):
-  - RLIMIT_NOFILE is raised on startup as in Go. Part of (19) stays OPEN: connections aren't capped below the limits, and running
-    out of threads still aborts the process.
+  - RLIMIT_NOFILE is raised on startup as in Go. The rest of (19) is fixed separately, see below.
   - Samples could survive `kill -9` without the index entries of their day (Go has this too). Rows now reach the disk after their
     index entries, see Durability in DESIGN.md. `bench/orphan_samples.py`: 9 of 48 trials had orphans before, 0 of 48 now. No
     measurable cost: load CPU 6.86 -> 6.95 s with churn, 7.49 -> 7.56 s with remote write, TSBS with 100 hosts equal.
@@ -83,3 +82,14 @@
   - The benchmark results of TSBS don't apply to other data: with remote write, load CPU is 0.56x of Go, and storage is at
     parity for most kinds of values. See bench/README.md.
   - OPEN: the full-scale benchmark must be re-run for both sides with the final binary before the goal counts as met.
+- 2026-12-27: Items (17), (18) and (19) fixed (branch fix-stability):
+  - (17) DONE. The parser already limits the height of the tree, as in Go; two recursions didn't depend on it. The extraction of "or" values
+    recursed once per item of a concatenation; now it is a loop, so such patterns work as in Go. Factoring of nested common prefixes
+    (`ab|aab|aaab|...`) recursed before the check of the height; it stops at the same height with the same error now.
+    `crates/vm-util/tests/regex_stack.rs` runs these and the deepest accepted trees on a 2 MB stack.
+  - (18) DONE. Go has this bug too: `RegisterMetricNames` checks no timestamps, panics for extreme ones, and can't open the partitions of
+    years outside 0..9999 after a restart. All the other callers derive the partition from the current time or from checked samples. Names
+    with timestamps outside `MIN_UNIX_MILLI..=MAX_UNIX_MILLI` are skipped now. As in Go, the retention isn't checked there.
+  - (19) DONE for client connections: all the listeners share one limit, see `vm_http::netutil::connslots` and README. A connection without a
+    thread is closed, counted and logged with throttling. As in Go, the process still aborts if a background thread can't be started, e.g.
+    when other processes of the user take all the threads.
