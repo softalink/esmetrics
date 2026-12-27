@@ -1,11 +1,13 @@
 use std::io::{self, Read};
+use std::time::Instant;
 
 use anyhow::Result;
 use base64::Engine;
 use base64::engine::general_purpose::STANDARD;
-use crossbeam_channel::{Receiver, TryRecvError};
+use crossbeam_channel::Receiver;
 
 use super::multipart;
+use crate::cancel::Canceler;
 use crate::headers::Headers;
 use crate::url::{Url, Values};
 use crate::wire::SharedWire;
@@ -218,19 +220,30 @@ impl Request {
 
     /// Whether the server is shutting down or the client has hung up, like a canceled context.
     pub fn is_canceled(&self) -> bool {
-        let shutdown = self.shutdown.as_ref().is_some_and(|c| c.try_recv() == Err(TryRecvError::Disconnected));
-        shutdown || self.fd.is_some_and(peer_hung_up)
+        self.canceler().is_canceled()
+    }
+
+    /// Lets others notice what [`is_canceled`](Self::is_canceled) does. Don't use it after the request is served.
+    pub fn canceler(&self) -> Canceler {
+        Canceler { client: self.fd, shutdown: self.shutdown.clone() }
+    }
+
+    /// Makes reads of the body from the connection fail after `deadline`; `None` removes the limit.
+    /// The connection can't be reused after such a failure.
+    pub fn set_read_deadline(&self, deadline: Option<Instant>) -> io::Result<()> {
+        let Body::Conn(conn) = &self.body else { return Ok(()) };
+        let mut wire = conn.0.lock();
+        wire.deadline = deadline;
+        if deadline.is_none() {
+            // The deadline is applied before every read; this undoes the last time.
+            wire.stream.set_read_timeout(None)?;
+            wire.stream.set_write_timeout(None)?;
+        }
+        Ok(())
     }
 
     /// A channel which gets disconnected when the server cancels the in-flight requests.
     pub fn cancel_channel(&self) -> Receiver<()> {
         self.shutdown.clone().unwrap_or_else(crossbeam_channel::never)
     }
-}
-
-fn peer_hung_up(fd: i32) -> bool {
-    let mut p = libc::pollfd { fd, events: libc::POLLRDHUP, revents: 0 };
-    // SAFETY: `p` is one valid pollfd and the call doesn't block.
-    let n = unsafe { libc::poll(&mut p, 1, 0) };
-    n == 1 && p.revents & (libc::POLLRDHUP | libc::POLLHUP | libc::POLLERR) != 0
 }

@@ -1,7 +1,9 @@
 //! HTTP server, client and auth: `lib/httpserver`, `lib/netutil`, `lib/promauth` and friends.
 pub mod auth;
 pub mod awsapi;
+mod cancel;
 pub mod client;
+pub mod cookie;
 pub mod handshake;
 pub mod headers;
 pub mod htmlcomponents;
@@ -15,6 +17,7 @@ mod text;
 pub mod tls;
 pub mod url;
 mod wire;
+pub use cancel::Canceler;
 pub use vm_util::writeconcurrencylimiter;
 
 /// The year, month and day of a number of days since 1970-01-01.

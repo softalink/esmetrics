@@ -15,6 +15,10 @@ pub trait Stream: Read + Write + Send {
     fn handshake(&mut self, _deadline: Instant) -> io::Result<()> {
         Ok(())
     }
+    /// Whether a read returns data without waiting for the socket.
+    fn has_buffered_data(&self) -> bool {
+        false
+    }
     /// Tells a TLS peer that nothing more will be sent. Best effort.
     fn close_notify(&mut self) {}
 }
@@ -51,6 +55,9 @@ impl<S: Stream + ?Sized> Stream for Box<S> {
     }
     fn handshake(&mut self, deadline: Instant) -> io::Result<()> {
         (**self).handshake(deadline)
+    }
+    fn has_buffered_data(&self) -> bool {
+        (**self).has_buffered_data()
     }
     fn close_notify(&mut self) {
         (**self).close_notify();
