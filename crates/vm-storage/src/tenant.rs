@@ -101,3 +101,59 @@ impl TenantSets {
 }
 
 const _: () = assert!(size_of::<crate::storage::tsid::Tsid>() == 24, "the tenant must take no space");
+
+/// The shared tests build the expected strings and sizes from the tenant. These ones check the literal formats of the
+/// single-node version.
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::storage::SearchQuery;
+    use crate::storage::block_header::BlockHeader;
+    use crate::storage::index_key::{NS_PREFIX_TAG_TO_METRIC_IDS, marshal_common_prefix};
+    use crate::storage::metric_name::marshal_metric_name_raw;
+    use crate::storage::tsid::Tsid;
+    use crate::testutil::{metric_name, tag_filters};
+
+    #[test]
+    fn user_readable_formats() {
+        let mn = metric_name("abc", &[("foo", "bar"), ("baz", "123")]);
+        assert_eq!(mn.to_string(), r#"abc{baz="123",foo="bar"}"#);
+
+        let tfs = tag_filters(&[("", "abc", false, false), ("foo", "b.*", true, true)]);
+        assert_eq!(tfs.to_string(), r#"{__name__="abc",foo!~"b.*"}"#);
+
+        let sq = SearchQuery::new(Tenant {}, 0, 1000, Vec::new(), 0);
+        assert_eq!(
+            sq.to_string(),
+            "accountID=0, projectID=0, filters=[], timeRange=[1970-01-01T00:00:00Z..1970-01-01T00:00:01Z]"
+        );
+        assert_eq!(sq.max_metrics, 2_000_000_000);
+    }
+
+    #[test]
+    fn marshaled_formats() {
+        let mut b = Vec::new();
+        Tsid { metric_group_id: 1, job_id: 2, instance_id: 3, metric_id: 4, tenant: Tenant {} }.marshal(&mut b);
+        assert_eq!(b, [0, 0, 0, 0, 0, 0, 0, 1, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 0, 0, 0, 0, 4]);
+
+        b.clear();
+        BlockHeader::default().marshal(&mut b);
+        assert_eq!(b.len(), 81);
+
+        b.clear();
+        metric_name("abc", &[("foo", "bar")]).marshal(&mut b);
+        assert_eq!(b, b"abc\x01foo\x01bar\x01");
+
+        b.clear();
+        marshal_metric_name_raw(&mut b, Tenant {}, [(&b"__name__"[..], &b"abc"[..]), (b"foo", b"bar")]);
+        assert_eq!(b, b"\0\0\0\x03abc\0\x03foo\0\x03bar");
+
+        b.clear();
+        marshal_common_prefix(&mut b, NS_PREFIX_TAG_TO_METRIC_IDS, Tenant {});
+        assert_eq!(b, [1]);
+
+        b.clear();
+        TenantSets::default().marshal(&mut b);
+        assert!(b.is_empty());
+    }
+}

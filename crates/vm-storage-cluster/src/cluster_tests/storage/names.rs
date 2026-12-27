@@ -8,7 +8,7 @@ use crate::storage::metric_name::{MetricName, marshal_metric_name_raw};
 use crate::storage::tag_filters::TagFilters;
 use crate::storage::tsid::{MARSHALED_TSID_SIZE, Tsid};
 use crate::storage::{MetricRow, SearchQuery, TenantToken, marshal_metric_row, unmarshal_metric_rows};
-use crate::tenant::Tenant;
+use crate::tenant::{Tenant, TenantSets};
 use crate::testutil::{metric_name, tenant, tenant_with_ids};
 
 #[test]
@@ -150,4 +150,33 @@ fn metric_rows_marshal_unmarshal() {
     assert!(unmarshal_metric_rows(&mut got, tail, 100).unwrap().is_empty());
     assert_eq!(got, rows);
     assert!(unmarshal_metric_rows(&mut Vec::new(), &data[..data.len() - 1], 100).is_err());
+}
+
+/// The format of `byTenant` in the files with metric ids of an hour.
+#[test]
+fn tenant_sets_marshal_unmarshal() {
+    let mut sets = TenantSets::default();
+    let mut data = Vec::new();
+    sets.marshal(&mut data);
+    assert_eq!(data, [0; 8]);
+
+    sets.add(tenant_with_ids(1, 0x0203), 7);
+    sets.add(tenant_with_ids(1, 0x0203), 0x0100);
+    data.clear();
+    sets.marshal(&mut data);
+    let want: [&[u8]; 6] = [
+        &[0, 0, 0, 0, 0, 0, 0, 1],
+        &[0, 0, 0, 1],
+        &[0, 0, 2, 3],
+        &[0, 0, 0, 0, 0, 0, 0, 2],
+        &[0, 0, 0, 0, 0, 0, 0, 7],
+        &[0, 0, 0, 0, 0, 0, 1, 0],
+    ];
+    assert_eq!(data, want.concat());
+    assert_eq!(TenantSets::unmarshal(&[&data[..], b"tail"].concat()).unwrap(), (sets, &b"tail"[..]));
+    for len in 0..data.len() {
+        assert!(TenantSets::unmarshal(&data[..len]).is_err(), "{len}");
+    }
+    // The counts are limited by the size of the data.
+    assert!(TenantSets::unmarshal(&[0xff; 40]).is_err());
 }

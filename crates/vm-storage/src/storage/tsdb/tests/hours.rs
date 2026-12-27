@@ -6,7 +6,7 @@ use super::*;
 use crate::storage::metric_row::split_metric_name_raw;
 use crate::storage::time::MSEC_PER_HOUR;
 use crate::storage::tsdb::insert::Sample;
-use crate::tenant::TenantSets;
+use crate::tenant::{Tenant, TenantSets};
 
 fn set(metric_ids: &[u64]) -> Set {
     let mut s = Set::default();
@@ -14,9 +14,19 @@ fn set(metric_ids: &[u64]) -> Set {
     s
 }
 
+/// The tenants of the pending ids are the same as in Go. The ids for the current hour belong to another tenant, so the
+/// tenants of the pending ones are new.
+fn tenant_of_id(metric_id: u64) -> Tenant {
+    match metric_id {
+        343 | 32424 => tenant_with_ids(123, 431),
+        8293432 => tenant_with_ids(1, 2),
+        _ => tenant(),
+    }
+}
+
 fn hour_metric_ids(metric_ids: &[u64], hour: u64) -> HourMetricIds {
     let mut by_tenant = TenantSets::default();
-    metric_ids.iter().for_each(|&metric_id| by_tenant.add(tenant(), metric_id));
+    metric_ids.iter().for_each(|&metric_id| by_tenant.add(tenant_of_id(metric_id), metric_id));
     HourMetricIds { metric_ids: set(metric_ids), by_tenant, hour, idb_id: 0 }
 }
 
@@ -84,8 +94,11 @@ fn hour_metric_ids_survive_restart() {
     // The format is the same as in Go.
     let mut want = [hour, 4, 12, 343, 32424, 8293432].map(u64::to_be_bytes).concat();
     let by_tenant = hour_metric_ids(&[12, 343, 32424, 8293432], hour).by_tenant;
-    by_tenant.marshal(&mut want);
-    assert_eq!(std::fs::read(&path).unwrap(), want);
+    // The order of tenants is arbitrary.
+    let data = std::fs::read(&path).unwrap();
+    let tail = data.strip_prefix(&want[..]).unwrap();
+    assert_eq!(TenantSets::unmarshal(tail).unwrap(), (by_tenant.clone(), &[][..]));
+    want = data;
     let load = |hour| {
         let s = open(&dir.path().join("other"));
         let hm = HourMetricIds::must_load(s.table(), hour, &path);

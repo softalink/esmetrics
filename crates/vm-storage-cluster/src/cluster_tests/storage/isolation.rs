@@ -3,18 +3,32 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use crate::storage::index_db::TopHeapEntry;
 use crate::storage::metric_name::MetricName;
 use crate::storage::metricsmetadata::Row;
 use crate::storage::partition::PartitionIndex;
+use crate::storage::tag_filters::TagFilters;
 use crate::storage::time::{MSEC_PER_DAY, MSEC_PER_HOUR, TimeRange};
 use crate::storage::{MetricRow, OpenOptions, Storage};
 use crate::tenant::Tenant;
 use crate::testutil::*;
 
-/// They differ in both ids.
-const TENANTS: [(u32, u32); 4] = [(0, 0), (0, 1), (1, 0), (7, 1)];
+/// The last ones contain the bytes 0, 1 and 2, which are special in the index, and the maximum ids.
+const TENANTS: [(u32, u32); 8] = [
+    (0, 0),
+    (0, 1),
+    (1, 0),
+    (7, 1),
+    (0x0001_0002, 0x0200_0100),
+    (0x0102_0001, 0x0101_0101),
+    (u32::MAX, 0),
+    (u32::MAX, u32::MAX),
+];
+const LAST: usize = TENANTS.len() - 1;
+/// It has no data.
+const UNKNOWN: (u32, u32) = (7, 0);
 
-fn tenants() -> [Tenant; 4] {
+fn tenants() -> [Tenant; TENANTS.len()] {
     TENANTS.map(|(account_id, project_id)| tenant_with_ids(account_id, project_id))
 }
 
@@ -31,10 +45,21 @@ fn one_day() -> TimeRange {
     days((2025, 3, 10), (2025, 3, 10))
 }
 
-/// The names are the same for all the tenants: `metric.N{job="a"}`. The value is the number of the tenant.
+fn own_group(i: usize) -> String {
+    format!("own.{i}")
+}
+
+/// The names `metric.N{job="a"}` are the same for all the tenants. Every tenant also has a series with its own names and
+/// values, which mustn't be visible to others. The value of samples is the number of the tenant.
 fn rows(i: usize, timestamp: i64) -> Vec<MetricRow> {
-    let new_row = |n| tenant_metric_row(tenants()[i], &format!("metric.{n}"), &[("job", "a")], timestamp, i as f64);
-    (0..series_count(i)).map(new_row).collect()
+    let tenant = tenants()[i];
+    let value = i as f64;
+    let mut rows: Vec<_> = (0..series_count(i) - 1)
+        .map(|n| tenant_metric_row(tenant, &format!("metric.{n}"), &[("job", "a")], timestamp, value))
+        .collect();
+    let tags = [("job", "a"), ("owner", &format!("t{i}")[..]), (&format!("label_{i}"), "x")];
+    rows.push(tenant_metric_row(tenant, &own_group(i), &tags, timestamp, value));
+    rows
 }
 
 fn add_all_rows(s: &Storage, timestamp: i64) {
@@ -47,57 +72,163 @@ fn open(path: &Path, disable_per_day_index: bool) -> Arc<Storage> {
     Storage::must_open(path, opts)
 }
 
+/// Filters with the check whether a series with the given metric group matches them.
+type Case = (&'static [Filter<'static>], fn(&str) -> bool);
+
+const CASES: [Case; 9] = [
+    (&[("job", "a", false, false)], |_| true),
+    (&[("", "metric.*", false, true)], |group| group.starts_with("metric")),
+    // Without filters.
+    (&[], |_| true),
+    // Only negative filters.
+    (&[("job", "b", true, false)], |_| true),
+    (&[("job", "a", true, false)], |_| false),
+    (&[("", "metric.*", true, true), ("job", "b|c", true, true)], |group| group.starts_with("own")),
+    // The name with a tag, for which there are composite entries in the index.
+    (&[("", "metric.0", false, false), ("job", "a", false, false)], |group| group == "metric.0"),
+    (&[("", "metric.0|own.*", false, true), ("job", "a|b", false, true)], |group| {
+        group == "metric.0" || group.starts_with("own")
+    }),
+    (&[("", "metric.0", false, false), ("job", "a", true, false)], |_| false),
+];
+
 /// Checks all the search methods. `is_deleted` tells whether the series of the tenant are deleted.
 fn check_all(s: &Storage, tr: TimeRange, is_deleted: impl Fn(usize) -> bool) {
-    let qt = &no_trace();
-    let max = 1000;
     for round in 0..2 {
         for (i, tenant) in tenants().into_iter().enumerate() {
+            for (filters, is_match) in CASES {
+                let context = format!("round={round}, tenant={tenant}, filters={filters:?}");
+                let tfss = [tenant_tag_filters(tenant, filters)];
+                check_filters(s, tr, i, &tfss, |group| !is_deleted(i) && is_match(group), &context);
+            }
             let context = format!("round={round}, tenant={tenant}");
-            let n = if is_deleted(i) { 0 } else { series_count(i) };
-            let tfss = [tenant_tag_filters(tenant, &[("job", "a", false, false)])];
-            let regexp = [tenant_tag_filters(tenant, &[("", "metric.*", false, true)])];
-
-            let mut want = rows(i, timestamp());
-            want.truncate(n);
-            for tfss in [&tfss, &regexp] {
-                check_search_result(s, tr, tfss, &want).unwrap_or_else(|e| panic!("{context}: {e:#}"));
-                let tsids = s.search_tsids(NO_DEADLINE, qt, tfss, tr, max).unwrap();
-                assert_eq!(tsids.len(), n, "{context}");
-                assert!(tsids.iter().all(|tsid| tsid.tenant == tenant), "{context}: {tsids:?}");
-                let names = s.search_metric_names(NO_DEADLINE, qt, tfss, tr, max).unwrap();
-                assert_eq!(names.len(), n, "{context}");
-                for name in names {
-                    let mut mn = MetricName::default();
-                    mn.unmarshal(&name).unwrap();
-                    assert_eq!(mn.tenant, tenant, "{context}");
-                }
-            }
-
-            let mut groups: Vec<_> = (0..n).map(|n| format!("metric.{n}")).collect();
-            groups.sort();
-            let label_names = if n == 0 { vec![] } else { vec!["__name__", "job"] };
-            for tfss in [&[][..], &tfss, &regexp] {
-                let names = s.search_label_names(NO_DEADLINE, qt, tenant, tfss, tr, max, max).unwrap();
-                assert_eq!(sorted_strings(names), label_names, "{context}");
-                let values = s.search_label_values(NO_DEADLINE, qt, tenant, b"__name__", tfss, tr, max, max).unwrap();
-                assert_eq!(sorted_strings(values), groups, "{context}");
-                let date = (tr.min_timestamp / MSEC_PER_DAY) as u64;
-                let status = s.get_tsdb_status(NO_DEADLINE, qt, tenant, tfss, date, b"job", 100, max).unwrap();
-                assert_eq!(status.total_series, n as u64, "{context}");
-                assert_eq!(status.series_count_by_metric_name.len(), n, "{context}");
-            }
-            let suffixes = s.search_tag_value_suffixes(NO_DEADLINE, qt, tenant, tr, b"", b"metric.", b'.', max);
-            assert_eq!(suffixes.unwrap().len(), n, "{context}");
-            let paths = s.search_graphite_paths(NO_DEADLINE, qt, tenant, tr, b"metric.*", max).unwrap();
-            assert_eq!(sorted_strings(paths), groups, "{context}");
+            check_labels(s, tr, i, &[], |_| !is_deleted(i), &context);
+            check_graphite(s, tr, i, is_deleted(i), &context);
             // Deleted series are counted too.
-            assert!(s.get_series_count(NO_DEADLINE, tenant).unwrap() >= series_count(i) as u64, "{context}");
+            assert_eq!(s.get_series_count(NO_DEADLINE, tenant).unwrap(), series_count(i) as u64, "{context}");
         }
     }
-    let unknown = tenant_with_ids(7, 0);
+    let unknown = tenant_with_ids(UNKNOWN.0, UNKNOWN.1);
     assert_eq!(s.get_series_count(NO_DEADLINE, unknown).unwrap(), 0);
-    assert_eq!(s.search_label_names(NO_DEADLINE, qt, unknown, &[], tr, max, max).unwrap(), [b""; 0]);
+    assert_eq!(s.search_label_names(NO_DEADLINE, &no_trace(), unknown, &[], tr, MAX, MAX).unwrap(), [b""; 0]);
+}
+
+const MAX: usize = 1000;
+
+fn group_of(row: &MetricRow) -> String {
+    let mut mn = MetricName::default();
+    mn.unmarshal_raw(&row.metric_name_raw).unwrap();
+    String::from_utf8(mn.metric_group).unwrap()
+}
+
+/// Checks the samples, ids and names found by `tfss` and then everything from [`check_labels`].
+fn check_filters(
+    s: &Storage,
+    tr: TimeRange,
+    i: usize,
+    tfss: &[Arc<TagFilters>],
+    is_match: impl Fn(&str) -> bool,
+    context: &str,
+) {
+    let (qt, tenant) = (&no_trace(), tenants()[i]);
+    let want: Vec<_> = rows(i, timestamp()).into_iter().filter(|row| is_match(&group_of(row))).collect();
+    // The rows contain the tenants.
+    check_search_result(s, tr, tfss, &want).unwrap_or_else(|e| panic!("{context}: {e:#}"));
+
+    let tsids = s.search_tsids(NO_DEADLINE, qt, tfss, tr, MAX).unwrap();
+    assert_eq!(tsids.len(), want.len(), "{context}");
+    assert!(tsids.iter().all(|tsid| tsid.tenant == tenant), "{context}: {tsids:?}");
+
+    let to_raw = |name: Vec<u8>| {
+        let mut mn = MetricName::default();
+        mn.unmarshal(&name).unwrap();
+        assert_eq!(mn.tenant, tenant, "{context}");
+        marshal_raw(&mn)
+    };
+    let names = s.search_metric_names(NO_DEADLINE, qt, tfss, tr, MAX).unwrap();
+    let mut names: Vec<_> = names.into_iter().map(to_raw).collect();
+    names.sort_unstable();
+    let mut want: Vec<_> = want.into_iter().map(|row| row.metric_name_raw).collect();
+    want.sort_unstable();
+    assert_eq!(names, want, "{context}");
+
+    check_labels(s, tr, i, tfss, is_match, context);
+}
+
+/// Checks label names, label values and the TSDB status for `tfss`.
+fn check_labels(
+    s: &Storage,
+    tr: TimeRange,
+    i: usize,
+    tfss: &[Arc<TagFilters>],
+    is_match: impl Fn(&str) -> bool,
+    context: &str,
+) {
+    let (qt, tenant) = (&no_trace(), tenants()[i]);
+    let groups: Vec<_> = rows(i, timestamp()).iter().map(group_of).filter(|group| is_match(group)).collect();
+    let groups = sorted(groups);
+    let has_own = groups.contains(&own_group(i));
+    let mut label_names = Vec::new();
+    if !groups.is_empty() {
+        label_names.extend(["__name__", "job"].map(str::to_owned));
+    }
+    let mut owners = Vec::new();
+    if has_own {
+        label_names.extend([format!("label_{i}"), "owner".to_owned()]);
+        owners.push(format!("t{i}"));
+    }
+    let names = s.search_label_names(NO_DEADLINE, qt, tenant, tfss, tr, MAX, MAX).unwrap();
+    assert_eq!(sorted_strings(names), label_names, "{context}");
+    let values = |label: &str| {
+        let values = s.search_label_values(NO_DEADLINE, qt, tenant, label.as_bytes(), tfss, tr, MAX, MAX);
+        sorted_strings(values.unwrap())
+    };
+    assert_eq!(values("__name__"), groups, "{context}");
+    assert_eq!(values("owner"), owners, "{context}");
+    // The labels of other tenants.
+    (0..TENANTS.len())
+        .filter(|&j| j != i)
+        .for_each(|j| assert_eq!(values(&format!("label_{j}")), [""; 0], "{context}"));
+
+    let date = (tr.min_timestamp / MSEC_PER_DAY) as u64;
+    let status = s.get_tsdb_status(NO_DEADLINE, qt, tenant, tfss, date, b"owner", 1000, MAX).unwrap();
+    let names = |entries: &[TopHeapEntry]| sorted_strings(entries.iter().map(|e| e.name.clone()).collect());
+    assert_eq!(status.total_series, groups.len() as u64, "{context}");
+    assert_eq!(names(&status.series_count_by_metric_name), groups, "{context}");
+    assert_eq!(names(&status.series_count_by_label_name), label_names, "{context}");
+    assert_eq!(names(&status.label_value_count_by_label_name), label_names, "{context}");
+    assert_eq!(names(&status.series_count_by_focus_label_value), owners, "{context}");
+    let mut pairs: Vec<_> = groups.iter().map(|group| format!("__name__={group}")).collect();
+    if !groups.is_empty() {
+        pairs.push("job=a".to_owned());
+    }
+    if has_own {
+        pairs.extend([format!("label_{i}=x"), format!("owner=t{i}")]);
+    }
+    assert_eq!(names(&status.series_count_by_label_value_pair), sorted(pairs), "{context}");
+    let stats = status.series_query_stats_by_metric_name.into_iter().map(|r| r.metric_name).collect();
+    // The file with the stats is deleted by the conversion to legacy indexes.
+    let stats = sorted_strings(stats);
+    assert!(stats.is_empty() || stats == groups, "{context}: {stats:?}");
+}
+
+fn check_graphite(s: &Storage, tr: TimeRange, i: usize, is_deleted: bool, context: &str) {
+    let (qt, tenant) = (&no_trace(), tenants()[i]);
+    let mut groups: Vec<_> = rows(i, timestamp()).iter().map(group_of).collect();
+    if is_deleted {
+        groups.clear();
+    }
+    let groups = sorted(groups);
+    for prefix in ["metric.", "own."] {
+        let want: Vec<_> = groups.iter().filter(|group| group.starts_with(prefix)).cloned().collect();
+        let suffixes = s.search_tag_value_suffixes(NO_DEADLINE, qt, tenant, tr, b"", prefix.as_bytes(), b'.', MAX);
+        let suffixes = suffixes.unwrap().into_iter().map(|suffix| [prefix.as_bytes(), &suffix].concat()).collect();
+        assert_eq!(sorted_strings(suffixes), want, "{context}");
+        let paths = s.search_graphite_paths(NO_DEADLINE, qt, tenant, tr, format!("{prefix}*").as_bytes(), MAX);
+        assert_eq!(sorted_strings(paths.unwrap()), want, "{context}");
+    }
+    let paths = s.search_graphite_paths(NO_DEADLINE, qt, tenant, tr, b"*.*", MAX).unwrap();
+    assert_eq!(sorted_strings(paths), groups, "{context}");
 }
 
 #[test]
@@ -116,13 +247,16 @@ fn searches_return_only_the_data_of_the_tenant() {
         let s = open(dir.path(), disable_per_day_index);
         check_all(&s, one_day(), |_| false);
 
-        // Series are deleted only for one of the tenants. The deletion survives a restart.
-        let tfss = [tenant_tag_filters(tenants()[1], &[("job", "a", false, false)])];
-        assert_eq!(delete_series(&s, &tfss), series_count(1));
-        check_all(&s, one_day(), |i| i == 1);
+        // Series are deleted only for some of the tenants. The deletion survives a restart.
+        let deleted = [1, 4, LAST];
+        for (n, &i) in deleted.iter().enumerate() {
+            let tfss = [tenant_tag_filters(tenants()[i], &[("job", "a", false, false)])];
+            assert_eq!(delete_series(&s, &tfss), series_count(i));
+            check_all(&s, one_day(), |i| deleted[..=n].contains(&i));
+        }
         s.must_close();
         let s = open(dir.path(), disable_per_day_index);
-        check_all(&s, one_day(), |i| i == 1);
+        check_all(&s, one_day(), |i| deleted.contains(&i));
         s.must_close();
     }
 }
@@ -136,9 +270,12 @@ fn legacy_indexes_are_separate_for_tenants() {
     let s = convert_to_legacy_of_tenants(s);
     assert!(s.legacy_index_dbs().prev().is_some());
     check_all(&s, one_day(), |_| false);
-    let tfss = [tenant_tag_filters(tenants()[2], &[("job", "a", false, false)])];
-    assert_eq!(delete_series(&s, &tfss), series_count(2));
-    check_all(&s, one_day(), |i| i == 2);
+    let deleted = [2, 5];
+    for i in deleted {
+        let tfss = [tenant_tag_filters(tenants()[i], &[("job", "a", false, false)])];
+        assert_eq!(delete_series(&s, &tfss), series_count(i));
+    }
+    check_all(&s, one_day(), |i| deleted.contains(&i));
     s.must_close();
 }
 
@@ -171,7 +308,7 @@ fn legacy_min_missing_timestamps_are_separate_for_tenants() {
         assert_eq!(idb.contains_time_range(b, tr), Some(tr));
     }
     let names = s.search_label_names(NO_DEADLINE, &no_trace(), b, &[], tr, 100, 100).unwrap();
-    assert_eq!(sorted_strings(names), ["__name__", "job"]);
+    assert_eq!(sorted_strings(names), ["__name__", "job", "label_1", "owner"]);
     drop(legacy);
     s.must_close();
 }
@@ -229,12 +366,17 @@ fn hour_metric_ids_are_stored_by_tenant() {
         }
     };
     check(&s);
-    // The next update keeps the ids of the hour.
-    let extra = tenant_metric_row(tenants()[3], "extra", &[], now, 1.0);
-    s.add_rows(std::slice::from_ref(&extra), 64);
+    // The next update keeps the ids of the hour. One of the tenants is new, the other one gets one more id.
+    let new_tenant = tenant_with_ids(UNKNOWN.0, UNKNOWN.1);
+    let extra = [tenants()[3], new_tenant].map(|tenant| tenant_metric_row(tenant, "extra", &[], now, 1.0));
+    s.add_rows(&extra, 64);
     s.update_curr_hour_metric_ids(hour);
     let by_tenant = s.curr_hour_metric_ids().by_tenant.clone();
-    assert_eq!(by_tenant.0[&tenants()[3]].len(), series_count(3) + 1);
+    for (i, tenant) in tenants().into_iter().enumerate() {
+        assert_eq!(by_tenant.0[&tenant].len(), series_count(i) + usize::from(i == 3), "{tenant}");
+    }
+    assert_eq!(by_tenant.0[&new_tenant].len(), 1);
+    assert_eq!(by_tenant.0.len(), TENANTS.len() + 1);
     s.must_close();
 
     // The ids are loaded from the file, unless the hour has changed since then.
@@ -267,9 +409,11 @@ fn metric_names_stats_are_separate_for_tenants() {
         };
         assert_eq!(counts(Some(a)), vec![0; series_count(0)]);
         assert_eq!(counts(Some(b)), vec![2; series_count(1)]);
-        assert!(counts(Some(tenant_with_ids(7, 0))).is_empty());
+        assert!(counts(Some(tenant_with_ids(UNKNOWN.0, UNKNOWN.1))).is_empty());
         // Names are merged when there is no tenant.
-        let want = [vec![2; series_count(1)], vec![0; series_count(3) - series_count(1)]].concat();
+        // There are the shared names of the last tenant and one own name per tenant.
+        let names_count = series_count(LAST) - 1 + TENANTS.len();
+        let want = [vec![2; series_count(1)], vec![0; names_count - series_count(1)]].concat();
         let mut got = counts(None);
         got.sort_unstable_by(|a, b| b.cmp(a));
         assert_eq!(got, want);
@@ -304,7 +448,9 @@ fn metadata_is_separate_for_tenants() {
             let got = s.get_metadata_rows(&no_trace(), Some(tenant), 0, metric_name);
             assert_eq!(got.iter().map(|r| &**r).collect::<Vec<_>>(), [row]);
         }
-        assert!(s.get_metadata_rows(&no_trace(), Some(tenant_with_ids(7, 0)), 0, metric_name).is_empty());
+        assert!(
+            s.get_metadata_rows(&no_trace(), Some(tenant_with_ids(UNKNOWN.0, UNKNOWN.1)), 0, metric_name).is_empty()
+        );
         assert_eq!(s.get_metadata_rows(&no_trace(), None, 0, metric_name).len(), rows.len());
     }
     s.must_close();

@@ -291,7 +291,11 @@ fn check_tsids_by_name(
 fn check_tag_filters(db: &IndexDb, mn: &MetricName, tsid: &Tsid, tr: TimeRange, is_concurrent: bool) -> Result<()> {
     let qt = no_trace();
     let group = &mn.metric_group[..];
-    let search = |tfss: &[Arc<TagFilters>]| db.search_tsids(NO_DEADLINE, &qt, tfss, tr, 100_000);
+    let search = |tfss: &[Arc<TagFilters>]| -> Result<Vec<Tsid>> {
+        let tsids = db.search_tsids(NO_DEADLINE, &qt, tfss, tr, 100_000)?;
+        ensure!(tsids.iter().all(|tsid| tsid.tenant == mn.tenant), "got series of other tenants: {tsids:?}");
+        Ok(tsids)
+    };
     let check = |what: &str, filters: &[Filter<'_>], is_expected: bool| -> Result<Vec<Tsid>> {
         let tfs = new_tenant_tfs(mn.tenant, filters);
         let tsids = search(&[Arc::clone(&tfs)]).with_context(|| format!("cannot search by {what}"))?;
@@ -358,6 +362,16 @@ fn check_tag_filters(db: &IndexDb, mn: &MetricName, tsid: &Tsid, tr: TimeRange, 
 
     // Search with empty filter. It should match all the results.
     check("common prefix", &[], true)?;
+
+    // Search only with negative filters.
+    let tag = &mn.tags[0];
+    check("negative filter for a missing tag", &[(b"non-existing-key", b"foobar", true, false)], true)?;
+    check("negative filter for another name", &[(b"", b"foobar", true, false)], true)?;
+    check("negative filter for the tag", &[(&tag.key, &tag.value, true, false)], false)?;
+
+    // Search by the name and a tag.
+    let found = check("name and tag", &[(b"", group, false, false), (&tag.key, &tag.value, false, false)], true)?;
+    ensure!(found == [*tsid], "unexpected ids found by name and tag: {found:?}");
 
     // Search with empty metric group. It should match zero results.
     let empty_group: Filter<'_> = (b"", b"", false, false);
