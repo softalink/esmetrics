@@ -4,10 +4,10 @@
 |---|---|---|
 | 0 | Go baseline, profiles, storage experiment, test manifest | done |
 | 1 | Foundation crates: util, runtime, encoding, fs, cache, metricsql | done, reviewed: 242/978 tests ported |
-| 2 | Vertical slice: mergeset, storage, http, influx ingest, promql + query_range -> TSBS runs | in progress |
-| 3 | Breadth: other protocols, relabel, promscrape + discovery, streamaggr, graphite, UI | - |
-| 4 | apptest suite, Go/Rust response and on-disk equivalence | - |
-| 5 | Tuning until every benchmark metric beats Go; final 3-day confirmation | - |
+| 2 | Vertical slice: mergeset, storage, http, influx ingest, promql + query_range -> TSBS runs | done |
+| 3 | Breadth: other protocols, relabel, promscrape + discovery, streamaggr, graphite, UI | done |
+| 4 | apptest suite, Go/Rust response and on-disk equivalence | done |
+| 5 | Tuning until every benchmark metric beats Go; final 3-day confirmation | done |
 
 ## Log
 - 2026-12-26: Go baseline run go-1 (`~/esmetrics-ref/work/result-go-1.json`). Still to do: 2 more Go runs, alternating with Rust.
@@ -81,7 +81,7 @@
   - Unsupported TLS versions and cipher suites are logged. README lists the differences from Go. License files are added.
   - The benchmark results of TSBS don't apply to other data: with remote write, load CPU is 0.56x of Go, and storage is at
     parity for most kinds of values. See bench/README.md.
-  - OPEN: the full-scale benchmark must be re-run for both sides with the final binary before the goal counts as met.
+  - The full-scale benchmark was re-run for both sides, see the final results below.
 - 2026-12-27: Items (17), (18) and (19) fixed (branch fix-stability):
   - (17) DONE. The parser already limits the height of the tree, as in Go; two recursions didn't depend on it. The extraction of "or" values
     recursed once per item of a concatenation; now it is a loop, so such patterns work as in Go. Factoring of nested common prefixes
@@ -111,3 +111,15 @@
     patterns with many nodes, so `(?:P){1000}b` with a literal P of 3400 letters is rejected here only. A pattern with a syntax error before invalid UTF-8
     is rejected with the UTF-8 error.
   - The limits on threads (`pids.max` of cgroup v1 and v2, `ulimit -u`) have tests, also with a server under a lowered limit.
+- 2026-12-27: FINAL RESULTS on agent-2.home, TSBS cpu-only, 4000 hosts, 3 days (1.0368G samples), 3 alternating runs per side
+  (`result-final3d-*.json`; Rust at 10636ff), medians Go -> Rust: load CPU 2077 -> 357 s, query CPU 852 -> 371 s, peak RSS 1177 -> 859 MB
+  (anon 1153 -> 538), storage settled 433 -> 349 MB, merged 378 -> 312 MB, ingest 1.97 -> 11.6 M/s, all 11 query types faster (0.41x-0.79x). The
+  ranges don't overlap for any primary metric; for the latency of single-groupby-1-1-1 they do (one Rust run at 1.54 ms).
+  The later commit 579acda changes only the size check and an error text of the regexp parser; one more Rust run with it gave the same numbers
+  (load CPU 359 s, query CPU 372 s, peak RSS 833 MB, storage 351/311 MB).
+  - Checks at 579acda: fmt, clippy, `cargo test --workspace --release` (1528 passed, 0 failed, 0 ignored), 975/978 Go tests ported and 3 excluded,
+    apptest 47/47. `compare_responses.py`: 8300 TSBS responses, 10 exports and 511 other requests equal; 6 error texts for malformed input and
+    the order of series in 1 response differ.
+  - The official Go binary reads the Rust data dir of the 3-day run: 1036800000 samples, and equal exports of 4 hosts.
+  - Crash loss, 40 trials of kill -9 per side: mean 8.84 s (Go) and 8.89 s (Rust), max 11.5 and 12.8 s, no holes.
+  - OPEN: the full security review wasn't completed. Only single fixes were reviewed. Don't expose the server to untrusted clients before that.

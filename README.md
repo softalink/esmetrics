@@ -54,8 +54,21 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
 
 ## Performance
 
-[bench/README.md](bench/README.md) defines the comparison with the official binary and lists the results so far. They are
-provisional, and they depend on the workload; in particular, the storage size is about the same as Go's for most kinds of data.
+On TSBS cpu-only (4000 hosts, 3 days, 1.04 billion samples), medians of 3 runs against the official v1.159.0 binary:
+
+| | Go | Rust |
+|---|---|---|
+| CPU, load | 2077 s | 357 s |
+| CPU, queries | 852 s | 371 s |
+| Peak RSS | 1177 MB | 859 MB |
+| Storage, settled / merged | 433 / 378 MB | 349 / 312 MB |
+
+The results depend on the workload. With other data, load CPU is about 0.55-0.7x of Go's and the storage size is about the same.
+[bench/README.md](bench/README.md) defines the comparison and lists other workloads.
+
+## Security
+
+There was no complete security review yet. Don't expose the server to untrusted clients.
 
 ## Development
 
