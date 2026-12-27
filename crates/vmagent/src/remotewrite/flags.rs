@@ -1,0 +1,52 @@
+//! The flags of `remotewrite.go`.
+use vm_runtime::flagutil::{ArrayBool, ArrayBytes, ArrayInt, ArrayString};
+use vm_runtime::{cgroup, flag};
+
+flag!(pub(super) REMOTE_WRITE_URLS: ArrayString, "remoteWrite.url", ArrayString::default(),
+    "Remote storage URL to write data to. It must support either VictoriaMetrics remote write protocol or Prometheus remote_write protocol. Example url: http://<victoriametrics-host>:8428/api/v1/write . Pass multiple -remoteWrite.url options in order to replicate the collected data to multiple remote storage systems. The data can be sharded among the configured remote storage systems if -remoteWrite.shardByURL flag is set");
+flag!(pub(super) ENABLE_MULTITENANT_HANDLERS: bool, "enableMultitenantHandlers", false,
+    "Whether to process incoming data via multitenant insert handlers according to https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/#url-format . By default incoming data is processed via single-node insert handlers according to https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#how-to-import-time-series-data .See https://docs.victoriametrics.com/victoriametrics/vmagent/#multitenancy for details");
+flag!(pub(super) SHARD_BY_URL: bool, "remoteWrite.shardByURL", false,
+    "Whether to shard outgoing series across all the remote storage systems enumerated via -remoteWrite.url. By default the data is replicated across all the -remoteWrite.url . See https://docs.victoriametrics.com/victoriametrics/vmagent/#sharding-among-remote-storages . See also -remoteWrite.shardByURLReplicas");
+flag!(pub(super) SHARD_BY_URL_REPLICAS: i64, "remoteWrite.shardByURLReplicas", 1,
+    "How many copies of data to make among remote storage systems enumerated via -remoteWrite.url when -remoteWrite.shardByURL is set. See https://docs.victoriametrics.com/victoriametrics/vmagent/#sharding-among-remote-storages");
+flag!(pub(super) SHARD_BY_URL_LABELS: ArrayString, "remoteWrite.shardByURL.labels", ArrayString::default(),
+    "Optional list of labels, which must be used for sharding outgoing samples among remote storage systems if -remoteWrite.shardByURL command-line flag is set. By default all the labels are used for sharding in order to gain even distribution of series over the specified -remoteWrite.url systems. See also -remoteWrite.shardByURL.ignoreLabels");
+flag!(pub(super) SHARD_BY_URL_IGNORE_LABELS: ArrayString, "remoteWrite.shardByURL.ignoreLabels", ArrayString::default(),
+    "Optional list of labels, which must be ignored when sharding outgoing samples among remote storage systems if -remoteWrite.shardByURL command-line flag is set. By default all the labels are used for sharding in order to gain even distribution of series over the specified -remoteWrite.url systems. See also -remoteWrite.shardByURL.labels");
+flag!(pub(super) TMP_DATA_PATH: String, "remoteWrite.tmpDataPath", "vmagent-remotewrite-data".to_owned(),
+    "Path to directory for storing pending data, which isn't sent to the configured -remoteWrite.url. Pending data is stored in a sub-folder for each -remoteWrite.url. The flag is ignored when -remoteWrite.queuePath is used. See also -remoteWrite.queuePath, -remoteWrite.maxDiskUsagePerURL and -remoteWrite.disableOnDiskQueue");
+flag!(pub(super) KEEP_DANGLING_QUEUES: bool, "remoteWrite.keepDanglingQueues", false,
+    "Keep persistent queues contents at -remoteWrite.tmpDataPath in case there are no matching -remoteWrite.url. Useful when -remoteWrite.url is changed temporarily and persistent queue files will be needed later on.");
+flag!(pub(super) QUEUES: ArrayInt, "remoteWrite.queues", ArrayInt::new(cgroup::available_cpus() as i64 * 2),
+    "The number of concurrent queues to each -remoteWrite.url. Set more queues if default number of queues isn't enough for sending high volume of collected data to remote storage. Default value depends on the number of available CPU cores. It should work fine in most cases since it minimizes resource usage", hint = "2x CPU cores");
+flag!(pub(super) INMEMORY_QUEUES: ArrayInt, "remoteWrite.inmemoryQueues", ArrayInt::new(0),
+    "The number of additional workers per each -remoteWrite.url, which send only recently ingested data from the in-memory queue, while the file-based queue at -remoteWrite.tmpDataPath is drained by workers configured via -remoteWrite.queues. This reduces delivery lag for fresh samples when the file-based queue contains a backlog accumulated during remote storage outages.");
+flag!(pub(super) SHOW_REMOTE_WRITE_URL: bool, "remoteWrite.showURL", false,
+    "Whether to show -remoteWrite.url in the exported metrics. It is hidden by default, since it can contain sensitive info such as auth key");
+flag!(pub(super) MAX_PENDING_BYTES_PER_URL: ArrayBytes, "remoteWrite.maxDiskUsagePerURL", ArrayBytes::new(0),
+    "The maximum file-based buffer size in bytes at -remoteWrite.tmpDataPath for each -remoteWrite.url. When buffer size reaches the configured maximum, then old data is dropped when adding new data to the buffer. Buffered data is stored in ~500MB chunks. It is recommended to set the value for this flag to a multiple of the block size 500MB. Disk usage is unlimited if the value is set to 0");
+flag!(pub(super) SIGNIFICANT_FIGURES: ArrayInt, "remoteWrite.significantFigures", ArrayInt::new(0),
+    "The number of significant figures to leave in metric values before writing them to remote storage. See https://en.wikipedia.org/wiki/Significant_figures . Zero value saves all the significant figures. This option may be used for improving data compression for the stored metrics. See also -remoteWrite.roundDigits");
+flag!(pub(super) ROUND_DIGITS: ArrayInt, "remoteWrite.roundDigits", ArrayInt::new(100),
+    "Round metric values to this number of decimal digits after the point before writing them to remote storage. Examples: -remoteWrite.roundDigits=2 would round 1.236 to 1.24, while -remoteWrite.roundDigits=-1 would round 126.78 to 130. By default, digits rounding is disabled. Set it to 100 for disabling it for a particular remote storage. This option may be used for improving data compression for the stored metrics. See also -remoteWrite.significantFigures");
+flag!(pub(super) SORT_LABELS: bool, "sortLabels", false,
+    "Whether to sort labels for incoming samples before writing them to all the configured remote storage systems. This may be needed for reducing memory usage at remote storage when the order of labels in incoming samples is random. For example, if m{k1=\"v1\",k2=\"v2\"} may be sent as m{k2=\"v2\",k1=\"v1\"}Enabled sorting for labels can slow down ingestion performance a bit");
+flag!(pub(super) MAX_HOURLY_SERIES: i64, "remoteWrite.maxHourlySeries", 0,
+    "The maximum number of unique series vmagent can send to remote storage systems during the last hour. Excess series are logged and dropped. This can be useful for limiting series cardinality. Setting this flag to '-1' sets limit to maximum possible value (2147483647) which is useful in order to enable series tracking without enforcing limits. See https://docs.victoriametrics.com/victoriametrics/vmagent/#cardinality-limiter");
+flag!(pub(super) MAX_DAILY_SERIES: i64, "remoteWrite.maxDailySeries", 0,
+    "The maximum number of unique series vmagent can send to remote storage systems during the last 24 hours. Excess series are logged and dropped. This can be useful for limiting series churn rate. Setting this flag to '-1' sets limit to maximum possible value (2147483647) which is useful in order to enable series tracking without enforcing limits. See https://docs.victoriametrics.com/victoriametrics/vmagent/#cardinality-limiter");
+flag!(pub(super) MAX_INGESTION_RATE: i64, "maxIngestionRate", 0,
+    "The maximum number of samples vmagent can receive per second. Data ingestion is paused when the limit is exceeded. By default there are no limits on samples ingestion rate. See also -remoteWrite.rateLimit");
+flag!(pub(super) DISABLE_ON_DISK_QUEUE: ArrayBool, "remoteWrite.disableOnDiskQueue", ArrayBool::default(),
+    "Whether to disable storing pending data to -remoteWrite.tmpDataPath when the remote storage system at the corresponding -remoteWrite.url cannot keep up with the data ingestion rate. See https://docs.victoriametrics.com/victoriametrics/vmagent/#disabling-on-disk-persistence . See also -remoteWrite.dropSamplesOnOverload");
+flag!(pub(super) DROP_SAMPLES_ON_OVERLOAD: bool, "remoteWrite.dropSamplesOnOverload", false,
+    "Whether to drop samples when -remoteWrite.disableOnDiskQueue is set and if the samples cannot be pushed into the configured -remoteWrite.url systems in a timely manner. See https://docs.victoriametrics.com/victoriametrics/vmagent/#disabling-on-disk-persistence");
+flag!(pub(super) DISABLE_METADATA_PER_URL: ArrayBool, "remoteWrite.disableMetadata", ArrayBool::default(),
+    "Whether to disable sending metadata to the corresponding -remoteWrite.url. By default, metadata sending is controlled by the global -enableMetadata flag, and is always disabled for URLs with -remoteWrite.mdx.enable=true");
+flag!(pub(super) ENABLE_MDX: ArrayBool, "remoteWrite.mdx.enable", ArrayBool::default(),
+    "Whether to only retain metrics from VictoriaMetrics services before sending them to the corresponding -remoteWrite.url. Can be combined with -remoteWrite.obfuscateLabels to hide sensitive label values in the forwarded metrics. Please see https://docs.victoriametrics.com/victoriametrics/vmagent/#monitoring-data-exchange");
+flag!(pub(super) OBFUSCATE_LABELS: ArrayString, "remoteWrite.obfuscateLabels", ArrayString::default(),
+    "List of label names whose values will be obfuscated before being sent to the corresponding -remoteWrite.url. Multiple label names should be separated by `^^`, e.g. \"job^^instance,ip\". Can be combined with -remoteWrite.mdx.enable to hide sensitive label values in VictoriaMetrics self-monitoring metrics. Please see https://docs.victoriametrics.com/victoriametrics/vmagent/#obfuscating-label-values");
+flag!(pub(super) REMOTE_WRITE_QUEUE_PATHS: ArrayString, "remoteWrite.queuePath", ArrayString::default(),
+    "Path to directory for storing pending data, which isn't sent to the corresponding -remoteWrite.url . It replaces the functionality of -remoteWrite.tmpDataPath. If it's set, each remoteWrite.url must have individual path configured. See also -remoteWrite.tmpDataPath, -remoteWrite.maxDiskUsagePerURL and -remoteWrite.disableOnDiskQueue");

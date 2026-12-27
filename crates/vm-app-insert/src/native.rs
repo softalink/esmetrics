@@ -1,10 +1,9 @@
 //! `app/vminsert/native`: `/api/v1/import/native`.
-use anyhow::{Context, Result, anyhow};
+use anyhow::Result;
 use vm_http::httpserver::Request;
 use vm_protocol::prompb::Label;
 use vm_protocol::protoparser::native::stream::{self, Block, BlockError};
-use vm_storage::storage::block::Block as StorageBlock;
-use vm_storage::storage::metric_name::MetricName;
+use vm_storage::storage::native_block::NativeBlock;
 use vm_storage::storage::time::TimeRange;
 
 use crate::common::{InsertCtx, protocol_metrics};
@@ -19,38 +18,10 @@ pub(crate) fn insert_handler(req: &mut Request) -> Result<()> {
     stream::parse(&mut req.body, &encoding, move |block| insert_block(block, &extra_labels))
 }
 
-/// The decoded block.
-#[derive(Default)]
-struct Decoded {
-    metric_name: MetricName,
-    timestamps: Vec<i64>,
-    values: Vec<f64>,
-}
-
-fn decode(block: &Block<'_>) -> Result<Decoded> {
-    let mut d = Decoded::default();
-    d.metric_name
-        .unmarshal(block.metric_name)
-        .with_context(|| format!("cannot unmarshal metricName from {} bytes", block.metric_name.len()))?;
-    let mut tmp = StorageBlock::default();
-    let tail = tmp
-        .unmarshal_portable(block.data)
-        .with_context(|| format!("cannot unmarshal native block from {} bytes", block.data.len()))?;
-    if !tail.is_empty() {
-        return Err(anyhow!(
-            "unexpected non-empty tail left after unmarshaling native block from {} bytes; len(tail)={} bytes",
-            block.data.len(),
-            tail.len()
-        ));
-    }
-    let tr = TimeRange { min_timestamp: block.time_range.min_timestamp, max_timestamp: block.time_range.max_timestamp };
-    tmp.append_rows_with_time_range_filter(&mut d.timestamps, &mut d.values, tr);
-    Ok(d)
-}
-
 /// Returns the number of rows in the block.
 fn insert_block(block: Block<'_>, extra_labels: &[Label<'_>]) -> Result<usize, BlockError> {
-    let d = decode(&block).map_err(BlockError::Parse)?;
+    let tr = TimeRange { min_timestamp: block.time_range.min_timestamp, max_timestamp: block.time_range.max_timestamp };
+    let d = NativeBlock::decode(block.metric_name, block.data, tr).map_err(BlockError::Parse)?;
     // The metrics are updated before inserting, since relabeling can drop the rows.
     let rows = d.values.len();
     METRICS.add_rows(rows);

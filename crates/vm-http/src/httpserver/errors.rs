@@ -115,6 +115,13 @@ pub fn log_error(r: &mut Request, message: &str) {
     );
 }
 
+/// Returns [`log_error`] for use while the body of `r` is read. So the parameters in a form body are left out.
+pub fn error_logger(r: &Request) -> impl Fn(&str) + Send + Sync + 'static {
+    let uri = mask_request_uri(&r.request_uri);
+    let addr = get_quoted_remote_addr(r);
+    move |message| vm_runtime::errorf!("uri: {}, remote address: {}: {}", uri, Quoted(&addr), message)
+}
+
 /// Logs `err` and sends it to the client, like Go's `httpserver.Errorf`.
 #[track_caller]
 pub fn errorf(w: &mut ResponseWriter, r: &mut Request, err: &anyhow::Error) {

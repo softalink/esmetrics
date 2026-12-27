@@ -1,7 +1,11 @@
 //! `lib/protoparser/opentelemetry/firehose`: AWS Data Firehose requests carrying OTLP metrics.
+use std::io::Write;
+
 use anyhow::{Context, Result, bail};
 use base64::engine::{GeneralPurpose, GeneralPurposeConfig};
 use base64::{Engine, alphabet};
+use vm_http::httpserver::{Request, ResponseWriter};
+use vm_runtime::clock;
 
 use crate::gojson::{Decoder, is_field};
 use crate::promutil::json_string;
@@ -68,6 +72,21 @@ pub fn response_body(request_id: &str, timestamp_ms: i64, err: Option<&str>) -> 
         None => format!(r#"{{"requestId": {id},"timestamp": {timestamp_ms}}}"#),
         Some(e) => format!(r#"{{"requestId": {id},"timestamp": {timestamp_ms},"errorMessage": {}}}"#, json_string(e)),
     }
+}
+
+/// Writes the response to a successfully processed OpenTelemetry request.
+pub fn write_success_response(w: &mut ResponseWriter, r: &Request) {
+    let request_id = r.header("X-Amz-Firehose-Request-Id");
+    if request_id.is_empty() {
+        // This isn't an AWS Firehose request.
+        w.write_header(200);
+        return;
+    }
+    let body = response_body(request_id, clock::now_nanos() / 1_000_000, None);
+    w.set_header("Content-Type", "application/json");
+    w.set_header("Content-Length", &body.len().to_string());
+    // A failure means the client has gone.
+    let _ = w.write_all(body.as_bytes());
 }
 
 #[cfg(test)]

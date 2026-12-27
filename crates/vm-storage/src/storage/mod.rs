@@ -25,6 +25,7 @@ pub mod metric_name_search;
 mod metric_row;
 pub mod metricnamestats;
 pub mod metricsmetadata;
+pub mod native_block;
 pub mod part;
 pub mod part_header;
 mod part_search;

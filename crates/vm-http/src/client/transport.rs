@@ -53,6 +53,7 @@ pub struct Transport {
     pub disable_keep_alives: bool,
     pub max_idle_conns_per_host: usize,
     pub idle_conn_timeout: Duration,
+    pub tls_handshake_timeout: Duration,
     pub response_header_timeout: Option<Duration>,
     /// Don't ask for gzip on the caller's behalf.
     pub disable_compression: bool,
@@ -69,6 +70,7 @@ impl Default for Transport {
             disable_keep_alives: false,
             max_idle_conns_per_host: 2,
             idle_conn_timeout: Duration::from_secs(90),
+            tls_handshake_timeout: TLS_HANDSHAKE_TIMEOUT,
             response_header_timeout: None,
             disable_compression: false,
             pool: Pool::default(),
@@ -86,6 +88,7 @@ impl Clone for Transport {
             disable_keep_alives: self.disable_keep_alives,
             max_idle_conns_per_host: self.max_idle_conns_per_host,
             idle_conn_timeout: self.idle_conn_timeout,
+            tls_handshake_timeout: self.tls_handshake_timeout,
             response_header_timeout: self.response_header_timeout,
             disable_compression: self.disable_compression,
             pool: Pool::default(),
@@ -160,7 +163,7 @@ impl Transport {
     /// Starts TLS with the handshake done, so that a silent peer can't block the request.
     fn start_tls(&self, stream: BoxStream, host: &str, deadline: Option<Instant>) -> Result<BoxStream> {
         let mut stream = self.tls.connect(stream, host)?;
-        let limit = Instant::now() + TLS_HANDSHAKE_TIMEOUT;
+        let limit = Instant::now() + self.tls_handshake_timeout;
         let (until, error) = match deadline {
             Some(d) if d < limit => (d, "context deadline exceeded"),
             _ => (limit, "net/http: TLS handshake timeout"),
@@ -354,7 +357,7 @@ fn read_head(wire: &mut Wire) -> Result<Head> {
             return Err(too_large());
         }
         if wire.fill()? == 0 {
-            bail!("unexpected EOF");
+            return Err(io::Error::new(io::ErrorKind::UnexpectedEof, "unexpected EOF").into());
         }
     }
 }

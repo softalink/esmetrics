@@ -2,7 +2,7 @@
 use std::io::Write;
 use std::sync::{Arc, LazyLock};
 
-use vm_http::httpserver::{Request, ResponseWriter, check_auth_flag, errorf};
+use vm_http::httpserver::{Request, ResponseWriter, check_auth_flag, errorf, serve_static};
 use vm_protocol::influxutil;
 use vm_protocol::protoparser::opentelemetry::firehose;
 use vm_protocol::protoparser::protoparserutil::handle_vm_proto_server_handshake;
@@ -110,29 +110,16 @@ fn accepted(w: &mut ResponseWriter, _: &Request) {
     json(w, 202, r#"{"status":"ok"}"#);
 }
 
-fn firehose_success(w: &mut ResponseWriter, r: &Request) {
-    let request_id = r.header("X-Amz-Firehose-Request-Id");
-    if request_id.is_empty() {
-        // This isn't an AWS Firehose request.
-        w.write_header(200);
-        return;
-    }
-    let body = firehose::response_body(request_id, clock::now_nanos() / 1_000_000, None);
-    w.set_header("Content-Type", "application/json");
-    w.set_header("Content-Length", &body.len().to_string());
-    reply(w, &body);
-}
-
 fn route(w: &mut ResponseWriter, r: &mut Request) -> bool {
     let mut path = r.path().replace("//", "/");
     if path.starts_with("/static") {
         let raw = r.path().to_owned();
-        crate::static_files::serve(w, r, &raw);
+        serve_static(w, r, &raw);
         return true;
     }
     if path.starts_with("/prometheus/static") {
         let stripped = path.trim_start_matches("/prometheus").to_owned();
-        crate::static_files::serve(w, r, &stripped);
+        serve_static(w, r, &stripped);
         return true;
     }
     if path.starts_with("/prometheus/api/v1/import/prometheus") || path.starts_with("/api/v1/import/prometheus") {
@@ -191,7 +178,7 @@ fn route(w: &mut ResponseWriter, r: &mut Request) -> bool {
         }
         "/opentelemetry/api/v1/push" | "/opentelemetry/v1/metrics" => {
             let handler = crate::opentelemetry::insert_handler;
-            ingest(w, r, &OPENTELEMETRY, &OPENTELEMETRY_ERRORS, handler, firehose_success);
+            ingest(w, r, &OPENTELEMETRY, &OPENTELEMETRY_ERRORS, handler, firehose::write_success_response);
         }
         "/zabbixconnector/api/v1/history" => {
             ZABBIX.inc();

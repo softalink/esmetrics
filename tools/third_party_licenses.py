@@ -94,7 +94,7 @@ def main():
         add(f"{name} (MIT)", [read(f"{REF}/vendor/github.com/valyala/{name}/LICENSE")])
     # The same text as in the Go distribution.
     add("Go standard library (BSD-3-Clause)", [read(f"{REF}/vendor/golang.org/x/sys/LICENSE")])
-    css = read(f"{ROOT}/crates/vm-app-insert/static/css/bootstrap.min.css")
+    css = read(f"{ROOT}/crates/vm-http/static/css/bootstrap.min.css")
     copyright = "\n".join(re.findall(r"^ \* (Copyright .*)$", css[:1000], re.M))
     mit = read(f"{EXT}/metrics/LICENSE")
     terms = mit[mit.index("Permission is hereby granted"):]

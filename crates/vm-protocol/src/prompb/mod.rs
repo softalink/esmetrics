@@ -6,6 +6,8 @@ mod unmarshal;
 use std::borrow::Cow;
 use std::fmt;
 
+pub use marshal::marshal_write_request;
+
 use crate::arena::recycle_vec;
 use crate::quote_bytes;
 
