@@ -198,6 +198,9 @@ mod tests {
         f(r"\p{Greek}+", "αβγ", true);
         f(r"\pL", "1", false);
         f("[[:^alpha:]]", "a", false);
+        // These scripts are new in Unicode 17.
+        f(r"^\p{Sidetic}$", "\u{10940}", true);
+        f(r"^\P{tai_yo}$", "\u{10940}", true);
     }
 }
 

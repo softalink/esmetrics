@@ -326,6 +326,7 @@ dependencies = [
  "parking_lot",
  "regex",
  "vm-runtime",
+ "vm-util",
 ]
 
 [[package]]

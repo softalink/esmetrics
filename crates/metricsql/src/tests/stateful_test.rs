@@ -49,7 +49,7 @@ fn run_regexp_cache(rc: &RegexpCache) -> Result<(), String> {
         let key = format!("foo|regexp-{i}");
         match rc.get(&key) {
             Some(rcv) => {
-                let re = rcv.r.as_ref().map_err(|err| format!("unexpected error for key {key:?}: {err}"))?;
+                let re = rcv.compiled(&key).map_err(|err| format!("unexpected error for key {key:?}: {err}"))?;
                 if re.as_str() != key {
                     return Err(format!("unexpected regexp obtained for key {key:?}: {:?}", re.as_str()));
                 }

@@ -1,10 +1,11 @@
 //! Cache of compiled regexps (`regexp_cache.go`).
 use std::collections::HashMap;
 use std::sync::atomic::{AtomicU64, Ordering};
-use std::sync::{Arc, LazyLock};
+use std::sync::{Arc, LazyLock, OnceLock};
 
 use anyhow::{Result, anyhow};
 use parking_lot::RwLock;
+use vm_util::regexutil::syntax;
 
 use crate::go_regex::Regexp;
 
@@ -15,12 +16,20 @@ pub fn compile_regexp_anchored(re: &str) -> Result<Arc<Regexp>> {
 
 /// Returns the compiled regexp `re`, which has the Go syntax. The result is cached.
 pub fn compile_regexp(re: &str) -> Result<Arc<Regexp>> {
-    let rcv = REGEXP_CACHE.get(re).unwrap_or_else(|| {
+    cached_regexp(re).compiled(re).map_err(|err| anyhow!("{err}"))
+}
+
+/// Verifies that Go compiles `^(?:re)$`, and returns its error otherwise. The result is cached.
+pub(crate) fn check_regexp_anchored(re: &str) -> Result<()> {
+    cached_regexp(&format!("^(?:{re})$")).syntax.clone().map_err(|err| anyhow!("{err}"))
+}
+
+fn cached_regexp(re: &str) -> Arc<RegexpCacheValue> {
+    REGEXP_CACHE.get(re).unwrap_or_else(|| {
         let rcv = Arc::new(RegexpCacheValue::compile(re));
         REGEXP_CACHE.put(re, Arc::clone(&rcv));
         rcv
-    });
-    rcv.r.clone().map_err(|err| anyhow!("{err}"))
+    })
 }
 
 /// The limit on the number of chars stored in regexp cache across all entries.
@@ -50,12 +59,22 @@ pub fn register_regexp_cache_metrics() {
 }
 
 pub(crate) struct RegexpCacheValue {
-    pub(crate) r: Result<Arc<Regexp>, String>,
+    /// Whether Go accepts the regexp. The `regex` crate has other limits.
+    syntax: Result<(), String>,
+    /// Built on the first use, since label filters are matched by the storage on its own.
+    r: OnceLock<Result<Arc<Regexp>, String>>,
 }
 
 impl RegexpCacheValue {
     pub(crate) fn compile(re: &str) -> Self {
-        Self { r: Regexp::new(re).map(Arc::new).map_err(|err| err.to_string()) }
+        let syntax = syntax::parse(re, syntax::flags::PERL).map(drop).map_err(|err| err.to_string());
+        Self { syntax, r: OnceLock::new() }
+    }
+
+    /// `re` must be the same as in [`Self::compile`].
+    pub(crate) fn compiled(&self, re: &str) -> Result<Arc<Regexp>, String> {
+        self.syntax.clone()?;
+        self.r.get_or_init(|| Regexp::new(re).map(Arc::new).map_err(|err| err.to_string())).clone()
     }
 }
 

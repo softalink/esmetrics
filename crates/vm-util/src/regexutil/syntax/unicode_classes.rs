@@ -2,7 +2,7 @@
 
 /// Pairs of a canonical name and the class of the `regex` crate, sorted by name.
 #[rustfmt::skip]
-pub(crate) const UNICODE_CLASSES: &[(&str, &str)] = &[
+pub const UNICODE_CLASSES: &[(&str, &str)] = &[
     ("Adlam", r"\p{sc=Adlam}"),
     ("Ahom", r"\p{sc=Ahom}"),
     ("Anatolianhieroglyphs", r"\p{sc=Anatolian_Hieroglyphs}"),

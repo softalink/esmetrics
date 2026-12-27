@@ -1,7 +1,6 @@
 //! Go (RE2) regexp syntax on top of the `regex` crate.
 use anyhow::{Result, anyhow};
-
-use crate::unicode_classes::UNICODE_CLASSES;
+use vm_util::regexutil::syntax::unicode_class;
 
 /// A compiled regexp written in the Go syntax.
 #[derive(Clone, Debug)]
@@ -12,10 +11,10 @@ pub struct Regexp {
 
 impl Regexp {
     /// Compiles `expr` with the semantics of Go's `regexp.Compile`: `\d`, `\s`, `\w` and `\b` are ASCII,
-    /// and `{` which doesn't start a valid repetition is a literal.
-    pub fn new(expr: &str) -> Result<Self> {
+    /// and `{` which doesn't start a valid repetition is a literal. Go must accept `expr`.
+    pub(crate) fn new(expr: &str) -> Result<Self> {
         let translated = translate(expr)?;
-        let re = regex::Regex::new(&translated).map_err(|err| {
+        let re = regex::RegexBuilder::new(&translated).nest_limit(NEST_LIMIT).build().map_err(|err| {
             // The errors of `regex` span several lines, the last one describing the problem.
             let message = err.to_string();
             let cause = message.lines().last().unwrap_or_default().trim_start_matches("error: ");
@@ -39,6 +38,10 @@ impl std::ops::Deref for Regexp {
     }
 }
 
+/// The parser of Go, which is applied before, already limits the height of the tree to 1000. The groups may be nested
+/// deeper than that, since both parsers merge nested alternations and concatenations.
+const NEST_LIMIT: u32 = u32::MAX;
+
 /// The maximum repetition count of RE2.
 const MAX_REPEAT: u32 = 1000;
 
@@ -59,20 +62,6 @@ const POSIX_CLASSES: [&str; 14] = [
     "alnum", "alpha", "ascii", "blank", "cntrl", "digit", "graph", "lower", "print", "punct", "space", "upper", "word",
     "xdigit",
 ];
-
-/// `canonicalName` of `regexp/syntax`, so that the case, `_`, `-` and spaces don't matter in class names.
-fn canonical_name(name: &str) -> String {
-    let mut chars = name.chars().filter(|&c| !matches!(c, '_' | '-' | ' '));
-    let first = chars.next().map(|c| c.to_ascii_uppercase());
-    first.into_iter().chain(chars.map(|c| c.to_ascii_lowercase())).collect()
-}
-
-/// Returns the class of `regex` matching Go's `\p{name}`.
-fn unicode_class_of(name: &str) -> Option<&'static str> {
-    let name = canonical_name(name);
-    let i = UNICODE_CLASSES.binary_search_by_key(&name.as_str(), |&(n, _)| n).ok()?;
-    Some(UNICODE_CLASSES[i].1)
-}
 
 fn translate(expr: &str) -> Result<String> {
     let mut t = Translator { expr, rest: expr.chars(), out: String::with_capacity(expr.len() + 8), repeated_end: 0 };
@@ -323,7 +312,7 @@ impl Translator<'_> {
         // `\p{^name}` is the negation.
         let bare = name.strip_prefix('^').unwrap_or(name);
         let negated = (p == 'P') != (bare.len() != name.len());
-        let Some(class) = unicode_class_of(bare) else {
+        let Some(class) = unicode_class(bare) else {
             return Err(self.error("invalid character class range", self.since(start)));
         };
         if negated {

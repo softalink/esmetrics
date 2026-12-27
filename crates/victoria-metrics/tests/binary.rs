@@ -66,6 +66,20 @@ impl Server {
         response
     }
 
+    /// Sends `form`, escaping only what the patterns of the tests need.
+    fn post_form(&self, path: &str, form: &str) -> String {
+        let body = form.replace('%', "%25").replace('+', "%2B").replace(' ', "%20");
+        let content_type = "application/x-www-form-urlencoded";
+        let len = body.len();
+        let mut c = TcpStream::connect(&self.addr).unwrap();
+        write!(c, "POST {path} HTTP/1.1\r\nHost: h\r\nConnection: close\r\n").unwrap();
+        write!(c, "Content-Type: {content_type}\r\nContent-Length: {len}\r\n\r\n{body}").unwrap();
+        let mut response = String::new();
+        c.read_to_string(&mut response).unwrap();
+        // Undo the escaping of JSON and HTML.
+        response.replace("\\\"", "\"").replace("&#39;", "'")
+    }
+
     /// Sends the signal. Returns the exit code and the rest of the log.
     fn stop(mut self, signal: &str) -> (Option<i32>, String) {
         assert!(Command::new("kill").args([signal, &self.process.id().to_string()]).status().unwrap().success());
@@ -262,4 +276,85 @@ fn many_connections_leave_descriptors_for_the_storage() {
     // The log messages are throttled.
     let messages = log.matches("closing the connection").count();
     assert!((1..50).contains(&messages), "{messages}: {log}");
+}
+
+/// The number of threads of all the processes of the current user, which `ulimit -u` limits.
+fn user_threads() -> usize {
+    let field = |status: &str, name: &str| -> Option<usize> {
+        status.lines().find_map(|l| l.strip_prefix(name))?.split_whitespace().next()?.parse().ok()
+    };
+    let uid = field(&std::fs::read_to_string("/proc/self/status").unwrap(), "Uid:");
+    let statuses = std::fs::read_dir("/proc").unwrap().filter_map(|e| {
+        // Processes may exit meanwhile.
+        std::fs::read_to_string(e.ok()?.path().join("status")).ok()
+    });
+    statuses.filter(|s| field(s, "Uid:") == uid).filter_map(|s| field(&s, "Threads:")).sum()
+}
+
+#[test]
+fn many_connections_leave_threads_for_the_storage() {
+    vm_runtime::procutil::raise_open_files_limit().unwrap();
+    // The threads of the other processes count too. The server may use a half of the limit for connections,
+    // which leaves it about 500 more threads.
+    let threads_limit = 2 * user_threads() + 1000;
+    let max_conns = threads_limit / 2;
+    let dir = tempfile::tempdir().unwrap();
+    let mut command = Command::new("sh");
+    // The option is `-p` in dash and `-u` in the other shells.
+    let set_limit = format!("(ulimit -u 1) 2>/dev/null && ulimit -u {threads_limit} || ulimit -p {threads_limit}");
+    command.args(["-c", &format!("{set_limit}; exec \"$0\" \"$@\"")]);
+    command.arg(env!("CARGO_BIN_EXE_victoria-metrics"));
+    let s = Server::spawn(command, dir.path());
+    let conns: Vec<_> = (0..max_conns + 100).map(|_| TcpStream::connect(&s.addr).unwrap()).collect();
+    thread::sleep(Duration::from_secs(1));
+    let open = conns.iter().filter(|c| !is_closed(c)).count();
+    assert!((100..=max_conns).contains(&open), "{open} connections are open; the limit is {max_conns}");
+    drop(conns);
+    thread::sleep(Duration::from_millis(500));
+    let metrics = s.request("GET", "/metrics", "");
+    assert!(metrics.contains("vm_rejected_conns_total{reason=\"cannot_start_thread\"} 0\n"), "{metrics}");
+    let (code, log) = s.stop("-INT");
+    assert_eq!(code, Some(0), "{log}");
+}
+
+/// The statuses and errors are the same as the ones of the Go binary, see also `tools/compare_payloads.py`.
+#[test]
+fn regexps_are_accepted_and_rejected_like_in_go() {
+    let dir = tempfile::tempdir().unwrap();
+    // Nobody reads the log meanwhile, so it must fit into the buffer of the pipe.
+    let s = Server::start(dir.path(), &["-loggerMaxArgLen=100"]);
+    s.request("POST", "/api/v1/import/prometheus", "foo{a=\"b\"} 1\nfoo{a=\"c\"} 2\n");
+    s.request("POST", "/internal/force_flush", "");
+    let nested = |depth: usize| "(".repeat(depth) + "b" + &")".repeat(depth);
+    let nested_prefixes = (1..1100).map(|n| "a".repeat(n) + "b").collect::<Vec<_>>().join("|");
+    let too_large = format!("(?:{}){{1000}}", "a".repeat(3400));
+    let (too_deep, too_large_error) = ("expression nests too deeply", "expression too large");
+    for (re, error) in [(nested(1001), too_deep), (nested_prefixes, too_deep), (too_large, too_large_error)] {
+        // `/api/v1/query` and `/render` reject long queries earlier.
+        let is_short = re.len() < 10_000;
+        let expected = format!("error parsing regexp: {error}: `^(?:{re})$`");
+        for op in ["=~", "!~"] {
+            let filter = format!("foo{{a{op}\"{re}\"}}");
+            let query = is_short.then(|| ("/api/v1/query", format!("query={filter}")));
+            let series = ("/api/v1/series", format!("match[]={filter}"));
+            let extra = ("/api/v1/series", format!("match[]=foo&extra_filters[]={{a{op}\"{re}\"}}"));
+            let export = ("/api/v1/export", format!("match[]={filter}"));
+            let deletion = ("/api/v1/admin/tsdb/delete_series", format!("match[]={filter}"));
+            for (path, form) in query.into_iter().chain([series, extra, export, deletion]) {
+                let response = s.post_form(path, &form);
+                assert!(response.starts_with("HTTP/1.1 400"), "{path} {op}: {}", &response[..300.min(response.len())]);
+                assert!(response.contains(&expected), "{path} {op}: {error}");
+            }
+        }
+        let config = format!("- {{action: keep, source_labels: [a], regex: '{re}'}}");
+        let relabeling = format!("metric={{a=\"b\"}}&relabel_configs={config}");
+        assert!(s.post_form("/metric-relabel-debug", &relabeling).contains(&expected), "relabeling: {error}");
+        if is_short {
+            let response = s.post_form("/render", &format!("format=json&target=grep(foo,'{re}')"));
+            let expected = format!("error parsing regexp: {error}: `{re}`");
+            assert!(response.starts_with("HTTP/1.1 400") && response.contains(&expected), "graphite: {error}");
+        }
+    }
+    let response = s.post_form("/api/v1/series", &format!("match[]=foo{{a=~\"{}\"}}", nested(990)));
+    assert!(response.contains(r#""data":[{"__name__":"foo","a":"b"}]"#), "{response}");
 }

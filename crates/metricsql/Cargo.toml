@@ -11,4 +11,5 @@ workspace = true
 anyhow = { workspace = true }
 regex = { workspace = true }
 vm-runtime = { workspace = true }
+vm-util = { workspace = true }
 parking_lot = { workspace = true }

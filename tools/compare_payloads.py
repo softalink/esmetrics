@@ -277,6 +277,19 @@ def requests(start=T // 1000, end=T // 1000 + 86400):
             ("/api/v1/metadata", {"metric": "rw_series"}), ("/api/v1/metadata", {"limit": 1}), ("/api/v1/metadata", {"limit": "x"}),
             ("/snapshot/delete", {"snapshot": "nosuch"}), ("/api/v1/status/metric_names_stats", {"limit": 5, "match_pattern": "cpu_usage_i"}),
             ("/metric-relabel-debug", {"metric": "{a=\"b\"}", "relabel_configs": "- action: labeldrop\n  regex: a", "format": "json"})]
+    # Go's parser limits regexps. The last two are valid.
+    for re in ("(" * 1001 + "b" + ")" * 1001, "(?:" + "a" * 3400 + "){1000}", "b{1001}", "b**", "(" * 300 + "host_1" + ")" * 300,
+               "(?:x|" * 1001 + "host_1" + ")" * 1001):
+        for op in ("=~", "!~"):
+            selector = f'cpu_usage_user{{hostname{op}"{re}"}}'
+            out += [("/api/v1/query", {"query": f"count({selector})", "time": start + 40000}),
+                    ("/api/v1/series", {**rng, "match[]": selector}), ("/api/v1/export", {**hour, "match[]": selector}),
+                    ("/api/v1/labels", {**rng, "match[]": "cpu_usage_user", "extra_filters[]": f'{{hostname{op}"{re}"}}'}),
+                    ("/tags/findSeries", {"expr": f"hostname{op}{re}"}),
+                    ("/tags/autoComplete/values", {"expr": f"hostname{op}{re}", "tag": "region"})]
+        out += [("/api/v1/query", {"query": f"label_replace(prom_a, 'x', '$1', 'a', '{re}')", "time": start + 40000}),
+                ("/render", {**render, "target": f"grep(gr.tcp.*, '{re}')"}), ("/tags/hostname", {"filter": re}),
+                ("/api/v1/status/metric_names_stats", {"match_pattern": re})]
     return out
 
 

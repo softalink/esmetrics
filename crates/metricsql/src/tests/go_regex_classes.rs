@@ -1,6 +1,6 @@
 use super::go_regex_class_table::{CLASS_CASES, SAMPLES};
 use crate::compile_regexp_anchored;
-use crate::unicode_classes::UNICODE_CLASSES;
+use vm_util::regexutil::syntax::UNICODE_CLASSES;
 
 /// Code points added by Unicode 17, which the tables of the `regex` crate (Unicode 16) lack.
 /// Only the classes of the new scripts, which are translated into explicit ranges, know them.

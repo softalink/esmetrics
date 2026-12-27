@@ -6,7 +6,7 @@ use crate::gostr::{append_quote_bytes, quote_bytes, to_runes};
 use crate::ident::{
     append_escaped_ident, append_quoted_ident, has_escaped_chars, if_escaped_chars_append_quoted_ident,
 };
-use crate::regexp_cache::compile_regexp_anchored;
+use crate::regexp_cache::check_regexp_anchored;
 use crate::with::extract_string_value;
 
 /// MetricsQL label filter like `foo="bar"`.
@@ -89,7 +89,7 @@ impl LabelFilterExpr {
 /// Verifies that `re` compiles when anchored. Go rejects patterns which aren't valid UTF-8.
 fn check_regexp(re: &[u8]) -> Result<()> {
     match std::str::from_utf8(re) {
-        Ok(re) => compile_regexp_anchored(re).map(drop),
+        Ok(re) => check_regexp_anchored(re),
         Err(err) => {
             let rest = to_runes(&re[err.valid_up_to()..]);
             Err(anyhow!("error parsing regexp: invalid UTF-8: `{rest})$`"))

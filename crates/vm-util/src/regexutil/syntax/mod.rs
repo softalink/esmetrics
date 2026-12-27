@@ -9,9 +9,12 @@ mod parse;
 mod print;
 mod simplify;
 mod unicode;
+mod unicode_classes;
 
 pub use parse::parse;
 pub(super) use unicode::fold_range;
+pub use unicode::unicode_class;
+pub use unicode_classes::UNICODE_CLASSES;
 
 /// Parser flags, as in Go.
 pub mod flags {

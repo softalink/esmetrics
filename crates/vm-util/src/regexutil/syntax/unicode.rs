@@ -3,6 +3,8 @@ use std::sync::LazyLock;
 
 use regex_syntax::hir::{Class, ClassUnicode, ClassUnicodeRange, HirKind};
 
+use super::unicode_classes::UNICODE_CLASSES;
+
 pub(super) const MAX_RUNE: u32 = 0x10FFFF;
 
 /// The minimum and maximum runes involved in case folding.
@@ -81,26 +83,37 @@ pub(super) struct Table {
     pub(super) negate: bool,
 }
 
+/// `canonicalName` of `regexp/syntax`, so that the case, `_`, `-` and spaces don't matter in class names.
+fn canonical_name(name: &str) -> String {
+    let mut chars = name.chars().filter(|&c| !matches!(c, '_' | '-' | ' '));
+    let first = chars.next().map(|c| c.to_ascii_uppercase());
+    first.into_iter().chain(chars.map(|c| c.to_ascii_lowercase())).collect()
+}
+
+fn class_of_canonical_name(name: &str) -> Option<&'static str> {
+    let i = UNICODE_CLASSES.binary_search_by_key(&name, |&(n, _)| n).ok()?;
+    Some(UNICODE_CLASSES[i].1)
+}
+
+/// Returns the class of the `regex` crate matching Go's `\p{name}`.
+pub fn unicode_class(name: &str) -> Option<&'static str> {
+    class_of_canonical_name(&canonical_name(name))
+}
+
 /// Returns the table of a `\p{name}` group. Names are matched ignoring case, spaces, `_` and `-`.
 pub(super) fn unicode_table(name: &str) -> Option<Table> {
-    // Only letters, digits and separators, so `name` cannot change the meaning of the pattern.
-    if name.is_empty() || !name.bytes().all(|c| c.is_ascii_alphanumeric() || b"_- ".contains(&c)) {
-        return None;
-    }
-    let canonical: String = name.chars().filter(|c| !"_- ".contains(*c)).map(|c| c.to_ascii_lowercase()).collect();
+    let canonical = canonical_name(name);
     let ranges = match canonical.as_str() {
-        "any" => vec![(0, MAX_RUNE)],
-        "ascii" => vec![(0, 0x7f)],
-        "assigned" => return Some(Table { ranges: ranges_of(r"\p{Cn}")?, negate: true }),
-        "cs" | "surrogate" => vec![(0xD800, 0xDFFF)],
-        "c" | "other" => {
+        "Any" => vec![(0, MAX_RUNE)],
+        "Assigned" => return Some(Table { ranges: ranges_of(r"\p{Cn}")?, negate: true }),
+        "Cs" | "Surrogate" => vec![(0xD800, 0xDFFF)],
+        "C" | "Other" => {
             let mut ranges = ranges_of(r"[\p{Cc}\p{Cf}\p{Co}\p{Cn}]")?;
             ranges.push((0xD800, 0xDFFF));
             ranges.sort_unstable();
             ranges
         }
-        "lc" => ranges_of(r"[\p{Lu}\p{Ll}\p{Lt}]")?,
-        _ => ranges_of(&format!(r"\p{{gc={canonical}}}")).or_else(|| ranges_of(&format!(r"\p{{sc={canonical}}}")))?,
+        name => ranges_of(class_of_canonical_name(name)?)?,
     };
     Some(Table { ranges, negate: false })
 }
