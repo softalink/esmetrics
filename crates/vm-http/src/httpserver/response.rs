@@ -277,6 +277,8 @@ impl ResponseWriter {
         let content_length = content_length.map(|n| n as u64);
         let content_length = self.announced_length().filter(|_| self.gzip.is_none()).max(content_length);
         match content_length {
+            // The length of the body for `GET` isn't known.
+            Some(0) if self.head_only && self.announced_length().is_none() => {}
             Some(n) if self.body_allowed() => {
                 self.missing = (!self.head_only).then_some(n);
                 let _ = write!(out, "Content-Length: {n}\r\n");

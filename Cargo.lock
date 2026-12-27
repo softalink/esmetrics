@@ -1135,6 +1135,7 @@ dependencies = [
  "tempfile",
  "tikv-jemallocator",
  "vm-auth-lib",
+ "vm-fs",
  "vm-http",
  "vm-runtime",
  "vm-util",

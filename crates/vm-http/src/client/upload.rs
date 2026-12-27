@@ -3,6 +3,7 @@ use std::io::{self, Read, Write};
 use std::time::Duration;
 
 use super::BodyStream;
+use super::transport::parse_head;
 use crate::cancel::Canceler;
 use crate::wire::Wire;
 
@@ -29,19 +30,26 @@ pub(super) enum Sent {
     Partly,
 }
 
-/// Whether the server has started to respond, or has closed the connection.
+/// Whether the server has sent the head of its response, or has closed the connection.
 fn has_response(wire: &mut Wire) -> io::Result<bool> {
-    if !wire.buffered().is_empty() {
-        return Ok(true);
-    }
     // A readable TLS connection may hold nothing but session tickets.
     wire.stream.set_read_timeout(Some(Duration::from_millis(1)))?;
     let result = wire.fill();
     wire.stream.set_read_timeout(None)?;
     match result {
-        Ok(_) => Ok(true),
-        Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => Ok(false),
-        Err(e) => Err(e),
+        Ok(0) => return Ok(true),
+        Ok(_) => {}
+        Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => return Ok(false),
+        Err(e) => return Err(e),
+    }
+    loop {
+        match parse_head(wire.buffered()) {
+            // The response comes after interim ones such as `100 Continue`.
+            Ok(Some((head, len))) if head.is_interim() => wire.pos += len,
+            Ok(None) => return Ok(false),
+            // The caller reports a malformed head.
+            Ok(Some(_)) | Err(_) => return Ok(true),
+        }
     }
 }
 

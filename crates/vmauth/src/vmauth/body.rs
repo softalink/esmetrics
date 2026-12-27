@@ -92,6 +92,9 @@ impl RequestBody {
     pub(super) fn attach(&mut self, request: &mut client::Request, content_length: i64) {
         match self {
             RequestBody::None => {}
+            RequestBody::Complete { data, .. } if content_length < 0 => {
+                request.body_stream = Some(BodyStream::new(io::Cursor::new(Arc::clone(data)), None));
+            }
             RequestBody::Complete { data, .. } => request.body = Some(Arc::clone(data)),
             RequestBody::Partial(_) => {
                 let length = u64::try_from(content_length).ok();

@@ -90,6 +90,19 @@ fn returns_an_early_response_to_an_endless_body() {
 }
 
 #[test]
+fn sends_the_whole_body_after_an_interim_response() {
+    let (url, thread) = backend(|_, mut conn| {
+        conn.get_mut().write_all(b"HTTP/1.1 100 Continue\r\n\r\n").unwrap();
+        let mut got = vec![0; 3_000_000];
+        conn.read_exact(&mut got).unwrap();
+        conn.get_mut().write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n").unwrap();
+    });
+    let request = upload(&url, vec![b'x'; 3_000_000], Some(3_000_000));
+    assert_eq!(Transport::default().round_trip(&request).unwrap().status, 200);
+    thread.join().unwrap();
+}
+
+#[test]
 fn cancels_waiting_for_a_response() {
     let (url, thread) = backend(|_, mut conn| {
         let _ = conn.read(&mut [0]);

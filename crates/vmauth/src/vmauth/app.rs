@@ -1,9 +1,11 @@
 //! Starting and stopping the vmauth process.
 use std::sync::Arc;
 
+// Declares the flags about files, which Go's vmauth has too.
+use vm_fs as _;
 use vm_http::{httpserver, pushmetrics};
 use vm_runtime::gofmt::Quoted;
-use vm_runtime::{buildinfo, clock, envflag, fatalf, infof, logger, panicf, procutil, redact, warnf};
+use vm_runtime::{buildinfo, clock, envflag, fatalf, flagutil, infof, logger, panicf, procutil, redact, warnf};
 use vm_util::fasttime;
 
 use super::flags;
@@ -34,16 +36,21 @@ fn check_config(gateway: &Gateway) {
     }
 }
 
-/// Go's `%q` for a list.
+/// Go's `%q` for the value of a list flag.
 fn quote_list(items: &[String]) -> String {
-    format!("[{}]", items.iter().map(|s| Quoted(s).to_string()).collect::<Vec<_>>().join(" "))
+    Quoted(&format!("[{}]", items.join(" "))).to_string()
 }
+
+/// The flags of the shared crates for the parts which Go's vmauth doesn't link.
+const UNUSED_FLAGS: [&str; 4] =
+    ["denyQueryTracing", "insert.maxQueueDuration", "maxConcurrentInserts", "rpc.handshakeTimeout"];
 
 /// Runs vmauth until a signal stops it.
 pub fn main() {
     // This must be done before opening any files or connections.
     let open_files_limit = procutil::raise_open_files_limit();
     buildinfo::set_version(option_env!("VM_BUILD_VERSION").unwrap_or(DEFAULT_VERSION));
+    flagutil::leave_out_flags(&UNUSED_FLAGS);
     envflag::parse(USAGE);
     pushmetrics::init_secret_flags();
     buildinfo::init();

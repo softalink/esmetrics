@@ -12,7 +12,7 @@ security-related.
 Only Linux on x86-64 is tested. A Rust toolchain with edition 2024 (1.101 is used for development) and a C compiler are needed.
 
 ```bash
-cargo build --release --locked          # target/release/victoria-metrics
+cargo build --release --locked          # target/release/victoria-metrics and vmauth
 cargo test --workspace
 target/release/victoria-metrics -storageDataPath=victoria-metrics-data -retentionPeriod=1y
 curl -d 'foo{a="b"} 42' http://localhost:8428/api/v1/import/prometheus
@@ -51,6 +51,9 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
   than 10 MB when compiled, such as `\pL{1000}`, repeated or numeric group names (`(?P<n>a)|(?P<n>b)`, `(?P<1st>a)`), repeated flags
   (`(?ii)a`) and surrogates (`\x{D800}`). Label filters accept them. Go also accepts some repeated strings of more than 3 MB in total,
   which are rejected here with "expression too large".
+- **vmauth:** JWT with RSA keys below 2048 bits, or with a PSS salt which isn't as long as the hash, are rejected; RFC 7518 forbids both. Request paths
+  with bytes which aren't UTF-8 reach the backend with U+FFFD in their place. With `-requestBufferSize=0` and `-maxRequestBodySizeToRetry=0`,
+  requests with a body are never sent to a second backend.
 - **Binary:** it is linked dynamically with glibc (2.34 or newer), while the official binary is static.
 - **Time zones:** `-loggerTimezone` needs the zoneinfo of the system (`/usr/share/zoneinfo`), which Go embeds in its binary.
 - **Switching back to Go:** the TSID cache is persisted in another format under Go's name, so Go logs an error about

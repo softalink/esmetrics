@@ -320,13 +320,20 @@ fn is_readable(wire: &Wire) -> bool {
     unsafe { libc::poll(&mut p, 1, 0) != 0 }
 }
 
-struct Head {
+pub(super) struct Head {
     status: u16,
     headers: Headers,
     http11: bool,
 }
 
-fn parse_head(buf: &[u8]) -> Result<Option<(Head, usize)>> {
+impl Head {
+    /// Whether the actual response follows this one.
+    pub(super) fn is_interim(&self) -> bool {
+        self.status < 200 && self.status != 101
+    }
+}
+
+pub(super) fn parse_head(buf: &[u8]) -> Result<Option<(Head, usize)>> {
     let mut slots = [httparse::EMPTY_HEADER; 128];
     let mut many;
     let mut response = httparse::Response::new(&mut slots);
@@ -371,7 +378,7 @@ fn read_head(wire: &mut Wire) -> Result<Head> {
                 return Err(too_large());
             }
             // Skip interim responses such as `100 Continue`.
-            if head.status < 200 && head.status != 101 {
+            if head.is_interim() {
                 interim += len;
                 scanned = 0;
                 continue;

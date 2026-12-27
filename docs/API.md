@@ -662,3 +662,15 @@ TOOLS
 - tools/compare_responses.py --rust <binary> [--go <binary>] [--work DIR] [--skip-tsbs] [--keep]: takes about a minute. Pass the Go binary as --rust to check the masks.
 
 docs/API.md and docs/STATUS.md were not edited.
+
+## vmauth, vm-auth-lib
+CRATES
+- `vm_auth_lib::jwt`: `Token::parse(src, enforce_auth_prefix)`, `pool.verify(&token)` with `VerifierPool::new(&[PublicKey])` or `parse_jwks(&[u8])`, `parse_key(pem)`, `Claim::new(key, regex)`, `token.match_claims(&[Claim])`. ES512 is implemented here (`curve.rs`), the other algorithms by the crypto provider of TLS.
+- `vm_auth_lib::certwatcher::{SslConfig::new(ca, cert, key), run(&sc, &stop, on_update)}`. As in Go, no app uses it yet.
+- `vmauth::vmauth`: `main()`. The `Gateway` takes `Options` instead of reading flags, so tests can run several with different settings.
+
+CHANGES IN SHARED CRATES
+- vm-util: `fastjson`, `fastfloat`, `stringsutil::quote_bytes` and `slicesutil::recycle_vec` moved here from vm-protocol, which re-exports them. `timeutil::parse_go_duration` (Go's `time.ParseDuration`) moved here from vm-streamaggr. New: `timeutil::wait_or_stop(d, &stop)`, which follows the fake clock.
+- vm-runtime: `flagutil::leave_out_flags(&[names])`, called before parsing, removes flags of linked crates which the Go app doesn't have.
+- vm-http client: `Request::{body_stream: Option<BodyStream>, cancel: Option<Canceler>}`, `Client::check_redirect`, `Transport::max_idle_conns`. A response which arrives before the whole body is sent ends the upload.
+- vm-http server: `Request::{canceler(), limit_body_reads(deadline)}`, `cookie::{get, SetCookie}`, `Headers::iter_bytes`. `ResponseWriter` keeps a `Content-Length` set by the handler and closes the connection if the body is shorter. As in Go, a flushed response of unknown length is compressed even if it is small so far.

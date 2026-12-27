@@ -12,7 +12,8 @@ use super::super::tests::FakeResolver;
 use super::super::url_prefix::{BackendUrl, LoadBalancingPolicy, first_available};
 use super::*;
 
-mod parsing;
+mod failure;
+mod success;
 
 fn strings(items: &[&str]) -> Vec<String> {
     items.iter().map(|s| s.to_string()).collect()

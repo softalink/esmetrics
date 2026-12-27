@@ -152,11 +152,23 @@ macro_rules! flag {
     };
 }
 
+static UNUSED_FLAGS: Mutex<&[&str]> = Mutex::new(&[]);
+
+/// Leaves out the flags of the linked crates which the program doesn't use, as if they weren't declared. Call it
+/// before parsing.
+pub fn leave_out_flags(names: &'static [&'static str]) {
+    *UNUSED_FLAGS.lock() = names;
+}
+
 /// All the declared flags, sorted by name.
 pub fn all_flags() -> BTreeMap<&'static str, &'static dyn AnyFlag> {
     let mut flags = BTreeMap::new();
+    let unused = *UNUSED_FLAGS.lock();
     for r in inventory::iter::<Registration> {
         let name = r.0.name();
+        if unused.contains(&name) {
+            continue;
+        }
         assert!(flags.insert(name, r.0).is_none(), "flag redefined: {name}");
     }
     flags
