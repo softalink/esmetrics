@@ -3,8 +3,8 @@ use std::io::Write;
 
 use vm_http::httpserver::{Request, ResponseWriter, errorf};
 use vm_protocol::influxutil;
-use vm_protocol::protoparser::opentelemetry::firehose;
 use vm_runtime::clock;
+use vm_util::stringsutil::json_string;
 
 use crate::common::At;
 
@@ -71,7 +71,7 @@ pub(crate) fn firehose_success(w: &mut ResponseWriter, r: &Request) {
         w.write_header(200);
         return;
     }
-    let body = firehose::response_body(request_id, clock::now_nanos() / 1_000_000, None);
+    let body = format!(r#"{{"requestId":{},"timestamp":{}}}"#, json_string(request_id), clock::now_millis());
     w.set_header("Content-Type", "application/json");
     w.set_header("Content-Length", &body.len().to_string());
     reply(w, &body);
