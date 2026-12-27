@@ -1,6 +1,6 @@
 //! `server.go`: accepting and serving the connections of `vmselect`.
 use std::io;
-use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, TcpStream};
+use std::net::SocketAddr;
 use std::os::fd::AsRawFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -10,7 +10,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, anyhow, bail};
 use crossbeam_channel::{Receiver, Sender};
 use vm_http::handshake::{self, CANCEL_REQUEST_MARKER, Conn};
-use vm_http::netutil::TcpListener;
+use vm_http::netutil::{TcpListener, report_conn_without_thread};
 use vm_protocol::ingestserver::ConnsMap;
 use vm_runtime::metrics::{self, Counter, get_or_create_counter};
 use vm_runtime::querytracer::Tracer;
@@ -23,6 +23,9 @@ use super::rpc::RequestCtx;
 use super::{Api, ContextError};
 
 const MAX_RPC_NAME_SIZE: usize = 128;
+
+/// The descriptors of a [`ServerConn`].
+const FDS_PER_CONN: usize = 4;
 
 /// The limits of a [`Server`].
 #[derive(Clone, Debug)]
@@ -271,7 +274,7 @@ fn accept_loop(ln: &TcpListener, shared: &Arc<Shared>) {
             Ok(t) => threads.push(t),
             Err(e) => {
                 shared.open_conns.dec();
-                errorf!("cannot start a thread for the vmselect connection: {}", e);
+                report_conn_without_thread("the vmselect server", &e);
             }
         }
     }
@@ -284,6 +287,7 @@ fn accept_loop(ln: &TcpListener, shared: &Arc<Shared>) {
 /// The server of `vmselect` requests.
 pub struct Server {
     shared: Arc<Shared>,
+    listener: Arc<TcpListener>,
     local_addr: SocketAddr,
     accept_thread: JoinHandle<()>,
 }
@@ -292,7 +296,9 @@ impl Server {
     /// Starts serving `api` at `addr`.
     pub fn new(addr: &str, api: Box<dyn Api>, limits: Limits, disable_response_compression: bool) -> Result<Server> {
         let ln = TcpListener::new("vmselect", addr, false, None)
-            .with_context(|| format!("unable to listen vmselectAddr {addr}"))?;
+            .with_context(|| format!("unable to listen vmselectAddr {addr}"))?
+            .with_fds_per_conn(FDS_PER_CONN);
+        let ln = Arc::new(ln);
         let local_addr = ln.local_addr();
         let capacity = limits.max_concurrent_requests;
         let (limit_tx, limit_rx) = crossbeam_channel::bounded(capacity);
@@ -311,7 +317,7 @@ impl Server {
             open_conns,
             stopping: AtomicBool::new(false),
         });
-        let thread_shared = Arc::clone(&shared);
+        let (listener, thread_shared) = (Arc::clone(&ln), Arc::clone(&shared));
         let accept_thread = std::thread::Builder::new()
             .name("vmselect-accept".to_owned())
             .spawn(move || {
@@ -319,7 +325,7 @@ impl Server {
                 accept_loop(&ln, &thread_shared);
             })
             .context("cannot start the thread accepting vmselect conns")?;
-        Ok(Server { shared, local_addr, accept_thread })
+        Ok(Server { shared, listener, local_addr, accept_thread })
     }
 
     /// The address the server listens at.
@@ -330,17 +336,7 @@ impl Server {
     /// Stops the server. It doesn't use the API after the return.
     pub fn must_stop(self) {
         self.shared.stopping.store(true, Ordering::SeqCst);
-        // Wakes the thread blocked in `accept`, which then closes the listener.
-        let mut addr = self.local_addr;
-        if addr.ip().is_unspecified() {
-            addr.set_ip(match addr {
-                SocketAddr::V4(_) => Ipv4Addr::LOCALHOST.into(),
-                SocketAddr::V6(_) => Ipv6Addr::LOCALHOST.into(),
-            });
-        }
-        while !self.accept_thread.is_finished() && TcpStream::connect(addr).is_err() {
-            clock::sleep(Duration::from_millis(10));
-        }
+        self.listener.shutdown();
         self.shared.conns.close_all(Duration::ZERO);
         // A panic in the thread has already been reported by the panic hook.
         let _ = self.accept_thread.join();

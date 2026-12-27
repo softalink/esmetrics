@@ -20,15 +20,20 @@ pub fn set_gogc(gogc: i64) {
 /// The cgroup memory limit in bytes; 0 if unknown or unlimited.
 pub fn get_memory_limit() -> i64 {
     // cgroup v1
-    match mem_limit("/sys/fs/cgroup/memory", "/proc/self/cgroup", "memory", "memory.limit_in_bytes") {
+    match min_limit("/sys/fs/cgroup/memory", "/proc/self/cgroup", "memory", "memory.limit_in_bytes") {
         Ok(n) if n > 0 => n,
         // cgroup v2
-        _ => mem_limit("/sys/fs/cgroup", "/proc/self/cgroup", "", "memory.max").map_or(0, |n| n.max(0)),
+        _ => min_limit("/sys/fs/cgroup", "/proc/self/cgroup", "", "memory.max").map_or(0, |n| n.max(0)),
     }
 }
 
 /// The smallest limit up the hierarchy; -1 if there is none.
-fn mem_limit(sysfs_prefix: &str, cgroup_path: &str, grep_line: &str, stat_name: &str) -> Result<i64, String> {
+pub(super) fn min_limit(
+    sysfs_prefix: &str,
+    cgroup_path: &str,
+    grep_line: &str,
+    stat_name: &str,
+) -> Result<i64, String> {
     let sub_path = read_cgroup_sub_path(cgroup_path, grep_line);
     let mut min = -1;
     for dir in cgroup_dirs(sysfs_prefix, &sub_path) {
@@ -105,7 +110,7 @@ mod tests {
             // cgroup v2 systemd slice
             ("testdata/v2slice", "testdata/self/cgroupv2_slice", "", "memory.max", 1073741824),
         ] {
-            let got = mem_limit(sys_prefix, cgroup_path, grep_line, stat_name);
+            let got = min_limit(sys_prefix, cgroup_path, grep_line, stat_name);
             assert_eq!(got, Ok(want), "{sys_prefix} {stat_name}");
         }
     }

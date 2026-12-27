@@ -8,6 +8,7 @@ use rustls::{ServerConfig, ServerConnection};
 use vm_runtime::metrics::{self, Counter};
 use vm_runtime::{flag, warnf};
 
+use super::connslots::ConnSlots;
 use super::{BoxStream, ConnMetrics, ProxyProtocolConn, StatStream, Stream, is_lone_port, is_tcp_v4_addr};
 use crate::tls::TlsStream;
 
@@ -43,6 +44,7 @@ pub struct TcpListener {
     local_addr: SocketAddr,
     use_proxy_protocol: bool,
     tls: Option<Arc<ServerConfig>>,
+    fds_per_conn: usize,
     accepts: Arc<Counter>,
     accept_errors: Arc<Counter>,
     cm: ConnMetrics,
@@ -83,12 +85,18 @@ impl TcpListener {
             inner,
             use_proxy_protocol,
             tls,
+            fds_per_conn: 1,
             accepts: metrics::get_or_create_counter(&format!("vm_tcplistener_accepts_total{{{labels}}}")),
             accept_errors: metrics::get_or_create_counter(&format!(
                 "vm_tcplistener_errors_total{{{labels}, type=\"accept\"}}"
             )),
             cm: ConnMetrics::new("vm_tcplistener", name, addr),
         })
+    }
+
+    /// Sets how many file descriptors the server opens per connection, including the connection itself.
+    pub fn with_fds_per_conn(self, fds_per_conn: usize) -> Self {
+        Self { fds_per_conn, ..self }
     }
 
     pub fn local_addr(&self) -> SocketAddr {
@@ -101,14 +109,21 @@ impl TcpListener {
     }
 
     /// Accepts a connection. Nothing is read from it, so that a slow client can't stall the listener.
+    ///
+    /// Connections are closed immediately while there are too many of them in the process.
     pub fn accept(&self) -> io::Result<Accepted> {
-        let result = self.inner.accept();
-        self.accepts.inc();
-        let (conn, peer) = result.inspect_err(|_| self.accept_errors.inc())?;
+        let (conn, peer, slots) = loop {
+            let result = self.inner.accept();
+            self.accepts.inc();
+            let (conn, peer) = result.inspect_err(|_| self.accept_errors.inc())?;
+            if let Some(slots) = ConnSlots::acquire(self.fds_per_conn, &self.local_addr) {
+                break (conn, peer, slots);
+            }
+        };
         let _ = conn.set_nodelay(true);
         super::stream::set_keepalive(&conn, Duration::from_secs(15));
         Ok(Accepted {
-            stream: StatStream::new(conn, &self.cm),
+            stream: StatStream::new(conn, &self.cm, slots),
             peer,
             use_proxy_protocol: self.use_proxy_protocol,
             tls: self.tls.clone(),

@@ -6,6 +6,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, bail};
 use vm_runtime::metrics::{self, Counter};
 
+use super::connslots::ConnSlots;
 use super::{ConnMetrics, StatStream};
 
 /// A unix socket listener gathering connection stats.
@@ -38,14 +39,14 @@ impl UnixListener {
         &self.addr
     }
 
+    /// Accepts a connection. They are closed immediately while there are too many of them in the process.
     pub fn accept(&self) -> io::Result<StatStream<UnixStream>> {
-        let result = self.inner.accept();
-        self.accepts.inc();
-        match result {
-            Ok((conn, _)) => Ok(StatStream::new(conn, &self.cm)),
-            Err(e) => {
-                self.accept_errors.inc();
-                Err(e)
+        loop {
+            let result = self.inner.accept();
+            self.accepts.inc();
+            let (conn, _) = result.inspect_err(|_| self.accept_errors.inc())?;
+            if let Some(slots) = ConnSlots::acquire(1, &self.addr) {
+                return Ok(StatStream::new(conn, &self.cm, slots));
             }
         }
     }
