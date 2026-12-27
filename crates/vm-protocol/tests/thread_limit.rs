@@ -7,6 +7,7 @@ use std::time::Duration;
 
 use parking_lot::Mutex;
 use vm_protocol::ingestserver::{InsertHandler, influx};
+use vm_runtime::metrics::get_or_create_counter;
 
 /// Whether the server closed the connection within the timeout.
 fn closed_by_server(addr: SocketAddr, data: &[u8]) -> bool {
@@ -43,6 +44,8 @@ fn refused_thread_closes_the_connection() {
     // SAFETY: restores the previous limit.
     assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_NPROC, &limit) }, 0);
     assert!(closed, "the refused connection was left open");
+    let refused = get_or_create_counter("vm_rejected_conns_total{reason=\"cannot_start_thread\"}");
+    assert_eq!(refused.get(), 1);
 
     assert!(closed_by_server(addr, b"after 1\n"), "the listener stopped accepting");
     server.must_stop();

@@ -1,6 +1,6 @@
 //! The binary as a process: its flags, startup, HTTP routes, and what it leaves behind on exit.
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::TcpStream;
+use std::net::{TcpListener, TcpStream};
 use std::path::Path;
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
 use std::thread;
@@ -198,4 +198,68 @@ fn raises_open_files_limit() {
     let limits: Vec<&str> = line.split_whitespace().collect();
     assert_ne!(limits[1], "1024", "the hard limit is too low for this test");
     assert_eq!(limits[0], limits[1], "soft and hard limits");
+}
+
+/// Whether the peer has closed the connection. Nothing is ever sent by the servers here.
+fn is_closed(c: &TcpStream) -> bool {
+    c.set_nonblocking(true).unwrap();
+    !matches!((&*c).read(&mut [0]), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock)
+}
+
+/// The storage panics if it can't open a file, so client connections must not take all the descriptors.
+#[test]
+fn many_connections_leave_descriptors_for_the_storage() {
+    const OPEN_FILES_LIMIT: usize = 200;
+    const CONNS: usize = 250;
+    let ports: Vec<_> = (0..5).map(|_| TcpListener::bind("127.0.0.1:0").unwrap()).collect();
+    let addrs: Vec<_> = ports.iter().map(|l| l.local_addr().unwrap().to_string()).collect();
+    drop(ports);
+    let flags = ["graphite", "influx", "opentsdb", "opentsdbHTTP"].map(|name| format!("-{name}ListenAddr="));
+    let flags = flags.into_iter().chain(["-vmselectAddr=".to_owned()]).zip(&addrs).map(|(f, addr)| f + addr);
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut command = Command::new("sh");
+    command.args(["-c", &format!("ulimit -n {OPEN_FILES_LIMIT} && exec \"$0\" \"$@\"")]);
+    command.arg(env!("CARGO_BIN_EXE_victoria-metrics")).args(flags);
+    let s = Server::spawn(command, dir.path());
+    for addr in addrs.iter().chain([&s.addr]) {
+        // Connections aren't accepted while there are too many of them, so this one is used for all the requests.
+        let mut c = BufReader::new(TcpStream::connect(&s.addr).unwrap());
+        c.get_ref().set_read_timeout(Some(Duration::from_secs(10))).unwrap();
+        let mut request = |uri: &str, body: &str| {
+            write!(c.get_mut(), "POST {uri} HTTP/1.1\r\nHost: h\r\nContent-Length: {}\r\n\r\n{body}", body.len())
+                .unwrap();
+            let mut head = String::new();
+            while !head.ends_with("\r\n\r\n") {
+                assert!(c.read_line(&mut head).unwrap() > 0, "{addr}: the connection is closed after {head:?}");
+            }
+            let length =
+                head.lines().find_map(|l| l.strip_prefix("Content-Length: ")).map_or(0, |n| n.parse().unwrap());
+            let mut body = vec![0; length];
+            c.read_exact(&mut body).unwrap();
+            assert!(head.starts_with("HTTP/1.1 20"), "{addr}: {head}");
+        };
+        request("/api/v1/import/prometheus", "foo 1\n");
+
+        let conns: Vec<_> = (0..CONNS).map(|_| TcpStream::connect(addr).unwrap()).collect();
+        // Let the server accept all of them. It closes idle ones only after 5 seconds.
+        thread::sleep(Duration::from_secs(1));
+        let open = conns.iter().filter(|c| !is_closed(c)).count();
+        assert!((10..=OPEN_FILES_LIMIT / 2).contains(&open), "{addr}: {open} connections are open");
+        // This creates files.
+        request("/api/v1/import/prometheus", "foo 2\n");
+        request("/internal/force_flush", "");
+        drop(conns);
+        // Wait until the connections are closed on the other side.
+        thread::sleep(Duration::from_millis(500));
+    }
+    let metrics = s.request("GET", "/metrics", "");
+    let rejected = metrics.lines().find_map(|l| l.strip_prefix("vm_rejected_conns_total{reason=\"too_many_conns\"} "));
+    let rejected: usize = rejected.unwrap().parse().unwrap();
+    assert!(rejected >= 6 * (CONNS - OPEN_FILES_LIMIT / 2), "{rejected}");
+    let (code, log) = s.stop("-INT");
+    assert_eq!(code, Some(0), "{log}");
+    // The log messages are throttled.
+    let messages = log.matches("closing the connection").count();
+    assert!((1..50).contains(&messages), "{messages}: {log}");
 }

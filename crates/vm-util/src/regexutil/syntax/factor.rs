@@ -1,7 +1,7 @@
 //! Factoring of common prefixes out of alternations, e.g. `ABC|ABD|AEF|BCX|BCY` becomes
 //! `A(B[CD]|EF)|BC[XY]`.
-use super::parse::{Parser, clean_alt, is_char_class, merge_char_class};
-use super::{Error, Op, Regexp, flags};
+use super::parse::{MAX_HEIGHT, Parser, clean_alt, is_char_class, merge_char_class};
+use super::{ERR_NESTING_DEPTH, Error, Op, Regexp, err, flags};
 
 impl Parser<'_> {
     /// Applies `op` to `subs`, hoisting up the nested nodes with the same op.
@@ -30,8 +30,15 @@ impl Parser<'_> {
         if sub.len() < 2 {
             return Ok(sub);
         }
+        // Every level adds a concatenation to the tree. Go finds out that the tree is too high only once it
+        // is complete, but the stack is limited here.
+        if self.factor_depth > MAX_HEIGHT {
+            return err(ERR_NESTING_DEPTH, self.whole_regexp);
+        }
+        self.factor_depth += 1;
         let sub = self.factor_literal_prefixes(sub)?;
         let sub = self.factor_regexp_prefixes(sub)?;
+        self.factor_depth -= 1;
         let mut sub = merge_single_chars(sub);
         // Collapse runs of empty matches.
         sub.dedup_by(|a, b| a.op == Op::EmptyMatch && b.op == Op::EmptyMatch);

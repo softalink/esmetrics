@@ -14,7 +14,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
 use std::time::Duration;
 
-use vm_http::netutil::{Accepted, BoxStream, TcpListener, listen_udp};
+use vm_http::netutil::{Accepted, BoxStream, TcpListener, listen_udp, report_conn_without_thread};
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::metrics::{Counter, get_or_create_counter};
 use vm_runtime::{cgroup, clock, errorf, fatalf, infof};
@@ -103,7 +103,7 @@ fn accept_loop(ln: &TcpListener, conns: &Arc<ConnsMap>, stopping: &AtomicBool, n
         });
         match thread {
             Ok(t) => threads.push(t),
-            Err(e) => errorf!("{}: cannot start a thread for the TCP connection: {}", name, e),
+            Err(e) => report_conn_without_thread(format_args!("the {name} server"), &e),
         }
     }
     for t in threads {

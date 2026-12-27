@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicI32, Ordering};
 use crossbeam_channel::{Receiver, Sender, bounded};
 use parking_lot::Mutex;
 
+use crate::cgroup;
+
 /// The write end of the pipe from the signal handler to the dispatcher thread.
 static PIPE: AtomicI32 = AtomicI32::new(-1);
 static SUBSCRIBERS: Mutex<Vec<(Vec<i32>, Sender<i32>)>> = Mutex::new(Vec::new());
@@ -106,6 +108,37 @@ pub fn raise_open_files_limit() -> std::io::Result<()> {
         return Err(std::io::Error::last_os_error());
     }
     Ok(())
+}
+
+/// The soft limit on `resource`; `None` if there is no limit.
+fn soft_limit(resource: libc::__rlimit_resource_t) -> Option<u64> {
+    let mut limit = libc::rlimit { rlim_cur: 0, rlim_max: 0 };
+    // SAFETY: `limit` is a valid out pointer.
+    let is_known = unsafe { libc::getrlimit(resource, &mut limit) } == 0;
+    (is_known && limit.rlim_cur != libc::RLIM_INFINITY).then_some(limit.rlim_cur)
+}
+
+fn to_usize(limit: Option<u64>) -> usize {
+    limit.and_then(|n| usize::try_from(n).ok()).unwrap_or(usize::MAX)
+}
+
+/// The maximum number of file descriptors the process may open.
+pub fn open_files_limit() -> usize {
+    to_usize(soft_limit(libc::RLIMIT_NOFILE))
+}
+
+/// The maximum number of threads the process may have, if it was alone on the host.
+pub fn threads_limit() -> usize {
+    let sysctl = |path: &str| std::fs::read_to_string(path).ok()?.trim().parse::<u64>().ok();
+    let limits = [
+        soft_limit(libc::RLIMIT_NPROC),
+        cgroup::get_pids_limit(),
+        sysctl("/proc/sys/kernel/threads-max"),
+        sysctl("/proc/sys/kernel/pid_max"),
+        // The stack of a thread and its guard page are separate mappings. The other half is for mapped files.
+        sysctl("/proc/sys/vm/max_map_count").map(|n| n / 4),
+    ];
+    to_usize(limits.into_iter().flatten().min())
 }
 
 #[cfg(test)]

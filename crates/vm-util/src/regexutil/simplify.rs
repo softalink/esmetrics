@@ -87,19 +87,21 @@ fn alternate_or_values(subs: &[Regexp]) -> Option<Vec<String>> {
     Some(a)
 }
 
+/// Go recurses once per item. This is a loop, since there may be any number of items.
 fn concat_or_values(subs: &[Regexp]) -> Option<Vec<String>> {
-    let Some((first, tail)) = subs.split_first() else {
-        return Some(vec![String::new()]);
-    };
-    let prefixes = or_values(first).filter(|p| !p.is_empty())?;
-    if tail.is_empty() {
-        return Some(prefixes);
+    let mut a = vec![String::new()];
+    for sub in subs {
+        let suffixes = or_values(sub).filter(|s| !s.is_empty())?;
+        if a.len() * suffixes.len() > MAX_OR_VALUES {
+            return None;
+        }
+        if let [suffix] = &suffixes[..] {
+            a.iter_mut().for_each(|prefix| prefix.push_str(suffix));
+        } else {
+            a = a.iter().flat_map(|prefix| suffixes.iter().map(move |s| format!("{prefix}{s}"))).collect();
+        }
     }
-    let suffixes = concat_or_values(tail).filter(|s| !s.is_empty())?;
-    if prefixes.len() * suffixes.len() > MAX_OR_VALUES {
-        return None;
-    }
-    Some(prefixes.iter().flat_map(|p| suffixes.iter().map(move |s| format!("{p}{s}"))).collect())
+    Some(a)
 }
 
 /// Returns the string of a case-sensitive literal.

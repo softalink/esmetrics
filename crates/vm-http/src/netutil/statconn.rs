@@ -10,6 +10,7 @@ use vm_runtime::clock;
 use vm_runtime::metrics::{self, Counter};
 
 use super::Stream;
+use super::connslots::ConnSlots;
 
 /// A gauge of open connections, shared by everything using the same metric name.
 pub(crate) fn conns_gauge(name: String) -> Arc<AtomicI64> {
@@ -65,12 +66,14 @@ fn is_timeout(e: &io::Error) -> bool {
 pub struct StatStream<S> {
     inner: S,
     cm: ConnMetrics,
+    /// Released after closing the connection.
+    _slots: ConnSlots,
 }
 
 impl<S: Stream> StatStream<S> {
-    pub fn new(inner: S, cm: &ConnMetrics) -> Self {
+    pub(super) fn new(inner: S, cm: &ConnMetrics, slots: ConnSlots) -> Self {
         cm.conns.fetch_add(1, Ordering::Relaxed);
-        Self { inner, cm: cm.clone() }
+        Self { inner, cm: cm.clone(), _slots: slots }
     }
 }
 

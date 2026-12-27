@@ -179,7 +179,7 @@ fn accept_loop(listener: &Listener, state: &Arc<ServerState>, addr: &str) {
             }),
         };
         match accepted {
-            Ok(connect) => spawn_conn(state, connect),
+            Ok(connect) => spawn_conn(state, connect, addr),
             Err(_) if state.closing.load(Ordering::Acquire) => return,
             Err(err) => {
                 errorf!("temporary error when listening for addr {addr:?}: {err}");
@@ -189,14 +189,14 @@ fn accept_loop(listener: &Listener, state: &Arc<ServerState>, addr: &str) {
     }
 }
 
-fn spawn_conn(state: &Arc<ServerState>, connect: Connect) {
+fn spawn_conn(state: &Arc<ServerState>, connect: Connect, addr: &str) {
     let state = Arc::clone(state);
     let spawned = std::thread::Builder::new()
         .name("http-conn".to_owned())
         .stack_size(STACK_SIZE)
         .spawn(move || serve_conn(&state, connect));
     if let Err(err) = spawned {
-        errorf!("cannot spawn a thread for an incoming connection: {err}");
+        netutil::report_conn_without_thread(format_args!("the http server at {addr:?}"), &err);
     }
 }
 

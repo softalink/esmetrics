@@ -7,16 +7,24 @@ use vm_runtime::warnf;
 use super::Storage;
 use crate::storage::index_db::{Span, generate_tsid};
 use crate::storage::metric_name::MetricName;
-use crate::storage::metric_row::{MetricRow, split_metric_name_raw};
+use crate::storage::metric_row::{MetricRow, split_metric_name_raw, user_readable_metric_name};
 use crate::storage::partition::PartitionIndex;
 use crate::storage::quote::quote_bytes;
-use crate::storage::time::MSEC_PER_DAY;
+use crate::storage::time::{MAX_UNIX_MILLI, MIN_UNIX_MILLI, MSEC_PER_DAY};
 use crate::storage::tsid_cache;
+
+/// The same bounds limit the timestamps of ingested samples, see `Table::get_min_max_ingestion_timestamps`.
+fn is_supported(mr: &MetricRow) -> bool {
+    (MIN_UNIX_MILLI..=MAX_UNIX_MILLI).contains(&mr.timestamp)
+}
 
 impl Storage {
     /// Registers all the metric names from `mrs` in the index, so they can be queried later.
     ///
     /// The timestamp is used for registering the metric name at the given day. The value is ignored.
+    ///
+    /// As in Go, the retention isn't checked. Unlike in Go, timestamps which are never allowed for samples are skipped:
+    /// partitions for them can't always be created, and Go panics on a part of them.
     pub fn register_metric_names(&self, qt: &Tracer, mrs: &[MetricRow]) {
         let _qt = Span::new(qt, format_args!("registering {} series", mrs.len()));
         let (mut new_series_count, mut repopulated_count) = (0, 0);
@@ -24,8 +32,25 @@ impl Storage {
         // Process rows from the same partition with a single search in its index.
         let mut mrs = mrs;
         while let Some(first) = mrs.first() {
+            if !is_supported(first) {
+                let ignored = if first.timestamp < MIN_UNIX_MILLI {
+                    &self.counters.too_small_timestamp_rows
+                } else {
+                    &self.counters.too_big_timestamp_rows
+                };
+                ignored.fetch_add(1, Ordering::Relaxed);
+                first_warn.get_or_insert_with(|| {
+                    format!(
+                        "timestamp {} is outside the supported range [{MIN_UNIX_MILLI}..{MAX_UNIX_MILLI}]; metricName: {}",
+                        first.timestamp,
+                        user_readable_metric_name(&first.metric_name_raw)
+                    )
+                });
+                mrs = &mrs[1..];
+                continue;
+            }
             let ptw = self.tb.must_get_partition(first.timestamp);
-            let n = mrs.iter().take_while(|mr| ptw.pt().has_timestamp(mr.timestamp)).count();
+            let n = mrs.iter().take_while(|mr| is_supported(mr) && ptw.pt().has_timestamp(mr.timestamp)).count();
             let (partition_rows, tail) = mrs.split_at(n);
             mrs = tail;
 
