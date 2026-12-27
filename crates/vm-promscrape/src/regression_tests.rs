@@ -344,3 +344,15 @@ fn scrape_errors_hide_credentials_of_urls_in_params() {
         assert!(!err.contains("SK") && err.contains("target=https%3A%2F%2Fxxxxx%40h%2F%3Ftoken%3Dxxxxx"), "{err}");
     }
 }
+
+/// A target gets a new scraper if only the credentials of its proxy changed.
+#[test]
+fn key_of_a_target_changes_with_the_proxy_url() {
+    let key = |proxy: &str| ScrapeWork { proxy_url: Some(proxy.parse().unwrap()), ..Default::default() }.key();
+    let first = key("http://u:SK1@proxy:80/?token=SK2");
+    assert_eq!(first, key("http://u:SK1@proxy:80/?token=SK2"));
+    assert!(!first.contains("SK"), "{first}");
+    for other in ["http://u:SK3@proxy:80/?token=SK2", "http://u:SK1@proxy:80/?token=SK3", "http://v:SK1@proxy:80"] {
+        assert_ne!(first, key(other), "{other}");
+    }
+}

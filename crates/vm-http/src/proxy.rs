@@ -12,7 +12,7 @@ use vm_runtime::redact;
 pub(crate) use dial::{http_connect, proxy_from_environment, socks5_handshake};
 
 use crate::netutil::{self, BoxStream, DialError, DialFunc, Stream, split_host_port};
-use crate::promauth::Config;
+use crate::promauth::{Config, secret_path};
 use crate::url::Url;
 
 const VALID_SCHEMES: [&str; 4] = ["http", "https", "socks5", "tls+socks5"];
@@ -56,6 +56,11 @@ fn add_missing_port(addr: &str, is_tls: bool) -> String {
 }
 
 impl ProxyUrl {
+    /// Identifies the URL with its credentials, without revealing them.
+    pub fn digest(&self) -> String {
+        self.url.as_ref().map_or_else(String::new, |u| secret_path(&u.to_string()))
+    }
+
     pub fn is_http_or_https(&self) -> bool {
         self.url.as_ref().is_some_and(|u| u.scheme == "http" || u.scheme == "https")
     }

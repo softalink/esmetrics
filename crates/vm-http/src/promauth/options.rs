@@ -174,7 +174,7 @@ impl std::fmt::Debug for Options {
 }
 
 /// A file path or url inside a digest: quoted, and with any credentials replaced by their digest.
-pub(super) fn secret_path(path: &str) -> String {
+pub(crate) fn secret_path(path: &str) -> String {
     let shown = redact::url(path);
     if shown == path {
         return Quoted(path).to_string();
