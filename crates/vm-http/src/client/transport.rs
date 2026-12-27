@@ -213,7 +213,8 @@ impl Transport {
         Ok(stream)
     }
 
-    /// Adds what is meant for `proxy` to a request which it reads. Credentials in its URL take priority.
+    /// Adds what is meant for `proxy` to a request which it reads. This replaces headers of the request
+    /// with the same names. Credentials in the URL of the proxy take priority.
     fn set_proxy_headers(&self, proxy: &Url, request: &mut Request) -> Result<()> {
         if let Some(ac) = &self.proxy_auth {
             let auth = ac.get_auth_header().context("cannot obtain Proxy-Authorization headers")?;
@@ -252,8 +253,6 @@ impl Transport {
         for (name, value) in h.iter() {
             if !["Host", "Content-Length", "Transfer-Encoding"].iter().any(|n| n.eq_ignore_ascii_case(name))
                 && !(name.eq_ignore_ascii_case("User-Agent") && value.is_empty())
-                // The destination must not see the credentials for a proxy.
-                && (absolute || !name.eq_ignore_ascii_case("Proxy-Authorization"))
             {
                 push(name, value);
             }

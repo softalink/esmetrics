@@ -282,7 +282,8 @@ fn socks5_proxy(backend: String) -> String {
 }
 
 /// The credentials for the proxy must reach it, but never the destination. The proxy sees them in requests in
-/// absolute form, which the test proxy forwards as they are, and in `CONNECT` requests.
+/// absolute form, which the test proxy forwards as they are, and in `CONNECT` requests. A `Proxy-Authorization` from the
+/// `headers` of the config is for the destination.
 #[test]
 fn proxy_credentials_go_only_to_the_proxy() {
     let has_secrets = |head: &str| {
@@ -295,15 +296,23 @@ fn proxy_credentials_go_only_to_the_proxy() {
         let headers = vec!["X-Token: PROXY2".to_owned()];
         Arc::new(Options { bearer_token: "PROXY1".to_owned(), headers, ..Options::default() }.new_config().unwrap())
     };
+    const USER_HEADER: &str = "Proxy-Authorization: USER";
+    let user_auth = || {
+        let tls_config = Some(TlsConfig { insecure_skip_verify: true, ..TlsConfig::default() });
+        let headers = vec![USER_HEADER.to_owned()];
+        Arc::new(Options { tls_config, headers, ..Options::default() }.new_config().unwrap())
+    };
     for use_discovery in [false, true] {
-        for (proxy_scheme, target_tls, redirect_to_tls) in [
-            ("http", false, false),
-            ("http", true, false),
-            ("http", false, true),
-            ("socks5", false, false),
-            ("socks5", true, false),
+        for (proxy_scheme, target_tls, redirect_host) in [
+            ("http", false, None),
+            ("http", true, None),
+            ("http", false, Some("127.0.0.1")),
+            ("http", false, Some("localhost")),
+            ("socks5", false, None),
+            ("socks5", true, None),
         ] {
-            let case = format!("discovery={use_discovery} {proxy_scheme} tls={target_tls} redirect={redirect_to_tls}");
+            let redirect_to_tls = redirect_host.is_some();
+            let case = format!("discovery={use_discovery} {proxy_scheme} tls={target_tls} redirect={redirect_host:?}");
             let (at_proxy, at_plain, at_tls) = (Heads::default(), Heads::default(), Heads::default());
             let on_tls = record(&at_tls);
             let tls = serve(true, move |conn, head| {
@@ -311,7 +320,8 @@ fn proxy_credentials_go_only_to_the_proxy() {
                 respond(conn, "200 OK", "ok");
             });
             let on_plain = record(&at_plain);
-            let location = format!("302 Found\r\nLocation: https://{tls}/moved");
+            let moved = tls.replace("127.0.0.1", redirect_host.unwrap_or_default());
+            let location = format!("302 Found\r\nLocation: https://{moved}/moved");
             let plain = serve(false, move |conn, head| {
                 on_plain(&head);
                 respond(conn, if redirect_to_tls { &location } else { "200 OK" }, "ok");
@@ -322,7 +332,7 @@ fn proxy_credentials_go_only_to_the_proxy() {
                 _ => socks5_proxy(target.clone()),
             };
             let proxy_url = Some(format!("{proxy_scheme}://{proxy_address}").parse().unwrap());
-            let auth = Some(auth_config(true, None));
+            let auth = Some(user_auth());
             let url = format!("{scheme}://{target}");
             if use_discovery {
                 let config = Default::default();
@@ -352,10 +362,17 @@ fn proxy_credentials_go_only_to_the_proxy() {
             let at_tls = at_tls.lock().unwrap();
             assert_eq!(at_tls.len(), usize::from(target_tls || redirect_to_tls), "{case}");
             assert!(!at_tls.iter().any(|head| has_secrets(head)), "{case}: {at_tls:#?}");
+            // Another domain doesn't get the header of the user.
+            let for_user = redirect_host != Some("localhost");
+            assert!(at_tls.iter().all(|head| head.contains(USER_HEADER) == for_user), "{case}: {at_tls:#?}");
+            assert!(!at_proxy.iter().any(|head| head.contains(USER_HEADER)), "{case}: {at_proxy:#?}");
             // The plain requests through an HTTP proxy have what the proxy got.
             let at_plain = at_plain.lock().unwrap();
             assert_eq!(at_plain.len(), usize::from(!target_tls), "{case}");
             assert!(at_plain.iter().all(|head| has_secrets(head) == (proxy_scheme == "http")), "{case}: {at_plain:#?}");
+            // There the header belongs to the proxy.
+            let for_user = proxy_scheme != "http";
+            assert!(at_plain.iter().all(|head| head.contains(USER_HEADER) == for_user), "{case}: {at_plain:#?}");
         }
     }
 }

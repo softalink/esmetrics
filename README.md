@@ -40,10 +40,11 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
   empty, and **the official alert `TooHighGoroutineSchedulingLatency` never fires**. Alert on CPU usage or CPU pressure of
   the process instead.
 - **Secrets:** they are masked in logs, errors and the shown configs, also where Go prints them.
-- **Proxy credentials:** `Proxy-Authorization` and `proxy_headers` are sent only to the proxy: in the `CONNECT` request for a tunnel, or
-  in a plain HTTP request which an HTTP(S) proxy forwards. In some cases Go also sends them to the destination: through SOCKS5
-  proxies, after redirects and in service discovery through tunnels, where the configured ones are missing in `CONNECT`. A `Proxy-Authorization` set with `headers`
-  isn't sent to a destination either.
+- **Proxy credentials:** the credentials and headers of the proxy settings (`proxy_url`, `proxy_authorization`, `proxy_headers`, ...) are sent only to
+  the proxy: in the `CONNECT` request for a tunnel, or in a plain HTTP request which an HTTP(S) proxy forwards. In some cases Go also
+  sends them to the destination: through SOCKS5 proxies, after redirects and in service discovery through tunnels, where the
+  configured ones are missing in `CONNECT`. A `Proxy-Authorization` set with `headers` is meant for the destination and sent there, as in Go,
+  except in a plain HTTP request through a proxy with credentials, which take its place.
 - **Client connections:** their number is limited to half of the open files limit (`ulimit -n`) and of the thread limits (`ulimit -u`,
   cgroup `pids.max`, `kernel.threads-max`, `kernel.pid_max`, a quarter of `vm.max_map_count`), over all the listeners.
   A `vmselect` connection counts as 4. The connections above the limit are closed at once, so the storage doesn't run out of

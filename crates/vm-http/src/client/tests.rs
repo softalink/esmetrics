@@ -143,16 +143,43 @@ fn read_file_or_http_errors_report_the_length_of_the_body() {
     assert!(err.contains("response: 11 bytes"), "{err}");
 }
 
-/// A `Proxy-Authorization` header of the request itself is meant for a proxy, too.
+/// A `Proxy-Authorization` header of the request itself is meant for the destination, unless the proxy which reads the
+/// request needs the header for its own credentials.
 #[test]
-fn proxy_authorization_is_not_sent_to_the_destination() {
-    let (url, server) = serve(vec![ok("")]);
-    let mut transport = Transport::default();
-    transport.proxy = Proxy::None;
-    let mut request = Request::get(&url).unwrap();
-    request.headers.set("proxy-authorization", "Basic S3CRET");
-    request.headers.set("X-Other", "kept");
-    Client::new(Arc::new(transport)).send(request).unwrap();
-    let requests = server.join().unwrap();
-    assert!(!requests[0].1.contains("S3CRET") && requests[0].1.contains("X-Other: kept\r\n"), "{requests:?}");
+fn proxy_authorization_of_the_request() {
+    for (proxy_user, want) in [(None, "USER"), (Some(""), "USER"), (Some("u:p@"), "Basic dTpw")] {
+        let (url, server) = serve(vec![ok("")]);
+        let mut transport = Transport::default();
+        transport.proxy = match proxy_user {
+            None => Proxy::None,
+            Some(user) => Proxy::Url(Url::parse(&url.replace("http://", &format!("http://{user}"))).unwrap()),
+        };
+        let mut request = Request::get(&url).unwrap();
+        request.headers.set("Proxy-Authorization", "USER");
+        Client::new(Arc::new(transport)).send(request).unwrap();
+        let requests = server.join().unwrap();
+        let got: Vec<&str> = requests[0].1.lines().filter_map(|l| l.strip_prefix("Proxy-Authorization: ")).collect();
+        assert_eq!(got, [want], "{proxy_user:?}");
+    }
+}
+
+/// It is dropped like `Authorization` when a redirect leads to another domain.
+#[test]
+fn redirects_drop_proxy_authorization_of_the_request() {
+    for (host, is_kept) in [("127.0.0.1", true), ("localhost", false)] {
+        let (target, target_server) = serve(vec![ok("")]);
+        let target = target.replace("127.0.0.1", host);
+        let (url, server) = serve(vec![format!("HTTP/1.1 302 X\r\nLocation: {target}/\r\nContent-Length: 0\r\n\r\n")]);
+        let mut transport = Transport::default();
+        transport.proxy = Proxy::None;
+        let mut request = Request::get(&url).unwrap();
+        request.headers.set("Authorization", "USER1");
+        request.headers.set("Proxy-Authorization", "USER2");
+        Client::new(Arc::new(transport)).send(request).unwrap();
+        assert!(server.join().unwrap()[0].1.contains("Proxy-Authorization: USER2\r\n"));
+        let redirected = target_server.join().unwrap();
+        for header in ["\r\nAuthorization: USER1\r\n", "Proxy-Authorization: USER2\r\n"] {
+            assert_eq!(redirected[0].1.contains(header), is_kept, "{host}: {redirected:?}");
+        }
+    }
 }
