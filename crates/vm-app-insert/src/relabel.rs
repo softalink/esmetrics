@@ -104,11 +104,6 @@ pub(crate) fn load_config() -> Result<Option<Arc<ParsedConfigs>>> {
     }
 }
 
-/// Checks the config at `-relabelConfig`.
-pub fn check_relabel_config() -> Result<()> {
-    load_config().map(drop)
-}
-
 /// The metrics about reloading `-relabelConfig`. They exist only if the flag is set.
 pub(crate) struct ReloadMetrics {
     pub(crate) reloads: Arc<Counter>,

@@ -1,8 +1,14 @@
 //! `Init` of `app/vminsert/relabel`.
+use anyhow::Result;
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::{fatalf, infof, procutil};
 
 use crate::relabel::{RELABEL_CONFIG, ReloadMetrics, load_config, must_load_config, shown_path};
+
+/// Checks the config at `-relabelConfig`.
+pub fn check_relabel_config() -> Result<()> {
+    load_config().map(drop)
+}
 
 /// Loads `-relabelConfig` and reloads it on SIGHUP.
 pub(crate) fn init() {

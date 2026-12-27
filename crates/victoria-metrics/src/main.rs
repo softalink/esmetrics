@@ -3,8 +3,8 @@ use std::path::Path;
 use std::sync::Arc;
 use std::time::Duration;
 
+use vm_app_insert::check_relabel_config;
 use vm_app_insert::common::{check_stream_aggr_config, start_ingestion_rate_limiter, stop_ingestion_rate_limiter};
-use vm_app_insert::relabel::check_relabel_config;
 use vm_app_select::start_vmselect_server;
 use vm_http::{httpserver, pushmetrics};
 use vm_promql::promql::rollup_result_cache::{IngestedRow, reset_rollup_result_cache_if_needed};
