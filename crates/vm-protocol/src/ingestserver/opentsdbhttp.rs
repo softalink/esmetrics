@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
+use vm_http::headers::Headers;
 use vm_http::httpserver::{Request, ResponseWriter, check_basic_auth, errorf, status_text};
 use vm_http::netutil::{Stream, TcpListener, shutdown_fd, shutdown_write};
 use vm_runtime::{clock, fatalf, infof};
@@ -19,6 +20,7 @@ pub struct HttpRequest<'a> {
     pub uri: String,
     /// The `Content-Encoding` header.
     pub content_encoding: String,
+    pub headers: Headers,
     /// The body as it arrives from the client. The handler limits its size and concurrency.
     pub body: &'a mut dyn Read,
 }
@@ -60,6 +62,7 @@ struct Head {
     length: u64,
     /// The client waits for `100 Continue` before it sends the body.
     expect_continue: bool,
+    headers: Headers,
 }
 
 /// Reads the request line and the headers.
@@ -79,6 +82,7 @@ fn read_head(r: &mut impl BufRead) -> io::Result<Head> {
         chunked: false,
         length: 0,
         expect_continue: false,
+        headers: Headers::new(),
     };
     let mut header_bytes = 0;
     loop {
@@ -94,6 +98,7 @@ fn read_head(r: &mut impl BufRead) -> io::Result<Head> {
         }
         let (name, value) = line.split_once(':').ok_or_else(|| invalid("malformed header"))?;
         let value = value.trim();
+        head.headers.add(name, value);
         match name.to_ascii_lowercase().as_str() {
             "content-length" => head.length = value.parse().map_err(|_| invalid("bad Content-Length"))?,
             "authorization" => head.authorization = value.to_owned(),
@@ -281,7 +286,7 @@ fn handle<S: Stream>(
         return w;
     }
     counters.requests.inc();
-    let mut req = HttpRequest { uri: head.uri, content_encoding: head.content_encoding, body };
+    let mut req = HttpRequest { uri: head.uri, content_encoding: head.content_encoding, headers: head.headers, body };
     match handler(&mut req) {
         Ok(()) => w.write_header(204),
         Err(e) => {

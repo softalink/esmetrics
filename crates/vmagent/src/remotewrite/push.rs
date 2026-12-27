@@ -61,17 +61,18 @@ pub fn queue_full_http_retry_error() -> anyhow::Error {
 /// Sends `wr` to the remote storage systems at `-remoteWrite.url`. The data which can't be sent is dropped.
 pub fn push_drop_samples_on_failure(at: Option<&Token>, wr: &WriteRequest<'_>) {
     if let Some(state) = state() {
-        state.try_push(at, wr, true);
+        let tss: Vec<TimeSeries<'_, '_>> = wr.timeseries().collect();
+        state.try_push(at, &tss, &wr.metadata, true);
     }
 }
 
-/// Tries sending `wr` to the remote storage systems at `-remoteWrite.url`.
+/// Tries sending series and metadata to the remote storage systems at `-remoteWrite.url`.
 ///
 /// If it returns false, then the client must get [`queue_full_http_retry_error`]. A part of the data may
 /// be sent in this case, so repeating the call may send it multiple times.
 #[must_use]
-pub fn try_push(at: Option<&Token>, wr: &WriteRequest<'_>) -> bool {
-    state().is_some_and(|state| state.try_push(at, wr, state.drop_samples_on_failure))
+pub fn try_push(at: Option<&Token>, tss: &[TimeSeries<'_, '_>], mms: &[MetricMetadata<'_>]) -> bool {
+    state().is_some_and(|state| state.try_push(at, tss, mms, state.drop_samples_on_failure))
 }
 
 /// Sends the results of the global stream aggregation and deduplication.
@@ -175,9 +176,14 @@ impl State {
         Some(rwctxs)
     }
 
-    fn try_push(&self, at: Option<&Token>, wr: &WriteRequest<'_>, force_drop_samples_on_failure: bool) -> bool {
-        let tss: Vec<TimeSeries<'_, '_>> = wr.timeseries().collect();
-        let rows = get_rows_count(&tss);
+    fn try_push(
+        &self,
+        at: Option<&Token>,
+        tss: &[TimeSeries<'_, '_>],
+        mms: &[MetricMetadata<'_>],
+        force_drop_samples_on_failure: bool,
+    ) -> bool {
+        let rows = get_rows_count(tss);
         // Check for blocked queues first. This saves the CPU time for processing the data if the remote
         // storage cannot keep up.
         let Some(rwctxs) = self.eligible_rwctxs(rows, force_drop_samples_on_failure) else { return false };
@@ -185,7 +191,7 @@ impl State {
             // All the queues are blocked, and the samples are dropped.
             return true;
         }
-        if !try_push_metadata(at, &rwctxs, &wr.metadata, force_drop_samples_on_failure) {
+        if !try_push_metadata(at, &rwctxs, mms, force_drop_samples_on_failure) {
             return false;
         }
         if tss.is_empty() {
@@ -198,7 +204,7 @@ impl State {
         let rcs = Arc::clone(&self.relabel_configs.read());
         let limiter = INGESTION_RATE_LIMITER.read().clone();
         let max_samples = max_rows_per_block();
-        let mut tail = &tss[..];
+        let mut tail = tss;
         while !tail.is_empty() {
             let (block, rest) = tail.split_at(block_len(tail, max_samples));
             tail = rest;

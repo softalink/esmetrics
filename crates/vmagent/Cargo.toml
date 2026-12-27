@@ -7,6 +7,14 @@ license.workspace = true
 [lints]
 workspace = true
 
+[lib]
+name = "vmagent"
+
+[[bin]]
+name = "vmagent"
+path = "src/main.rs"
+doc = false
+
 [dependencies]
 anyhow = { workspace = true }
 crossbeam-channel = { workspace = true }
