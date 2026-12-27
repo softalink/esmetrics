@@ -122,6 +122,7 @@ struct QueryResult {
 }
 
 /// Executes the query, stopping it if the client disconnects. `context` describes the errors of the execution.
+#[expect(clippy::too_many_arguments, reason = "the arguments of the two callers")]
 fn exec_query(
     ctx: &QueryContext,
     args: QueryArgs,

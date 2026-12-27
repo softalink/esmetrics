@@ -90,7 +90,7 @@ impl SimpleRoutes {
                 if path.starts_with("/vmui/static/") {
                     w.set_header("Cache-Control", "max-age=31536000");
                 }
-                vmui::serve(w, r, path);
+                vmui::serve(vmui::FILES, w, r, path);
             }
             _ => return false,
         }

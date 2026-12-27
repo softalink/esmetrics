@@ -1,7 +1,8 @@
 //! The files of the `vmui` directory.
+use super::file_server::Files;
 
 /// Paths and contents, sorted by path.
-pub(super) const FILES: &[(&str, &[u8])] = &[
+pub(crate) const FILES: &Files = &[
     ("vmui/assets/MetricsQL-D3gwtBkC.md", include_bytes!("../../vmui/assets/MetricsQL-D3gwtBkC.md")),
     ("vmui/assets/favicon.svg", include_bytes!("../../vmui/assets/favicon.svg")),
     ("vmui/assets/index-DI_onr_d.js", include_bytes!("../../vmui/assets/index-DI_onr_d.js")),
@@ -18,8 +19,3 @@ pub(super) const FILES: &[(&str, &[u8])] = &[
     ("vmui/preview.jpg", include_bytes!("../../vmui/preview.jpg")),
     ("vmui/robots.txt", include_bytes!("../../vmui/robots.txt")),
 ];
-
-/// The content of the file.
-pub(super) fn read(name: &str) -> Option<&'static [u8]> {
-    FILES.binary_search_by(|(path, _)| path.cmp(&name)).ok().map(|i| FILES[i].1)
-}
