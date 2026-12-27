@@ -19,6 +19,8 @@ const TIME_RANGE: TimeRange = TimeRange { min_timestamp: 1_740_787_200_000, max_
 /// An index, which holds only ids of deleted series.
 pub(in crate::storage) struct TestIndex {
     pub(in crate::storage) deleted: Mutex<Arc<uint64set::Set>>,
+    /// Called when the index is flushed to disk.
+    on_flush_to_disk: Mutex<Option<Box<dyn Fn() + Send + Sync>>>,
 }
 
 impl PartitionIndex for TestIndex {
@@ -29,7 +31,11 @@ impl PartitionIndex for TestIndex {
     }
     fn notify_read_write_mode(&self) {}
     fn debug_flush(&self) {}
-    fn flush_to_disk(&self) {}
+    fn flush_to_disk(&self) {
+        if let Some(f) = &*self.on_flush_to_disk.lock() {
+            f();
+        }
+    }
     fn create_snapshot_at(&self, check_canceled: CancelCheck<'_>, path: &Path) -> Result<()> {
         check_canceled()?;
         fs::must_mkdir_fail_if_exist(path);
@@ -40,7 +46,7 @@ impl PartitionIndex for TestIndex {
 }
 
 pub(in crate::storage) fn open_test_index(_args: IndexArgs<'_>) -> TestIndex {
-    TestIndex { deleted: Mutex::default() }
+    TestIndex { deleted: Mutex::default(), on_flush_to_disk: Mutex::default() }
 }
 
 pub(in crate::storage) fn new_test_env(retention_msecs: i64) -> Arc<PartitionEnv> {
@@ -378,5 +384,33 @@ fn background_flush() {
     wait_for("rows on disk", &|m| m.small_rows_count == 100);
     let parts_json = std::fs::read_to_string(pt.small_parts_path().join(PARTS_FILENAME)).unwrap();
     assert!(parts_json.len() > r#"{"Small":[],"Big":[]}"#.len(), "{parts_json}");
+    pt.must_close();
+}
+
+/// A crash mustn't leave rows without their index entries.
+#[test]
+fn index_is_flushed_before_rows_are_stored() {
+    let dir = tempfile::tempdir().unwrap();
+    let pt = create_test_partition(&dir, TIMESTAMP, new_test_env(MAX_RETENTION_MSECS));
+    let parts_file = pt.small_parts_path().join(PARTS_FILENAME);
+    // The lists of stored parts during flushes of the index.
+    let lists = Arc::new(Mutex::new(Vec::new()));
+    let (path, dst) = (parts_file.clone(), Arc::clone(&lists));
+    *pt.idb().on_flush_to_disk.lock() = Some(Box::new(move || {
+        dst.lock().push(std::fs::read_to_string(&path).unwrap());
+    }));
+
+    // A single part is stored as is, while multiple parts are merged.
+    for inmemory_parts in [1, 3] {
+        let before = std::fs::read_to_string(&parts_file).unwrap();
+        lists.lock().clear();
+        for _ in 0..inmemory_parts {
+            pt.add_rows(&test_rows(10, 10));
+            pt.debug_flush();
+        }
+        pt.flush_inmemory_rows_to_files();
+        assert_ne!(std::fs::read_to_string(&parts_file).unwrap(), before, "the rows must be stored");
+        assert_eq!(lists.lock().first(), Some(&before), "inmemory_parts={inmemory_parts}");
+    }
     pt.must_close();
 }

@@ -399,3 +399,26 @@ fn unlisted_parts_are_deleted_and_missing_list_is_restored() {
     tb.must_close();
     assert_eq!(std::fs::read(&parts_file).unwrap(), list);
 }
+
+/// Items taken by the periodic flusher are neither in the raw items nor in the parts for a while. Explicit flushes wait
+/// for them with the help of the lock.
+#[test]
+fn periodic_flusher_locks_moved_items() {
+    let dir = TestDir::new();
+    let tb = open_table(&dir.path("table"), None);
+    // Suspend the flusher before it registers the new part.
+    let parts = tb.inner.parts.lock();
+    tb.add_items([&b"foo"[..]]);
+    let start = std::time::Instant::now();
+    while tb.inner.raw_items.len() > 0 {
+        assert!(start.elapsed() < Duration::from_secs(60), "the items aren't flushed");
+        std::thread::sleep(Duration::from_millis(1));
+    }
+    let is_locked = tb.inner.raw_items_moves.try_write().is_none();
+    drop(parts);
+    assert!(is_locked);
+
+    tb.debug_flush();
+    assert_eq!(total_items_count(&tb), 1);
+    tb.must_close();
+}

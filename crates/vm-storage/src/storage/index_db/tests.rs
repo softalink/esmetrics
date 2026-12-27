@@ -559,3 +559,33 @@ fn partition_with_index() {
     assert_eq!(pt.idb().search_tsids(NO_DEADLINE, &no_trace(), &all, tr, 100).unwrap().len(), 7);
     pt.must_close();
 }
+
+/// Other threads add rows without waiting for the entries once the id is in the cache.
+#[test]
+fn ids_are_cached_after_adding_their_entries() {
+    let tsid = Tsid { metric_id: 123, ..Tsid::default() };
+    for disable_per_day_index in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let db = TestIndexDb::open(&dir, TIMESTAMP, new_test_env(disable_per_day_index));
+        let is_cached =
+            || db.metric_id_cache.has(tsid.metric_id) || db.date_metric_id_cache.has(BASE_DATE, tsid.metric_id);
+        let create = |metric_name: &[u8]| {
+            if disable_per_day_index {
+                db.create_global_indexes(&tsid, metric_name);
+            } else {
+                db.create_per_day_indexes(BASE_DATE, &tsid, metric_name);
+            }
+        };
+
+        // The registration is interrupted by the invalid name before the entries are added.
+        let result = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| create(b"")));
+        assert!(result.is_err());
+        assert!(!is_cached(), "disable_per_day_index={disable_per_day_index}");
+
+        let mn = MetricName { metric_group: b"metric".to_vec(), ..MetricName::default() };
+        let mut metric_name = Vec::new();
+        mn.marshal(&mut metric_name);
+        create(&metric_name);
+        assert!(is_cached(), "disable_per_day_index={disable_per_day_index}");
+    }
+}

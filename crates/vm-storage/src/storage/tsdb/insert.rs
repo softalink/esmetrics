@@ -22,6 +22,8 @@ mod batch;
 mod limits;
 mod per_day;
 mod prefill;
+#[cfg(test)]
+mod tests;
 
 use batch::{Batch, Name};
 

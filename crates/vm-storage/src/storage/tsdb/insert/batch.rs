@@ -279,10 +279,18 @@ impl Batch {
         // The ids below tell other threads that the entries are already in the per-day index.
         self.create_pending_per_day_indexes(s);
         if !self.pending_hour_entries.is_empty() {
-            s.pending_hour_entries.lock().add_multi(&self.pending_hour_entries);
+            let mut pending = s.pending_hour_entries.lock();
+            // The hour could change since the start of the batch. Then the ids may be registered only for the previous day.
+            if s.curr_hour_metric_ids.read().hour == self.hm_curr.hour {
+                pending.add_multi(&self.pending_hour_entries);
+            }
         }
         if !self.pending_next_day_metric_ids.is_empty() {
-            s.pending_next_day_metric_ids.lock().add_multi(&self.pending_next_day_metric_ids);
+            let mut pending = s.pending_next_day_metric_ids.lock();
+            // The same for the date.
+            if s.next_day_metric_ids.read().date == self.current_hour / 24 {
+                pending.add_multi(&self.pending_next_day_metric_ids);
+            }
         }
 
         s.tsid_cache.add_requests(&self.requests);
