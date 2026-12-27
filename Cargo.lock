@@ -1232,6 +1232,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmselect"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "libc",
+ "metricsql",
+ "parking_lot",
+ "serde_json",
+ "tempfile",
+ "tikv-jemallocator",
+ "vm-encoding",
+ "vm-fs",
+ "vm-graphite-cluster",
+ "vm-http",
+ "vm-promql-cluster",
+ "vm-promscrape",
+ "vm-protocol",
+ "vm-rpc",
+ "vm-runtime",
+ "vm-storage-cluster",
+ "vm-util",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "vmstorage"
 version = "0.1.0"
 dependencies = [
