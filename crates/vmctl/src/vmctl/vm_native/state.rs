@@ -14,7 +14,7 @@ use crate::stepper::Range;
 #[derive(Serialize)]
 #[serde(rename_all = "camelCase")]
 struct NativeStateParams {
-    /// The addresses don't include credentials, unlike in Go.
+    /// The addresses have a hash instead of their credentials, unlike in Go.
     src_addr: String,
     dst_addr: String,
     filter_match: String,
@@ -33,6 +33,12 @@ struct NativeStateParams {
 /// The first 8 bytes of the hash of `data`.
 fn short_hash(data: &str) -> String {
     Sha256::digest(data.as_bytes()).iter().take(8).map(|b| format!("{b:02x}")).collect()
+}
+
+/// Identifies an address without showing its credentials, which may select the tenant.
+fn addr_id(addr: &str) -> String {
+    let shown = redact::url(addr);
+    if shown == addr { addr.to_owned() } else { format!("{shown}#{}", short_hash(addr)) }
 }
 
 /// Returns the hash of headers or empty string if headers are empty.
@@ -54,8 +60,8 @@ impl VmNativeProcessor {
     fn state_params(&self, start: Time, end: Time) -> NativeStateParams {
         let non_empty = |labels: &[String]| (!labels.is_empty()).then(|| labels.to_vec());
         NativeStateParams {
-            src_addr: redact::url(&self.src.addr).into_owned(),
-            dst_addr: redact::url(&self.dst.addr).into_owned(),
+            src_addr: addr_id(&self.src.addr),
+            dst_addr: addr_id(&self.dst.addr),
             filter_match: self.filter.match_.clone(),
             // use already parsed start and end time, because the values of the flags
             // could contain relative values (now, -3h, etc.)

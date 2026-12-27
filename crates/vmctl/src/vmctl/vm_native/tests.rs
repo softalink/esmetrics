@@ -249,3 +249,25 @@ fn vm_native_processor_run_single_import_failure() {
     let err = format!("{err:#}");
     assert!(err.ends_with("import request failed: unexpected response code 400: secret: xxxxx"), "{err}");
 }
+
+/// Otherwise the state of one user would let vmctl skip the data of another one.
+#[test]
+fn state_depends_on_the_credentials_in_addresses() {
+    let dir = tempfile::tempdir().unwrap();
+    let time = parse_time("2024-01-01T00:00:00Z").unwrap();
+    let mut paths = Vec::new();
+    for src in ["http://u1:CANARY@src", "http://u2:CANARY@src", "http://u1:CANARY2@src", "http://src"] {
+        let mut p = new_processor(src, "http://dst");
+        p.state_dir = dir.path().to_str().unwrap().to_owned();
+        let path = p.load_state(time, time).unwrap().path().to_owned();
+        let header = std::fs::read_to_string(&path).unwrap();
+        assert!(!header.contains("CANARY"), "{header}");
+        assert_eq!(
+            header.contains(r#"{"srcAddr":"http://src","dstAddr":"http://dst","#),
+            src == "http://src",
+            "{header}"
+        );
+        assert!(!paths.contains(&path), "{src}");
+        paths.push(path);
+    }
+}
