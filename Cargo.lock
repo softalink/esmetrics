@@ -943,6 +943,7 @@ dependencies = [
  "vm-encoding",
  "vm-protocol",
  "vm-runtime",
+ "vm-testutil",
  "vm-util",
  "xxhash-rust",
  "yaml-rust2",
