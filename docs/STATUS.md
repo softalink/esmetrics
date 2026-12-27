@@ -156,6 +156,7 @@
   (20) DONE: credentials in URLs inside of query values (`params: {target: [https://user:pass@host]}`, `__param_target`) were shown on /targets, /api/v1/targets, /config and
   in logs. `vm_runtime::redact::query_value` masks them, also percent-encoded and nested. Values encoded more than 6 levels deep are hidden as a whole.
   `user:pass@host` without a scheme stays visible in a query value, since it can't be told from `image:tag@digest` and the like.
+  Known over-masking: in a value holding `http://h/?u=http://h2:9090&mail=a@b`, everything between the nested `://` and the `@` is hidden, since a password may hold `&`.
   (21) DONE: `Proxy-Authorization` and `proxy_headers` were sent to the destination through CONNECT tunnels and SOCKS5 proxies. `Transport` adds them now
   (`proxy_auth`), only to what the proxy itself reads, see README.
   Documented in README: the APIs which ignore `extra_label` and `extra_filters[]`, and `-vmselectAddr` without authentication, both as in Go. Of the Graphite tags

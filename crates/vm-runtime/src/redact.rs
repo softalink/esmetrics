@@ -135,7 +135,18 @@ impl Urls<'_> {
         let masked = mask_userinfo(url);
         let Some((head, tail)) = masked.split_once('?') else { return masked };
         // The userinfo and the names in URLs nested without encoding are masked by now or by `query`.
-        let query = |part| self.query(part, self.is_secret, &|value| self.encoded(value, depth));
+        // A nested URL which wasn't encoded again may still hold spaces and quotes.
+        let mask_value = |value: &str| {
+            let quote_len = usize::from(value.starts_with(['"', '\'']));
+            match mask_userinfo(&value[quote_len..]) {
+                Cow::Owned(masked) => {
+                    let masked = format!("{}{masked}", &value[..quote_len]);
+                    Some(self.encoded(&masked, depth).unwrap_or(masked))
+                }
+                Cow::Borrowed(_) => self.encoded(value, depth),
+            }
+        };
+        let query = |part| self.query(part, self.is_secret, &mask_value);
         let tail = tail.split('#').map(query).collect::<Vec<_>>().join("#");
         borrow_if_same(url, format!("{head}?{tail}"))
     }
@@ -153,7 +164,8 @@ fn ends_word(c: char) -> bool {
     c.is_whitespace() || c == '"'
 }
 
-/// Hides the userinfo after every `://`.
+/// Hides the userinfo after every `://`. A password may hold `&`, so an `@` in the parameter after a
+/// nested URL without a path hides what is between them, too.
 fn mask_userinfo(s: &str) -> Cow<'_, str> {
     let mut out = String::new();
     let (mut done, mut from, mut is_first) = (0, 0, true);
@@ -372,10 +384,23 @@ mod tests {
     }
 
     #[test]
+    fn hides_malformed_passwords_of_nested_urls() {
+        for url in
+            ["http://h/?u=http://u:pa S3CRET@h", r#"x?q="http://u:pa S3CRET@h""#, "http://h/?u=http://u:p\"S3CRET@h"]
+        {
+            let got = query_values(&format!("a={}", escape(url)), is_secret_name).into_owned();
+            assert!(!got.contains("S3CRET"), "{got}");
+        }
+    }
+
+    #[test]
     fn long_values_take_linear_time() {
         let start = std::time::Instant::now();
         let long = "a".repeat(1 << 19) + &"://".repeat(1 << 17) + "@%25252541";
         query_values(&format!("a={long}"), is_secret_name);
+        // Every level is looked at twice.
+        let branching = "?x=".repeat(6) + &"a".repeat(1 << 20) + "%25252525252541";
+        query_values(&format!("a=/{branching}"), is_secret_name);
         assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
     }
 
