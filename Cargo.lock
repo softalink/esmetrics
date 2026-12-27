@@ -1195,6 +1195,28 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmstorage"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "libc",
+ "metricsql",
+ "parking_lot",
+ "tempfile",
+ "tikv-jemallocator",
+ "vm-encoding",
+ "vm-fs",
+ "vm-http",
+ "vm-mergeset",
+ "vm-protocol",
+ "vm-rpc",
+ "vm-runtime",
+ "vm-storage-cluster",
+ "vm-util",
+]
+
+[[package]]
 name = "wasi"
 version = "0.11.1+wasi-snapshot-preview1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
