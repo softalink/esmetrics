@@ -1,5 +1,6 @@
 //! Prometheus-style durations. The parser is a port of `metricsql.DurationValue`.
 use anyhow::{Result, anyhow, bail};
+use vm_runtime::gofmt::Quoted;
 
 pub(super) const MIN_VALID_MILLI: i64 = i64::MIN / 1_000_000;
 pub(super) const MAX_VALID_MILLI: i64 = i64::MAX / 1_000_000;
@@ -8,7 +9,7 @@ pub(super) const MAX_VALID_MILLI: i64 = i64::MAX / 1_000_000;
 pub fn parse_duration(s: &str) -> Result<i64> {
     let ms = duration_value(s)?;
     if !(MIN_VALID_MILLI..=MAX_VALID_MILLI).contains(&ms) {
-        bail!("duration {s:?} must be in the range [-2562047h47m16.854s, 2562047h47m16.854s]");
+        bail!("duration {} must be in the range [-2562047h47m16.854s, 2562047h47m16.854s]", Quoted(s));
     }
     Ok(ms * 1_000_000)
 }
@@ -21,6 +22,8 @@ fn duration_value(s: &str) -> Result<i64> {
     // A floating-point number of seconds.
     if (last.is_ascii_digit() || last == b'.')
         && let Ok(d) = s.parse::<f64>()
+        // Go fails for numbers out of range.
+        && d.is_finite()
     {
         return Ok((d * 1000.0) as i64);
     }
@@ -28,7 +31,8 @@ fn duration_value(s: &str) -> Result<i64> {
     let mut d = 0.0;
     let mut rest = s;
     while !rest.is_empty() {
-        let n = scan_single_duration(rest.as_bytes()).ok_or_else(|| anyhow!("cannot parse duration {rest:?}"))?;
+        let n =
+            scan_single_duration(rest.as_bytes()).ok_or_else(|| anyhow!("cannot parse duration {}", Quoted(rest)))?;
         let (ds, tail) = rest.split_at(n);
         rest = tail;
         let mut local = parse_single_duration(ds)?;

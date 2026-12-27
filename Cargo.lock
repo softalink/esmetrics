@@ -801,6 +801,24 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-alert"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "metricsql",
+ "parking_lot",
+ "regex",
+ "serde",
+ "serde_json",
+ "vm-gotemplate",
+ "vm-http",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-testutil",
+ "vm-util",
+]
+
+[[package]]
 name = "vm-app-insert"
 version = "0.1.0"
 dependencies = [

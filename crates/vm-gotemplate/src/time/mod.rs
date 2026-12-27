@@ -224,6 +224,14 @@ impl std::ops::Add<Duration> for Time {
     }
 }
 
+impl std::ops::Sub<Duration> for Time {
+    type Output = Time;
+
+    fn sub(self, d: Duration) -> Time {
+        std::ops::Add::add(self, Duration(d.0.saturating_neg()))
+    }
+}
+
 impl std::ops::Sub for Time {
     type Output = Duration;
 

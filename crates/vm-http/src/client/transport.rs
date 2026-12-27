@@ -21,7 +21,7 @@ const MAX_RESPONSE_HEADER_BYTES: usize = 10 << 20;
 const DIAL_TIMEOUT: Duration = Duration::from_secs(30);
 /// Go's `TLSHandshakeTimeout` of the default transport.
 const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
-/// The idle connections of a transport, like Go's `MaxIdleConns`.
+/// The default of [`Transport::max_idle_conns`].
 const MAX_IDLE_CONNS: usize = 100;
 
 /// Which proxy a [`Transport`] uses.
@@ -53,6 +53,8 @@ pub struct Transport {
     /// Extra headers of the `CONNECT` request to an HTTP proxy.
     pub proxy_connect_headers: Headers,
     pub disable_keep_alives: bool,
+    /// Over all the hosts.
+    pub max_idle_conns: usize,
     pub max_idle_conns_per_host: usize,
     pub idle_conn_timeout: Duration,
     pub response_header_timeout: Option<Duration>,
@@ -69,6 +71,7 @@ impl Default for Transport {
             proxy: Proxy::default(),
             proxy_connect_headers: Headers::new(),
             disable_keep_alives: false,
+            max_idle_conns: MAX_IDLE_CONNS,
             max_idle_conns_per_host: 2,
             idle_conn_timeout: Duration::from_secs(90),
             response_header_timeout: None,
@@ -86,6 +89,7 @@ impl Clone for Transport {
             proxy: self.proxy.clone(),
             proxy_connect_headers: self.proxy_connect_headers.clone(),
             disable_keep_alives: self.disable_keep_alives,
+            max_idle_conns: self.max_idle_conns,
             max_idle_conns_per_host: self.max_idle_conns_per_host,
             idle_conn_timeout: self.idle_conn_timeout,
             response_header_timeout: self.response_header_timeout,
@@ -296,6 +300,15 @@ impl Transport {
     }
 }
 
+/// Tells an elapsed deadline from other errors, like Go does.
+fn name_timeout(e: io::Error, deadline: Option<Instant>) -> io::Error {
+    let is_timeout = matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut);
+    if is_timeout && deadline.is_some_and(|d| Instant::now() >= d) {
+        return io::Error::new(io::ErrorKind::TimedOut, "context deadline exceeded");
+    }
+    e
+}
+
 fn is_canceled(request: &Request) -> bool {
     request.context.as_ref().is_some_and(Cancellation::is_canceled)
 }
@@ -441,6 +454,7 @@ struct Reuse {
     pool: Pool,
     key: String,
     max: usize,
+    max_total: usize,
     idle_timeout: Duration,
 }
 
@@ -455,7 +469,7 @@ impl Body {
     fn release(&mut self) {
         self.guard = None;
         if let Some(mut wire) = self.wire.take()
-            && let Some(Reuse { pool, key, max, idle_timeout }) = self.reuse.take()
+            && let Some(Reuse { pool, key, max, max_total, idle_timeout }) = self.reuse.take()
             && wire.framing == Framing::Done
             && wire.buffered().is_empty()
         {
@@ -469,7 +483,7 @@ impl Body {
             });
             let total: usize = pool.values().map(Vec::len).sum();
             let conns = pool.entry(key).or_default();
-            if conns.len() < max && total < MAX_IDLE_CONNS {
+            if conns.len() < max && total < max_total {
                 conns.push(Idle { since: Instant::now(), wire: Arc::new(Mutex::new(Some(wire))) });
             }
         }
@@ -484,7 +498,7 @@ impl Read for Body {
         if self.guard.as_ref().is_some_and(CancelHook::is_canceled) {
             return Err(io::Error::other("context canceled"));
         }
-        let n = result?;
+        let n = result.map_err(|e| name_timeout(e, wire.deadline))?;
         if wire.framing == Framing::Done {
             self.release();
         }
@@ -567,7 +581,12 @@ impl Transport {
                 {
                     continue;
                 }
-                Err(e) => return Err(e),
+                Err(e) => {
+                    return Err(match e.downcast::<io::Error>() {
+                        Ok(e) => name_timeout(e, request.deadline).into(),
+                        Err(e) => e,
+                    });
+                }
             };
             wire.deadline = request.deadline;
             if request.deadline.is_none() {
@@ -587,6 +606,7 @@ impl Transport {
                 pool: Arc::clone(&self.pool),
                 key: key.clone(),
                 max: self.max_idle_conns_per_host,
+                max_total: self.max_idle_conns,
                 idle_timeout: self.idle_conn_timeout,
             });
             let mut body = Body { guard, wire: Some(wire), reuse };

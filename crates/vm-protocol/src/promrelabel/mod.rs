@@ -6,7 +6,9 @@ mod graphite;
 mod if_expression;
 mod scrape_url;
 
-pub use apply::{DebugStep, finalize_labels, labels_to_string, sanitize_label_name, sanitize_metric_name, sort_labels};
+pub use apply::{
+    DebugStep, expand, finalize_labels, labels_to_string, sanitize_label_name, sanitize_metric_name, sort_labels,
+};
 pub use config::{
     MultiLineRegex, ParsedConfigs, RelabelConfig, load_relabel_configs, parse_relabel_configs,
     parse_relabel_configs_data, relabel_configs_from_yaml, relabel_configs_to_yaml,
