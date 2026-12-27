@@ -1,9 +1,9 @@
-//! Checksums of uploaded objects.
+//! Checksums of objects.
 use sha1::Sha1;
 use sha2::{Digest, Sha256, Sha512};
 
 /// The algorithms known to the AWS SDK, in its order.
-pub(super) const NAMES: &[&str] =
+pub(crate) const NAMES: &[&str] =
     &["CRC32", "CRC32C", "SHA1", "SHA256", "CRC64NVME", "SHA512", "MD5", "XXHASH64", "XXHASH3", "XXHASH128"];
 
 type Tables = [[u64; 256]; 8];
@@ -39,9 +39,8 @@ static CRC32: Tables = crc_tables(0xEDB8_8320);
 static CRC32C: Tables = crc_tables(0x82F6_3B78);
 static CRC64NVME: Tables = crc_tables(0x9A6C_9329_AC4B_C9B5);
 
-/// `init` has all the bits of the checksum set.
-fn crc(tables: &Tables, init: u64, data: &[u8]) -> u64 {
-    let mut crc = init;
+/// Continues `crc` with `data`. The bits are inverted at the start and at the end.
+fn update(tables: &Tables, mut crc: u64, data: &[u8]) -> u64 {
     let (chunks, rest) = data.as_chunks::<8>();
     for chunk in chunks {
         let v = (crc ^ u64::from_le_bytes(*chunk)).to_le_bytes();
@@ -50,11 +49,31 @@ fn crc(tables: &Tables, init: u64, data: &[u8]) -> u64 {
     for &b in rest {
         crc = (crc >> 8) ^ tables[0][usize::from(crc as u8 ^ b)];
     }
-    crc ^ init
+    crc
+}
+
+/// `init` has all the bits of the checksum set.
+fn crc(tables: &Tables, init: u64, data: &[u8]) -> u64 {
+    update(tables, init, data) ^ init
+}
+
+/// A CRC32C of data which arrives in pieces.
+#[derive(Default)]
+pub(crate) struct Crc32c(u32);
+
+impl Crc32c {
+    pub fn update(&mut self, data: &[u8]) {
+        self.0 = !(update(&CRC32C, u64::from(!self.0), data) as u32);
+    }
+
+    pub fn base64(&self) -> String {
+        use base64::Engine;
+        base64::engine::general_purpose::STANDARD.encode(self.0.to_be_bytes())
+    }
 }
 
 /// The checksum of `data` in base64; `None` for an algorithm which the AWS SDK for Go can't calculate either.
-pub(super) fn checksum(algorithm: &str, data: &[u8]) -> Option<String> {
+pub(crate) fn checksum(algorithm: &str, data: &[u8]) -> Option<String> {
     use base64::Engine;
     let crc32 = |tables| (crc(tables, u64::from(u32::MAX), data) as u32).to_be_bytes().to_vec();
     let sum = match algorithm {
@@ -89,5 +108,9 @@ mod tests {
         assert!(hex("SHA512", b"abc").starts_with("ddaf35a193617aba"));
         assert_eq!(checksum("CRC32", b"").unwrap(), "AAAAAA==");
         assert_eq!(checksum("MD5", b""), None);
+
+        let mut crc = Crc32c::default();
+        [&b"1234"[..], b"", b"56789"].iter().for_each(|data| crc.update(data));
+        assert_eq!(Some(crc.base64()), checksum("CRC32C", b"123456789"));
     }
 }

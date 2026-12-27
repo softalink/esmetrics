@@ -14,14 +14,13 @@ use vm_http::tls::{CertPool, TlsConfig};
 use vm_http::url::query_escape;
 use vm_runtime::{infof, redact};
 
-use crate::Context;
 use crate::common::{DELETE_ALL_OBJECT_VERSIONS, OriginFs, Part, RemoteFs};
 use crate::filepath::join;
 use crate::fscommon::ignore_path;
 use crate::net::{HttpClient, copy_body, read_body, read_chunk};
+use crate::{Context, checksum};
 
 mod api;
-mod checksum;
 mod credentials;
 mod shared_config;
 

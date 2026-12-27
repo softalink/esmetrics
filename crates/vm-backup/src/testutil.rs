@@ -12,8 +12,7 @@ use vm_http::url::Values;
 #[derive(Clone, Default)]
 pub(crate) struct Received {
     pub method: String,
-    /// The path and the query string as sent.
-    pub uri: String,
+    pub host: String,
     /// The decoded path.
     pub path: String,
     pub query: Values,
@@ -61,7 +60,7 @@ impl Server {
         let handler = httpserver::handler(move |w, r| {
             let mut received = Received {
                 method: r.method.clone(),
-                uri: r.request_uri.clone(),
+                host: r.host.clone(),
                 path: r.url.path.clone(),
                 query: r.url.query(),
                 headers: r.headers.clone(),

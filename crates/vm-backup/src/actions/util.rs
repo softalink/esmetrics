@@ -9,7 +9,7 @@ use vm_util::formatutil::humanize_bytes;
 
 use crate::common::{Part, RemoteFs};
 use crate::filepath::clean;
-use crate::{Context, fsremote, s3remote};
+use crate::{Context, azremote, fsremote, gcsremote, s3remote};
 
 flag!(OBJECT_METADATA: String, "objectMetadata", String::new(),
     "Metadata to be set for uploaded objects to object storage. Must be set in JSON format: {\"param1\":\"value1\",...,\"paramN\":\"valueN\"}. Is ignored for local filesystem.");
@@ -103,6 +103,20 @@ pub fn new_remote_fs(ctx: &Context, path: &str) -> Result<Box<dyn RemoteFs>> {
                 bail!("dir must be absolute; got {dir:?}");
             }
             Ok(Box::new(fsremote::Fs { dir: clean(dir) }))
+        }
+        "gcs" | "gs" => {
+            let (bucket, dir) =
+                split_bucket(dir).with_context(|| format!("missing directory on the gcs bucket {dir:?}"))?;
+            let fs = gcsremote::Fs::new(ctx, CREDS_FILE_PATH.get(), bucket, dir, metadata)
+                .context("cannot initialize connection to gcs")?;
+            Ok(Box::new(fs))
+        }
+        "azblob" => {
+            let (container, dir) =
+                split_bucket(dir).with_context(|| format!("missing directory on the AZBlob container {dir:?}"))?;
+            let fs =
+                azremote::Fs::new(ctx, container, dir, metadata).context("cannot initialize connection to AZBlob")?;
+            Ok(Box::new(fs))
         }
         "s3" => {
             let (bucket, dir) =

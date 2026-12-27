@@ -150,8 +150,22 @@ pub(crate) fn read_chunk(r: &mut dyn Read, size: usize) -> io::Result<Vec<u8>> {
     Ok(buf)
 }
 
-/// Copies the body of an object to `w`.
-pub(crate) fn copy_body(body: &mut dyn Read, w: &mut dyn Write) -> io::Result<u64> {
+/// Why [`copy_body`] failed, with the size of the data copied before.
+pub(crate) enum CopyError {
+    Read(io::Error, u64),
+    Write(io::Error),
+}
+
+impl CopyError {
+    pub fn into_io(self) -> io::Error {
+        match self {
+            CopyError::Read(e, _) | CopyError::Write(e) => e,
+        }
+    }
+}
+
+/// Copies the body of an object to `w`, calling `seen` for all the data.
+pub(crate) fn copy_with(body: &mut dyn Read, w: &mut dyn Write, mut seen: impl FnMut(&[u8])) -> Result<u64, CopyError> {
     let mut buf = vec![0; 256 * 1024];
     let mut total = 0;
     loop {
@@ -159,11 +173,17 @@ pub(crate) fn copy_body(body: &mut dyn Read, w: &mut dyn Write) -> io::Result<u6
             Ok(0) => return Ok(total),
             Ok(n) => n,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e),
+            Err(e) => return Err(CopyError::Read(e, total)),
         };
-        w.write_all(&buf[..n])?;
+        w.write_all(&buf[..n]).map_err(CopyError::Write)?;
+        seen(&buf[..n]);
         total += n as u64;
     }
+}
+
+/// Copies the body of an object to `w`.
+pub(crate) fn copy_body(body: &mut dyn Read, w: &mut dyn Write) -> io::Result<u64> {
+    copy_with(body, w, |_| {}).map_err(CopyError::into_io)
 }
 
 /// Whether an error of a request may go away: it is a failure of the connection, but not a missing host or a cancel.
