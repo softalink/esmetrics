@@ -187,15 +187,20 @@ impl IndexDb {
     /// Checks whether the index might have entries within the given time range.
     ///
     /// Returns the part of the time range it might have entries for, or `None` if there are no such entries.
-    pub fn contains_time_range(&self, tenant: Tenant, mut tr: TimeRange) -> Option<TimeRange> {
+    pub fn contains_time_range(&self, tenant: Tenant, tr: TimeRange) -> Option<TimeRange> {
+        let adjusted = self.clamp_time_range(tr)?;
+        // The global index has no dates.
+        let is_found = self.env.disable_per_day_index || self.legacy_contains_time_range(tenant, tr);
+        is_found.then_some(adjusted)
+    }
+
+    /// Like [`Self::contains_time_range`], but doesn't check whether there are entries of a tenant in the index.
+    fn clamp_time_range(&self, mut tr: TimeRange) -> Option<TimeRange> {
         if tr.min_timestamp > tr.max_timestamp || !self.tr.overlaps_with(tr) {
             return None;
         }
         if self.env.disable_per_day_index {
             return Some(GLOBAL_INDEX_TIME_RANGE);
-        }
-        if !self.legacy_contains_time_range(tenant, tr) {
-            return None;
         }
         tr.min_timestamp = tr.min_timestamp.max(self.tr.min_timestamp);
         tr.max_timestamp = tr.max_timestamp.min(self.tr.max_timestamp);

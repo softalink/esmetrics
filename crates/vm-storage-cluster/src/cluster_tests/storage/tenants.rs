@@ -98,3 +98,31 @@ fn tenants_with_extreme_ids_are_found() {
         s.must_close();
     }
 }
+
+/// Go skips a legacy index if the tenant 0:0 has no series there since the start of the time range.
+#[test]
+fn tenants_of_legacy_indexes_are_found_without_the_tenant_0_0() {
+    let timestamp = date(2025, 1, 10);
+    let dir = tempfile::tempdir().unwrap();
+    let s = Storage::must_open(dir.path(), OpenOptions::default());
+    s.add_rows(&[tenant_metric_row(tenant_with_ids(0, 0), "m", &[], timestamp - 9 * MSEC_PER_DAY, 1.0)], 64);
+    for day in [0, 3] {
+        s.add_rows(&[tenant_metric_row(tenant_with_ids(3, 4), "m", &[], timestamp + day * MSEC_PER_DAY, 1.0)], 64);
+    }
+    s.add_rows(&[tenant_metric_row(tenant_with_ids(u32::MAX, 1), "m", &[], timestamp + 2 * MSEC_PER_DAY, 1.0)], 64);
+    s.debug_flush();
+    let filters = [(0, 0), (3, 4), (u32::MAX, 1)]
+        .map(|(a, p)| tenant_tag_filters(tenant_with_ids(a, p), &[("", ".*", false, true)]));
+    let s = convert_to_legacy_with_filters(s, false, &filters);
+    let days = |min: i64, max: i64| time_range(timestamp + min * MSEC_PER_DAY, timestamp + max * MSEC_PER_DAY);
+    for _ in 0..2 {
+        assert_eq!(search(&s, days(0, 0)), ["3:4"]);
+        assert_eq!(search(&s, days(1, 1)), [""; 0]);
+        assert_eq!(search(&s, days(1, 2)), ["4294967295:1"]);
+        assert_eq!(search(&s, days(-20, 1)), ["0:0", "3:4"]);
+        assert_eq!(search(&s, days(4, 5)), [""; 0]);
+        // The time range of a legacy index isn't limited, so the search mustn't visit every day of it.
+        assert_eq!(search(&s, time_range(0, i64::MAX)), ["0:0", "3:4", "4294967295:1"]);
+    }
+    s.must_close();
+}
