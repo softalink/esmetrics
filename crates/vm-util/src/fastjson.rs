@@ -91,14 +91,6 @@ impl<'a> Value<'a> {
         }
     }
 
-    /// `Get(keys...)`: follows the keys of objects and the indexes of arrays.
-    pub fn get_path(&self, keys: &[impl AsRef<str>]) -> Option<&Value<'a>> {
-        keys.iter().try_fold(self, |v, key| match v {
-            Value::Array(a) => a.get(key.as_ref().parse::<usize>().ok()?),
-            _ => v.get(key.as_ref()),
-        })
-    }
-
     /// The first member named `key` of an object.
     pub fn get(&self, key: &str) -> Option<&Value<'a>> {
         match self {

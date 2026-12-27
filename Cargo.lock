@@ -863,6 +863,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-auth-lib"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crossbeam-channel",
+ "rustls",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "vm-http",
+ "vm-runtime",
+ "vm-util",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "vm-cache"
 version = "0.1.0"
 dependencies = [
