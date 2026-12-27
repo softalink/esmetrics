@@ -97,6 +97,50 @@ fn check_register_metric_names(s: &Storage) {
     }
 }
 
+/// Go creates a partition for any timestamp here. Its time range overflows for the first and the last ones, so the next
+/// series with the same timestamp makes Go panic, because the directory already exists. For years outside `0..=9999`
+/// Go can't open the partition again.
+#[test]
+fn storage_register_metric_names_unsupported_timestamps() {
+    use crate::storage::time::MIN_UNIX_MILLI;
+
+    let too_small = [i64::MIN, i64::MIN + 1, -1_000_000_000_000_000, -1, 0, MIN_UNIX_MILLI - 1];
+    let too_big = [MAX_UNIX_MILLI + 1, 1_000_000_000_000_000, i64::MAX - 1, i64::MAX];
+    let supported = [MIN_UNIX_MILLI, MAX_UNIX_MILLI];
+    let dir = tempfile::tempdir().unwrap();
+    let s = open(dir.path());
+    let count_partitions = || std::fs::read_dir(dir.path().join("data/small")).unwrap().count();
+    let partitions_count = count_partitions();
+    for timestamp in too_small.into_iter().chain(too_big) {
+        // Every call used to create the partition again.
+        for name in ["a", "b"] {
+            s.register_metric_names(&no_trace(), &[metric_row(name, &[], timestamp, 0.0)]);
+        }
+    }
+    assert_eq!(count_partitions(), partitions_count);
+    let m = metrics(&s);
+    assert_eq!(m.new_timeseries_created, 0);
+    assert_eq!(m.too_small_timestamp_rows, 2 * too_small.len() as u64);
+    assert_eq!(m.too_big_timestamp_rows, 2 * too_big.len() as u64);
+
+    // They don't prevent from registering the other names of the same request.
+    let mrs: Vec<_> = [i64::MIN, supported[0], 0, supported[0] + 1, i64::MAX, supported[1], supported[1] + 1]
+        .into_iter()
+        .enumerate()
+        .map(|(i, timestamp)| metric_row(&format!("metric_{i}"), &[], timestamp, 0.0))
+        .collect();
+    s.register_metric_names(&no_trace(), &mrs);
+    s.debug_flush();
+    assert_eq!(metrics(&s).new_timeseries_created, 3);
+    for (timestamp, expected) in [(supported[0], &["metric_1", "metric_3"][..]), (supported[1], &["metric_5"])] {
+        let tr = time_range(timestamp, timestamp);
+        let names = s.search_label_values(NO_DEADLINE, &no_trace(), b"__name__", &[], tr, 100, NO_LIMIT).unwrap();
+        assert_eq!(sorted_strings(names), expected);
+    }
+    s.must_close();
+    open(dir.path()).must_close();
+}
+
 struct RowsNotAdded {
     name: &'static str,
     retention: Duration,
