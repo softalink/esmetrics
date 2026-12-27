@@ -85,11 +85,25 @@
 - 2026-12-27: Items (17), (18) and (19) fixed (branch fix-stability):
   - (17) DONE. The parser already limits the height of the tree, as in Go; two recursions didn't depend on it. The extraction of "or" values
     recursed once per item of a concatenation; now it is a loop, so such patterns work as in Go. Factoring of nested common prefixes
-    (`ab|aab|aaab|...`) recursed before the check of the height; it stops at the same height with the same error now.
-    `crates/vm-util/tests/regex_stack.rs` runs these and the deepest accepted trees on a 2 MB stack.
+    (`ab|aab|aaab|...`) recursed before the check of the height; the parser stops at the same height with the same error now. (Queries
+    didn't return this error yet, see the follow-ups.) `crates/vm-util/tests/regex_stack.rs` runs these and the deepest accepted trees.
   - (18) DONE. Go has this bug too: `RegisterMetricNames` checks no timestamps, panics for extreme ones, and can't open the partitions of
     years outside 0..9999 after a restart. All the other callers derive the partition from the current time or from checked samples. Names
     with timestamps outside `MIN_UNIX_MILLI..=MAX_UNIX_MILLI` are skipped now. As in Go, the retention isn't checked there.
   - (19) DONE for client connections: all the listeners share one limit, see `vm_http::netutil::connslots` and README. A connection without a
     thread is closed, counted and logged with throttling. As in Go, the process still aborts if a background thread can't be started, e.g.
     when other processes of the user take all the threads.
+- 2026-12-27: Follow-ups of the review of (17) and (19) fixed (branch fix-stability):
+  - Label filters, `label_replace`, relabeling and Graphite functions accept and reject regexps with the parser of `regexutil` now, which is a port of
+    Go's, so they return Go's errors. Before, `metricsql` relied on the limits of the `regex` crate. So `!~` with a pattern rejected
+    only by Go's parser returned every series and `=~` none, and valid groups nested deeper than 250 were rejected.
+    Label filters aren't compiled by the `regex` crate for validation anymore. The names of the scripts added in Unicode 17 also work in
+    filters now, since both parsers share one table. `tools/compare_payloads.py` has requests for all of this.
+  - As in Go, `simplify` in `regexutil` still treats an invalid regexp as a literal. This is visible only for filters which don't go through
+    `metricsql`: `/tags/findSeries`, `/tags/autoComplete/*`, `seriesByTag()` and `vmselect` RPC. Go returns no error there either.
+  - Factoring of common prefixes needs no stack per level now; the tests run with 1 MB instead of the 2 MB of connection threads.
+  - Known difference: for a pattern with nested common prefixes which is both too deep and too large, Go reports "expression too large", and we
+    report "expression nests too deeply". Both reject it.
+  - Known difference: functions with a regexp argument (`label_replace`, `label_match`, Graphite `grep`, relabeling) reject regexps whose compiled form exceeds
+    10 MB in the `regex` crate, such as `\pL{1000}`, which Go accepts. Label filters accept them.
+  - The limits on threads (`pids.max` of cgroup v1 and v2, `ulimit -u`) have tests, also with a server under a lowered limit.

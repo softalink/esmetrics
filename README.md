@@ -46,6 +46,8 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
 - **Registration of metric names** (`vmselect` RPC): names with timestamps outside `1970-01-02..2262-03-31`, the range allowed for samples, are
   skipped, logged and counted in `vm_rows_ignored_total`. Go creates partitions for them, which makes it panic for extreme
   timestamps, either immediately or at the next start.
+- **Regular expressions:** functions with a regexp argument (`label_replace`, `label_match`, Graphite `grep`, ...) and relabeling reject regexps which take more
+  than 10 MB when compiled, such as `\pL{1000}`. Label filters accept them.
 - **Binary:** it is linked dynamically with glibc (2.34 or newer), while the official binary is static.
 
 ## Performance
