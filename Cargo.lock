@@ -877,11 +877,15 @@ name = "vm-backup"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "base64",
  "crossbeam-channel",
  "libc",
  "md-5",
  "parking_lot",
+ "rand",
  "serde_json",
+ "sha1",
+ "sha2",
  "tempfile",
  "vm-fs",
  "vm-http",

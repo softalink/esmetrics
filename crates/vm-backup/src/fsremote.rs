@@ -10,6 +10,7 @@ use vm_runtime::{fatalf, infof, panicf};
 use crate::common::{OriginFs, Part, RemoteFs};
 use crate::filepath::join;
 use crate::fscommon::{calc_md5, ignore_path, list_files, mkdir_all_for, remove_empty_dirs};
+use crate::net::copy_body;
 
 /// Remote filesystem.
 ///
@@ -43,27 +44,11 @@ impl Fs {
 fn write_file(path: &str, r: &mut dyn Read) -> io::Result<u64> {
     let mut write = || {
         let mut w = File::create(path)?;
-        let n = copy(r, &mut w)?;
+        let n = copy_body(r, &mut w)?;
         w.sync_all()?;
         Ok(n)
     };
     write().inspect_err(|_| drop(fs::remove_file(path)))
-}
-
-/// [`io::copy`] with a bigger buffer.
-fn copy(r: &mut dyn Read, w: &mut dyn Write) -> io::Result<u64> {
-    let mut buf = vec![0; 256 * 1024];
-    let mut total = 0;
-    loop {
-        let n = match r.read(&mut buf) {
-            Ok(0) => return Ok(total),
-            Ok(n) => n,
-            Err(e) if e.kind() == ErrorKind::Interrupted => continue,
-            Err(e) => return Err(e),
-        };
-        w.write_all(&buf[..n])?;
-        total += n as u64;
-    }
 }
 
 impl OriginFs for Fs {
@@ -144,7 +129,7 @@ impl RemoteFs for Fs {
     fn download_part(&self, p: &Part, w: &mut dyn Write) -> Result<()> {
         let path = self.path(p);
         let mut r = File::open(&path).with_context(|| format!("open {path}"))?;
-        let n = copy(&mut r, w).with_context(|| format!("cannot download data from {path:?}"))?;
+        let n = copy_body(&mut r, w).with_context(|| format!("cannot download data from {path:?}"))?;
         if n != p.size {
             bail!("wrong data size downloaded from {path:?}; got {n} bytes; want {} bytes", p.size);
         }

@@ -1,10 +1,14 @@
-//! Connections which are interrupted when a context is canceled.
+//! HTTP clients whose requests are interrupted when a context is canceled.
 use std::io::{self, Read, Write};
 use std::os::fd::RawFd;
+use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{bounded, select};
+use vm_http::client::{Client, Request, Response};
+use vm_http::httputil::new_transport;
 use vm_http::netutil::{BoxStream, DialError, DialFunc, Stream};
+use vm_http::tls::TlsConfig;
 
 use crate::Context;
 use crate::context::Canceled;
@@ -63,7 +67,7 @@ impl Stream for Tracked {
 /// Wraps `dial`, so that its connections are shut down when `ctx` is canceled.
 pub(crate) fn cancelable(ctx: &Context, dial: DialFunc) -> DialFunc {
     let ctx = ctx.clone();
-    std::sync::Arc::new(move |addr: &str, timeout: Duration| {
+    Arc::new(move |addr: &str, timeout: Duration| {
         let error = |source| DialError { network: "tcp", addr: Some(addr.to_owned()), source };
         let canceled = || error(io::Error::other(Canceled));
         if ctx.is_canceled() {
@@ -84,4 +88,89 @@ pub(crate) fn cancelable(ctx: &Context, dial: DialFunc) -> DialFunc {
         let id = ctx.add_socket(conn.raw_fd()).ok_or_else(canceled)?;
         Ok(Box::new(Tracked { conn, id, ctx: ctx.clone() }) as BoxStream)
     })
+}
+
+/// The idle connections for each host. It should be at least the number of workers.
+const MAX_IDLE_CONNS_PER_HOST: usize = 100;
+
+/// A client for the API of an object storage. Redirects are returned to the caller.
+#[derive(Clone)]
+pub(crate) struct HttpClient {
+    client: Client,
+    pub ctx: Context,
+}
+
+impl HttpClient {
+    pub fn new(ctx: &Context, metrics_prefix: &str, tls: TlsConfig) -> Self {
+        let mut transport = new_transport(metrics_prefix);
+        transport.dial = cancelable(ctx, transport.dial);
+        transport.tls = Arc::new(tls);
+        transport.max_idle_conns_per_host = MAX_IDLE_CONNS_PER_HOST;
+        // Objects must arrive as they are stored.
+        transport.disable_compression = true;
+        let mut client = Client::new(Arc::new(transport));
+        client.follow_redirects = false;
+        Self { client, ctx: ctx.clone() }
+    }
+
+    /// Sends `request` once. Fails with [`Canceled`] if the context is canceled meanwhile.
+    pub fn send(&self, request: Request) -> anyhow::Result<Response> {
+        self.ctx.check()?;
+        self.client.send(request).or_else(|e| self.ctx.check().and(Err(e)))
+    }
+
+    /// Sends `request` with a time limit and reads the response.
+    pub fn fetch(&self, mut request: Request, timeout: Duration) -> anyhow::Result<(Response, Vec<u8>)> {
+        request.deadline = Some(Instant::now() + timeout);
+        let mut response = self.send(request)?;
+        let mut body = Vec::new();
+        let limit = &mut (&mut response.body).take(MAX_CONTROL_RESPONSE_SIZE + 1);
+        limit.read_to_end(&mut body)?;
+        if body.len() as u64 > MAX_CONTROL_RESPONSE_SIZE {
+            anyhow::bail!("too big response; it exceeds {MAX_CONTROL_RESPONSE_SIZE} bytes");
+        }
+        Ok((response, body))
+    }
+}
+
+/// The maximum size of responses other than objects. A page of a listing takes about 1 MB.
+const MAX_CONTROL_RESPONSE_SIZE: u64 = 64 * 1024 * 1024;
+
+/// Reads the body of a response which isn't an object.
+pub(crate) fn read_body(response: &mut Response) -> io::Result<Vec<u8>> {
+    let mut body = Vec::new();
+    (&mut response.body).take(MAX_CONTROL_RESPONSE_SIZE).read_to_end(&mut body)?;
+    Ok(body)
+}
+
+/// Reads up to `size` bytes from `r`; fewer only at its end.
+pub(crate) fn read_chunk(r: &mut dyn Read, size: usize) -> io::Result<Vec<u8>> {
+    let mut buf = Vec::new();
+    r.take(size as u64).read_to_end(&mut buf)?;
+    Ok(buf)
+}
+
+/// Copies the body of an object to `w`.
+pub(crate) fn copy_body(body: &mut dyn Read, w: &mut dyn Write) -> io::Result<u64> {
+    let mut buf = vec![0; 256 * 1024];
+    let mut total = 0;
+    loop {
+        let n = match body.read(&mut buf) {
+            Ok(0) => return Ok(total),
+            Ok(n) => n,
+            Err(e) if e.kind() == io::ErrorKind::Interrupted => continue,
+            Err(e) => return Err(e),
+        };
+        w.write_all(&buf[..n])?;
+        total += n as u64;
+    }
+}
+
+/// Whether an error of a request may go away: it is a failure of the connection, but not a missing host or a cancel.
+pub(crate) fn is_retryable_send_error(e: &anyhow::Error) -> bool {
+    if e.is::<Canceled>() {
+        return false;
+    }
+    let text = format!("{e:#}");
+    !["Name or service not known", "No address associated with hostname"].iter().any(|s| text.contains(s))
 }

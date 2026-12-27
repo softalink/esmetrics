@@ -8,7 +8,10 @@ pub mod fslocal;
 pub mod fsnil;
 pub mod fsremote;
 mod net;
+pub mod s3remote;
 pub mod snapshot;
+#[cfg(test)]
+mod testutil;
 
 pub use context::Context;
 pub use filepath::{abs, base, clean, join, rel};

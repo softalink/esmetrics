@@ -5,4 +5,4 @@ mod sign;
 pub mod xml;
 
 pub use config::{Config, ConfigOptions, Filter, get_filters_query_string};
-pub use sign::hash_hex;
+pub use sign::{SigningCredentials, hash_hex, sign_all_headers};
