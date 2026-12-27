@@ -158,6 +158,15 @@ pub fn must_file_size(path: impl AsRef<Path>) -> u64 {
     meta.len()
 }
 
+/// Whether `name` is the name of an entry of a directory, so that joining it to the path of the
+/// directory leads to this entry. An absolute name would replace the path, and `..` leave it.
+pub fn is_entry_name(name: &str) -> bool {
+    let mut components = Path::new(name).components();
+    let first = components.next();
+    // The comparison finds what `components` drops, such as a trailing `/`.
+    matches!(first, Some(Component::Normal(n)) if n == name) && components.next().is_none()
+}
+
 /// Whether something exists at `path`, following symlinks.
 pub fn is_path_exist(path: impl AsRef<Path>) -> bool {
     let path = path.as_ref();

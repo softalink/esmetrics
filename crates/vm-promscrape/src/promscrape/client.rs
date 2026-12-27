@@ -1,7 +1,7 @@
 use std::io::{ErrorKind, Read, Write};
 use std::net::{TcpListener, TcpStream};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
 use base64::Engine;
@@ -11,6 +11,7 @@ use vm_util::chunkedbuffer;
 
 use crate::ScrapeWork;
 use crate::client::Client;
+use crate::discoveryutil;
 
 trait Conn: Read + Write + Send {
     fn socket(&self) -> &TcpStream;
@@ -109,10 +110,10 @@ fn tunnel(client: &mut dyn Conn, server: &mut TcpStream) {
     while Instant::now() < deadline && copy(client, server, &mut buf) && copy(server, client, &mut buf) {}
 }
 
-/// A forward proxy, recording whether it got a request.
-fn proxy(tls: bool, auth: Option<BasicAuthConfig>, received: Arc<AtomicBool>) -> String {
+/// A forward proxy, passing the head of every request to `on_head`.
+fn proxy(tls: bool, auth: Option<BasicAuthConfig>, on_head: impl Fn(&str) + Send + Sync + 'static) -> String {
     serve(tls, move |conn, head| {
-        received.store(true, Ordering::SeqCst);
+        on_head(&head);
         if let Some(ba) = &auth
             && !check_basic_auth(conn, header(&head, "Proxy-Authorization"), ba)
         {
@@ -152,7 +153,11 @@ fn client_proxy_read_ok() {
              proxy_auth: Option<BasicAuthConfig>| {
         let case = format!("backend_tls={backend_tls} proxy_tls={proxy_tls} {backend_auth:?} {proxy_auth:?}");
         let received = Arc::new(AtomicBool::new(false));
-        let proxy_address = proxy(proxy_tls, proxy_auth.clone(), Arc::clone(&received));
+        let on_head = {
+            let received = Arc::clone(&received);
+            move |_: &str| received.store(true, Ordering::SeqCst)
+        };
+        let proxy_address = proxy(proxy_tls, proxy_auth.clone(), on_head);
 
         const RESPONSE: &str = "metric_name{key=\"value\"} 123\\n";
         let auth = backend_auth.clone();
@@ -244,5 +249,176 @@ fn errors_hide_the_credentials_of_the_url() {
         let client = Client::new(Arc::new(sw)).unwrap();
         let err = format!("{:#}", client.read_data(&mut chunkedbuffer::get()).unwrap_err());
         assert!(!err.contains("hunter"), "{err}");
+    }
+}
+
+/// The heads of the requests a server got.
+type Heads = Arc<Mutex<Vec<String>>>;
+
+fn record(heads: &Heads) -> impl Fn(&str) + Send + Sync + 'static {
+    let heads = Arc::clone(heads);
+    move |head| heads.lock().unwrap().push(head.to_owned())
+}
+
+/// A SOCKS5 proxy which connects every client to `backend`.
+fn socks5_proxy(backend: String) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let address = listener.local_addr().unwrap().to_string();
+    std::thread::spawn(move || {
+        for conn in listener.incoming() {
+            let mut conn = conn.unwrap();
+            let mut greeting = [0; 2];
+            conn.read_exact(&mut greeting).unwrap();
+            conn.read_exact(&mut vec![0; usize::from(greeting[1])]).unwrap();
+            conn.write_all(&[5, 0]).unwrap();
+            // An IPv4 address and a port.
+            conn.read_exact(&mut [0; 4 + 4 + 2]).unwrap();
+            conn.write_all(&[5, 0, 0, 1, 0, 0, 0, 0, 0, 0]).unwrap();
+            let mut server = TcpStream::connect(&backend).unwrap();
+            tunnel(&mut conn, &mut server);
+        }
+    });
+    address
+}
+
+/// The credentials for the proxy must reach it, but never the destination. The proxy sees them in requests in
+/// absolute form, which the test proxy forwards as they are, and in `CONNECT` requests. A `Proxy-Authorization` from the
+/// `headers` of the config is for the destination.
+#[test]
+fn proxy_credentials_go_only_to_the_proxy() {
+    let has_secrets = |head: &str| {
+        let has = (head.contains("Proxy-Authorization: Bearer PROXY1\r\n"), head.contains("X-Token: PROXY2\r\n"));
+        assert_eq!(has.0, has.1, "{head}");
+        assert_eq!(has.0, head.contains("PROXY"), "{head}");
+        has.0
+    };
+    let proxy_auth = || {
+        let headers = vec!["X-Token: PROXY2".to_owned()];
+        Arc::new(Options { bearer_token: "PROXY1".to_owned(), headers, ..Options::default() }.new_config().unwrap())
+    };
+    const USER_HEADER: &str = "Proxy-Authorization: USER";
+    let user_auth = || {
+        let tls_config = Some(TlsConfig { insecure_skip_verify: true, ..TlsConfig::default() });
+        let headers = vec![USER_HEADER.to_owned()];
+        Arc::new(Options { tls_config, headers, ..Options::default() }.new_config().unwrap())
+    };
+    for use_discovery in [false, true] {
+        for (proxy_scheme, target_tls, redirect_host) in [
+            ("http", false, None),
+            ("http", true, None),
+            ("http", false, Some("127.0.0.1")),
+            ("http", false, Some("localhost")),
+            ("socks5", false, None),
+            ("socks5", true, None),
+        ] {
+            let redirect_to_tls = redirect_host.is_some();
+            let case = format!("discovery={use_discovery} {proxy_scheme} tls={target_tls} redirect={redirect_host:?}");
+            let (at_proxy, at_plain, at_tls) = (Heads::default(), Heads::default(), Heads::default());
+            let on_tls = record(&at_tls);
+            let tls = serve(true, move |conn, head| {
+                on_tls(&head);
+                respond(conn, "200 OK", "ok");
+            });
+            let on_plain = record(&at_plain);
+            let moved = tls.replace("127.0.0.1", redirect_host.unwrap_or_default());
+            let location = format!("302 Found\r\nLocation: https://{moved}/moved");
+            let plain = serve(false, move |conn, head| {
+                on_plain(&head);
+                respond(conn, if redirect_to_tls { &location } else { "200 OK" }, "ok");
+            });
+            let (scheme, target) = if target_tls { ("https", &tls) } else { ("http", &plain) };
+            let proxy_address = match proxy_scheme {
+                "http" => proxy(false, None, record(&at_proxy)),
+                _ => socks5_proxy(target.clone()),
+            };
+            let proxy_url = Some(format!("{proxy_scheme}://{proxy_address}").parse().unwrap());
+            let auth = Some(user_auth());
+            let url = format!("{scheme}://{target}");
+            if use_discovery {
+                let config = Default::default();
+                let client = discoveryutil::Client::new(&url, auth, proxy_url, Some(proxy_auth()), &config).unwrap();
+                assert_eq!(client.get_api_response("/x").unwrap_or_else(|e| panic!("{case}: {e:#}")), b"ok", "{case}");
+            } else {
+                let sw = ScrapeWork {
+                    scrape_url: url,
+                    proxy_url,
+                    scrape_timeout: Duration::from_secs(5),
+                    auth_config: auth,
+                    proxy_auth_config: Some(proxy_auth()),
+                    max_scrape_size: 1000,
+                    ..ScrapeWork::default()
+                };
+                let client = Client::new(Arc::new(sw)).unwrap();
+                client.read_data(&mut chunkedbuffer::get()).unwrap_or_else(|e| panic!("{case}: {e:#}"));
+            }
+
+            let at_proxy = at_proxy.lock().unwrap();
+            assert_eq!(
+                at_proxy.len(),
+                if proxy_scheme == "http" { 1 + usize::from(redirect_to_tls) } else { 0 },
+                "{case}"
+            );
+            assert!(at_proxy.iter().all(|head| has_secrets(head)), "{case}: {at_proxy:#?}");
+            let at_tls = at_tls.lock().unwrap();
+            assert_eq!(at_tls.len(), usize::from(target_tls || redirect_to_tls), "{case}");
+            assert!(!at_tls.iter().any(|head| has_secrets(head)), "{case}: {at_tls:#?}");
+            // Another domain doesn't get the header of the user.
+            let for_user = redirect_host != Some("localhost");
+            assert!(at_tls.iter().all(|head| head.contains(USER_HEADER) == for_user), "{case}: {at_tls:#?}");
+            assert!(!at_proxy.iter().any(|head| head.contains(USER_HEADER)), "{case}: {at_proxy:#?}");
+            // The plain requests through an HTTP proxy have what the proxy got.
+            let at_plain = at_plain.lock().unwrap();
+            assert_eq!(at_plain.len(), usize::from(!target_tls), "{case}");
+            assert!(at_plain.iter().all(|head| has_secrets(head) == (proxy_scheme == "http")), "{case}: {at_plain:#?}");
+            // There the header belongs to the proxy.
+            let for_user = proxy_scheme != "http";
+            assert!(at_plain.iter().all(|head| head.contains(USER_HEADER) == for_user), "{case}: {at_plain:#?}");
+        }
+    }
+}
+
+/// A plain HTTP target behind an HTTPS proxy redirects to HTTPS: each side has its own TLS settings. Only discovery
+/// uses the ones of the API server for a proxy without any, as in Go.
+#[test]
+fn tls_settings_of_proxy_and_destination_are_separate() {
+    let tls = serve(true, |conn, _| respond(conn, "200 OK", "ok"));
+    let location = format!("302 Found\r\nLocation: https://{tls}/");
+    let plain = serve(false, move |conn, _| respond(conn, &location, ""));
+    for use_discovery in [false, true] {
+        // Whether the self-signed certificates are trusted; `None` without a `proxy_tls_config`.
+        for (trusts_target, trusts_proxy) in
+            [(true, Some(true)), (true, Some(false)), (false, Some(true)), (true, None), (false, None)]
+        {
+            let at_proxy = Heads::default();
+            let proxy_address = proxy(true, None, record(&at_proxy));
+            let proxy_url = Some(format!("https://{proxy_address}").parse().unwrap());
+            let config = |trusts: Option<bool>| {
+                let tls_config = trusts.map(|t| TlsConfig { insecure_skip_verify: t, ..TlsConfig::default() });
+                Some(Arc::new(Options { tls_config, ..Options::default() }.new_config().unwrap()))
+            };
+            let (auth, proxy_auth) = (config(Some(trusts_target)), config(trusts_proxy));
+            let result = if use_discovery {
+                let url = format!("http://{plain}");
+                let client =
+                    discoveryutil::Client::new(&url, auth, proxy_url, proxy_auth, &Default::default()).unwrap();
+                client.get_api_response("/").map(|_| ())
+            } else {
+                let sw = ScrapeWork {
+                    scrape_url: format!("http://{plain}"),
+                    proxy_url,
+                    scrape_timeout: Duration::from_secs(5),
+                    auth_config: auth,
+                    proxy_auth_config: proxy_auth,
+                    max_scrape_size: 1000,
+                    ..ScrapeWork::default()
+                };
+                Client::new(Arc::new(sw)).unwrap().read_data(&mut chunkedbuffer::get()).map(|_| ())
+            };
+            let case = format!("discovery={use_discovery} target={trusts_target} proxy={trusts_proxy:?}: {result:?}");
+            let trusts_proxy = trusts_proxy.unwrap_or(use_discovery && trusts_target);
+            assert_eq!(result.is_ok(), trusts_target && trusts_proxy, "{case}");
+            // Without trust in the proxy nothing is sent; else the CONNECT for the redirect arrives, too.
+            assert_eq!(at_proxy.lock().unwrap().len(), if trusts_proxy { 2 } else { 0 }, "{case}");
+        }
     }
 }

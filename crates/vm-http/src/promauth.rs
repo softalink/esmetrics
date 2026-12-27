@@ -8,6 +8,7 @@ pub mod yaml;
 pub use config::{
     Authorization, BasicAuthConfig, HttpClientConfig, OAuth2Config, ProxyClientConfig, Secret, TlsConfig,
 };
+pub(crate) use options::secret_path;
 pub use options::{Config, Options};
 
 use std::sync::Arc;

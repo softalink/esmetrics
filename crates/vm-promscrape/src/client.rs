@@ -8,6 +8,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use vm_http::client::{Client as HttpClient, Proxy, Request, Response, RoundTripper};
 use vm_http::httputil::new_transport;
 use vm_http::netutil::{BoxStream, DialError, DialFunc, new_stat_dial_func};
+use vm_http::promauth::Options;
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::metrics::{Counter, get_or_create_counter};
 use vm_util::chunkedbuffer;
@@ -43,8 +44,6 @@ pub(crate) fn max_scrape_size_exceeded() -> &'static Counter {
 pub(crate) struct Client {
     client: HttpClient,
     config: Arc<ScrapeWork>,
-    /// Set for plain HTTP targets behind a proxy, which get the proxy headers on the request.
-    proxy_headers: bool,
 }
 
 fn unix_dial_func(path: String) -> DialFunc {
@@ -58,8 +57,6 @@ fn unix_dial_func(path: String) -> DialFunc {
 
 impl Client {
     pub(crate) fn new(sw: Arc<ScrapeWork>) -> Result<Client> {
-        let mut auth = sw.auth_config.clone();
-        let mut proxy_headers = false;
         let mut transport = new_transport("vm_promscrape");
         let proxy = sw.proxy_url.as_ref().and_then(|p| Some((p, p.url.as_ref()?)));
         if !sw.unix_socket.is_empty() {
@@ -75,13 +72,12 @@ impl Client {
             transport.proxy = Proxy::None;
         } else if let Some((proxy_url, url)) = proxy {
             if sw.scrape_url.starts_with("http://") {
-                // Plain HTTP goes to the proxy itself, so the connection is made with the
-                // TLS settings of the proxy.
-                if url.scheme == "https" {
-                    auth.clone_from(&sw.proxy_auth_config);
-                }
                 transport.proxy = Proxy::Url(url.clone());
-                proxy_headers = true;
+                // Without settings the proxy must not get the TLS settings of the target.
+                transport.proxy_auth = Some(match &sw.proxy_auth_config {
+                    Some(ac) => Arc::clone(ac),
+                    None => Arc::new(Options::default().new_config()?),
+                });
             } else {
                 // A CONNECT or SOCKS5 tunnel keeps the TLS settings of proxy and target apart.
                 let dial = proxy_url.new_dial_func(sw.proxy_auth_config.clone()).with_context(|| {
@@ -97,7 +93,7 @@ impl Client {
         // The response is decompressed during processing, not while reading.
         transport.disable_compression = true;
 
-        let round_tripper: Arc<dyn RoundTripper> = match &auth {
+        let round_tripper: Arc<dyn RoundTripper> = match &sw.auth_config {
             Some(ac) => ac.new_round_tripper(transport),
             None => Arc::new(transport),
         };
@@ -105,7 +101,7 @@ impl Client {
         // Like Go, a zero timeout expires at once; it doesn't mean "no timeout".
         client.timeout = Some(sw.scrape_timeout);
         client.follow_redirects = !sw.deny_redirects;
-        Ok(Client { client, config: sw, proxy_headers })
+        Ok(Client { client, config: sw })
     }
 
     fn request(&self) -> Result<Request> {
@@ -121,12 +117,6 @@ impl Client {
             ac.set_headers(&mut req, true).map_err(|e| {
                 let e = redact_text(&format!("{e:#}"));
                 anyhow!("failed to set request headers for {}: {e}", Quoted(&shown))
-            })?;
-        }
-        if let Some(proxy) = sw.proxy_url.as_ref().filter(|_| self.proxy_headers) {
-            proxy.set_headers(sw.proxy_auth_config.as_deref(), &mut req).map_err(|e| {
-                let e = redact_text(&format!("{e:#}"));
-                anyhow!("failed to set proxy request headers for {}: {e}", Quoted(&shown))
             })?;
         }
         if !(*DISABLE_COMPRESSION.get() || sw.disable_compression) {

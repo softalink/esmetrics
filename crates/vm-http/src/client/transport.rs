@@ -1,4 +1,5 @@
 //! The HTTP/1.1 exchange with its connection pool.
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{self, Read};
 use std::sync::Arc;
@@ -10,10 +11,11 @@ use parking_lot::Mutex;
 use super::{Request, Response, RoundTripper};
 use crate::headers::Headers;
 use crate::netutil::{self, BoxStream, DialFunc, Stream};
+use crate::promauth::Config;
 use crate::proxy::{http_connect, proxy_from_environment, socks5_handshake};
 use crate::tls::TlsConfig;
 use crate::url::Url;
-use crate::wire::{Framing, Wire};
+use crate::wire::{BareLf, Framing, Wire};
 
 const MAX_RESPONSE_HEADER_BYTES: usize = 10 << 20;
 const DIAL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -48,8 +50,12 @@ pub struct Transport {
     pub dial: DialFunc,
     pub tls: Arc<TlsConfig>,
     pub proxy: Proxy,
-    /// Extra headers of the `CONNECT` request to an HTTP proxy.
-    pub proxy_connect_headers: Headers,
+    /// The settings for the proxy: the TLS settings of the connection to it, and the authorization and the
+    /// headers, which only the proxy gets: in the `CONNECT` request, or in a plain HTTP request, which it
+    /// forwards. Without them `tls` is used for the proxy, too.
+    pub proxy_auth: Option<Arc<Config>>,
+    /// Use `tls` for the proxy instead of the TLS settings of `proxy_auth`.
+    pub share_tls_with_proxy: bool,
     pub disable_keep_alives: bool,
     pub max_idle_conns_per_host: usize,
     pub idle_conn_timeout: Duration,
@@ -65,7 +71,8 @@ impl Default for Transport {
             dial: Arc::new(netutil::dial_maybe_srv),
             tls: Arc::default(),
             proxy: Proxy::default(),
-            proxy_connect_headers: Headers::new(),
+            proxy_auth: None,
+            share_tls_with_proxy: false,
             disable_keep_alives: false,
             max_idle_conns_per_host: 2,
             idle_conn_timeout: Duration::from_secs(90),
@@ -82,7 +89,8 @@ impl Clone for Transport {
             dial: Arc::clone(&self.dial),
             tls: Arc::clone(&self.tls),
             proxy: self.proxy.clone(),
-            proxy_connect_headers: self.proxy_connect_headers.clone(),
+            proxy_auth: self.proxy_auth.clone(),
+            share_tls_with_proxy: self.share_tls_with_proxy,
             disable_keep_alives: self.disable_keep_alives,
             max_idle_conns_per_host: self.max_idle_conns_per_host,
             idle_conn_timeout: self.idle_conn_timeout,
@@ -150,16 +158,16 @@ impl Transport {
             stream = self.through_proxy(stream, proxy, url, &target, deadline)?;
         }
         if url.scheme == "https" {
-            stream = self.start_tls(stream, url.hostname(), deadline)?;
+            stream = Self::start_tls(&self.tls, stream, url.hostname(), deadline)?;
         }
-        let mut wire = Wire::new(stream);
+        let mut wire = Wire::new(stream, BareLf::Accepted);
         wire.deadline = deadline;
         Ok(wire)
     }
 
     /// Starts TLS with the handshake done, so that a silent peer can't block the request.
-    fn start_tls(&self, stream: BoxStream, host: &str, deadline: Option<Instant>) -> Result<BoxStream> {
-        let mut stream = self.tls.connect(stream, host)?;
+    fn start_tls(tls: &TlsConfig, stream: BoxStream, host: &str, deadline: Option<Instant>) -> Result<BoxStream> {
+        let mut stream = tls.connect(stream, host)?;
         let limit = Instant::now() + TLS_HANDSHAKE_TIMEOUT;
         let (until, error) = match deadline {
             Some(d) if d < limit => (d, "context deadline exceeded"),
@@ -185,25 +193,26 @@ impl Transport {
         target: &str,
         deadline: Option<Instant>,
     ) -> Result<BoxStream> {
+        if matches!(proxy.scheme.as_str(), "https" | "tls+socks5") {
+            let tls = match &self.proxy_auth {
+                Some(ac) if !self.share_tls_with_proxy => {
+                    ac.get_tls_config().context("cannot initialize the TLS config of the proxy")?
+                }
+                _ => Arc::clone(&self.tls),
+            };
+            stream = Self::start_tls(&tls, stream, proxy.hostname(), deadline)?;
+        }
         match proxy.scheme.as_str() {
             "socks5" | "tls+socks5" => {
-                if proxy.scheme == "tls+socks5" {
-                    stream = self.start_tls(stream, proxy.hostname(), deadline)?;
-                }
                 socks5_handshake(&mut stream, proxy.user.as_ref(), target)
                     .with_context(|| format!("cannot connect through proxy {:?}", proxy.redacted()))?;
             }
             "http" | "https" | "" => {
-                if proxy.scheme == "https" {
-                    stream = self.start_tls(stream, proxy.hostname(), deadline)?;
-                }
                 // Plain http requests are sent to the proxy as they are.
                 if url.scheme == "https" {
-                    let mut headers = self.proxy_connect_headers.clone();
-                    if let Some(auth) = proxy_authorization(proxy) {
-                        headers.set("Proxy-Authorization", &auth);
-                    }
-                    http_connect(&mut stream, target, &headers)
+                    let mut connect = Request::from_url("CONNECT", url.clone());
+                    self.set_proxy_headers(proxy, &mut connect)?;
+                    http_connect(&mut stream, target, &connect.headers)
                         .with_context(|| format!("cannot connect through proxy {:?}", proxy.redacted()))?;
                 }
             }
@@ -212,12 +221,33 @@ impl Transport {
         Ok(stream)
     }
 
+    /// Adds what is meant for `proxy` to a request which it reads. This replaces headers of the request
+    /// with the same names. Credentials in the URL of the proxy take priority. Unlike in Go, the request keeps
+    /// its host, which tells the proxy the destination.
+    fn set_proxy_headers(&self, proxy: &Url, request: &mut Request) -> Result<()> {
+        if let Some(ac) = &self.proxy_auth {
+            let auth = ac.get_auth_header().context("cannot obtain Proxy-Authorization headers")?;
+            if !auth.is_empty() {
+                request.headers.set("Proxy-Authorization", &auth);
+            }
+            for (name, value) in ac.http_headers_no_auth().iter().filter(|(name, _)| !name.eq_ignore_ascii_case("Host"))
+            {
+                request.headers.set(name, value);
+            }
+        }
+        if let Some(auth) = proxy_authorization(proxy) {
+            request.headers.set("Proxy-Authorization", &auth);
+        }
+        Ok(())
+    }
+
     /// Writes the request head and body. `absolute` requests the full URL, for plain HTTP proxies.
-    fn write_request(&self, wire: &mut Wire, request: &Request, absolute: Option<&Url>, gzip: bool) -> io::Result<()> {
+    fn write_request(&self, wire: &mut Wire, request: &Request, absolute: bool, gzip: bool) -> io::Result<()> {
         let url = &request.url;
-        let target = match absolute {
-            Some(_) => format!("{}://{}{}", url.scheme, request.effective_host(), url.request_uri()),
-            None => url.request_uri(),
+        let target = if absolute {
+            format!("{}://{}{}", url.scheme, request.effective_host(), url.request_uri())
+        } else {
+            url.request_uri()
         };
         let mut head = format!("{} {target} HTTP/1.1\r\n", request.method);
         let mut push = |name: &str, value: &str| {
@@ -245,11 +275,6 @@ impl Transport {
             use base64::Engine;
             let creds = format!("{}:{}", user.username, user.password.as_deref().unwrap_or(""));
             push("Authorization", &format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(creds)));
-        }
-        if let Some(auth) = absolute.and_then(proxy_authorization)
-            && !h.contains("Proxy-Authorization")
-        {
-            push("Proxy-Authorization", &auth);
         }
         match &request.body {
             Some(body) => push("Content-Length", &body.len().to_string()),
@@ -485,7 +510,12 @@ impl RoundTripper for Transport {
         let proxy = self.proxy_for(url)?;
         let via = proxy.as_ref().map(ToString::to_string).unwrap_or_default();
         let key = format!("{}://{}|{via}", url.scheme, url.host);
-        let absolute = proxy.as_ref().filter(|p| url.scheme == "http" && !p.scheme.ends_with("socks5"));
+        let mut request = Cow::Borrowed(request);
+        let http_proxy = proxy.as_ref().filter(|p| url.scheme == "http" && !p.scheme.ends_with("socks5"));
+        if let Some(proxy) = http_proxy {
+            self.set_proxy_headers(proxy, request.to_mut())?;
+        }
+        let (request, absolute) = (request.as_ref(), http_proxy.is_some());
         let gzip = !self.disable_compression
             && request.method != "HEAD"
             && !request.headers.contains("Accept-Encoding")

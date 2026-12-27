@@ -11,9 +11,8 @@ use vm_runtime::redact;
 
 pub(crate) use dial::{http_connect, proxy_from_environment, socks5_handshake};
 
-use crate::client::Request;
 use crate::netutil::{self, BoxStream, DialError, DialFunc, Stream, split_host_port};
-use crate::promauth::Config;
+use crate::promauth::{Config, secret_path};
 use crate::url::Url;
 
 const VALID_SCHEMES: [&str; 4] = ["http", "https", "socks5", "tls+socks5"];
@@ -57,20 +56,13 @@ fn add_missing_port(addr: &str, is_tls: bool) -> String {
 }
 
 impl ProxyUrl {
-    pub fn is_http_or_https(&self) -> bool {
-        self.url.as_ref().is_some_and(|u| u.scheme == "http" || u.scheme == "https")
+    /// Identifies the URL with its credentials, without revealing them.
+    pub fn digest(&self) -> String {
+        self.url.as_ref().map_or_else(String::new, |u| secret_path(&u.to_string()))
     }
 
-    /// Adds the proxy authorization and the headers of `ac` to a request sent through the proxy.
-    pub fn set_headers(&self, ac: Option<&Config>, request: &mut Request) -> Result<()> {
-        let auth = self.auth_header(ac).context("cannot obtain Proxy-Authorization headers")?;
-        if !auth.is_empty() {
-            request.headers.set("Proxy-Authorization", &auth);
-        }
-        match ac {
-            Some(ac) => ac.set_headers(request, false),
-            None => Ok(()),
-        }
+    pub fn is_http_or_https(&self) -> bool {
+        self.url.as_ref().is_some_and(|u| u.scheme == "http" || u.scheme == "https")
     }
 
     /// The `Proxy-Authorization` value; credentials in the URL take priority.

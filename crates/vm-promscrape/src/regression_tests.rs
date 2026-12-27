@@ -293,3 +293,90 @@ fn credentials_of_relabel_rules_are_masked() {
     c.parse_data(config.as_bytes(), "prom.yml").unwrap();
     assert!(!c.marshal().contains("s3cret"), "{}", c.marshal());
 }
+
+/// The value of a query parameter may be a URL with credentials, percent-encoded or not.
+#[test]
+fn credentials_of_urls_in_params_are_masked() {
+    let config = r#"
+scrape_configs:
+- job_name: a
+  metrics_path: /probe?token=SK01&next=http://u:SK02@h
+  params:
+    target: ['https://user:SK03@host/x?authKey=SK04', 'https%3A%2F%2Fuser%3ASK05%40host', 'http://h/?u=http%3A%2F%2Fu%3ASK06%40h', 'host/x?token=SK13', a@example.com]
+    match[]: ['{instance="http://h:9090",mail="a@b"}']
+  oauth2: {client_id: a, client_secret: x, token_url: 'http://h', endpoint_params: {resource: 'http://u:SK07@h', r: 'http%3A%2F%2Fu%3ASK08%40h'}}
+  static_configs:
+  - targets: ['h:1']
+    labels: {__param_a: 'https%3A%2F%2Fuser%3ASK09%40host', __param_b: 'http://u:SK10@h', kept: a@example.com}
+  relabel_configs:
+  - {target_label: __param_c, replacement: 'https%3A%2F%2Fuser%3ASK11%40host'}
+  - {target_label: __param_d, replacement: 'http://h/?u=http%3A%2F%2Fu%3ASK12%40h'}
+"#;
+    let mut cfg = Config::default();
+    cfg.parse_data(config.as_bytes(), "x").unwrap();
+    let shown = cfg.marshal();
+    let leaks: Vec<&str> = shown.lines().filter(|l| l.contains("SK")).collect();
+    assert!(leaks.is_empty(), "{leaks:#?}");
+    assert!(shown.contains("- https://xxxxx@host/x?authKey=xxxxx\n"), "{shown}");
+    assert!(shown.contains(r#"{instance="http://h:9090",mail="a@b"}"#), "{shown}");
+    assert!(shown.contains("- a@example.com\n") && shown.contains("kept: a@example.com\n"), "{shown}");
+
+    let works = cfg.get_static_scrape_work();
+    assert_eq!(works.len(), 1);
+    for sw in works {
+        // The scrape itself still needs them.
+        for n in ["SK01", "SK03", "SK05", "SK09", "SK10", "SK11", "SK12"] {
+            assert!(sw.scrape_url.contains(n), "{n}: {}", sw.scrape_url);
+        }
+        for s in [sw.shown_url().into_owned(), sw.shown_labels(), sw.original_labels.as_ref().unwrap().json()] {
+            assert!(!s.contains("SK"), "{s}");
+            assert!(s.contains("example.com"), "{s}");
+        }
+    }
+}
+
+#[test]
+fn scrape_errors_hide_credentials_of_urls_in_params() {
+    let url = serve("500 Internal Server Error\r\n".into(), "", false);
+    for base in [url.as_str(), "http://127.0.0.1:1"] {
+        let target_url = format!("{base}/probe?a=http://u:SK1@h&target=https%3A%2F%2Fu%3ASK2%40h%2F%3Ftoken%3DSK3");
+        let err = read(target(target_url, Duration::from_secs(5))).unwrap_err();
+        assert!(!err.contains("SK") && err.contains("target=https%3A%2F%2Fxxxxx%40h%2F%3Ftoken%3Dxxxxx"), "{err}");
+    }
+}
+
+/// A target gets a new scraper if only the credentials of its proxy changed.
+#[test]
+fn key_of_a_target_changes_with_the_proxy_url() {
+    let key = |proxy: &str| ScrapeWork { proxy_url: Some(proxy.parse().unwrap()), ..Default::default() }.key();
+    let first = key("http://u:SK1@proxy:80/?token=SK2");
+    assert_eq!(first, key("http://u:SK1@proxy:80/?token=SK2"));
+    assert!(!first.contains("SK"), "{first}");
+    for other in ["http://u:SK3@proxy:80/?token=SK2", "http://u:SK1@proxy:80/?token=SK3", "http://v:SK1@proxy:80"] {
+        assert_ne!(first, key(other), "{other}");
+    }
+}
+
+#[test]
+fn encoded_urls_are_masked_in_address_labels() {
+    for name in ["instance", "__address__", "__metrics_path__"] {
+        for value in
+            ["http%3A%2F%2Fu%3ASK1%40h", "http://h/x%3Fu=http%3A%2F%2Fu%3ASK2%40h", "h/?u=http://h/%3Ftoken=SK3"]
+        {
+            let shown = crate::redact::redact_label_value(name, value);
+            assert!(!shown.contains("SK"), "{name}: {shown}");
+            let rules = format!("- target_label: {name}\n  replacement: '{value}'\n");
+            let shown = crate::yamlconv::mask_relabel_text(rules);
+            assert!(!shown.contains("SK"), "{shown}");
+        }
+        for value in ["h:9100", "/a%40b", "http://h/x%3Fu=a%40b"] {
+            assert_eq!(crate::redact::redact_label_value(name, value), value);
+        }
+    }
+    let config = "scrape_configs:\n- job_name: j\n  metrics_path: '/x%3Fu=http%3A%2F%2Fu%3ASK4%40h'\n  \
+                  static_configs: [{targets: ['http%3A%2F%2Fu%3ASK5%40h']}]\n";
+    let mut c = Config::default();
+    c.unmarshal(config.as_bytes(), true).unwrap();
+    let shown = c.marshal();
+    assert!(!shown.contains("SK"), "{shown}");
+}

@@ -7,7 +7,7 @@ use std::fmt::Write;
 use yaml_rust2::Yaml;
 use yaml_rust2::yaml::Hash;
 
-use crate::redact::{is_secret_name, redact_label_value, redact_url};
+use crate::redact::{is_secret_name, redact_label_value, redact_param_value, redact_url};
 
 pub(crate) const SECRET: &str = "<secret>";
 
@@ -306,6 +306,9 @@ pub(crate) fn mask_secrets(v: &mut Yaml, parent: &str) {
                     };
                     continue;
                 }
+                if matches!(parent, "params" | "endpoint_params") {
+                    mask_param_values(value);
+                }
                 mask_secrets(value, &name);
             }
         }
@@ -338,6 +341,15 @@ pub(crate) fn mask_secrets(v: &mut Yaml, parent: &str) {
         {
             *s = redact_url(s).into_owned();
         }
+        _ => {}
+    }
+}
+
+/// Masks the credentials of URLs in the values of a query parameter.
+fn mask_param_values(v: &mut Yaml) {
+    match v {
+        Yaml::Array(items) => items.iter_mut().for_each(mask_param_values),
+        Yaml::String(s) | Yaml::Real(s) => *s = redact_param_value(s).into_owned(),
         _ => {}
     }
 }

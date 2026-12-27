@@ -44,6 +44,23 @@ fn tag_filters_to_metric_ids_cache_empty_metric_id_list() {
     assert!(got.is_empty());
 }
 
+/// The separator of groups is also the byte which escapes tag keys.
+#[test]
+fn tag_filters_keys_of_different_groupings_differ() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let key = |tfss: &[&[Filter<'_>]]| {
+        let tfss: Vec<_> = tfss.iter().map(|filters| new_tfs(filters)).collect();
+        db.marshal_tag_filters_key(&tfss, BASE_DATE)
+    };
+    for (escape, unescaped) in [("0", "\0"), ("1", "\x01"), ("2", "\x02")] {
+        let (or, and) = (format!("{escape}x"), format!("{unescaped}x"));
+        let a = (&b"a"[..], &b"b"[..], false, false);
+        let (or, and) = ((or.as_bytes(), &b"v"[..], false, false), (and.as_bytes(), &b"v"[..], false, false));
+        assert_ne!(key(&[&[a], &[or]]), key(&[&[a, and]]), "{escape}");
+    }
+}
+
 #[test]
 fn is_single_metric_name_filter() {
     let f = |tfss: &[&[Filter<'_>]], want: bool| {

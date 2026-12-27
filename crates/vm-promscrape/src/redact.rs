@@ -48,10 +48,16 @@ pub(crate) fn is_secret_name(name: &str) -> bool {
 
 /// Masks the userinfo of a URL or of a `user:pass@host` address and the secret query arguments.
 pub(crate) fn redact_url(s: &str) -> Cow<'_, str> {
+    // Any part of it may be percent-encoded.
+    redact_nested(redact_outer_url(s))
+}
+
+fn redact_outer_url(s: &str) -> Cow<'_, str> {
     if !s.contains(['@', '?']) {
         return Cow::Borrowed(s);
     }
-    let start = s.find("://").map_or(0, |n| n + 3);
+    // After a `?` it belongs to a URL in a query value.
+    let start = s.find("://").filter(|&n| !s[..n].contains('?')).map_or(0, |n| n + 3);
     let mut authority_end = authority_end(s, start);
     let authority = &s[start..authority_end];
     // A password with `/`, `?` or `#` cuts the authority short, which leaves a port which
@@ -89,10 +95,34 @@ pub(crate) fn redact_url(s: &str) -> Cow<'_, str> {
                 out.push('=');
                 out.push_str(MASK);
             }
-            _ => out.push_str(pair),
+            Some((k, v)) if !k.contains("://") => {
+                out.push_str(k);
+                out.push('=');
+                out.push_str(&redact_urls(v));
+            }
+            _ => out.push_str(&redact_urls(pair)),
         }
     }
     Cow::Owned(out)
+}
+
+/// Masks the URLs which a query value consists of or holds, percent-encoded or not.
+fn redact_urls(value: &str) -> Cow<'_, str> {
+    vm_runtime::redact::query_value(value, &|name| is_secret_name(&String::from_utf8_lossy(name)), MASK)
+}
+
+/// The value of a query parameter, not encoded for the query yet, as it may be shown.
+pub(crate) fn redact_param_value(value: &str) -> Cow<'_, str> {
+    let is_url = value.split_once("://").is_some_and(|(scheme, _)| scheme.bytes().all(|b| b.is_ascii_alphanumeric()));
+    // This keeps the encoding of the URL as it is.
+    if is_url { redact_url(value) } else { redact_urls(value) }
+}
+
+fn redact_nested(shown: Cow<'_, str>) -> Cow<'_, str> {
+    match redact_urls(&shown) {
+        Cow::Owned(masked) => Cow::Owned(masked),
+        Cow::Borrowed(_) => shown,
+    }
 }
 
 fn authority_end(s: &str, start: usize) -> usize {
@@ -135,7 +165,7 @@ pub(crate) fn redact_label_value<'a>(name: &str, value: &'a str) -> Cow<'a, str>
     if matches!(name, "__address__" | "__metrics_path__" | "instance") || value.contains("://") {
         return redact_url(value);
     }
-    Cow::Borrowed(value)
+    redact_urls(value)
 }
 
 /// An address without its userinfo, for the `instance` label, which gets stored.

@@ -81,7 +81,7 @@ impl ScrapeWork {
     }
 
     /// Identifies the target, for telling which targets appeared and disappeared.
-    /// It holds the proxy credentials, so it must never be shown.
+    /// It may hold the credentials of the scrape URL, so it must never be shown.
     pub(crate) fn key(&self) -> String {
         let auth = |c: &Option<Arc<AuthConfig>>| c.as_ref().map_or_else(String::new, ToString::to_string);
         format!(
@@ -101,7 +101,7 @@ impl ScrapeWork {
             self.labels,
             self.external_labels.as_deref().map_or_else(|| "{}".to_owned(), ToString::to_string),
             self.max_scrape_size,
-            self.proxy_url.as_ref().map_or_else(String::new, ToString::to_string),
+            self.proxy_url.as_ref().map_or_else(String::new, ProxyUrl::digest),
             auth(&self.proxy_auth_config),
             auth(&self.auth_config),
             Quoted(&self.metric_relabel_configs.to_string()),

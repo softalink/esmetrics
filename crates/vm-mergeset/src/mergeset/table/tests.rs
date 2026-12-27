@@ -425,3 +425,23 @@ fn periodic_flusher_locks_moved_items() {
     assert_eq!(total_items_count(&tb), 1);
     tb.must_close();
 }
+
+/// `Path::join` with an absolute name replaces the base, and `..` leaves it.
+#[test]
+fn part_names_with_a_path_are_rejected() {
+    let dir = TestDir::new();
+    let path = dir.path("table");
+    let tb = open_table(&path, None);
+    tb.add_items([&b"foo"[..]]);
+    tb.must_close();
+    let part = std::fs::read_dir(&path).unwrap().map(|e| e.unwrap().path()).find(|p| p.is_dir()).unwrap();
+    let outside = dir.path("outside");
+    std::fs::rename(&part, &outside).unwrap();
+    for name in [outside.to_str().unwrap(), "../outside", "", ".", "..", "./a", "a/", "a/b"] {
+        std::fs::write(path.join("parts.json"), serde_json::to_vec(&[name]).unwrap()).unwrap();
+        let err = std::panic::catch_unwind(|| open_table(&path, None).must_close()).expect_err(name);
+        let err = err.downcast_ref::<String>().unwrap();
+        assert!(err.contains("FATAL") && err.contains("invalid part name"), "{name:?}: {err}");
+    }
+    assert!(outside.is_dir());
+}

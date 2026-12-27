@@ -80,7 +80,14 @@ fn get_part_names(pws: &[Arc<PartWrapper>]) -> Vec<String> {
 pub(super) fn must_read_part_names(parts_file: &Path, small_parts_path: &Path, big_parts_path: &Path) -> PartNames {
     if fs::is_path_exist(parts_file) {
         let data = std::fs::read(parts_file).unwrap_or_else(|e| panicf!("FATAL: cannot read {parts_file:?}: {e}"));
-        return serde_json::from_slice(&data).unwrap_or_else(|e| panicf!("FATAL: cannot parse {parts_file:?}: {e}"));
+        let names: PartNames =
+            serde_json::from_slice(&data).unwrap_or_else(|e| panicf!("FATAL: cannot parse {parts_file:?}: {e}"));
+        if let Some(name) = names.small.iter().chain(&names.big).find(|name| !fs::is_entry_name(name)) {
+            panicf!(
+                "FATAL: invalid part name {name:?} in {parts_file:?}; ensure {parts_file:?} contents is not corrupted"
+            );
+        }
+        return names;
     }
     // The file is missing. This is the upgrade from versions previous to v1.90.0.
     PartNames {

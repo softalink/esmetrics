@@ -115,8 +115,6 @@ pub struct Client {
     blocking_client: HttpClient,
     api_server: String,
     auth: Option<Arc<AuthConfig>>,
-    proxy: Option<ProxyUrl>,
-    proxy_auth: Option<Arc<AuthConfig>>,
     context: Context,
     sockets: Arc<Mutex<Sockets>>,
 }
@@ -151,6 +149,9 @@ impl Client {
             if let Some(url) = proxy.as_ref().and_then(|p| p.url.clone()) {
                 transport.proxy = Proxy::Url(url);
             }
+            transport.proxy_auth.clone_from(&proxy_auth);
+            // As in Go, which has no other settings for the proxy here.
+            transport.share_tls_with_proxy = proxy_auth.as_ref().is_none_or(|ac| !ac.has_tls_config());
             transport.max_idle_conns_per_host = max_idle;
             transport.response_header_timeout = Some(read_timeout);
             transport.dial = Arc::clone(&dial);
@@ -168,8 +169,6 @@ impl Client {
             blocking_client: http(BLOCKING_CLIENT_READ_TIMEOUT, 1000),
             api_server,
             auth,
-            proxy,
-            proxy_auth,
             context: Context::new(),
             sockets,
         })
@@ -277,11 +276,6 @@ impl Client {
         if let Some(ac) = &self.auth {
             ac.set_headers(&mut req, true)
                 .map_err(|e| anyhow!("cannot set request headers for {shown}: {}", redact_text(&format!("{e:#}"))))?;
-        }
-        if let (Some(proxy), Some(ac)) = (&self.proxy, &self.proxy_auth) {
-            proxy.set_headers(Some(ac), &mut req).map_err(|e| {
-                anyhow!("cannot set request proxy headers for {shown}: {}", redact_text(&format!("{e:#}")))
-            })?;
         }
         if let Some(modify) = modify {
             modify(&mut req);
