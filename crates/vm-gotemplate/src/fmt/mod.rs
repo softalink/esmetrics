@@ -1,8 +1,8 @@
 //! Go's `fmt.Sprint`, `fmt.Sprintln` and `fmt.Sprintf`.
-mod number;
+
 mod printf;
 
-pub use number::format_float;
+pub use vm_runtime::gofmt::format_float;
 
 use printf::Printer;
 

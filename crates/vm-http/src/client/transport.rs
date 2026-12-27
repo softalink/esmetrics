@@ -1,11 +1,13 @@
 //! The HTTP/1.1 exchange with its connection pool.
 use std::collections::HashMap;
 use std::io::{self, Read};
+use std::os::fd::{AsRawFd, BorrowedFd};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use parking_lot::Mutex;
+use vm_util::contextutil::{CancelHook, Context as Cancellation};
 
 use super::{Request, Response, RoundTripper};
 use crate::headers::Headers;
@@ -137,13 +139,15 @@ impl Transport {
         None
     }
 
-    fn connect(&self, url: &Url, proxy: Option<&Url>, deadline: Option<Instant>) -> Result<Wire> {
+    fn connect(&self, url: &Url, proxy: Option<&Url>, request: &Request) -> Result<Wire> {
+        let (deadline, context) = (request.deadline, request.context.as_ref());
         let timeout = deadline.map_or(DIAL_TIMEOUT, |d| {
             d.saturating_duration_since(Instant::now()).clamp(Duration::from_millis(1), DIAL_TIMEOUT)
         });
         let target = dial_address(url);
         let address = proxy.map_or_else(|| target.clone(), dial_address);
-        let mut stream = (self.dial)(&address, timeout)?;
+        let mut stream = self.dial(&address, timeout, context)?;
+        let _guard = interrupt_on_cancel(context, &stream)?;
         stream.set_read_timeout(Some(timeout))?;
         stream.set_write_timeout(Some(timeout))?;
         if let Some(proxy) = proxy {
@@ -155,6 +159,20 @@ impl Transport {
         let mut wire = Wire::new(stream);
         wire.deadline = deadline;
         Ok(wire)
+    }
+
+    /// Dials on another thread if there is a context, so that its cancellation is noticed at once.
+    fn dial(&self, address: &str, timeout: Duration, context: Option<&Cancellation>) -> Result<BoxStream> {
+        let Some(context) = context else { return Ok((self.dial)(address, timeout)?) };
+        let (tx, rx) = crossbeam_channel::bounded(1);
+        let (dial, address) = (Arc::clone(&self.dial), address.to_owned());
+        std::thread::Builder::new().name("dial".to_owned()).spawn(move || {
+            let _ = tx.send(dial(&address, timeout));
+        })?;
+        crossbeam_channel::select! {
+            recv(rx) -> stream => Ok(stream??),
+            recv(context.done()) -> _ => bail!("context canceled"),
+        }
     }
 
     /// Starts TLS with the handshake done, so that a silent peer can't block the request.
@@ -276,6 +294,20 @@ impl Transport {
             None => wire.write_all(&data),
         }
     }
+}
+
+fn is_canceled(request: &Request) -> bool {
+    request.context.as_ref().is_some_and(Cancellation::is_canceled)
+}
+
+/// Shuts the connection down if the context gets canceled while the result exists.
+fn interrupt_on_cancel(context: Option<&Cancellation>, stream: &BoxStream) -> io::Result<Option<CancelHook>> {
+    let Some(context) = context else { return Ok(None) };
+    // SAFETY: `stream` keeps its descriptor open during the call.
+    let fd = unsafe { BorrowedFd::borrow_raw(stream.raw_fd()) };
+    // Its own descriptor stays valid if the stream is closed first.
+    let fd = fd.try_clone_to_owned()?;
+    Ok(Some(context.after_cancel(move || netutil::shutdown_fd(fd.as_raw_fd()))))
 }
 
 fn proxy_authorization(proxy: &Url) -> Option<String> {
@@ -414,12 +446,14 @@ struct Reuse {
 
 /// The response body, which gives the connection back once read to the end.
 struct Body {
+    guard: Option<CancelHook>,
     wire: Option<Wire>,
     reuse: Option<Reuse>,
 }
 
 impl Body {
     fn release(&mut self) {
+        self.guard = None;
         if let Some(mut wire) = self.wire.take()
             && let Some(Reuse { pool, key, max, idle_timeout }) = self.reuse.take()
             && wire.framing == Framing::Done
@@ -445,7 +479,12 @@ impl Body {
 impl Read for Body {
     fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
         let Some(wire) = &mut self.wire else { return Ok(0) };
-        let n = wire.read_body(buf)?;
+        let result = wire.read_body(buf);
+        // An interrupted connection may look like the end of the body.
+        if self.guard.as_ref().is_some_and(CancelHook::is_canceled) {
+            return Err(io::Error::other("context canceled"));
+        }
+        let n = result?;
         if wire.framing == Framing::Done {
             self.release();
         }
@@ -475,6 +514,15 @@ impl Read for GzipBody {
 
 impl RoundTripper for Transport {
     fn round_trip(&self, request: &Request) -> Result<Response> {
+        if is_canceled(request) {
+            bail!("context canceled");
+        }
+        self.exchange(request).map_err(|e| if is_canceled(request) { anyhow!("context canceled") } else { e })
+    }
+}
+
+impl Transport {
+    fn exchange(&self, request: &Request) -> Result<Response> {
         let url = &request.url;
         if url.scheme != "http" && url.scheme != "https" {
             bail!("unsupported protocol scheme {:?}", url.scheme);
@@ -496,8 +544,9 @@ impl RoundTripper for Transport {
                     wire.deadline = request.deadline;
                     (wire, true)
                 }
-                None => (self.connect(url, proxy.as_ref(), request.deadline)?, false),
+                None => (self.connect(url, proxy.as_ref(), request)?, false),
             };
+            let guard = interrupt_on_cancel(request.context.as_ref(), &wire.stream)?;
             // Without a deadline the socket must not keep the previous one.
             wire.stream.set_read_timeout(None)?;
             wire.stream.set_write_timeout(None)?;
@@ -511,7 +560,11 @@ impl RoundTripper for Transport {
             let head = match written.map_err(anyhow::Error::from).and_then(|()| read_head(&mut wire)) {
                 Ok(head) => head,
                 // A reused connection may have been closed by the server just now.
-                Err(_) if reused && (!written_ok || matches!(request.method.as_str(), "GET" | "HEAD" | "OPTIONS")) => {
+                Err(_)
+                    if reused
+                        && !is_canceled(request)
+                        && (!written_ok || matches!(request.method.as_str(), "GET" | "HEAD" | "OPTIONS")) =>
+                {
                     continue;
                 }
                 Err(e) => return Err(e),
@@ -536,7 +589,7 @@ impl RoundTripper for Transport {
                 max: self.max_idle_conns_per_host,
                 idle_timeout: self.idle_conn_timeout,
             });
-            let mut body = Body { wire: Some(wire), reuse };
+            let mut body = Body { guard, wire: Some(wire), reuse };
             if content_length == Some(0) {
                 body.release();
             }

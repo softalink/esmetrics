@@ -13,6 +13,7 @@ pub use transport::{Proxy, Transport};
 use crate::headers::Headers;
 use crate::url::Url;
 use vm_runtime::redact;
+use vm_util::contextutil::Context as Cancellation;
 
 /// Like Go, at most this many requests are made while following redirects.
 const MAX_REQUESTS: usize = 10;
@@ -28,6 +29,8 @@ pub struct Request {
     pub body: Option<Arc<[u8]>>,
     /// Bounds the whole exchange, including reading the response body.
     pub deadline: Option<Instant>,
+    /// Interrupts the exchange when canceled.
+    pub context: Option<Cancellation>,
 }
 
 impl Request {
@@ -43,6 +46,7 @@ impl Request {
             host: String::new(),
             body: None,
             deadline: None,
+            context: None,
         }
     }
 

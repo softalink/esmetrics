@@ -4,7 +4,9 @@ pub mod bloomfilter;
 pub mod bufferedwriter;
 pub mod bytesutil;
 pub mod chunkedbuffer;
+pub mod contextutil;
 pub mod fasttime;
+pub mod formatutil;
 #[cfg(test)]
 mod go_rand;
 pub mod httperror;
