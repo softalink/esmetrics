@@ -269,28 +269,21 @@ impl IndexSearch<'_> {
     }
 
     /// Returns true if the series is registered in the per-day index for the given date.
-    pub fn has_date_metric_id(&mut self, date: u64, tsid: &Tsid) -> bool {
-        let metric_id = tsid.metric_id;
+    pub fn has_date_metric_id(&mut self, date: u64, tenant: Tenant, metric_id: u64) -> bool {
         if self.db.date_metric_id_cache.has(date, metric_id) {
             return true;
         }
-        let is_found = self.has_date_metric_id_slow(date, tsid);
+        let is_found = self.has_date_metric_id_slow(date, tenant, metric_id);
         if is_found {
             self.db.date_metric_id_cache.set(date, metric_id);
         }
         is_found
     }
 
-    fn has_date_metric_id_slow(&mut self, date: u64, tsid: &Tsid) -> bool {
-        let metric_id = tsid.metric_id;
+    fn has_date_metric_id_slow(&mut self, date: u64, tenant: Tenant, metric_id: u64) -> bool {
         set_key(
             &mut self.b.kb,
-            &[
-                &[NS_PREFIX_DATE_TO_METRIC_ID],
-                &tsid.tenant.to_be_bytes(),
-                &date.to_be_bytes(),
-                &metric_id.to_be_bytes(),
-            ],
+            &[&[NS_PREFIX_DATE_TO_METRIC_ID], &tenant.to_be_bytes(), &date.to_be_bytes(), &metric_id.to_be_bytes()],
         );
         let Some(tail) = self.first_item_tail("(date, metricID) entry") else { return false };
         if !tail.is_empty() {
@@ -305,20 +298,20 @@ impl IndexSearch<'_> {
     }
 
     /// Returns true if the series is registered in the index, which is enabled: either per-day or global.
-    pub(in crate::storage) fn has_series(&mut self, date: u64, tsid: &Tsid) -> bool {
-        if self.db.env.disable_per_day_index { self.has_metric_id(tsid) } else { self.has_date_metric_id(date, tsid) }
+    pub(in crate::storage) fn has_series(&mut self, date: u64, tenant: Tenant, metric_id: u64) -> bool {
+        if self.db.env.disable_per_day_index {
+            self.has_metric_id(tenant, metric_id)
+        } else {
+            self.has_date_metric_id(date, tenant, metric_id)
+        }
     }
 
     /// Returns true if the series is registered in the global index.
-    pub fn has_metric_id(&mut self, tsid: &Tsid) -> bool {
-        let metric_id = tsid.metric_id;
+    pub fn has_metric_id(&mut self, tenant: Tenant, metric_id: u64) -> bool {
         if self.db.metric_id_cache.has(metric_id) {
             return true;
         }
-        set_key(
-            &mut self.b.kb,
-            &[&[NS_PREFIX_METRIC_ID_TO_TSID], &tsid.tenant.to_be_bytes(), &metric_id.to_be_bytes()],
-        );
+        set_key(&mut self.b.kb, &[&[NS_PREFIX_METRIC_ID_TO_TSID], &tenant.to_be_bytes(), &metric_id.to_be_bytes()]);
         let is_found = self.first_item_tail("metricID").is_some();
         if is_found {
             self.db.metric_id_cache.set(metric_id);

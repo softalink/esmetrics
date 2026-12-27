@@ -275,7 +275,7 @@ fn add_sample(
     let tsid = match prev {
         Some((_, tsid)) => {
             batch.last_created_metric_id = 0;
-            if s.disable_per_day_index && !batch.with_search(|is| is.has_metric_id(&tsid)) {
+            if s.disable_per_day_index && !batch.with_search(|is| is.has_metric_id(tsid.tenant, tsid.metric_id)) {
                 // The series isn't registered in the index of the current partition.
                 batch.parse_name(name)?;
                 batch.idb().create_global_indexes(&tsid, &batch.metric_name);
@@ -305,7 +305,7 @@ fn find_or_create_series(s: &Storage, batch: &mut Batch, name: Name<'_>, date: u
     let Name { labels, labels_hash, metric_group } = name;
     let cached = s.tsid_cache.get(labels_hash, labels, metric_group, |series| series.tsid);
     if let Some(tsid) = cached.filter(|tsid| !batch.is_deleted(tsid.metric_id)) {
-        if s.disable_per_day_index && !batch.with_search(|is| is.has_metric_id(&tsid)) {
+        if s.disable_per_day_index && !batch.with_search(|is| is.has_metric_id(tsid.tenant, tsid.metric_id)) {
             // The found series is from the index of another partition. Create it in the current one.
             // The per-day index is updated later in update_per_date_data.
             batch.parse_name(name)?;

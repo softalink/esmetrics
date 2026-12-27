@@ -491,9 +491,12 @@ fn metrics_and_snapshot() {
     let mut mn = MetricName { metric_group: b"testMetric".to_vec(), ..MetricName::default() };
     mn.add_tag("missing", "tag");
     let tsid = get_or_create_tsid(&mut is, &mn, BASE_DATE);
-    assert!(is.has_date_metric_id(BASE_DATE, &tsid), "the entry must be cached before it becomes searchable");
-    assert!(!is.has_date_metric_id(BASE_DATE + 1, &tsid));
-    assert!(!is.has_metric_id(&tsid), "the global index must be empty");
+    assert!(
+        is.has_date_metric_id(BASE_DATE, tsid.tenant, tsid.metric_id),
+        "the entry must be cached before it becomes searchable"
+    );
+    assert!(!is.has_date_metric_id(BASE_DATE + 1, tsid.tenant, tsid.metric_id));
+    assert!(!is.has_metric_id(tsid.tenant, tsid.metric_id), "the global index must be empty");
     drop(is);
 
     let mut m = IndexDbMetrics::default();
@@ -508,7 +511,7 @@ fn metrics_and_snapshot() {
     let db = IndexDb::must_open(1, db.tr, "snapshot", &snapshot, Arc::new(new_test_env(false)), false);
     assert_eq!(db.get_series_count(NO_DEADLINE).unwrap(), DAYS * METRICS_PER_DAY + 1);
     let mut is = db.index_search();
-    assert!(is.has_date_metric_id(BASE_DATE, &tsid));
+    assert!(is.has_date_metric_id(BASE_DATE, tsid.tenant, tsid.metric_id));
     assert_eq!(is.search_tsid(BASE_DATE, tsid.metric_id), Some(tsid));
     drop(is);
     db.must_close();

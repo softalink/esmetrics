@@ -186,7 +186,11 @@ fn index_items_are_equal_and_series_are_found() {
             let other = Tsid { tenant: Tenant { account_id: 5, ..s.tsid.tenant }, ..s.tsid };
             let is_registered = |tsid| {
                 let mut is = db.index_search();
-                if disable_per_day_index { is.has_metric_id(tsid) } else { is.has_date_metric_id(date, tsid) }
+                if disable_per_day_index {
+                    is.has_metric_id(tsid.tenant, tsid.metric_id)
+                } else {
+                    is.has_date_metric_id(date, tsid.tenant, tsid.metric_id)
+                }
             };
             assert!(!is_registered(&other));
             assert!(is_registered(&s.tsid));
