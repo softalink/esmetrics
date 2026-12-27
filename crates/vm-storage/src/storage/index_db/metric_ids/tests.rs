@@ -52,7 +52,7 @@ fn tag_filters_keys_of_different_groupings_differ() {
     let db = open(&dir);
     let key = |tfss: &[&[Filter<'_>]]| {
         let tfss: Vec<_> = tfss.iter().map(|filters| new_tfs(filters)).collect();
-        db.marshal_tag_filters_key(&tfss, BASE_DATE)
+        db.marshal_tag_filters_key(tenant(), &tfss, BASE_DATE)
     };
     for (escape, unescaped) in [("0", "\0"), ("1", "\x01"), ("2", "\x02")] {
         let (or, and) = (format!("{escape}x"), format!("{unescaped}x"));
