@@ -74,9 +74,8 @@ impl Batch {
         }
         self.counts.slow_per_day_index_inserts += self.pending_dates.len() as u64;
 
-        // Sort the entries in order to speed up the search in the loop below.
         let mut pending = std::mem::take(&mut self.pending_dates);
-        pending.sort_unstable_by_key(|p| (p.date, p.tsid.metric_id));
+        sort_pending_dates(&mut pending);
         let mut partition: Option<SearchedPartition> = None;
         for p in &pending {
             let timestamp = p.date as i64 * MSEC_PER_DAY;
@@ -94,4 +93,9 @@ impl Batch {
             partition = Some(pt);
         }
     }
+}
+
+/// Sorts the entries in order to speed up the search for them in the index.
+pub(super) fn sort_pending_dates(pending: &mut [PendingDate]) {
+    pending.sort_unstable_by_key(|p| (p.date, p.tsid.tenant, p.tsid.metric_id));
 }

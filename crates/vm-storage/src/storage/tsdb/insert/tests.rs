@@ -132,3 +132,22 @@ fn search_label_values(s: &Storage, label_name: &str) -> Vec<String> {
     let values = s.search_label_values(NO_DEADLINE, &no_trace(), tenant(), label_name.as_bytes(), &[], day, 10, 10);
     sorted_strings(values.unwrap())
 }
+
+/// The entries in the index are ordered by tenants before metric ids.
+#[test]
+fn pending_dates_are_sorted_by_tenant() {
+    // Date, account id, project id, metric id.
+    let entries = [(2, 0, 0, 1), (1, 1, 0, 5), (1, 0, 2, 6), (1, 0, 1, 8), (1, 1, 0, 4), (1, 0, 1, 7)];
+    let to_pending = |(date, account_id, project_id, metric_id)| {
+        let tsid = Tsid { tenant: tenant_with_ids(account_id, project_id), metric_id, ..Tsid::default() };
+        batch::PendingDate { date, tsid, name_start: 0, name_end: 0 }
+    };
+    let mut pending = entries.map(to_pending);
+    super::per_day::sort_pending_dates(&mut pending);
+    let want = if HAS_TENANTS {
+        [(1, 7), (1, 8), (1, 6), (1, 4), (1, 5), (2, 1)]
+    } else {
+        [(1, 4), (1, 5), (1, 6), (1, 7), (1, 8), (2, 1)]
+    };
+    assert_eq!(pending.map(|p| (p.date, p.tsid.metric_id)), want);
+}
