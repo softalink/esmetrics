@@ -24,14 +24,16 @@ fn hung_scoped_threads_fail_the_test() {
     let output = run_child("hung_scoped_threads_fail_the_test");
     let stderr = String::from_utf8_lossy(&output.stderr);
     assert!(!output.status.success(), "{stderr}");
-    assert!(stderr.contains("hung_scoped_threads_fail_the_test: timeout: still running after 100ms"), "{stderr}");
+    assert!(stderr.contains("hung_scoped_threads_fail_the_test: timeout: still running after 10ms"), "{stderr}");
     assert!(start.elapsed() < Duration::from_secs(30));
 }
 
 #[test]
 fn finished_calls_are_not_aborted() {
-    assert_eq!(with_go_timeout(Duration::from_millis(1), || 42), 42);
-    let panicked = std::panic::catch_unwind(|| with_go_timeout(Duration::from_millis(1), || panic!("test")));
+    // The limit is long enough for a busy machine.
+    let limit = Duration::from_millis(500);
+    assert_eq!(with_go_timeout(limit, || 42), 42);
+    let panicked = std::panic::catch_unwind(|| with_go_timeout(limit, || panic!("test")));
     assert!(panicked.is_err());
-    std::thread::sleep(Duration::from_millis(100));
+    std::thread::sleep(limit * 2);
 }

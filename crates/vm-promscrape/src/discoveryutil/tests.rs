@@ -1,8 +1,10 @@
 use std::io::{Read, Write};
 use std::net::TcpListener;
+use std::time::Duration;
 
 use vm_http::promauth::HttpClientConfig;
 use vm_http::proxy::ProxyUrl;
+use vm_testutil::with_go_timeout;
 
 use super::*;
 
@@ -116,10 +118,12 @@ fn sanitize_label_name_serial() {
 
 #[test]
 fn sanitize_label_name_parallel() {
-    std::thread::scope(|s| {
-        for _ in 0..5 {
-            s.spawn(check_sanitize_label_name);
-        }
+    with_go_timeout(Duration::from_secs(5), || {
+        std::thread::scope(|s| {
+            for _ in 0..5 {
+                s.spawn(check_sanitize_label_name);
+            }
+        });
     });
 }
 

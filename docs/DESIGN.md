@@ -4,12 +4,14 @@ Go sources: `~/esmetrics-ref/VictoriaMetrics` (tag v1.159.0), `~/esmetrics-ref/e
 
 ## Definition of done
 1. **Scope:** the binary `app/victoria-metrics` and its 155-package dependency closure, plus the external
-   `metricsql` parser. Out of scope: vmagent, vmalert, vmauth, vmctl, vmbackup/vmrestore, vmgateway, the
-   cluster version, VictoriaLogs, and the vmui frontend sources (its prebuilt static files are served as is).
-2. **Unit tests:** `tools/test_manifest.py check` passes (it matches by name, and lists Go tests which share a Rust test): all 978 Go tests are ported or have a written
-   exclusion (allowed only when the test checks a Go-specific mechanism with no Rust counterpart). No `#[ignore]`.
-3. **Integration tests:** Go's own `apptest` `TestSingle*` tests pass with `VMSINGLE_PATH` set to our binary.
-   Tests that also need out-of-scope apps use the Go builds of those apps.
+   `metricsql` parser. This part is done. The rest of the release (vmagent, vmalert, vmauth, vmctl, vmbackup/vmrestore, the
+   cluster version) follows docs/PLAN-FULL-RELEASE.md. Out of scope: vmgateway, VictoriaLogs, and the vmui frontend sources
+   (its prebuilt static files are served as is).
+2. **Unit tests:** `tools/test_manifest.py check` passes: every required Go test is ported or has a written exclusion (allowed only
+   when the test checks a Go-specific mechanism with no Rust counterpart; there are none now). No `#[ignore]`. The whole
+   release is done when `check --complete` passes, see "Test manifest".
+3. **Integration tests:** Go's own `apptest` tests `TestSingle*` and `TestLegacy*Single*` pass with `tools/apptest.sh <our binary>`.
+   Apps which aren't ported yet are Go builds.
 4. **Benchmark:** `bench/README.md` - lower CPU, memory and storage than Go, with every guard rail met.
 5. **On-disk compatibility, both ways:** Rust opens Go data dirs and Go v1.159.0 opens Rust data dirs.
 
@@ -37,9 +39,20 @@ Go sources: `~/esmetrics-ref/VictoriaMetrics` (tag v1.159.0), `~/esmetrics-ref/e
 Production code reads time only through `vm_runtime::clock`. Go `synctest` tests go into their own integration test
 binary (`tests/<name>.rs`) and use `clock::FakeClock`, which is process-wide.
 
-Time limits of concurrent Go tests are ported with `vm_testutil::with_go_timeout`, which allows 10 times more: the tests of a
-crate run in parallel here, with fewer optimizations. It aborts the test binary, since a deadlocked scoped thread can't be
-abandoned. So these tests find deadlocks, but no slowdowns below that factor.
+Time limits of concurrent Go tests are ported with `vm_testutil::with_go_timeout`, with Go's own values. It aborts the test binary,
+since a deadlocked scoped thread can't be abandoned. There is no factor for slow machines. Where Go starts the
+limit again for every result, a port with one limit for all the results is stricter, and may fail on a busy machine.
+
+## Test manifest
+`docs/tests/go_tests.tsv` lists the Go tests of both source trees (`single`, `cluster`) with a state and a hash of the source of the
+test function; `tools/test_manifest.py` documents the format.
+- `required`: the port is done. `check` exits with 1 if the Rust test is missing or ignored.
+- `todo`: in scope, but not ported yet. `check` lists these tests on every run, but only `check --complete` fails on them. They stay
+  `todo` even if a Rust test matches by name, until the app or library is added to `FINISHED` in the tool and `gen` is run.
+- Go tests with the same source may share a Rust test, others need their own. Helpers of the tests aren't compared. If a cluster test
+  differs from the one in the single tree, its Rust test goes into a module `cluster_tree`.
+- Cluster tests are `required` right away only if also the code of their package is the same in both trees. For `lib/storage` and
+  others it differs, so passing Rust tests of the single-node code say nothing about the cluster code.
 
 ## Durability
 A flush of rows to disk first stores all the index entries added before these rows (`PartitionIndex::flush_to_disk`), so a crash
@@ -99,11 +112,12 @@ observable behaviour (index contents, counters, limits, log messages, per-day in
   `max_size_bytes`) are over all the tenants, as in Go.
 
 ## Partial ports
-These checks of ported Go tests have no Rust counterpart, as the API differs. Everything else of these tests is ported.
+These checks of ported Go tests have no Rust counterpart. Everything else of these tests is ported.
 
 | Go test | Left out | Reason |
 |---|---|---|
-| `lib/storage` `TestAppendPartsToMerge` | appending to a non-empty slice, in all 18 cases | `parts_to_merge` returns a new list |
-| `lib/storage` `TestIsSingleMetricNameFilter` | the nil filter `[]*TagFilters{nil}`; the nil and the empty slice are one case | a slice element can't be nil |
-| `lib/storage` `TestStorageOpenClose`, `TestStorageAddRows_MaxBackfillAge` | the value `-1` of `Retention` and `MaxBackfillAge`; zero, which Go treats the same, is used | `Duration` can't be negative |
-| `lib/promutil` `TestLabels` | `InternStrings`, the `GetLabels`/`PutLabels` pool, `Len()` of nil labels | a `Label` can't hold the `Arc` of an interned string, there is no pool of `Labels`, and a value can't be nil |
+| `lib/storage` `TestAppendPartsToMerge` | appending to a non-empty slice, in all 18 cases | Go's production code only passes nil, so `parts_to_merge` returns a new list. The test checks instead that the source list is kept and that the result refers to its parts |
+| `lib/storage` `TestIsSingleMetricNameFilter` | the nil filter `[]*TagFilters{nil}`; the nil and the empty slice are one case | a slice element can't be nil, and the type has a single empty value |
+| `lib/storage` `TestStorageOpenClose`, `TestStorageAddRows_MaxBackfillAge` | the value `-1` of `Retention` and `MaxBackfillAge`; zero, which Go treats the same, is used | `Duration` can't be negative. The flags reject negative values in both versions (`TestDurationSetFailure`), so none reaches the storage |
+| `lib/promutil` `TestLabels` | calls of `InternStrings` and of the `GetLabels`/`PutLabels` pool; `Len()` of nil labels, for which the default value is used | Go's `InternStrings` assigns to copies of the labels, so it doesn't change them, and the port has no such step. The port has no pool of `Labels`, and a value can't be nil |
+| `lib/protoparser/opentelemetry/stream` `TestPutBigWriteRequestContext` | the pool of `writeRequestContext`; the pool of request bodies is tested instead, with all 9 cases | an OTLP request borrows its strings from the body, so there is no such buffer. The pool of bodies is stricter: it drops unused buffers above 1 MB (Go: 4 MB, so 2 of the cases have another result) and all buffers above 16 MB |

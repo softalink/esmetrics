@@ -1,110 +1,187 @@
 #!/usr/bin/env python3
 """Track parity between Go tests in scope and their Rust ports.
 
-  test_manifest.py gen     rewrite docs/tests/go_tests.tsv from the Go sources
-  test_manifest.py check   compare it with `cargo test -- --list` and docs/tests/exclusions.tsv
+  test_manifest.py gen                rewrite docs/tests/go_tests.tsv from the Go sources
+  test_manifest.py check [-v]         compare it with `cargo test -- --list` and docs/tests/exclusions.tsv
+  test_manifest.py check --complete   the same, but fail if any test is still "todo"
 
-A Go `TestFooBar_Success` in package lib/x maps to a Rust test whose path contains the
-module path of the package (last component) and whose name is the snake_case form.
-Exclusions need a written reason: <pkg>\t<file>\t<GoTest>\t<reason>.
+Columns of go_tests.tsv: tree, package, file, Go test, state, hash of the source of the test function.
 
-Go files for different build tags may have tests with the same name. `check` lists the Go tests that share a Rust test, as
-the match by name doesn't show whether it covers all of them.
+- tree: `single` (VictoriaMetrics) or `cluster` (VictoriaMetrics-cluster).
+- state: `required` or `todo`. `gen` derives it from FINISHED below, so don't edit it: add an app or a library there when
+  its port is done. A cluster test is also required if its function and the code of its package (without tests) are the same
+  as in the single tree, and the test there is required.
+- hash: covers the tokens of the test function after its name, but neither whitespace and comments nor the helpers it calls.
+
+How tests match: a Go `TestFooBar_Success` in package lib/x maps to a Rust test whose path contains the module path of
+the package (last component) and whose name is the snake_case form.
+- Go tests with the same hash may share a Rust test. This concerns both trees and the files for different build tags.
+  Different ones need a Rust test each.
+- If a cluster test differs from the single one, the path of its Rust test must also contain a module `cluster_tree`. Such
+  Rust tests never count for the single tree.
+
+`check` exits with 1 if a required test is missing or a Rust test is ignored. Tests in state `todo` are always listed, also
+when a Rust test matches, but only `--complete` fails on them. The port of the whole release needs `check --complete` to pass.
+
+Exclusions need a written reason: <tree>\t<pkg>\t<file>\t<GoTest>\t<reason>.
 """
 import collections, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REF = os.path.expanduser(os.environ.get("VM_REF", "~/esmetrics-ref/VictoriaMetrics"))
+REFS = {"single": REF, "cluster": os.path.expanduser(os.environ.get("VM_REF_CLUSTER", REF + "-cluster"))}
 MANIFEST, EXCL = f"{ROOT}/docs/tests/go_tests.tsv", f"{ROOT}/docs/tests/exclusions.tsv"
 PREFIX = "github.com/VictoriaMetrics/VictoriaMetrics/"
 
+# The tests of these packages and of everything they depend on are in scope.
+SCOPE = {
+    "single": ["./app/" + app for app in ("victoria-metrics", "vmagent", "vmalert", "vmalert-tool", "vmauth", "vmbackup",
+                                          "vmrestore", "vmctl")],
+    "cluster": ["./app/vminsert", "./app/vmselect", "./app/vmstorage"],
+}
+# The part of the scope whose port is done, with all the dependencies.
+FINISHED = {"single": ["./app/victoria-metrics"], "cluster": []}
 
-def go(*args):
-    return subprocess.run(["go", *args], cwd=REF, check=True, capture_output=True, text=True).stdout
-
-
-def snake(name):
-    s = re.sub(r"([a-z0-9])([A-Z])", r"\1_\2", name)
-    s = re.sub(r"([A-Z]+)([A-Z][a-z])", r"\1_\2", s)
-    return re.sub(r"_+", "_", s).lower()
+Test = collections.namedtuple("Test", "tree pkg file name state hash")
 
 
 def norm(name):
     return re.sub(r"[^a-z0-9]", "", name.lower())
 
 
-def tests_in(path):
-    out = []
-    for f in sorted(os.listdir(path)):
-        if f.endswith("_test.go"):
-            with open(os.path.join(path, f)) as fh:
-                out += [(f, m) for m in re.findall(r"^func (Test\w+)\(", fh.read(), re.M) if m != "TestMain"]
-    return out
+def packages(tree, patterns):
+    if not patterns:
+        return []
+    out = subprocess.run(["go", "list", "-deps", *patterns], cwd=REFS[tree], check=True, stdout=subprocess.PIPE, text=True)
+    return [p[len(PREFIX):] for p in out.stdout.split() if p.startswith(PREFIX)]
+
+
+def go_tests(dirs):
+    """Returns (index in dirs, file, test, hash) for every test."""
+    source = f"{ROOT}/tools/go_test_sources/main.go"
+    out = subprocess.run(["go", "run", source, *dirs], check=True, stdout=subprocess.PIPE, text=True).stdout
+    index = {d: i for i, d in enumerate(dirs)}
+    rows = [line.split("\t") for line in out.splitlines()]
+    return [(index[d], *rest) for d, *rest in rows]
+
+
+def package_code(tree, pkg):
+    """The contents of the Go files of the package without tests."""
+    path = os.path.join(REFS[tree], pkg)
+    if not os.path.isdir(path):
+        return None
+    files = [f for f in os.listdir(path) if f.endswith(".go") and not f.endswith("_test.go")]
+    return {f: open(os.path.join(path, f), "rb").read() for f in files}
 
 
 def gen():
-    pkgs = [p[len(PREFIX):] for p in go("list", "-deps", "./app/victoria-metrics").split() if p.startswith(PREFIX)]
-    rows = [(p, f, t) for p in pkgs for f, t in tests_in(os.path.join(REF, p))]
+    tests = []
+    for tree in REFS:
+        pkgs, finished = packages(tree, SCOPE[tree]), set(packages(tree, FINISHED[tree]))
+        for i, file, name, digest in go_tests([os.path.join(REFS[tree], p) for p in pkgs]):
+            tests.append(Test(tree, pkgs[i], file, name, "required" if pkgs[i] in finished else "todo", digest))
     mql = os.path.expanduser("~/esmetrics-ref/ext/metricsql")
-    if not mql or not any(f.endswith("_test.go") for f in os.listdir(mql)):
+    pkgs = {"metricsql": mql, "metricsql/binaryop": f"{mql}/binaryop"}
+    rows = go_tests(list(pkgs.values()))
+    if not any(i == 0 for i, *_ in rows):
         sys.exit(f"metricsql module with tests not found: {mql!r} (vendored copies have no tests)")
-    for sub in ("", "binaryop"):
-        rows += [(f"metricsql/{sub}".rstrip("/"), f, t) for f, t in tests_in(os.path.join(mql, sub))]
-    os.makedirs(os.path.dirname(MANIFEST), exist_ok=True)
+    tests += [Test("single", list(pkgs)[i], file, name, "required", digest) for i, file, name, digest in rows]
+
+    required = {t[1:4] + (t.hash,) for t in tests if t.tree == "single" and t.state == "required"}
+    same_code = {p: package_code("single", p) == package_code("cluster", p) for p in {t.pkg for t in tests if t.tree == "cluster"}}
+    tests = [t._replace(state="required") if t.tree == "cluster" and same_code[t.pkg] and t[1:4] + (t.hash,) in required
+             else t for t in tests]
     with open(MANIFEST, "w") as fh:
-        fh.writelines("\t".join(r) + "\n" for r in sorted(rows))
-    print(f"{len(rows)} Go tests in {len({r[0] for r in rows})} packages")
+        fh.writelines("\t".join(t) + "\n" for t in sorted(tests, key=lambda t: (t.tree != "single", t)))
+    for (tree, state), n in sorted(collections.Counter((t.tree, t.state) for t in tests).items()):
+        print(f"{n:5} {tree:8} {state}")
 
 
-def rust_tests():
-    out = subprocess.run(["cargo", "test", "--workspace", "--release", "--", "--list", "--format=terse"], cwd=ROOT,
+def rust_tests(*args):
+    out = subprocess.run(["cargo", "test", "--workspace", "--release", "--", "--list", "--format=terse", *args], cwd=ROOT,
                          capture_output=True, text=True)
     if out.returncode:
         sys.exit(out.stderr[-4000:])
-    ignored = subprocess.run(["cargo", "test", "--workspace", "--release", "--", "--list", "--ignored", "--format=terse"],
-                             cwd=ROOT, capture_output=True, text=True).stdout
-    pick = lambda s: [l.rsplit(": ", 1)[0] for l in s.splitlines() if l.endswith(": test")]
-    return pick(out.stdout), pick(ignored)
+    return [l.rsplit(": ", 1)[0] for l in out.stdout.splitlines() if l.endswith(": test")]
+
+
+def read_exclusions(tests):
+    excluded = {}
+    for line in open(EXCL):
+        if line.strip() and not line.startswith("#"):
+            *key, reason = line.rstrip("\n").split("\t", 4)
+            if len(key) != 4 or not reason.strip():
+                sys.exit(f"invalid exclusion: {line!r}")
+            excluded[tuple(key)] = reason
+    unknown = excluded.keys() - {t[:4] for t in tests if t.state == "required"}
+    if unknown:
+        sys.exit(f"exclusions for tests which aren't required: {sorted(unknown)}")
+    return excluded
+
+
+def match(tests, rust):
+    """Assigns Rust tests to Go tests. Returns the Go tests without one, and those which share one."""
+    have = collections.defaultdict(list)
+    for path in rust:
+        *modules, name = path.split("::")
+        have[norm(name.removeprefix("test_"))].append({norm(m) for m in modules})
+    single = collections.defaultdict(set)
+    for t in tests:
+        if t.tree == "single":
+            single[t.pkg, t.name].add(t.hash)
+
+    # Go tests which can match the same Rust tests, by the source of the test.
+    groups = collections.defaultdict(lambda: collections.defaultdict(list))
+    for t in tests:
+        twins = single.get((t.pkg, t.name))
+        needs_cluster = t.tree == "cluster" and twins is not None and t.hash not in twins
+        groups[norm(os.path.basename(t.pkg)), norm(t.name.removeprefix("Test")), needs_cluster][t.hash].append(t)
+    missing, shared = [], []
+    for (leaf, name, needs_cluster), by_hash in groups.items():
+        n_rust = sum(leaf in modules and ("clustertree" in modules) == needs_cluster for modules in have.get(name, ()))
+        # Required tests come first, so a test in state todo never takes the Rust test of a required one.
+        bodies = sorted(by_hash.values(), key=lambda ts: min(t.state for t in ts))
+        shared += [ts for ts in bodies[:n_rust] if len(ts) > 1]
+        missing += [t for ts in bodies[n_rust:] for t in ts]
+    return missing, shared
+
+
+def report(title, tests):
+    verbose = "-v" in sys.argv
+    by_pkg = collections.defaultdict(list)
+    for t in tests:
+        by_pkg[t.tree, t.pkg].append(t.name)
+    for (tree, pkg), names in sorted(by_pkg.items(), key=lambda kv: (kv[0][0] != "single", -len(kv[1]), kv[0])):
+        print(f"{len(names):4} {title}  {tree:7} {pkg}" + ("\n       " + "\n       ".join(names) if verbose else ""))
 
 
 def check():
-    rows = [l.rstrip("\n").split("\t") for l in open(MANIFEST)]
-    excl = {}
-    if os.path.exists(EXCL):
-        for l in open(EXCL):
-            if l.strip() and not l.startswith("#"):
-                pkg, file, test, reason = l.rstrip("\n").split("\t", 3)
-                excl[(pkg, file, test)] = reason
-    unknown = [k for k in excl if list(k) not in rows]
-    if unknown:
-        sys.exit(f"exclusions for unknown Go tests: {unknown}")
-    tests, ignored = rust_tests()
-    have = collections.defaultdict(list)
-    for t in tests:
-        parts = t.split("::")
-        have[norm(parts[-1].removeprefix("test_"))].append({norm(p) for p in parts[:-1]})
-    missing = collections.defaultdict(list)
-    matched = collections.defaultdict(list)
-    for pkg, file, test in rows:
-        if (pkg, file, test) in excl:
-            continue
-        leaf, name = norm(os.path.basename(pkg)), norm(test.removeprefix("Test"))
-        if any(leaf in modules for modules in have.get(name, ())):
-            matched[(leaf, name)].append(f"{pkg}/{file}:{test}")
-        else:
-            missing[pkg].append(test)
-    shared = 0
-    for (leaf, name), go_tests in sorted(matched.items()):
-        n_rust = sum(leaf in modules for modules in have[name])
-        if len(go_tests) > n_rust:
-            shared += len(go_tests) - n_rust
-            print(f"{len(go_tests)} Go tests share {n_rust} Rust test(s): {', '.join(go_tests)}")
-    n = sum(map(len, missing.values()))
-    for pkg, ts in sorted(missing.items(), key=lambda kv: -len(kv[1])):
-        print(f"{len(ts):4} missing  {pkg}" + ("" if "-v" not in sys.argv else "\n       " + "\n       ".join(ts)))
-    print(f"ported {len(rows) - n - len(excl)}/{len(rows)}, excluded {len(excl)}, missing {n}, ignored {len(ignored)}, "
-          f"{shared} of the ported ones share a Rust test with another one")
-    sys.exit(1 if n or ignored else 0)
+    tests = [Test(*l.rstrip("\n").split("\t")) for l in open(MANIFEST)]
+    excluded = read_exclusions(tests)
+    missing, shared = match([t for t in tests if t[:4] not in excluded], rust_tests())
+    ignored = rust_tests("--ignored")
+    todo = [t for t in tests if t.state == "todo"]
+    required = [t for t in tests if t.state == "required"]
+    missing_required = [t for t in missing if t.state == "required"]
+    report("todo", todo)
+    report("missing", missing_required)
+    # Tests of the two trees share by design; within one tree it's worth a look.
+    for ts in shared:
+        for tree in REFS:
+            same_tree = [f"{t.pkg}/{t.file}:{t.name}" for t in ts if t.tree == tree]
+            if len(same_tree) > 1:
+                print(f"{tree}: {len(same_tree)} Go tests with the same source share a Rust test: {', '.join(same_tree)}")
+    for tree in REFS:
+        n = [sum(t.tree == tree for t in ts) for ts in (required, missing_required, todo)]
+        n_excluded = sum(key[0] == tree for key in excluded)
+        print(f"{tree}: ported {n[0] - n[1] - n_excluded}/{n[0]} required tests, excluded {n_excluded}, missing {n[1]}, todo {n[2]}")
+    matched = len(todo) - sum(t.state == "todo" for t in missing)
+    print(f"ignored {len(ignored)}; {matched} todo tests match a Rust test by name, which doesn't show that they are ported")
+    sys.exit(1 if missing_required or ignored or (todo and "--complete" in sys.argv) else 0)
 
 
-{"gen": gen, "check": check}[sys.argv[1]]()
+if __name__ == "__main__":
+    commands = {"gen": gen, "check": check}
+    if len(sys.argv) < 2 or sys.argv[1] not in commands or set(sys.argv[2:]) - {"-v", "--complete"}:
+        sys.exit(__doc__)
+    commands[sys.argv[1]]()
