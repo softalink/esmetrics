@@ -19,6 +19,9 @@ const MAX_RESPONSE_HEADER_BYTES: usize = 10 << 20;
 const DIAL_TIMEOUT: Duration = Duration::from_secs(30);
 /// Go's `TLSHandshakeTimeout` of the default transport.
 const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
+
+/// Long enough to stand for no timeout.
+const NO_TIMEOUT: Duration = Duration::from_secs(365 * 24 * 3600);
 /// The idle connections of a transport, like Go's `MaxIdleConns`.
 const MAX_IDLE_CONNS: usize = 100;
 
@@ -53,6 +56,7 @@ pub struct Transport {
     pub disable_keep_alives: bool,
     pub max_idle_conns_per_host: usize,
     pub idle_conn_timeout: Duration,
+    /// Zero means no limit besides the deadline of the request.
     pub tls_handshake_timeout: Duration,
     pub response_header_timeout: Option<Duration>,
     /// Don't ask for gzip on the caller's behalf.
@@ -163,7 +167,8 @@ impl Transport {
     /// Starts TLS with the handshake done, so that a silent peer can't block the request.
     fn start_tls(&self, stream: BoxStream, host: &str, deadline: Option<Instant>) -> Result<BoxStream> {
         let mut stream = self.tls.connect(stream, host)?;
-        let limit = Instant::now() + self.tls_handshake_timeout;
+        let timeout = if self.tls_handshake_timeout.is_zero() { NO_TIMEOUT } else { self.tls_handshake_timeout };
+        let limit = Instant::now() + timeout;
         let (until, error) = match deadline {
             Some(d) if d < limit => (d, "context deadline exceeded"),
             _ => (limit, "net/http: TLS handshake timeout"),

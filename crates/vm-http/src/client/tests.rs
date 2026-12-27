@@ -107,7 +107,8 @@ fn times_out() {
     let url = format!("http://{}/", listener.local_addr().unwrap());
     let client = Client { timeout: Some(Duration::from_millis(200)), ..Client::default() };
     let start = Instant::now();
-    assert!(client.get(&url).is_err());
+    let err = format!("{:#}", client.get(&url).unwrap_err());
+    assert!(err.ends_with(": context deadline exceeded"), "{err}");
     assert!(start.elapsed() < Duration::from_secs(5));
 }
 

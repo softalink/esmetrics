@@ -54,6 +54,23 @@ fn gives_up_on_a_silent_tls_peer() {
     drop(listener);
 }
 
+/// As in Go, a zero timeout means that only the deadline of the request counts.
+#[test]
+fn tls_handshake_without_a_timeout_of_its_own() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let tls_url = format!("https://{}/", listener.local_addr().unwrap());
+    let mut transport = Transport::default();
+    transport.proxy = Proxy::None;
+    transport.tls_handshake_timeout = Duration::ZERO;
+    let mut client = Client::new(Arc::new(transport));
+    client.timeout = Some(Duration::from_millis(300));
+    let start = Instant::now();
+    let err = get(client, tls_url).unwrap_err();
+    assert!(err.contains("context deadline exceeded"), "{err}");
+    assert!(start.elapsed() >= Duration::from_millis(300), "{:?}", start.elapsed());
+    drop(listener);
+}
+
 #[test]
 fn caps_interim_responses() {
     let url = server(|mut conn| {
