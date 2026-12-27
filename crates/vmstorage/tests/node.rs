@@ -1,8 +1,10 @@
 //! The binary with hostile peers on its RPC ports: it must neither crash nor mix up the data of tenants.
+//!
+//! `VMSTORAGE_PATH` may name another binary, such as a release build, where panics abort the process.
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
-use std::path::Path;
-use std::process::{Child, Command, Stdio};
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -15,6 +17,7 @@ use vm_storage::tenant::Tenant;
 
 struct Node {
     process: Child,
+    log: PathBuf,
     http: SocketAddr,
     vminsert: SocketAddr,
     vmselect: SocketAddr,
@@ -34,15 +37,17 @@ fn free_addr() -> SocketAddr {
 impl Node {
     fn start(dir: &Path) -> Self {
         let (http, vminsert, vmselect) = (free_addr(), free_addr(), free_addr());
-        let process = Command::new(env!("CARGO_BIN_EXE_vmstorage"))
+        let log = dir.with_extension("log");
+        let binary = std::env::var("VMSTORAGE_PATH").unwrap_or_else(|_| env!("CARGO_BIN_EXE_vmstorage").to_owned());
+        let process = Command::new(binary)
             .arg(format!("-storageDataPath={}", dir.display()))
             .args([format!("-httpListenAddr={http}"), format!("-vminsertAddr={vminsert}")])
             .args([format!("-vmselectAddr={vmselect}"), "-loggerLevel=ERROR".to_owned()])
             .arg("-storage.vminsertConnsShutdownDuration=0s")
-            .stderr(Stdio::null())
+            .stderr(std::fs::File::create(&log).unwrap())
             .spawn()
             .unwrap();
-        let node = Self { process, http, vminsert, vmselect };
+        let node = Self { process, log, http, vminsert, vmselect };
         for _ in 0..200 {
             if TcpStream::connect(http).is_ok() {
                 return node;
@@ -77,6 +82,10 @@ impl Node {
         // SAFETY: the process is a child which hasn't been waited for, so the pid is valid.
         assert_eq!(unsafe { libc::kill(pid, libc::SIGINT) }, 0);
         assert!(self.process.wait().unwrap().success());
+        // A panic of a thread doesn't stop a debug build.
+        let log = String::from_utf8_lossy(&std::fs::read(&self.log).unwrap()).into_owned();
+        let panics: Vec<_> = log.lines().filter(|l| l.contains("panicked") || l.contains("	panic	")).collect();
+        assert!(panics.is_empty(), "{panics:?}");
     }
 }
 
@@ -204,8 +213,9 @@ fn send_broken_calls(node: &Node, rpc_name: &str, args: &[u8]) {
 
 #[test]
 fn hostile_peers() {
-    let dir = tempfile::tempdir().unwrap();
-    let node = Node::start(dir.path());
+    let tmp = tempfile::tempdir().unwrap();
+    let dir = tmp.path().join("data");
+    let node = Node::start(&dir);
     let now = clock::now_millis();
 
     let bc = node.insert_conn();
@@ -260,7 +270,7 @@ fn hostile_peers() {
     node.stop();
 
     // The acknowledged rows and the tenants are the same after a restart.
-    let node = Node::start(dir.path());
+    let node = Node::start(&dir);
     assert_eq!(search(&node, TENANTS[0], now), found);
     assert_eq!(search(&node, TENANTS[2], now).len(), 1);
     node.stop();
