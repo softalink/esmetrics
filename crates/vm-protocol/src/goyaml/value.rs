@@ -12,6 +12,8 @@ pub enum Value {
     Null,
     /// A scalar as it is marshaled.
     Scalar(String),
+    /// A string with several lines, which is marshaled as a literal block.
+    Block(String),
     Seq(Vec<Value>),
     /// Keys as they are marshaled, and values.
     Map(Vec<(String, Value)>),
@@ -29,16 +31,46 @@ fn from_scalar(node: &Node) -> Option<Value> {
     })
 }
 
-fn put(entries: &mut Vec<(String, Value)>, key: &Node, value: &Node) -> Result<()> {
+/// Whether yaml.v2 marshals `s` as a literal block.
+fn is_block(s: &str) -> bool {
+    let is_printable = |c: char| c == '\n' || (!c.is_control() && c != '\u{feff}');
+    s.contains('\n') && s.chars().all(is_printable) && !s.contains(" \n") && !s.ends_with(' ')
+}
+
+/// The header of the literal block with the contents `s`, and its lines without indentation.
+fn block_lines(s: &str) -> Vec<String> {
+    let indent = if s.starts_with([' ', '\n']) { "2" } else { "" };
+    let (body, chomping) = match s.strip_suffix('\n') {
+        None => (s, "-"),
+        Some(body) if body.is_empty() || body.ends_with('\n') => (body, "+"),
+        Some(body) => (body, ""),
+    };
+    std::iter::once(format!("|{indent}{chomping}")).chain(body.split('\n').map(str::to_owned)).collect()
+}
+
+/// Empty lines, which only blocks have, stay empty.
+fn indented(indent: &str, line: &str) -> String {
+    if line.is_empty() { String::new() } else { format!("{indent}{line}") }
+}
+
+/// An entry of a map: its key without quotes, which defines the order, the marshaled key and the value.
+type Entry = (String, String, Value);
+
+fn put(entries: &mut Vec<Entry>, key: &Node, value: &Node) -> Result<()> {
+    let raw_key = match key.resolve() {
+        Some(Resolved::Str(s)) => Some(s.to_owned()),
+        _ => None,
+    };
     let key = match Value::from_node(key)? {
         Value::Null => "null".to_owned(),
         Value::Scalar(key) => key,
+        Value::Block(key) => scalar(&key, false),
         key => scalar(key.to_yaml().trim_end(), false),
     };
     let value = Value::from_node(value)?;
-    match entries.iter_mut().find(|(k, _)| *k == key) {
-        Some(entry) => entry.1 = value,
-        None => entries.push((key, value)),
+    match entries.iter_mut().find(|(_, k, _)| *k == key) {
+        Some(entry) => entry.2 = value,
+        None => entries.push((raw_key.unwrap_or_else(|| key.clone()), key, value)),
     }
     Ok(())
 }
@@ -67,7 +99,7 @@ fn compare_keys(a: &str, b: &str) -> Ordering {
 
 impl Value {
     pub fn string(s: &str) -> Self {
-        Self::Scalar(scalar(s, false))
+        if is_block(s) { Self::Block(s.to_owned()) } else { Self::Scalar(scalar(s, false)) }
     }
 
     pub fn parse(data: &[u8]) -> Result<Self> {
@@ -92,7 +124,7 @@ impl Value {
                     }
                 }
                 entries.sort_by(|a, b| compare_keys(&a.0, &b.0));
-                Ok(Self::Map(entries))
+                Ok(Self::Map(entries.into_iter().map(|(_, key, value)| (key, value)).collect()))
             }
             Node::Scalar { .. } => Ok(Self::Null),
         }
@@ -103,6 +135,7 @@ impl Value {
         match self {
             Self::Null => Some("null"),
             Self::Scalar(s) => Some(s),
+            Self::Block(_) => None,
             Self::Seq(items) => items.is_empty().then_some("[]"),
             Self::Map(entries) => entries.is_empty().then_some("{}"),
         }
@@ -116,8 +149,8 @@ impl Value {
         match self {
             Self::Seq(items) => {
                 for item in items {
-                    let prefixed = |(i, line)| format!("{}{line}", if i == 0 { "- " } else { "  " });
-                    lines.extend(item.lines().into_iter().enumerate().map(prefixed));
+                    let prefixed = |(i, line): (usize, &String)| indented(if i == 0 { "- " } else { "  " }, line);
+                    lines.extend(item.lines().iter().enumerate().map(prefixed));
                 }
             }
             Self::Map(entries) => {
@@ -126,12 +159,18 @@ impl Value {
                         lines.push(format!("{key}: {s}"));
                         continue;
                     }
-                    lines.push(format!("{key}:"));
+                    let mut value_lines = value.lines();
+                    if matches!(value, Self::Block(_)) {
+                        lines.push(format!("{key}: {}", value_lines.remove(0)));
+                    } else {
+                        lines.push(format!("{key}:"));
+                    }
                     // Lists aren't indented.
-                    let indent = if matches!(value, Self::Map(_)) { "  " } else { "" };
-                    lines.extend(value.lines().iter().map(|line| format!("{indent}{line}")));
+                    let indent = if matches!(value, Self::Seq(_)) { "" } else { "  " };
+                    lines.extend(value_lines.iter().map(|line| indented(indent, line)));
                 }
             }
+            Self::Block(s) => lines = block_lines(s),
             Self::Null | Self::Scalar(_) => {}
         }
         lines
@@ -162,6 +201,31 @@ mod tests {
             "- [x, [y, z]]\n- m: {k: {b2: v, b10: w, B: x}}\n",
             "- - x\n  - - true\n    - z\n- m:\n    k:\n      B: x\n      b2: v\n      b10: w\n",
         );
+        f("- if: |\n    {a=\"b\"}\n  regex: 'x|\n\n    y'\n", "- if: |\n    {a=\"b\"}\n  regex: |-\n    x|\n    y\n");
+        // The quotes don't count for the order of the keys.
+        f("'y': 1\nx: 2\nb10: 3\nb2: 4\n", "b2: 4\nb10: 3\nx: 2\n\"y\": 1\n");
         f("- &x {a: 1, b: 2}\n- <<: *x\n  b: 3\n", "- a: 1\n  b: 2\n- a: 1\n  b: 3\n");
+    }
+
+    #[test]
+    fn multi_line_strings() {
+        let f = |s: &str, want: &str| {
+            let map = |key: &str| Value::Map(vec![(key.to_owned(), Value::string(s))]);
+            let entries = [("k", Value::string(s)), ("l", Value::Seq(vec![Value::string(s)])), ("m", map("o"))];
+            let doc = Value::Seq(vec![Value::Map(entries.map(|(k, v)| (k.to_owned(), v)).into())]);
+            assert_eq!(doc.to_yaml(), want, "{s:?}");
+        };
+        f("a\n", "- k: |\n    a\n  l:\n  - |\n    a\n  m:\n    o: |\n      a\n");
+        f("a\nb", "- k: |-\n    a\n    b\n  l:\n  - |-\n    a\n    b\n  m:\n    o: |-\n      a\n      b\n");
+        f("a\n\n", "- k: |+\n    a\n\n  l:\n  - |+\n    a\n\n  m:\n    o: |+\n      a\n\n");
+        f("\n", "- k: |2+\n\n  l:\n  - |2+\n\n  m:\n    o: |2+\n\n");
+        f(
+            " a\n\nb\n",
+            "- k: |2\n     a\n\n    b\n  l:\n  - |2\n     a\n\n    b\n  m:\n    o: |2\n       a\n\n      b\n",
+        );
+        // These can't be represented by a literal block.
+        for s in ["a \nb\n", "a\nb ", "a\tb\nc\n", "a\r\nb"] {
+            assert_eq!(Value::string(s), Value::Scalar(scalar(s, false)), "{s:?}");
+        }
     }
 }
