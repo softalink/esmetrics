@@ -12,7 +12,7 @@ security-related.
 Only Linux on x86-64 is tested. A Rust toolchain with edition 2024 (1.101 is used for development) and a C compiler are needed.
 
 ```bash
-cargo build --release --locked          # target/release/victoria-metrics and vmauth
+cargo build --release --locked          # target/release/victoria-metrics, vmauth and vmctl
 cargo test --workspace
 target/release/victoria-metrics -storageDataPath=victoria-metrics-data -retentionPeriod=1y
 curl -d 'foo{a="b"} 42' http://localhost:8428/api/v1/import/prometheus
@@ -64,6 +64,9 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
 - **vmauth:** JWT with RSA keys below 2048 bits, or with a PSS salt which isn't as long as the hash, are rejected; RFC 7518 forbids both. Request paths
   with bytes which aren't UTF-8 reach the backend with U+FFFD in their place. With `-requestBufferSize=0` and `-maxRequestBodySizeToRetry=0`,
   requests with a body are never sent to a second backend.
+- **vmctl:** chunks which cannot be decoded, invalid regexps, retentions which divide by zero and the end of the input at a prompt stop the import with an
+  error. Go panics or skips the data silently. Passwords in addresses are masked in the output and in migration state files, and invalid headers aren't
+  shown. The points of an OpenTSDB series are sorted by time. Flags don't accept hexadecimal floats.
 - **Binary:** it is linked dynamically with glibc (2.34 or newer), while the official binary is static.
 - **Time zones:** `-loggerTimezone` needs the zoneinfo of the system (`/usr/share/zoneinfo`), which Go embeds in its binary.
 - **Switching back to Go:** the TSID cache is persisted in another format under Go's name, so Go logs an error about

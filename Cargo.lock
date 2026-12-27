@@ -1228,7 +1228,6 @@ dependencies = [
  "libc",
  "memmap2",
  "parking_lot",
- "rand",
  "serde",
  "serde_json",
  "sha2",

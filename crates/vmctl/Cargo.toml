@@ -16,7 +16,6 @@ inventory = { workspace = true }
 libc = { workspace = true }
 memmap2 = { workspace = true }
 parking_lot = { workspace = true }
-rand = { workspace = true }
 serde = { workspace = true }
 # The values of samples must be parsed exactly.
 serde_json = { workspace = true, features = ["float_roundtrip"] }

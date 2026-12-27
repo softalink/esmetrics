@@ -674,3 +674,14 @@ CHANGES IN SHARED CRATES
 - vm-runtime: `flagutil::remove_flags(&[names])`, called before parsing, removes flags of linked crates which the Go app doesn't have.
 - vm-http client: `Request::{body_stream: Option<BodyStream>, cancel: Option<Canceler>}`, `Client::check_redirect`, `Transport::max_idle_conns`. A response which arrives before the whole body is sent ends the upload.
 - vm-http server: `Request::{canceler(), limit_body_reads(deadline)}`, `cookie::{get, SetCookie}`, `Headers::iter_bytes`. `ResponseWriter` keeps a `Content-Length` set by the handler and closes the connection if the body is shorter. `redacted_url(&url)` and `is_secret_param` mask URLs in messages like `get_request_uri` does. Requests with an invalid `Host` get status 400. As in Go, a flushed response of unknown length is compressed even if it is small so far.
+
+## vmctl
+CRATE
+- A binary without a library. `cli` is the part of urfave/cli which vmctl uses, `pb` and `barpool` are the progress bars, `tsdb` reads Prometheus blocks (index, chunks, tombstones) and `thanos` adds aggregated chunks. The processors of the modes are in `vmctl/`.
+- `testdata/generate` has the programs which wrote the test data: `main.go` runs in the Go tree, `cli_golden.py` calls the official binary.
+
+CHANGES IN SHARED CRATES
+- vm-backup: `crc32c(data)`. vm-runtime: `procutil::wait_for_interrupt()`, which leaves SIGHUP alone.
+
+TOOLS
+- tools/compare_vmctl.py <Go binary> <Rust binary> [filter]: runs both against fake servers, and compares output, exit codes, state files and requests.
