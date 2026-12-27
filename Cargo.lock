@@ -901,6 +901,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-gotemplate"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde_json",
+ "vm-runtime",
+ "vm-util",
+]
+
+[[package]]
 name = "vm-graphite"
 version = "0.1.0"
 dependencies = [
