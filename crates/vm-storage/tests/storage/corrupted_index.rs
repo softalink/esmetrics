@@ -3,7 +3,7 @@ use vm_storage::storage::index_db::generate_tsid;
 use vm_storage::storage::index_key::{
     KV_SEPARATOR_CHAR, NS_PREFIX_DATE_METRIC_NAME_TO_TSID, NS_PREFIX_DATE_TAG_TO_METRIC_IDS,
     NS_PREFIX_DATE_TO_METRIC_ID, NS_PREFIX_METRIC_ID_TO_METRIC_NAME, NS_PREFIX_METRIC_ID_TO_TSID,
-    NS_PREFIX_TAG_TO_METRIC_IDS,
+    NS_PREFIX_TAG_TO_METRIC_IDS, marshal_common_prefix,
 };
 use vm_storage::storage::partition::PartitionIndex;
 use vm_storage::storage::time::MSEC_PER_DAY;
@@ -38,19 +38,26 @@ fn index_items(date: u64, group: &str, skip: Skip) -> (u64, Vec<Vec<u8>>) {
     mn.marshal(&mut name);
     tsid.marshal(&mut tsid_bytes);
     // The metric group is stored as the tag with the empty key.
-    let tag = [&[1], &name[..], &metric_id].concat();
+    let mut group = Vec::new();
+    mn.marshal_without_tenant(&mut group);
+    let tag = [&[1], &group[..], &metric_id].concat();
+    let prefix = |ns_prefix| {
+        let mut dst = Vec::new();
+        marshal_common_prefix(&mut dst, ns_prefix, mn.tenant);
+        dst
+    };
 
     let mut items = Vec::new();
     if skip != Skip::MetricIdToMetricName {
-        items.push([&[NS_PREFIX_METRIC_ID_TO_METRIC_NAME], &metric_id[..], &name].concat());
+        items.push([&prefix(NS_PREFIX_METRIC_ID_TO_METRIC_NAME)[..], &metric_id[..], &name].concat());
     }
     if skip != Skip::MetricIdToTsid {
-        items.push([&[NS_PREFIX_METRIC_ID_TO_TSID], &metric_id[..], &tsid_bytes].concat());
+        items.push([&prefix(NS_PREFIX_METRIC_ID_TO_TSID)[..], &metric_id[..], &tsid_bytes].concat());
     }
-    items.push([&[NS_PREFIX_TAG_TO_METRIC_IDS], &tag[..]].concat());
-    items.push([&[NS_PREFIX_DATE_TO_METRIC_ID], &date[..], &metric_id].concat());
+    items.push([&prefix(NS_PREFIX_TAG_TO_METRIC_IDS)[..], &tag[..]].concat());
+    items.push([&prefix(NS_PREFIX_DATE_TO_METRIC_ID)[..], &date[..], &metric_id].concat());
     items.push([&[NS_PREFIX_DATE_METRIC_NAME_TO_TSID], &date[..], &name, &[KV_SEPARATOR_CHAR], &tsid_bytes].concat());
-    items.push([&[NS_PREFIX_DATE_TAG_TO_METRIC_IDS], &date[..], &tag].concat());
+    items.push([&prefix(NS_PREFIX_DATE_TAG_TO_METRIC_IDS)[..], &date[..], &tag].concat());
     (tsid.metric_id, items)
 }
 

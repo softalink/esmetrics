@@ -145,7 +145,7 @@ pub struct TagFilter {
     /// The prefix for regexp filter if `is_regexp` is set.
     pub regexp_prefix: Vec<u8>,
 
-    /// Contains either {[`NS_PREFIX_TAG_TO_METRIC_IDS`], key} or {`NS_PREFIX_DATE_TAG_TO_METRIC_IDS`, date, key}
+    /// Contains either {[`NS_PREFIX_TAG_TO_METRIC_IDS`], tenant, key} or {`NS_PREFIX_DATE_TAG_TO_METRIC_IDS`, tenant, date, key}
     /// followed by `value` for a plain filter or by `regexp_prefix` for a regexp filter.
     pub prefix: Vec<u8>,
 
@@ -170,8 +170,8 @@ pub struct TagFilter {
 impl TagFilter {
     /// Creates a tag filter for the given `common_prefix`, `key` and `value`.
     ///
-    /// `common_prefix` must contain either {[`NS_PREFIX_TAG_TO_METRIC_IDS`]}
-    /// or {`NS_PREFIX_DATE_TAG_TO_METRIC_IDS`, date}.
+    /// `common_prefix` must contain either {[`NS_PREFIX_TAG_TO_METRIC_IDS`], tenant}
+    /// or {`NS_PREFIX_DATE_TAG_TO_METRIC_IDS`, tenant, date}.
     ///
     /// If `is_negative` is set, then the tag filter matches all the values except the given one.
     ///

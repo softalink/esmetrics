@@ -23,6 +23,7 @@ fn convert_to_composite_tag_filters() {
             .iter()
             .map(|tfs| tfs.tfs.iter().map(|tf| (&tf.key[..], &tf.value[..], tf.is_negative, tf.is_regexp)).collect())
             .collect();
+        assert!(converted.iter().all(|tfs| tfs.tenant == tenant()));
         assert_eq!(result, expected, "filters={filters:?}");
     }
 }
@@ -119,8 +120,9 @@ fn tag_filters_string() {
     must_add("tag_nre", "nre.value", true, true);
     must_add("tag_n", "n_value", true, false);
     must_add("tag_re_graphite", "foo\\.bar", false, true);
-    let expected = r#"{__name__="metric_name",tag_re=~"re.value",tag_nre!~"nre.value",tag_n!="n_value",tag_re_graphite="foo.bar"}"#;
-    assert_eq!(tfs.to_string(), expected);
+    let expected =
+        r#"__name__="metric_name",tag_re=~"re.value",tag_nre!~"nre.value",tag_n!="n_value",tag_re_graphite="foo.bar""#;
+    assert_eq!(tfs.to_string(), format!("{{{}{expected}}}", tenant().filters_prefix()));
 }
 
 #[test]
@@ -253,5 +255,6 @@ fn graphite_query() {
     // Regexps on metric names with a dotted suffix get an additional filter on the reversed name.
     let mut tfs = TagFilters::new(tenant());
     tfs.add(b"", br"foo\.[^.]*\.baz", false, true).unwrap();
-    assert_eq!(tfs.to_string(), r#"{__name__=~"foo\\.[^.]*\\.baz",__graphite_reverse__=~"zab\\..*"}"#);
+    let want = r#"__name__=~"foo\\.[^.]*\\.baz",__graphite_reverse__=~"zab\\..*""#;
+    assert_eq!(tfs.to_string(), format!("{{{}{want}}}", tenant().filters_prefix()));
 }

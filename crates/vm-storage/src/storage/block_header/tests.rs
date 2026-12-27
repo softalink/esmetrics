@@ -1,4 +1,5 @@
 use super::*;
+use crate::tenant::Tenant;
 
 #[test]
 fn marshaled_block_header_size() {
@@ -7,7 +8,7 @@ fn marshaled_block_header_size() {
     // so it may become incompatible with the previously written data.
     let mut dst = Vec::new();
     BlockHeader::default().marshal(&mut dst);
-    assert_eq!((dst.len(), MARSHALED_BLOCK_HEADER_SIZE), (81, 81));
+    assert_eq!((dst.len(), MARSHALED_BLOCK_HEADER_SIZE), (Tenant::SIZE + 81, Tenant::SIZE + 81));
 }
 
 #[test]

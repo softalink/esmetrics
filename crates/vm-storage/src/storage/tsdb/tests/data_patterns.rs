@@ -3,7 +3,6 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::*;
 use crate::storage::MetricRow;
 use crate::storage::time::{MSEC_PER_DAY, TimeRange, timestamp_to_partition_name};
-use crate::testutil::tenant;
 
 #[test]
 fn storage_register_metric_names_various_data_patterns() {

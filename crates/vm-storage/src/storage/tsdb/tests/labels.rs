@@ -1,7 +1,6 @@
 use super::*;
 use crate::storage::MetricRow;
 use crate::storage::time::MSEC_PER_DAY;
-use crate::testutil::tenant;
 
 #[test]
 fn storage_search_metric_names_too_many_timeseries() {

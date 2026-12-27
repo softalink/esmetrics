@@ -1,7 +1,6 @@
 use super::*;
 use crate::storage::index_db::{TopHeapEntry, TsdbStatus};
 use crate::storage::time::{GLOBAL_INDEX_DATE, MSEC_PER_DAY};
-use crate::testutil::tenant;
 
 fn entries(want: &[(&str, u64)]) -> Vec<TopHeapEntry> {
     want.iter().map(|&(name, count)| TopHeapEntry { name: name.as_bytes().to_vec(), count }).collect()

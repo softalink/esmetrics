@@ -2,7 +2,6 @@ use super::*;
 use crate::storage::MetricRow;
 use crate::storage::metric_name::MetricName;
 use crate::storage::time::{MSEC_PER_DAY, TimeRange};
-use crate::testutil::tenant;
 
 const DAYS: i64 = 4;
 const ROWS: i64 = 10;

@@ -8,7 +8,7 @@ use vm_runtime::clock::FakeClock;
 use vm_runtime::querytracer::Tracer;
 use vm_storage::storage::TenantToken;
 use vm_storage::storage::index_db::{IndexDb, IndexDbEnv, IndexDbMetrics};
-use vm_storage::storage::index_key::NS_PREFIX_DATE_TAG_TO_METRIC_IDS;
+use vm_storage::storage::index_key::{NS_PREFIX_DATE_TAG_TO_METRIC_IDS, marshal_common_prefix};
 use vm_storage::storage::partition::PartitionIndex;
 use vm_storage::storage::tag_filters::TagFilters;
 use vm_storage::storage::time::{MSEC_PER_DAY, TimeRange};
@@ -31,8 +31,10 @@ fn metric_ids_missing_for_a_minute_are_deleted() {
     let db = IndexDb::must_open(1, month, "test", dir.path(), Arc::new(env), false);
     // There is only the entry by metric name.
     let date = (TIMESTAMP / MSEC_PER_DAY) as u64;
-    let row = [&[NS_PREFIX_DATE_TAG_TO_METRIC_IDS], &date.to_be_bytes()[..], b"\x01metric\x01", &42_u64.to_be_bytes()];
-    db.table().add_items([&row.concat()[..]]);
+    let mut row = Vec::new();
+    marshal_common_prefix(&mut row, NS_PREFIX_DATE_TAG_TO_METRIC_IDS, tenant());
+    row.extend([&date.to_be_bytes()[..], b"\x01metric\x01", &42_u64.to_be_bytes()].concat());
+    db.table().add_items([&row[..]]);
     db.debug_flush();
 
     let mut tfs = TagFilters::new(tenant());

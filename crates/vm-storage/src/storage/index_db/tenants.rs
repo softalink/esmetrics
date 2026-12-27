@@ -17,7 +17,7 @@ impl IndexDb {
     /// Returns all the tenants with series on the given `tr`.
     pub fn search_tenants(&self, ctx: CancelCheck<'_>, qt: &Tracer, tr: TimeRange) -> Result<HashSet<Tenant>> {
         let qt = Span::new(qt, format_args!("search for tenants on timeRange={tr}"));
-        // As in Go, only the entries of the first tenant are checked in legacy indexes.
+        // As in Go, a legacy index is skipped if the tenant 0:0 has no series there since the start of the time range.
         let Some(tr) = self.adjust_time_range(&qt, Tenant::default(), tr) else { return Ok(HashSet::new()) };
         let tenants = if tr == GLOBAL_INDEX_TIME_RANGE {
             let _qt = Span::new(&qt, format_args!("search for tenants in global index"));

@@ -263,12 +263,13 @@ impl IndexSearch<'_> {
         Some(f(kb, &ts.item()[kb.len()..]))
     }
 
-    /// Returns true if there are entries in the per-day index for `min_date` or later dates.
+    /// Returns true if there are entries of the tenant in the per-day index for `min_date` or later dates.
     pub(in crate::storage) fn has_dates_since(&mut self, min_date: u64) -> Result<bool> {
         let Buffers { ts, kb, .. } = &mut *self.b;
         set_key(kb, &[&[NS_PREFIX_DATE_TO_METRIC_ID], &self.tenant.to_be_bytes(), &min_date.to_be_bytes()]);
         ts.seek(kb);
-        Ok(ts.next_item()? && ts.item().first() == Some(&NS_PREFIX_DATE_TO_METRIC_ID))
+        let prefix = &kb[..1 + Tenant::SIZE];
+        Ok(ts.next_item()? && ts.item().starts_with(prefix))
     }
 
     /// Returns true if the series is registered in the per-day index for the given date.

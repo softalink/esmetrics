@@ -17,6 +17,8 @@ pub mod tenant;
 pub mod timeserieslimits;
 
 #[cfg(test)]
+mod cluster_tests;
+#[cfg(test)]
 extern crate self as vm_storage;
 #[cfg(test)]
 #[path = "../../vm-storage/src/go_rand.rs"]

@@ -8,7 +8,7 @@ fn marshaled_tsid_size() {
     // so it may become incompatible with the previously written data.
     let mut dst = Vec::new();
     Tsid::default().marshal(&mut dst);
-    assert_eq!((dst.len(), MARSHALED_TSID_SIZE), (24, 24));
+    assert_eq!((dst.len(), MARSHALED_TSID_SIZE), (Tenant::SIZE + 24, Tenant::SIZE + 24));
 }
 
 #[test]

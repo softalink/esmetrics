@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
 use std::path::PathBuf;
 
@@ -13,7 +13,7 @@ use crate::storage::metric_name::MetricName;
 use crate::storage::tag_filters::{TagFilters, quote_meta};
 use crate::storage::time::{MSEC_PER_HOUR, parse_compact_date_time};
 use crate::storage::tsid::Tsid;
-use crate::testutil::tenant;
+use crate::testutil::{tenant, tenant_with_ids};
 
 pub(in crate::storage) const NO_DEADLINE: CancelCheck<'static> = &|| Ok(());
 
@@ -126,7 +126,11 @@ pub(super) fn register_test_series(
 pub(in crate::storage) type Filter<'a> = (&'a [u8], &'a [u8], bool, bool);
 
 pub(in crate::storage) fn new_tfs(filters: &[Filter<'_>]) -> Arc<TagFilters> {
-    let mut tfs = TagFilters::new(tenant());
+    new_tenant_tfs(tenant(), filters)
+}
+
+fn new_tenant_tfs(tenant: Tenant, filters: &[Filter<'_>]) -> Arc<TagFilters> {
+    let mut tfs = TagFilters::new(tenant);
     for &(key, value, is_negative, is_regexp) in filters {
         tfs.add(key, value, is_negative, is_regexp).unwrap();
     }
@@ -178,12 +182,15 @@ fn check_index_db(dir: &TempDir, concurrency: usize, disable_per_day_index: bool
 
 fn get_or_create_tsids_by_name(db: &IndexDb, date: u64) -> Vec<(MetricName, Tsid)> {
     const METRIC_GROUPS: usize = 10;
+    const ACCOUNTS_COUNT: u32 = 3;
+    const PROJECTS_COUNT: u32 = 2;
     let mut r = Rand::new(1);
+    // The search by name doesn't use the tenant of the search.
     let mut is = db.index_search(tenant());
     let mut series = Vec::new();
     for i in 0..401 {
         let mut mn = MetricName {
-            tenant: tenant(),
+            tenant: tenant_with_ids((i as u32 + 2) % ACCOUNTS_COUNT, (i as u32 + 1) % PROJECTS_COUNT),
             metric_group: format!("metricGroup.{}\x00\x01\x02", i % METRIC_GROUPS).into_bytes(),
             ..MetricName::default()
         };
@@ -208,13 +215,14 @@ fn check_tsids_by_name(
     is_concurrent: bool,
 ) -> Result<()> {
     let qt = no_trace();
-    let mut all_label_names = BTreeSet::new();
-    let mut metric_ids = BTreeSet::new();
-    let label_values = |label_name: &[u8]| {
-        db.search_label_values(NO_DEADLINE, &qt, tenant(), label_name, &[], tr, 100_000, 1_000_000_000)
+    let mut all_label_names: BTreeMap<Tenant, BTreeSet<_>> = BTreeMap::new();
+    let mut metric_ids: BTreeMap<Tenant, BTreeSet<_>> = BTreeMap::new();
+    let label_values = |tenant, label_name: &[u8]| {
+        db.search_label_values(NO_DEADLINE, &qt, tenant, label_name, &[], tr, 100_000, 1_000_000_000)
     };
     for (i, (mn, tsid)) in series.iter().enumerate() {
-        metric_ids.insert(tsid.metric_id);
+        ensure!(tsid.tenant == mn.tenant, "unexpected tenant of {tsid:?} for {mn}");
+        metric_ids.entry(mn.tenant).or_default().insert(tsid.metric_id);
         let metric_name = marshal(mn);
         let mut got = db
             .index_search(tenant())
@@ -229,7 +237,7 @@ fn check_tsids_by_name(
         // Search for metric name for the given metric id.
         let mut got = Vec::new();
         ensure!(
-            db.search_metric_name(&mut got, tenant(), date, tsid.metric_id, false),
+            db.search_metric_name(&mut got, mn.tenant, date, tsid.metric_id, false),
             "cannot find the name of {tsid:?}"
         );
         ensure!(got == metric_name, "unexpected name for {tsid:?}; got {got:?}; want {metric_name:?}");
@@ -237,31 +245,40 @@ fn check_tsids_by_name(
         // Try searching metric name for non-existent metric id.
         got.clear();
         ensure!(
-            !db.search_metric_name(&mut got, tenant(), date, 1, false),
+            !db.search_metric_name(&mut got, mn.tenant, date, 1, false),
             "unexpected name for non-existing id: {got:?}"
         );
         ensure!(got.is_empty(), "expecting empty name for non-existent metric id; got {got:?}");
 
-        let lvs = label_values(b"__name__")?;
+        let lvs = label_values(mn.tenant, b"__name__")?;
         ensure!(lvs.contains(&mn.metric_group), "couldn't find {:?} in {lvs:?}", mn.metric_group);
         for tag in &mn.tags {
-            let lvs = label_values(&tag.key)?;
+            let lvs = label_values(mn.tenant, &tag.key)?;
             ensure!(lvs.contains(&tag.value), "couldn't find {tag:?} in {lvs:?}");
-            all_label_names.insert(&tag.key);
+            all_label_names.entry(mn.tenant).or_default().insert(&tag.key);
         }
     }
 
     // Test label names (empty filter)
-    let lns = db.search_label_names(NO_DEADLINE, &qt, tenant(), &[], tr, 100_000, 1_000_000_000)?;
-    ensure!(lns.contains(&b"__name__"[..]), "cannot find __name__ in {lns:?}");
-    for name in all_label_names {
-        ensure!(lns.contains(name), "cannot find {name:?} in {lns:?}");
+    let tenants: BTreeSet<_> = all_label_names.keys().copied().collect();
+    for (tenant, label_names) in all_label_names {
+        let lns = db.search_label_names(NO_DEADLINE, &qt, tenant, &[], tr, 100_000, 1_000_000_000)?;
+        ensure!(lns.contains(&b"__name__"[..]), "cannot find __name__ in {lns:?}");
+        for name in label_names {
+            ensure!(lns.contains(name), "cannot find {name:?} in {lns:?}");
+        }
     }
+
+    // Test tenants
+    let got: BTreeSet<_> = db.search_tenants(NO_DEADLINE, &qt, tr)?.into_iter().collect();
+    ensure!(got == tenants, "unexpected tenants: got {got:?}; want {tenants:?}");
 
     // Check the number of series only for serial test. Concurrent test may create duplicate series.
     if !is_concurrent {
-        let n = db.get_series_count(NO_DEADLINE, tenant())?;
-        ensure!(n == metric_ids.len() as u64, "unexpected series count: got {n}; want {}", metric_ids.len());
+        for (tenant, metric_ids) in metric_ids {
+            let n = db.get_series_count(NO_DEADLINE, tenant)?;
+            ensure!(n == metric_ids.len() as u64, "unexpected series count: got {n}; want {}", metric_ids.len());
+        }
     }
 
     // Try tag filters.
@@ -276,7 +293,7 @@ fn check_tag_filters(db: &IndexDb, mn: &MetricName, tsid: &Tsid, tr: TimeRange, 
     let group = &mn.metric_group[..];
     let search = |tfss: &[Arc<TagFilters>]| db.search_tsids(NO_DEADLINE, &qt, tfss, tr, 100_000);
     let check = |what: &str, filters: &[Filter<'_>], is_expected: bool| -> Result<Vec<Tsid>> {
-        let tfs = new_tfs(filters);
+        let tfs = new_tenant_tfs(mn.tenant, filters);
         let tsids = search(&[Arc::clone(&tfs)]).with_context(|| format!("cannot search by {what}"))?;
         ensure!(tsids.contains(tsid) == is_expected, "{what}: want {is_expected}; tfs={tfs}; got {tsids:?}");
         Ok(tsids)
@@ -348,7 +365,7 @@ fn check_tag_filters(db: &IndexDb, mn: &MetricName, tsid: &Tsid, tr: TimeRange, 
     ensure!(found.is_empty(), "unexpected ids found for empty metric group: {found:?}");
 
     // Search with multiple tfss
-    let found = search(&[new_tfs(&[empty_group]), new_tfs(&[by_name])])?;
+    let found = search(&[new_tenant_tfs(mn.tenant, &[empty_group]), new_tenant_tfs(mn.tenant, &[by_name])])?;
     ensure!(found.contains(tsid), "missing id when searching for multiple tfss; got {found:?}");
 
     // Verify empty tfss

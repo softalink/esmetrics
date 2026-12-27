@@ -34,7 +34,7 @@ fn failed_filter_is_moved_to_start() {
     let tfs = new_tag_filters(&[("key 0", "value 0", false, false), ("key 1", "x", false, false)]).tfs;
     let mut tfs: Vec<_> = tfs.iter().map(Cow::Borrowed).collect();
     let mut metric_name = Vec::new();
-    let mut mn = MetricName::default();
+    let mut mn = MetricName { tenant: tenant(), ..MetricName::default() };
     mn.add_tag("key 0", "value 0");
     mn.marshal(&mut metric_name);
     assert!(!super::match_tag_filters(&metric_name, &mut tfs).unwrap());

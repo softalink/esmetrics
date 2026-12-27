@@ -40,7 +40,7 @@ pub(super) fn remove_composite_tag_filters<'a>(tfs: &[&'a TagFilter], common_pre
 /// Returns true if the marshaled `metric_name` matches all the `tfs`.
 ///
 /// It moves the failed filter to the start of `tfs`. This should reduce the amount of useless work for the next name.
-pub(super) fn match_tag_filters(metric_name: &[u8], tfs: &mut [Cow<'_, TagFilter>]) -> Result<bool> {
+pub(crate) fn match_tag_filters(metric_name: &[u8], tfs: &mut [Cow<'_, TagFilter>]) -> Result<bool> {
     let mn = MarshaledMetricName::new(metric_name)
         .unwrap_or_else(|e| panicf!("FATAL: cannot unmarshal metricName {}: {e:#}", quote_bytes(metric_name)));
     for i in 0..tfs.len() {

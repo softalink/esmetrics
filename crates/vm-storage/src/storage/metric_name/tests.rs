@@ -1,9 +1,10 @@
 use super::*;
-use crate::testutil::tenant;
+use crate::testutil::{tenant, tenant_with_ids};
 
 /// Marshals `mn` like [`marshal_metric_name_raw`] does, sorting the tags of `mn`.
 fn marshal_raw(mn: &mut MetricName) -> Vec<u8> {
     let mut dst = Vec::new();
+    marshal_metric_name_raw(&mut dst, mn.tenant, []);
     marshal_bytes_fast(&mut dst, &[]);
     marshal_bytes_fast(&mut dst, &mn.metric_group);
     mn.sort_tags();
@@ -28,8 +29,9 @@ fn marshal(mn: &MetricName) -> Vec<u8> {
 
 #[test]
 fn metric_name_string() {
-    assert_eq!(new_name("foobar", &[]).to_string(), "foobar{}");
-    assert_eq!(new_name("abc", &[("foo", "bar"), ("baz", "123")]).to_string(), r#"abc{baz="123",foo="bar"}"#);
+    let check = |mn: MetricName, want: &str| assert_eq!(mn.to_string(), format!("{}{want}", tenant()));
+    check(new_name("foobar", &[]), "foobar{}");
+    check(new_name("abc", &[("foo", "bar"), ("baz", "123")]), r#"abc{baz="123",foo="bar"}"#);
 }
 
 #[test]
@@ -72,7 +74,7 @@ fn metric_name_marshal_duplicate_keys() {
 fn for_each_special_name(f: impl Fn(MetricName)) {
     for i in 0..10 {
         for tags_count in 0..10 {
-            let mut mn = MetricName::default();
+            let mut mn = MetricName { tenant: tenant_with_ids(i, tags_count), ..MetricName::default() };
             for j in 0..tags_count {
                 mn.add_tag(format!("key_{i}_{j}_\x00\x01\x02"), format!("\x02\x00\x01value_{i}_{j}"));
             }
@@ -147,7 +149,7 @@ fn metric_name_copy_from() {
 fn metric_name_remove_tags_on() {
     let mut empty = new_name("name", &[("key", "value")]);
     empty.remove_tags_on::<&str>(&[]);
-    assert_eq!(empty, MetricName::default());
+    assert_eq!(empty, new_name("", &[]));
 
     let mut as_is = new_name("name", &[("key", "value")]);
     as_is.remove_tags_on(&["__name__", "key"]);

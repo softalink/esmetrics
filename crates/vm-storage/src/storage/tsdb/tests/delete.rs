@@ -5,7 +5,6 @@ use crate::storage::partition::PartitionIndex;
 use crate::storage::tag_filters::TagFilters;
 use crate::storage::time::TimeRange;
 use crate::storage::tsid_cache;
-use crate::testutil::tenant;
 
 #[test]
 fn storage_delete_pending_series() {
@@ -84,14 +83,23 @@ fn count_metric_blocks(s: &Storage, tfs: &Arc<TagFilters>, tr: TimeRange) -> usi
 fn check_delete_series(worker_num: usize, s: &Storage, tr: TimeRange) {
     const ROWS_PER_METRIC: usize = 100;
     const METRICS_COUNT: usize = 30;
+    let tenant = tenant_with_ids(worker_num as u32, 123);
     let mut rng = Rand::new(1);
     let worker_tag = format!("workerTag_{worker_num}");
+    let search_label_names = || s.search_label_names(NO_DEADLINE, &no_trace(), tenant, &[], tr, 100_000, NO_LIMIT);
+    // Without tenants there are series of other workers.
+    let check_no_label_names = || {
+        if HAS_TENANTS {
+            assert_eq!(search_label_names().unwrap(), [b""; 0]);
+        }
+    };
+    check_no_label_names();
     for i in 0..METRICS_COUNT {
         let (job, instance) = (format!("job_{i}_{worker_num}"), format!("instance_{i}_{worker_num}"));
         let tags = [("job", &job[..]), ("instance", &instance), (&worker_tag, "foobar")];
         let new_row = |_| {
             let timestamp = tr.min_timestamp + rng.int63n(tr.max_timestamp - tr.min_timestamp);
-            metric_row(&format!("metric_{i}_{worker_num}"), &tags, timestamp, rng.norm_float64() * 1e6)
+            tenant_metric_row(tenant, &format!("metric_{i}_{worker_num}"), &tags, timestamp, rng.norm_float64() * 1e6)
         };
         let mrs: Vec<_> = (0..ROWS_PER_METRIC).map(new_row).collect();
         s.add_rows(&mrs, DEFAULT_PRECISION_BITS);
@@ -100,18 +108,18 @@ fn check_delete_series(worker_num: usize, s: &Storage, tr: TimeRange) {
 
     // Verify tag values and tag keys exist
     let search_worker_tag_values = || {
-        s.search_label_values(NO_DEADLINE, &no_trace(), tenant(), worker_tag.as_bytes(), &[], tr, 100_000, NO_LIMIT)
+        s.search_label_values(NO_DEADLINE, &no_trace(), tenant, worker_tag.as_bytes(), &[], tr, 100_000, NO_LIMIT)
             .unwrap()
     };
     assert!(!search_worker_tag_values().is_empty(), "unexpected empty number of tag values for workerTag");
-    let names = s.search_label_names(NO_DEADLINE, &no_trace(), tenant(), &[], tr, 100_000, NO_LIMIT).unwrap();
+    let names = search_label_names().unwrap();
     for name in ["__name__", "job", "instance", &worker_tag] {
         assert!(names.iter().any(|got| got == name.as_bytes()), "cannot find {name} in {names:?}");
     }
 
     for i in 0..METRICS_COUNT {
         let job = format!("job_{i}_{worker_num}");
-        let tfs = tag_filters(&[("", "metric_.+", false, true), ("job", &job, false, false)]);
+        let tfs = tenant_tag_filters(tenant, &[("", "metric_.+", false, true), ("job", &job, false, false)]);
         assert!(count_metric_blocks(s, &tfs, tr) > 0, "expecting non-zero number of metric blocks for {tfs}");
         let deleted_count = delete_series(s, &[Arc::clone(&tfs)]);
         s.debug_flush();
@@ -125,9 +133,10 @@ fn check_delete_series(worker_num: usize, s: &Storage, tr: TimeRange) {
     }
 
     // Make sure no more metrics left for the given worker
-    let tfs = tag_filters(&[("", &format!("metric_.+_{worker_num}"), false, true)]);
+    let tfs = tenant_tag_filters(tenant, &[("", &format!("metric_.+_{worker_num}"), false, true)]);
     assert_eq!(count_metric_blocks(s, &tfs, tr), 0);
     assert_eq!(search_worker_tag_values(), [b""; 0]);
+    check_no_label_names();
 }
 
 #[test]

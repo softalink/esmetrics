@@ -258,7 +258,7 @@ mod tests {
     use super::*;
     use crate::go_rand::Rand;
     use crate::storage::tsid::Tsid;
-    use crate::testutil::tenant;
+    use crate::testutil::{HAS_TENANTS, tenant};
 
     /// Go generates random queries with testing/quick.
     fn random_query(rng: &mut Rand) -> SearchQuery {
@@ -317,7 +317,7 @@ mod tests {
         let tag_filterss =
             vec![vec![tf("", "foo", false, false), tf("a", "b\"", true, true)], vec![tf("c", "d", true, false)]];
         let mut sq = SearchQuery::new(tenant(), -1, 1000, tag_filterss, 0);
-        assert_eq!((sq.min_timestamp, sq.max_metrics), (0, 2_000_000_000));
+        assert_eq!((sq.min_timestamp, sq.max_metrics), (0, if HAS_TENANTS { 0 } else { 2_000_000_000 }));
         let filters = r#"filters=[{__name__="foo",a!~"b\""} {c!="d"}]"#;
         let tr = "timeRange=[1970-01-01T00:00:00Z..1970-01-01T00:00:01Z]";
         assert_eq!(sq.to_string(), format!("accountID=0, projectID=0, {filters}, {tr}"));

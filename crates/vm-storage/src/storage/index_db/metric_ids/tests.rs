@@ -8,7 +8,7 @@ use crate::storage::index_db::tests::{
 };
 use crate::storage::metric_name::MetricName;
 use crate::storage::time::MSEC_PER_HOUR;
-use crate::testutil::tenant;
+use crate::testutil::{HAS_TENANTS, tenant, tenant_with_ids};
 
 fn open(dir: &tempfile::TempDir) -> TestIndexDb {
     TestIndexDb::open(dir, TIMESTAMP, new_test_env(false))
@@ -194,10 +194,17 @@ fn trace_messages() {
     db.search_tsids(NO_DEADLINE, &qt, &tfss, tr, 100_000).unwrap();
     qt.done();
     let trace = qt.to_string();
+    let prefix = tenant().filters_prefix();
     for want in [
-        r#"search TSIDs: filters=[{__name__="testMetric",UniqueId!="1"}], timeRange=[2019-10-14T05:01:00Z..2019-10-15T05:01:00Z], maxMetrics=100000"#,
-        r#"parallel search TSIDs in per-day index on 2 days: filters=[{__name__="testMetric",UniqueId!="1"}], timeRange="#,
-        r#"search TSIDs in per-day index on 1 day: filters=[{__name__="testMetric",UniqueId!="1"}], date=2019-10-15, maxMetrics=100000"#,
+        &format!(
+            r#"search TSIDs: filters=[{{{prefix}__name__="testMetric",UniqueId!="1"}}], timeRange=[2019-10-14T05:01:00Z..2019-10-15T05:01:00Z], maxMetrics=100000"#
+        ),
+        &format!(
+            r#"parallel search TSIDs in per-day index on 2 days: filters=[{{{prefix}__name__="testMetric",UniqueId!="1"}}], timeRange="#
+        ),
+        &format!(
+            r#"search TSIDs in per-day index on 1 day: filters=[{{{prefix}__name__="testMetric",UniqueId!="1"}}], date=2019-10-15, maxMetrics=100000"#
+        ),
         r#"search metricIDs: filter={UniqueId!="1"}, date=2019-10-15, maxMetrics="#,
         r#"found 1 metric ids for filter={UniqueId="1"} using exact search; spent 1 loops"#,
         "merge 1998 TSID(s)",
@@ -206,4 +213,19 @@ fn trace_messages() {
         assert!(trace.contains(want), "missing {want:?} in\n{trace}");
     }
     assert!(!trace.contains("missing Tracer.Done()"), "{trace}");
+}
+
+/// The statistics of a filter depends on the number of series, so it differs between tenants.
+#[test]
+fn loops_stats_are_separate_for_tenants() {
+    let dir = tempfile::tempdir().unwrap();
+    let db = open(&dir);
+    let tfs = new_tfs(&[(b"a", b"b", false, false)]);
+    db.index_search(tenant()).store_loops_stats(BASE_DATE, &tfs.tfs[0], 5, 6);
+    for (tenant, is_other) in
+        [(tenant(), false), (tenant_with_ids(12, 35), HAS_TENANTS), (tenant_with_ids(13, 34), HAS_TENANTS)]
+    {
+        let stats = db.index_search(tenant).get_loops_stats(BASE_DATE, &tfs.tfs[0]);
+        assert_eq!((stats.loops, stats.filter_loops), if is_other { (0, 0) } else { (5, 6) });
+    }
 }
