@@ -154,9 +154,14 @@ impl MetricName {
     ///
     /// [`Self::sort_tags`] must be called before calling this function in order to sort and de-duplicate tags.
     pub fn marshal(&self, dst: &mut Vec<u8>) {
-        let tags_size: usize = self.tags.iter().map(|tag| tag.key.len() + tag.value.len() + 2).sum();
-        dst.reserve(Tenant::SIZE + self.metric_group.len() + 1 + tags_size);
         dst.extend_from_slice(&self.tenant.to_be_bytes());
+        self.marshal_without_tenant(dst);
+    }
+
+    /// Like [`Self::marshal`], but skips the tenant.
+    pub fn marshal_without_tenant(&self, dst: &mut Vec<u8>) {
+        let tags_size: usize = self.tags.iter().map(|tag| tag.key.len() + tag.value.len() + 2).sum();
+        dst.reserve(self.metric_group.len() + 1 + tags_size);
         marshal_tag_value(dst, &self.metric_group);
         for tag in &self.tags {
             tag.marshal(dst);
@@ -166,7 +171,14 @@ impl MetricName {
     /// Replaces `self` with the name unmarshaled from `src`. The memory of the previous name is reused.
     pub fn unmarshal(&mut self, src: &[u8]) -> Result<()> {
         let (tenant, src) = Tenant::split_name(src)?;
+        self.unmarshal_without_tenant(src)?;
         self.tenant = tenant;
+        Ok(())
+    }
+
+    /// Replaces `self` with the name marshaled by [`Self::marshal_without_tenant`]. The tenant is reset.
+    pub fn unmarshal_without_tenant(&mut self, src: &[u8]) -> Result<()> {
+        self.tenant = Tenant::default();
         self.metric_group.clear();
         let mut src = unmarshal_tag_value(&mut self.metric_group, src).context("cannot unmarshal MetricGroup")?;
         // There is no need in verifying for identical tag keys, since they must be handled by sort_tags
@@ -183,7 +195,7 @@ impl MetricName {
         Ok(())
     }
 
-    /// Replaces `self` with the name marshaled by [`marshal_metric_name_raw`] after the tenant.
+    /// Replaces `self` with the name marshaled by [`marshal_metric_name_raw`].
     pub fn unmarshal_raw(&mut self, src: &[u8]) -> Result<()> {
         self.reset();
         let (tenant, mut src) = Tenant::split_raw_name(src)?;
@@ -217,26 +229,36 @@ impl std::fmt::Display for MetricName {
     }
 }
 
-/// Appends marshaled (name, value) `labels` to `dst`. In the cluster version the tenant must be already marshaled to `dst`.
+/// Appends marshaled (name, value) `labels` to `dst`. The name starts with `tenant`.
 ///
 /// Labels with empty values are skipped, since they have no sense in Prometheus.
 ///
 /// The result must be unmarshaled with [`MetricName::unmarshal_raw`].
-pub fn marshal_metric_name_raw<'a>(dst: &mut Vec<u8>, labels: impl IntoIterator<Item = (&'a [u8], &'a [u8])>) {
+pub fn marshal_metric_name_raw<'a>(
+    dst: &mut Vec<u8>,
+    tenant: Tenant,
+    labels: impl IntoIterator<Item = (&'a [u8], &'a [u8])>,
+) {
+    dst.extend_from_slice(&tenant.to_be_bytes());
     for (name, value) in labels {
-        if value.is_empty() {
-            continue;
-        }
-        marshal_bytes_fast(dst, if name == METRIC_GROUP_TAG_KEY { &[] } else { name });
-        marshal_bytes_fast(dst, value);
+        marshal_metric_label_raw(dst, name, value);
     }
+}
+
+/// Appends a label to the raw name. Labels with empty values are skipped.
+pub fn marshal_metric_label_raw(dst: &mut Vec<u8>, name: &[u8], value: &[u8]) {
+    if value.is_empty() {
+        return;
+    }
+    marshal_bytes_fast(dst, if name == METRIC_GROUP_TAG_KEY { &[] } else { name });
+    marshal_bytes_fast(dst, value);
 }
 
 /// Appends the metric group to the raw name with other labels.
 ///
 /// This gives the same result as [`marshal_metric_name_raw`] with the group as the last label.
 pub fn marshal_metric_group_raw(dst: &mut Vec<u8>, metric_group: &[u8]) {
-    marshal_metric_name_raw(dst, [(METRIC_GROUP_TAG_KEY, metric_group)]);
+    marshal_metric_label_raw(dst, METRIC_GROUP_TAG_KEY, metric_group);
 }
 
 fn marshal_bytes_fast(dst: &mut Vec<u8>, s: &[u8]) {

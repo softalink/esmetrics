@@ -1,6 +1,7 @@
 use super::*;
 use crate::storage::time::MAX_UNIX_MILLI;
 use crate::storage::{MetricRow, partition::PartitionMetrics};
+use crate::testutil::tenant;
 
 #[test]
 fn storage_open_close() {
@@ -83,10 +84,11 @@ fn check_register_metric_names(s: &Storage) {
     let now = vm_runtime::clock::now_millis();
     let tr = time_range(now - 24 * 3600 * 1000, now + 60 * 1000);
     for tr in [time_range(0, i64::MAX), tr] {
-        let names = s.search_label_names(NO_DEADLINE, &no_trace(), &[], tr, 100, NO_LIMIT).unwrap();
+        let names = s.search_label_names(NO_DEADLINE, &no_trace(), tenant(), &[], tr, 100, NO_LIMIT).unwrap();
         assert_eq!(sorted_strings(names), ["__name__", "add_id", "instance", "job"]);
         let max_values = ADDS_COUNT + 100;
-        let values = s.search_label_values(NO_DEADLINE, &no_trace(), b"add_id", &[], tr, max_values, NO_LIMIT);
+        let values =
+            s.search_label_values(NO_DEADLINE, &no_trace(), tenant(), b"add_id", &[], tr, max_values, NO_LIMIT);
         assert_eq!(sorted_strings(values.unwrap()), add_ids);
     }
 
@@ -140,7 +142,8 @@ fn storage_register_metric_names_unsupported_timestamps() {
     assert_eq!(metrics(&s).new_timeseries_created, 3);
     for (timestamp, expected) in [(supported[0], &["metric_1", "metric_3"][..]), (supported[1], &["metric_5"])] {
         let tr = time_range(timestamp, timestamp);
-        let names = s.search_label_values(NO_DEADLINE, &no_trace(), b"__name__", &[], tr, 100, NO_LIMIT).unwrap();
+        let names =
+            s.search_label_values(NO_DEADLINE, &no_trace(), tenant(), b"__name__", &[], tr, 100, NO_LIMIT).unwrap();
         assert_eq!(sorted_strings(names), expected);
     }
     s.must_close();
@@ -381,7 +384,7 @@ fn rows_inserter_is_equal_to_add_rows() {
         for host in 0..30 {
             let labels = if host == 0 { vec![] } else { vec![("host".to_owned(), format!("host_{host}"))] };
             let mut prefix = Vec::new();
-            marshal_metric_name_raw(&mut prefix, labels.iter().map(|(k, v)| (k.as_bytes(), v.as_bytes())));
+            marshal_metric_name_raw(&mut prefix, tenant(), labels.iter().map(|(k, v)| (k.as_bytes(), v.as_bytes())));
             let timestamp = start + round * 3 * 3600 * 1000 + host;
             let samples: Vec<_> = (0..rng.intn(15))
                 .map(|i| {
@@ -393,7 +396,7 @@ fn rows_inserter_is_equal_to_add_rows() {
                 .collect();
             for (group, timestamp, value) in &samples {
                 let mut metric_name_raw = prefix.clone();
-                marshal_metric_name_raw(&mut metric_name_raw, [(&b"__name__"[..], group.as_bytes())]);
+                marshal_metric_name_raw(&mut metric_name_raw, tenant(), [(&b"__name__"[..], group.as_bytes())]);
                 mrs.push(MetricRow { metric_name_raw, timestamp: *timestamp, value: *value });
             }
             let samples: Vec<_> = samples

@@ -11,6 +11,7 @@ use vm_storage::storage::block::Block;
 use vm_storage::storage::metric_name::MetricName;
 use vm_storage::storage::time::TimeRange;
 use vm_storage::storage::{SearchQuery, SearchTagFilter};
+use vm_storage::tenant::Tenant;
 
 pub fn start(flags: &[&str], opts: vm_app_insert::InitOptions) -> tempfile::TempDir {
     let dir = tempfile::tempdir().unwrap();
@@ -62,7 +63,7 @@ pub fn series(name: &str) -> BTreeMap<String, Vec<(i64, f64)>> {
     vms.debug_flush();
     let filter = SearchTagFilter { key: Vec::new(), value: name.into(), is_negative: false, is_regexp: true };
     let tr = TimeRange { min_timestamp: 0, max_timestamp: 4_000_000_000_000 };
-    let sq = SearchQuery::new(tr.min_timestamp, tr.max_timestamp, vec![vec![filter]], 0);
+    let sq = SearchQuery::new(Tenant {}, tr.min_timestamp, tr.max_timestamp, vec![vec![filter]], 0);
     let ctx = || Ok(());
     let qt = Tracer::new(false, format_args!(""));
     let mut series: BTreeMap<String, Vec<(i64, f64)>> = BTreeMap::new();

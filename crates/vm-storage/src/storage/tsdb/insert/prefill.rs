@@ -58,7 +58,7 @@ impl Batch {
         }
         let date = next.date;
         // It checks the index which is enabled.
-        if next.pt.with_search(|is| is.has_series(date, tsid.tenant, tsid.metric_id)) || self.parse_name(name).is_none()
+        if next.pt.with_search(tsid.tenant, |is| is.has_series(date, tsid.metric_id)) || self.parse_name(name).is_none()
         {
             return;
         }

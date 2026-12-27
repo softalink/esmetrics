@@ -3,6 +3,7 @@ use crate::storage::index_db::tests::{BASE_DATE, TIMESTAMP, get_or_create_tsid, 
 use crate::storage::metric_name::MetricName;
 use crate::storage::partition::PartitionIndex;
 use crate::storage::time::TimeRange;
+use crate::testutil::tenant;
 
 struct IndexRef(Arc<IndexDb>);
 
@@ -21,8 +22,8 @@ fn names_are_searched_in_all_indexes_and_cached() {
     let idbs: Vec<_> = ["a", "b"]
         .map(|name| {
             let idb = IndexDb::must_open(1, tr, name, &dir.path().join(name), Arc::clone(&env), false);
-            let mn = MetricName { metric_group: name.as_bytes().to_vec(), ..MetricName::default() };
-            let tsid = get_or_create_tsid(&mut idb.index_search(), &mn, BASE_DATE);
+            let mn = MetricName { tenant: tenant(), metric_group: name.as_bytes().to_vec(), ..MetricName::default() };
+            let tsid = get_or_create_tsid(&mut idb.index_search(tenant()), &mn, BASE_DATE);
             idb.debug_flush();
             names.push((tsid.metric_id, marshal(&mn)));
             Arc::new(idb)
@@ -36,7 +37,7 @@ fn names_are_searched_in_all_indexes_and_cached() {
         for (metric_id, name) in &names {
             // The name must be appended.
             let mut dst = b"foo".to_vec();
-            assert_eq!(s.search(&mut dst, BASE_DATE, *metric_id), is_expected);
+            assert_eq!(s.search(&mut dst, tenant(), BASE_DATE, *metric_id), is_expected);
             assert_eq!(dst, if is_expected { [b"foo", &name[..]].concat() } else { b"foo".to_vec() });
         }
     };

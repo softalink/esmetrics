@@ -85,7 +85,7 @@ impl Batch {
                 _ => SearchedPartition::new(s.tb.must_get_partition(timestamp)),
             };
             // It is OK if the entry is added multiple times to the index by concurrent threads.
-            if !pt.with_search(|is| is.has_date_metric_id(p.date, p.tsid.tenant, p.tsid.metric_id))
+            if !pt.with_search(p.tsid.tenant, |is| is.has_date_metric_id(p.date, p.tsid.metric_id))
                 && self.parse_pending_name(p).is_some()
             {
                 pt.ptw.idb().create_per_day_indexes(p.date, &p.tsid, &self.metric_name);

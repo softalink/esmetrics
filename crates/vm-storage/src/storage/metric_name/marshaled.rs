@@ -9,6 +9,7 @@ use crate::tenant::Tenant;
 /// All the strings in it are escaped. Different strings are different when escaped, so they may be compared as is.
 #[derive(Clone, Copy, Debug)]
 pub struct MarshaledMetricName<'a> {
+    pub tenant: Tenant,
     /// The escaped metric group with the trailing tag separator.
     pub group: &'a [u8],
     tags: &'a [u8],
@@ -52,12 +53,12 @@ pub(in crate::storage) fn split_tag(src: &[u8]) -> Option<(MarshaledTag<'_>, &[u
 
 impl<'a> MarshaledMetricName<'a> {
     pub fn new(src: &'a [u8]) -> Result<Self> {
-        let (_, src) = Tenant::split_name(src)?;
+        let (tenant, src) = Tenant::split_name(src)?;
         let separators = src.iter().filter(|&&ch| ch == TAG_SEPARATOR_CHAR).count();
         // The group and every key and value end with a separator.
         ensure!(src.last() == Some(&TAG_SEPARATOR_CHAR) && separators % 2 == 1, "unexpected end of the metric name");
         let (group, tags) = src.split_at(find_separator(src).map_or(0, |n| n + 1));
-        Ok(Self { group, tags })
+        Ok(Self { tenant, group, tags })
     }
 
     pub fn tags(&self) -> impl Iterator<Item = MarshaledTag<'a>> + use<'a> {

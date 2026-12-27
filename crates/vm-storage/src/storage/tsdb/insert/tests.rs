@@ -51,14 +51,15 @@ fn ids_are_published_after_their_index_entries() {
         // The series exists, but it isn't registered for the date.
         s.add_rows(&[metric_row("m", &[("job", "a")], timestamp - MSEC_PER_DAY, 1.0)], 64);
         let ptw = s.tb.must_get_partition(timestamp);
-        let (idb_id, metric_ids) = (ptw.idb().id(), Default::default());
-        *s.curr_hour_metric_ids.write() = Arc::new(HourMetricIds { metric_ids, hour: DATE * 24, idb_id });
+        let idb_id = ptw.idb().id();
+        *s.curr_hour_metric_ids.write() =
+            Arc::new(HourMetricIds { hour: DATE * 24, idb_id, ..HourMetricIds::default() });
         *s.next_day_metric_ids.write() =
             Arc::new(NextDayMetricIds { idb_id, date: DATE, metric_ids: Default::default() });
 
         // Suspend the publication.
-        let pending = if is_next_day { &s.pending_next_day_metric_ids } else { &s.pending_hour_entries };
-        let guard = pending.lock();
+        let next_day_guard = is_next_day.then(|| s.pending_next_day_metric_ids.lock());
+        let hour_guard = (!is_next_day).then(|| s.pending_hour_entries.lock());
         std::thread::scope(|scope| {
             let (id_tx, id_rx) = crossbeam_channel::bounded(1);
             let s = &s;
@@ -82,10 +83,15 @@ fn ids_are_published_after_their_index_entries() {
                 is_registered = ptw.idb().date_metric_id_cache().has(DATE, metric_id);
             }
             // Let the thread finish before the check.
-            drop(guard);
+            drop((next_day_guard, hour_guard));
             assert!(is_registered, "is_next_day={is_next_day}: the id is published before adding its entries");
         });
-        assert_eq!(pending.lock().len(), 1);
+        let pending_len = if is_next_day {
+            s.pending_next_day_metric_ids.lock().len()
+        } else {
+            s.pending_hour_entries.lock().metric_ids.len()
+        };
+        assert_eq!(pending_len, 1);
         drop(ptw);
         s.must_close();
     }

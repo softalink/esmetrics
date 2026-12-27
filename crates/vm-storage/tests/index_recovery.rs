@@ -6,11 +6,18 @@ use std::time::Duration;
 use vm_cache::workingsetcache::Cache;
 use vm_runtime::clock::FakeClock;
 use vm_runtime::querytracer::Tracer;
+use vm_storage::storage::TenantToken;
 use vm_storage::storage::index_db::{IndexDb, IndexDbEnv, IndexDbMetrics};
 use vm_storage::storage::index_key::NS_PREFIX_DATE_TAG_TO_METRIC_IDS;
 use vm_storage::storage::partition::PartitionIndex;
 use vm_storage::storage::tag_filters::TagFilters;
 use vm_storage::storage::time::{MSEC_PER_DAY, TimeRange};
+use vm_storage::tenant::Tenant;
+
+/// The single-node server ignores it.
+fn tenant() -> Tenant {
+    TenantToken { account_id: 12, project_id: 34 }.into()
+}
 
 /// 2000-01-01T00:00:00Z
 const TIMESTAMP: i64 = 946_684_800_000;
@@ -28,7 +35,7 @@ fn metric_ids_missing_for_a_minute_are_deleted() {
     db.table().add_items([&row.concat()[..]]);
     db.debug_flush();
 
-    let mut tfs = TagFilters::new();
+    let mut tfs = TagFilters::new(tenant());
     tfs.add(b"", b"metric", false, false).unwrap();
     let tfss = [Arc::new(tfs)];
     let tr = TimeRange { min_timestamp: TIMESTAMP, max_timestamp: TIMESTAMP };

@@ -11,6 +11,7 @@ use super::index_key::{
     unmarshal_composite_tag_key,
 };
 use super::quote::quote_bytes;
+use crate::tenant::Tenant;
 
 mod composite;
 mod find;
@@ -35,22 +36,18 @@ pub const GRAPHITE_TAG_KEY: &[u8] = b"__graphite__";
 /// Filters used for filtering tags. A series must match all of them.
 #[derive(Clone, Debug)]
 pub struct TagFilters {
+    /// Only the series of this tenant match.
+    pub tenant: Tenant,
     pub tfs: Vec<TagFilter>,
-    /// Common prefix for all the tag filters. Contains encoded [`NS_PREFIX_TAG_TO_METRIC_IDS`].
+    /// Common prefix for all the tag filters. Contains encoded [`NS_PREFIX_TAG_TO_METRIC_IDS`] and the tenant.
     pub common_prefix: Vec<u8>,
 }
 
-impl Default for TagFilters {
-    fn default() -> Self {
-        let mut common_prefix = Vec::new();
-        marshal_common_prefix(&mut common_prefix, NS_PREFIX_TAG_TO_METRIC_IDS);
-        Self { tfs: Vec::new(), common_prefix }
-    }
-}
-
 impl TagFilters {
-    pub fn new() -> Self {
-        Self::default()
+    pub fn new(tenant: Tenant) -> Self {
+        let mut common_prefix = Vec::with_capacity(1 + Tenant::SIZE);
+        marshal_common_prefix(&mut common_prefix, NS_PREFIX_TAG_TO_METRIC_IDS, tenant);
+        Self { tenant, tfs: Vec::new(), common_prefix }
     }
 
     /// Adds the given Graphite query that matches the given paths.
@@ -104,10 +101,15 @@ impl TagFilters {
         Ok(())
     }
 
-    /// Removes all the filters.
-    pub fn reset(&mut self) {
-        *self = Self::default();
+    /// Removes all the filters and sets the tenant.
+    pub fn reset(&mut self, tenant: Tenant) {
+        *self = Self::new(tenant);
     }
+}
+
+/// Returns the tenant of the alternative sets of filters, which all belong to the same tenant.
+pub(super) fn tenant_of(tfss: &[Arc<TagFilters>]) -> Option<Tenant> {
+    tfss.first().map(|tfs| tfs.tenant)
 }
 
 /// `regexp.QuoteMeta`
@@ -125,7 +127,7 @@ pub(super) fn quote_meta(s: &[u8]) -> Vec<u8> {
 impl std::fmt::Display for TagFilters {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         let filters: Vec<_> = self.tfs.iter().map(ToString::to_string).collect();
-        write!(f, "{{{}}}", filters.join(","))
+        write!(f, "{{{}{}}}", self.tenant.filters_prefix(), filters.join(","))
     }
 }
 

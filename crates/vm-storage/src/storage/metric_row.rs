@@ -18,9 +18,7 @@ pub struct MetricRow {
 impl MetricRow {
     /// Appends marshaled `self` to `dst`.
     pub fn marshal(&self, dst: &mut Vec<u8>) {
-        encoding::marshal_bytes(dst, &self.metric_name_raw);
-        encoding::marshal_uint64(dst, self.timestamp as u64);
-        encoding::marshal_uint64(dst, self.value.to_bits());
+        marshal_metric_row(dst, &self.metric_name_raw, self.timestamp, self.value);
     }
 
     /// Unmarshals a row from `src` and returns it with the rest of `src`.
@@ -34,6 +32,26 @@ impl MetricRow {
         let value = f64::from_bits(encoding::unmarshal_uint64(tail));
         Ok((Self { metric_name_raw: metric_name_raw.to_vec(), timestamp, value }, &tail[8..]))
     }
+}
+
+/// Appends a marshaled [`MetricRow`] to `dst`.
+pub fn marshal_metric_row(dst: &mut Vec<u8>, metric_name_raw: &[u8], timestamp: i64, value: f64) {
+    encoding::marshal_bytes(dst, metric_name_raw);
+    encoding::marshal_uint64(dst, timestamp as u64);
+    encoding::marshal_uint64(dst, value.to_bits());
+}
+
+/// Appends up to `max_rows` rows unmarshaled from `src` to `dst`, and returns the rest of `src`.
+pub fn unmarshal_metric_rows<'a>(dst: &mut Vec<MetricRow>, mut src: &'a [u8], max_rows: usize) -> Result<&'a [u8]> {
+    for _ in 0..max_rows {
+        if src.is_empty() {
+            break;
+        }
+        let (row, tail) = MetricRow::unmarshal(src)?;
+        dst.push(row);
+        src = tail;
+    }
+    Ok(src)
 }
 
 impl std::fmt::Display for MetricRow {
@@ -96,6 +114,7 @@ mod tests {
     use super::*;
     use crate::go_rand::Rand;
     use crate::storage::metric_name::marshal_metric_name_raw;
+    use crate::testutil::tenant;
 
     #[test]
     fn metric_row_marshal_unmarshal() {
@@ -123,7 +142,7 @@ mod tests {
     fn split_and_join_metric_name_raw() {
         fn raw(labels: &[(&str, &str)]) -> Vec<u8> {
             let mut dst = Vec::new();
-            marshal_metric_name_raw(&mut dst, labels.iter().map(|(k, v)| (k.as_bytes(), v.as_bytes())));
+            marshal_metric_name_raw(&mut dst, tenant(), labels.iter().map(|(k, v)| (k.as_bytes(), v.as_bytes())));
             dst
         }
         let f = |metric_name_raw: &[u8], labels: &[u8], metric_group: &str| {

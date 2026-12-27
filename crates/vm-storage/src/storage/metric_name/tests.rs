@@ -1,4 +1,5 @@
 use super::*;
+use crate::testutil::tenant;
 
 /// Marshals `mn` like [`marshal_metric_name_raw`] does, sorting the tags of `mn`.
 fn marshal_raw(mn: &mut MetricName) -> Vec<u8> {
@@ -14,7 +15,7 @@ fn marshal_raw(mn: &mut MetricName) -> Vec<u8> {
 }
 
 fn new_name(metric_group: &str, tags: &[(&str, &str)]) -> MetricName {
-    let mut mn = MetricName { metric_group: metric_group.into(), ..MetricName::default() };
+    let mut mn = MetricName { tenant: tenant(), metric_group: metric_group.into(), ..MetricName::default() };
     tags.iter().for_each(|(key, value)| mn.add_tag(key, value));
     mn
 }
@@ -126,7 +127,7 @@ fn metric_name_marshal_unmarshal_raw() {
 fn marshal_metric_name_raw_skips_empty_values() {
     let mut data = Vec::new();
     let labels: [(&[u8], &[u8]); 4] = [(b"a", b"1"), (b"empty", b""), (b"__name__", b"foo"), (b"\xff", b"2")];
-    marshal_metric_name_raw(&mut data, labels);
+    marshal_metric_name_raw(&mut data, tenant(), labels);
     let mut mn = MetricName::default();
     mn.unmarshal_raw(&data).unwrap();
     let mut want = new_name("foo", &[("a", "1")]);

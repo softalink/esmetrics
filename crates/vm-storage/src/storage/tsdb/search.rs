@@ -22,6 +22,7 @@ use crate::storage::table::PartitionRef;
 use crate::storage::tag_filters::TagFilters;
 use crate::storage::time::{MIN_UNIX_MILLI, MSEC_PER_DAY, TimeRange, date_to_string};
 use crate::storage::tsid::{Tsid, merge_sorted_tsids};
+use crate::tenant::Tenant;
 use vm_util::uint64set::Set;
 
 /// A reference to an open index.
@@ -215,11 +216,12 @@ impl Storage {
         Ok(all.len())
     }
 
-    /// Searches for label names matching the given filters on the given time range.
+    /// Searches for label names of `tenant` matching the given filters on the given time range.
     pub fn search_label_names(
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         tfss: &[Arc<TagFilters>],
         tr: TimeRange,
         max_label_names: usize,
@@ -233,18 +235,19 @@ impl Storage {
             ),
         );
         let names = self.search_strings(&qt, tr, max_label_names, |qt, idb, tr| {
-            idb.search_label_names(ctx, qt, tfss, tr, max_label_names, max_metrics)
+            idb.search_label_names(ctx, qt, tenant, tfss, tr, max_label_names, max_metrics)
         })?;
         qt.printf(format_args!("found {} label names", names.len()));
         Ok(names)
     }
 
-    /// Searches for values of the given label.
+    /// Searches for values of the given label of `tenant`.
     #[expect(clippy::too_many_arguments, reason = "the same arguments as in Go")]
     pub fn search_label_values(
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         label_name: &[u8],
         tfss: &[Arc<TagFilters>],
         tr: TimeRange,
@@ -260,7 +263,7 @@ impl Storage {
             ),
         );
         let values = self.search_strings(&qt, tr, max_label_values, |qt, idb, tr| {
-            idb.search_label_values(ctx, qt, label_name, tfss, tr, max_label_values, max_metrics)
+            idb.search_label_values(ctx, qt, tenant, label_name, tfss, tr, max_label_values, max_metrics)
         })?;
         qt.printf(format_args!("found {} label values", values.len()));
         Ok(values)
@@ -276,6 +279,7 @@ impl Storage {
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         tr: TimeRange,
         tag_key: &[u8],
         tag_value_prefix: &[u8],
@@ -283,7 +287,7 @@ impl Storage {
         max_suffixes: usize,
     ) -> Result<Vec<Vec<u8>>> {
         let suffixes = self.search_strings(qt, tr, max_suffixes, |qt, idb, tr| {
-            idb.search_tag_value_suffixes(ctx, qt, tr, tag_key, tag_value_prefix, delimiter, max_suffixes)
+            idb.search_tag_value_suffixes(ctx, qt, tenant, tr, tag_key, tag_value_prefix, delimiter, max_suffixes)
         })?;
         qt.printf(format_args!("found {} tag value suffixes", suffixes.len()));
         Ok(suffixes)
@@ -294,25 +298,35 @@ impl Storage {
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         tr: TimeRange,
         query: &[u8],
         max_paths: usize,
     ) -> Result<Vec<Vec<u8>>> {
         let query = replace_alternate_regexps_with_graphite_wildcards(query);
         let paths = self.search_strings(qt, tr, max_paths, |qt, idb, tr| {
-            idb.search_graphite_paths(ctx, qt, tr, &[], &query, max_paths)
+            idb.search_graphite_paths(ctx, qt, tenant, tr, &[], &query, max_paths)
         })?;
         qt.printf(format_args!("found {} graphite paths", paths.len()));
         Ok(paths)
     }
 
-    /// Returns the total number of time series registered in all the indexes, including the deleted series.
+    /// Returns the total number of time series of `tenant` registered in all the indexes, including the deleted series.
     ///
     /// It can return inflated value if the same time series are stored in more than one index.
-    pub fn get_series_count(&self, ctx: CancelCheck<'_>) -> Result<u64> {
+    pub fn get_series_count(&self, ctx: CancelCheck<'_>, tenant: Tenant) -> Result<u64> {
         let tr = TimeRange { min_timestamp: 0, max_timestamp: clock::now_millis() };
         let qt = Tracer::new(false, format_args!(""));
-        Ok(self.search_index_dbs(&qt, tr, |_, idb, _| idb.get_series_count(ctx))?.into_iter().sum())
+        Ok(self.search_index_dbs(&qt, tr, |_, idb, _| idb.get_series_count(ctx, tenant))?.into_iter().sum())
+    }
+
+    /// Returns all the tenants with series on the given time range. It is used only by the cluster version.
+    pub fn search_tenants(&self, ctx: CancelCheck<'_>, qt: &Tracer, tr: TimeRange) -> Result<Vec<Tenant>> {
+        let qt = Span::new(qt, format_args!("search for tenants: timeRange={tr}"));
+        let sets = self.search_index_dbs(&qt, tr, |qt, idb, tr| idb.search_tenants(ctx, qt, tr))?;
+        let tenants: Vec<_> = sets.into_iter().flatten().collect::<HashSet<_>>().into_iter().collect();
+        qt.printf(format_args!("found {} tenants", tenants.len()));
+        Ok(tenants)
     }
 
     /// Returns data for `/api/v1/status/tsdb`.
@@ -324,6 +338,7 @@ impl Storage {
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         tfss: &[Arc<TagFilters>],
         date: u64,
         focus_label: &[u8],
@@ -346,14 +361,14 @@ impl Storage {
         };
         let name = ptw.idb().name();
         qt.printf(format_args!("collect TSDB status in indexDB {name}"));
-        let mut status = ptw.idb().get_tsdb_status(ctx, &qt, tfss, date, focus_label, top_n, max_metrics)?;
+        let mut status = ptw.idb().get_tsdb_status(ctx, &qt, tenant, tfss, date, focus_label, top_n, max_metrics)?;
         if status.has_entries() {
             qt.printf(format_args!("collected TSDB status in indexDB {name}"));
         } else {
             // Fall back to legacy indexes, since the index of the partition may have no entries for the part of its
             // time range before the migration.
             qt.printf(format_args!("TSDB status was not found in indexDB {name}"));
-            status = self.legacy_get_tsdb_status(ctx, &qt, tfss, date, focus_label, top_n, max_metrics)?;
+            status = self.legacy_get_tsdb_status(ctx, &qt, tenant, tfss, date, focus_label, top_n, max_metrics)?;
         }
 
         if let Some(tracker) = &self.metrics_tracker
@@ -361,7 +376,9 @@ impl Storage {
         {
             qt.printf(format_args!("update TSDB status with metric name usage stats"));
             let names: Vec<_> = status.series_count_by_metric_name.iter().map(|entry| &entry.name[..]).collect();
-            status.series_query_stats_by_metric_name = tracker.get_stat_records_for_names(0, 0, &names);
+            let (account_id, project_id) = tenant.ids();
+            status.series_query_stats_by_metric_name =
+                tracker.get_stat_records_for_names(account_id, project_id, &names);
             qt.printf(format_args!("updated TSDB status with usage stats for {} metric names", names.len()));
         }
         Ok(status)
@@ -382,9 +399,24 @@ impl Storage {
         MetricNameSearch::new(Arc::clone(&self.index_env), idbs, use_sparse_cache)
     }
 
-    /// Returns metric names usage stats, see `Tracker::get_stats`. The result is empty if they aren't tracked.
-    pub fn get_metric_names_stats(&self, limit: usize, le: Option<u64>, match_pattern: &str) -> StatsResult {
-        self.metrics_tracker.as_ref().map(|tracker| tracker.get_stats(limit, le, match_pattern)).unwrap_or_default()
+    /// Returns metric names usage stats for `tenant`, or for all the tenants if it is `None`, see `Tracker::get_stats`.
+    ///
+    /// The result is empty if they aren't tracked.
+    pub fn get_metric_names_stats(
+        &self,
+        tenant: Option<Tenant>,
+        limit: usize,
+        le: Option<u64>,
+        match_pattern: &str,
+    ) -> StatsResult {
+        let Some(tracker) = &self.metrics_tracker else { return StatsResult::default() };
+        if let Some(tenant) = tenant {
+            let (account_id, project_id) = tenant.ids();
+            return tracker.get_stats_for_tenant(account_id, project_id, limit, le, match_pattern);
+        }
+        let mut stats = tracker.get_stats(limit, le, match_pattern);
+        stats.deduplicate_merge_records();
+        stats
     }
 
     /// Resets state for metric names usage tracker.
@@ -394,13 +426,32 @@ impl Storage {
         }
     }
 
-    /// Returns time series metric names metadata for the given args.
-    pub fn get_metadata_rows(&self, qt: &Tracer, limit: usize, metric_name: &[u8]) -> Vec<Arc<metricsmetadata::Row>> {
-        let qt = Span::new(
-            qt,
-            format_args!("search metrics metadata rows limit={limit},metricName={}", quote_bytes(metric_name)),
-        );
-        let rows = self.metadata_storage.get(limit, metric_name);
+    /// Returns time series metric names metadata for `tenant`, or for all the tenants if it is `None`.
+    pub fn get_metadata_rows(
+        &self,
+        qt: &Tracer,
+        tenant: Option<Tenant>,
+        limit: usize,
+        metric_name: &[u8],
+    ) -> Vec<Arc<metricsmetadata::Row>> {
+        let name = quote_bytes(metric_name);
+        let (qt, rows) = match tenant {
+            Some(tenant) => {
+                let token = tenant.token();
+                let qt = Span::new(
+                    qt,
+                    format_args!(
+                        "search metrics metadata rows tenantToken=\"{token}\", limit={limit},metricName={name}"
+                    ),
+                );
+                let (account_id, project_id) = tenant.ids();
+                (qt, self.metadata_storage.get_for_tenant(account_id, project_id, limit, metric_name))
+            }
+            None => {
+                let qt = Span::new(qt, format_args!("search metrics metadata rows limit={limit},metricName={name}"));
+                (qt, self.metadata_storage.get(limit, metric_name))
+            }
+        };
         qt.printf(format_args!("found {} metadata rows", rows.len()));
         rows
     }

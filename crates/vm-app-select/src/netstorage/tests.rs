@@ -7,6 +7,7 @@ use vm_promql::promql::{CanceledError, Series, SeriesSet};
 use vm_storage::storage::metric_name::marshal_metric_name_raw;
 use vm_storage::storage::tsdb::{OpenOptions, Storage};
 use vm_storage::storage::{MetricRow, Sample};
+use vm_storage::tenant::Tenant;
 
 use super::*;
 
@@ -35,7 +36,7 @@ impl TestStorage {
         let mut ins = self.vms.rows_inserter().unwrap();
         for i in series {
             let mut labels = Vec::new();
-            marshal_metric_name_raw(&mut labels, [(&b"id"[..], format!("{i:05}").as_bytes())]);
+            marshal_metric_name_raw(&mut labels, Tenant {}, [(&b"id"[..], format!("{i:05}").as_bytes())]);
             let sample = |timestamp| Sample { metric_group: b"m", timestamp, value: value(i, timestamp) };
             ins.add(&labels, &timestamps.clone().map(sample).collect::<Vec<_>>());
         }
@@ -251,7 +252,7 @@ fn metadata() {
     assert!(s.ns.metrics_metadata(&qt, 0, "", &deadline).unwrap().is_empty());
 
     let mut metric_name_raw = Vec::new();
-    marshal_metric_name_raw(&mut metric_name_raw, [(&b"__name__"[..], &b"other"[..])]);
+    marshal_metric_name_raw(&mut metric_name_raw, Tenant {}, [(&b"__name__"[..], &b"other"[..])]);
     s.vms.register_metric_names(&qt, &[MetricRow { metric_name_raw, timestamp: START, value: 0.0 }]);
     s.vms.debug_flush();
     assert_eq!(s.ns.series_count(&qt, &deadline).unwrap(), 4);

@@ -5,6 +5,7 @@ use crate::storage::partition::PartitionIndex;
 use crate::storage::tag_filters::TagFilters;
 use crate::storage::time::TimeRange;
 use crate::storage::tsid_cache;
+use crate::testutil::tenant;
 
 #[test]
 fn storage_delete_pending_series() {
@@ -98,10 +99,12 @@ fn check_delete_series(worker_num: usize, s: &Storage, tr: TimeRange) {
     s.debug_flush();
 
     // Verify tag values and tag keys exist
-    let search_worker_tag_values =
-        || s.search_label_values(NO_DEADLINE, &no_trace(), worker_tag.as_bytes(), &[], tr, 100_000, NO_LIMIT).unwrap();
+    let search_worker_tag_values = || {
+        s.search_label_values(NO_DEADLINE, &no_trace(), tenant(), worker_tag.as_bytes(), &[], tr, 100_000, NO_LIMIT)
+            .unwrap()
+    };
     assert!(!search_worker_tag_values().is_empty(), "unexpected empty number of tag values for workerTag");
-    let names = s.search_label_names(NO_DEADLINE, &no_trace(), &[], tr, 100_000, NO_LIMIT).unwrap();
+    let names = s.search_label_names(NO_DEADLINE, &no_trace(), tenant(), &[], tr, 100_000, NO_LIMIT).unwrap();
     for name in ["__name__", "job", "instance", &worker_tag] {
         assert!(names.iter().any(|got| got == name.as_bytes()), "cannot find {name} in {names:?}");
     }

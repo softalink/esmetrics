@@ -272,7 +272,7 @@ fn legacy_storage_get_tsdb_status() {
     }
     for (month, num_metrics, _) in datas {
         let day = (date(2024, month, 1) / MSEC_PER_DAY) as u64;
-        let status = s.get_tsdb_status(NO_DEADLINE, &no_trace(), &[], day, b"", 10, NO_LIMIT).unwrap();
+        let status = s.get_tsdb_status(NO_DEADLINE, &no_trace(), tenant(), &[], day, b"", 10, NO_LIMIT).unwrap();
         assert_eq!(status.total_series, num_metrics as u64);
         assert_eq!(status.total_label_value_pairs, num_metrics as u64 * 3);
     }

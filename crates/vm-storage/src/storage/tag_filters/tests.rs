@@ -1,4 +1,5 @@
 use super::*;
+use crate::testutil::tenant;
 
 mod find;
 mod match_suffix;
@@ -13,7 +14,7 @@ type RegexpCase =
 #[test]
 fn convert_to_composite_tag_filters() {
     for &(filters, expected) in tables::COMPOSITE {
-        let mut tfs = TagFilters::new();
+        let mut tfs = TagFilters::new(tenant());
         for (key, value, is_negative, is_regexp) in filters {
             tfs.add(key, value, *is_negative, *is_regexp).unwrap();
         }
@@ -109,7 +110,7 @@ fn simplify_regexp() {
 
 #[test]
 fn tag_filters_string() {
-    let mut tfs = TagFilters::new();
+    let mut tfs = TagFilters::new(tenant());
     let mut must_add = |key: &str, value: &str, is_negative, is_regexp| {
         tfs.add(key.as_bytes(), value.as_bytes(), is_negative, is_regexp).unwrap();
     };
@@ -132,7 +133,7 @@ fn tag_filters_add_empty() {
     let must_add = |tfs: &mut TagFilters, key: &str, value: &str, is_negative, is_regexp| {
         tfs.add(key.as_bytes(), value.as_bytes(), is_negative, is_regexp).unwrap();
     };
-    let tfs = &mut TagFilters::new();
+    let tfs = &mut TagFilters::new(tenant());
 
     // Empty filters
     must_add(tfs, "", "", false, false);
@@ -143,7 +144,7 @@ fn tag_filters_add_empty() {
     expect(tfs, 2, ".+", false, true);
 
     // Empty regexp filters
-    tfs.reset();
+    tfs.reset(tenant());
     must_add(tfs, "foo", ".*", false, true);
     assert!(tfs.tfs.is_empty(), "unexpectedly added empty regexp filter {tfs}");
     must_add(tfs, "foo", ".*", true, true);
@@ -152,7 +153,7 @@ fn tag_filters_add_empty() {
     expect(tfs, 1, "foo||bar", false, true);
 
     // Verify that other filters are added normally.
-    tfs.reset();
+    tfs.reset(tenant());
     must_add(tfs, "", "foobar", false, false);
     assert_eq!(tfs.tfs.len(), 1);
     must_add(tfs, "bar", "foobar", true, false);
@@ -201,7 +202,7 @@ fn tag_filter_less() {
 
 #[test]
 fn tag_filters_add() {
-    let mut tfs = TagFilters::new();
+    let mut tfs = TagFilters::new(tenant());
     let mut f = |key: &str, value: &str, is_negative, is_regexp, want: usize| {
         tfs.add(key.as_bytes(), value.as_bytes(), is_negative, is_regexp).unwrap();
         assert_eq!(tfs.tfs.len(), want);
@@ -233,7 +234,7 @@ fn tag_filters_add() {
 #[test]
 fn graphite_query() {
     let paths = ["foo.bar", "foo.abc"].map(|s| s.as_bytes().to_vec());
-    let mut tfs = TagFilters::new();
+    let mut tfs = TagFilters::new(tenant());
     tfs.add_graphite_query(b"foo.*", &paths, false);
     tfs.add_graphite_query(b"none.*", &[], false);
     let entry = |name: &[u8]| {
@@ -250,7 +251,7 @@ fn graphite_query() {
     assert!(!tfs.tfs[1].is_match(&entry(b"none.x")).unwrap());
 
     // Regexps on metric names with a dotted suffix get an additional filter on the reversed name.
-    let mut tfs = TagFilters::new();
+    let mut tfs = TagFilters::new(tenant());
     tfs.add(b"", br"foo\.[^.]*\.baz", false, true).unwrap();
     assert_eq!(tfs.to_string(), r#"{__name__=~"foo\\.[^.]*\\.baz",__graphite_reverse__=~"zab\\..*"}"#);
 }

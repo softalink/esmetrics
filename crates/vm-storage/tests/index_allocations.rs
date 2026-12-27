@@ -5,11 +5,18 @@ use std::sync::Arc;
 
 use vm_cache::workingsetcache::Cache;
 use vm_runtime::querytracer::Tracer;
+use vm_storage::storage::TenantToken;
 use vm_storage::storage::index_db::{IndexDb, IndexDbEnv, generate_tsid};
 use vm_storage::storage::metric_name::MetricName;
 use vm_storage::storage::partition::PartitionIndex;
 use vm_storage::storage::tag_filters::TagFilters;
 use vm_storage::storage::time::{MSEC_PER_DAY, TimeRange};
+use vm_storage::tenant::Tenant;
+
+/// The single-node server ignores it.
+fn tenant() -> Tenant {
+    TenantToken { account_id: 12, project_id: 34 }.into()
+}
 
 struct CountingAllocator;
 
@@ -40,7 +47,7 @@ const TIMESTAMP: i64 = 1_742_169_600_000;
 const DATE: u64 = (TIMESTAMP / MSEC_PER_DAY) as u64;
 
 fn new_filters(filters: &[(&str, &str, bool, bool)]) -> [Arc<TagFilters>; 1] {
-    let mut tfs = TagFilters::new();
+    let mut tfs = TagFilters::new(tenant());
     for &(key, value, is_negative, is_regexp) in filters {
         tfs.add(key.as_bytes(), value.as_bytes(), is_negative, is_regexp).unwrap();
     }
@@ -63,7 +70,7 @@ fn searches_do_not_allocate_per_row() {
     let db = IndexDb::must_open(1, tr, "test", dir.path(), Arc::new(env), false);
     let mut series = Vec::new();
     for i in 0..SERIES {
-        let mut mn = MetricName { metric_group: b"metric".to_vec(), ..MetricName::default() };
+        let mut mn = MetricName { tenant: tenant(), metric_group: b"metric".to_vec(), ..MetricName::default() };
         mn.add_tag("instance", format!("host-{i}"));
         mn.add_tag("job", "job");
         let mut name = Vec::new();
@@ -74,13 +81,13 @@ fn searches_do_not_allocate_per_row() {
     }
     db.debug_flush();
 
-    let mut is = db.index_search();
+    let mut is = db.index_search(tenant());
     let mut name = Vec::new();
     let lookups = count_allocations(|| {
         for (metric_name, tsid) in &series {
             assert_eq!(is.get_tsid_by_metric_name(metric_name, DATE), Some(*tsid));
             assert_eq!(is.search_tsid(DATE, tsid.metric_id), Some(*tsid));
-            assert!(is.has_date_metric_id(DATE, tsid.tenant, tsid.metric_id));
+            assert!(is.has_date_metric_id(DATE, tsid.metric_id));
             name.clear();
             assert!(is.search_metric_name(&mut name, DATE, tsid.metric_id));
         }
@@ -103,10 +110,10 @@ fn searches_do_not_allocate_per_row() {
             assert_eq!(db.search_tsids(ctx, &qt, &new_filters(filters), tr, SERIES).unwrap().len(), SERIES);
         }
         let tfss = new_filters(&[("job", "j.*", false, true), ("x", &unique, true, false)]);
-        assert_eq!(db.search_label_names(ctx, &qt, &tfss, tr, 100, SERIES).unwrap().len(), 3);
-        assert_eq!(db.search_label_values(ctx, &qt, b"job", &tfss, tr, 100, SERIES).unwrap().len(), 1);
-        assert_eq!(db.search_label_names(ctx, &qt, &[], tr, 100, SERIES).unwrap().len(), 3);
-        assert_eq!(db.get_series_count(ctx).unwrap(), SERIES as u64);
+        assert_eq!(db.search_label_names(ctx, &qt, tenant(), &tfss, tr, 100, SERIES).unwrap().len(), 3);
+        assert_eq!(db.search_label_values(ctx, &qt, tenant(), b"job", &tfss, tr, 100, SERIES).unwrap().len(), 1);
+        assert_eq!(db.search_label_names(ctx, &qt, tenant(), &[], tr, 100, SERIES).unwrap().len(), 3);
+        assert_eq!(db.get_series_count(ctx, tenant()).unwrap(), SERIES as u64);
     });
     assert!(searches < SERIES / 10, "too many allocations for searches: {searches}");
     println!("allocations: {lookups} for lookups, {searches} for searches");

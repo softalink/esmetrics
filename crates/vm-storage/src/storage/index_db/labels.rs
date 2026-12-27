@@ -14,14 +14,15 @@ use super::search::{Buffers, PaceLimiter, marshal_common_prefix_for_date, set_ke
 use super::{IndexDb, IndexSearch};
 use crate::storage::index_key::{
     COMPOSITE_TAG_KEY_PREFIX, NS_PREFIX_TAG_TO_METRIC_IDS, TAG_SEPARATOR_CHAR, is_artificial_tag_key,
-    marshal_composite_tag_key, marshal_tag_value, marshal_tag_value_no_trailing_tag_separator, unescape_tag_value,
-    unmarshal_composite_tag_key,
+    marshal_common_prefix, marshal_composite_tag_key, marshal_tag_value, marshal_tag_value_no_trailing_tag_separator,
+    unescape_tag_value, unmarshal_composite_tag_key,
 };
 use crate::storage::metric_name::{METRIC_GROUP_TAG_KEY, MarshaledMetricName};
 use crate::storage::partition::{CancelCheck, PartitionIndex};
 use crate::storage::quote::quote_bytes;
 use crate::storage::tag_filters::{TagFilter, TagFilters, get_common_metric_name_for_tag_filterss};
 use crate::storage::time::TimeRange;
+use crate::tenant::Tenant;
 
 /// A set of strings, which may be invalid UTF-8.
 pub type StringSet = HashSet<Vec<u8>>;
@@ -45,11 +46,12 @@ fn unescape(escaped: &[u8]) -> Result<Vec<u8>> {
 }
 
 impl IndexDb {
-    /// Returns all the label names, which match the given `tfss` on the given `tr`.
+    /// Returns all the label names of `tenant`, which match the given `tfss` on the given `tr`.
     pub fn search_label_names(
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         tfss: &[Arc<TagFilters>],
         tr: TimeRange,
         max_label_names: usize,
@@ -62,13 +64,13 @@ impl IndexDb {
                 Filters(tfss)
             ),
         );
-        let Some(tr) = self.adjust_time_range(&qt, tr) else { return Ok(StringSet::new()) };
+        let Some(tr) = self.adjust_time_range(&qt, tenant, tr) else { return Ok(StringSet::new()) };
         let limits = &[("maxLabelNames", max_label_names), ("maxMetrics", max_metrics)];
         let lns = RangeSearch { ctx, what: "label names", label_name: None, tfss, limits }
             .run(
                 &qt,
                 tr,
-                |qt, date| self.search_label_names_by_date(ctx, qt, date, tfss, max_label_names, max_metrics),
+                |qt, date| self.search_label_names_by_date(ctx, qt, tenant, date, tfss, max_label_names, max_metrics),
                 |_, sets| Ok(merge_sets(sets, max_label_names)),
             )
             .map_err(|e| self.wrap_error("search label names", e))?;
@@ -80,6 +82,7 @@ impl IndexDb {
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         date: u64,
         tfss: &[Arc<TagFilters>],
         max_label_names: usize,
@@ -100,11 +103,17 @@ impl IndexDb {
                 // It is faster to obtain label names by metricIDs from the filter
                 // instead of scanning the inverted index for the matching filters.
                 // This should help https://github.com/VictoriaMetrics/VictoriaMetrics/issues/2978
-                return self.index_search().get_label_names_for_metric_ids(ctx, qt, date, filter, max_label_names);
+                return self.index_search(tenant).get_label_names_for_metric_ids(
+                    ctx,
+                    qt,
+                    date,
+                    filter,
+                    max_label_names,
+                );
             }
         }
         let metric_name = get_common_metric_name_for_tag_filterss(tfss).filter(|name| !name.is_empty());
-        self.index_search().scan_label_names(ctx, date, metric_name, filter.as_deref(), max_label_names)
+        self.index_search(tenant).scan_label_names(ctx, date, metric_name, filter.as_deref(), max_label_names)
     }
 
     /// Returns label values for the given `label_name`, `tfss` and `tr`.
@@ -113,6 +122,7 @@ impl IndexDb {
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         label_name: &[u8],
         tfss: &[Arc<TagFilters>],
         tr: TimeRange,
@@ -127,9 +137,9 @@ impl IndexDb {
                 Filters(tfss)
             ),
         );
-        let Some(tr) = self.adjust_time_range(&qt, tr) else { return Ok(StringSet::new()) };
+        let Some(tr) = self.adjust_time_range(&qt, tenant, tr) else { return Ok(StringSet::new()) };
         let lvs = self
-            .search_label_values_internal(ctx, &qt, label_name, tfss, tr, max_label_values, max_metrics)
+            .search_label_values_internal(ctx, &qt, tenant, label_name, tfss, tr, max_label_values, max_metrics)
             .map_err(|e| self.wrap_error("search label values", e))?;
         qt.printf(format_args!("found {} label values", lvs.len()));
         Ok(lvs)
@@ -140,6 +150,7 @@ impl IndexDb {
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         label_name: &[u8],
         tfss: &[Arc<TagFilters>],
         tr: TimeRange,
@@ -157,9 +168,9 @@ impl IndexDb {
             // any filters and limits and then later applying the filter and the limit to the found label values.
             qt.printf(format_args!("search up to {max_metrics} values for the label {label} on the time range {tr}"));
 
-            let mut lvs = self.search_label_values_on_time_range(ctx, qt, label_name, &[], tr, max_metrics)?;
+            let mut lvs = self.search_label_values_on_time_range(ctx, qt, tenant, label_name, &[], tr, max_metrics)?;
             let n = lvs.len();
-            filter_label_values(&mut lvs, tf, key);
+            filter_label_values(tenant, &mut lvs, tf, key);
             qt.printf(format_args!("found {} out of {n} values for the label {label} after filtering", lvs.len()));
             if lvs.len() >= max_label_values {
                 // We found at least max_label_values unique values for the label with the given filters.
@@ -176,13 +187,14 @@ impl IndexDb {
             qt.printf(format_args!("fall back to slow search because only a subset of label values is found"));
         }
         // Go limits the number of values by maxMetrics here. The caller applies the limit on label values.
-        self.search_label_values_on_time_range(ctx, qt, label_name, tfss, tr, max_metrics)
+        self.search_label_values_on_time_range(ctx, qt, tenant, label_name, tfss, tr, max_metrics)
     }
 
     fn search_label_values_on_time_range(
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         label_name: &[u8],
         tfss: &[Arc<TagFilters>],
         tr: TimeRange,
@@ -192,7 +204,7 @@ impl IndexDb {
         let mut lvs = RangeSearch { ctx, what: "label values", label_name: Some(label_name), tfss, limits }.run(
             qt,
             tr,
-            |qt, date| self.search_label_values_by_date(ctx, qt, date, label_name, tfss, max_metrics),
+            |qt, date| self.search_label_values_by_date(ctx, qt, tenant, date, label_name, tfss, max_metrics),
             |_, sets| Ok(merge_sets(sets, max_metrics)),
         )?;
         // Skip empty values, since they have no any meaning.
@@ -205,6 +217,7 @@ impl IndexDb {
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         date: u64,
         label_name: &[u8],
         tfss: &[Arc<TagFilters>],
@@ -227,7 +240,7 @@ impl IndexDb {
                 // instead of scanning the inverted index for the matching filters.
                 // This should help https://github.com/VictoriaMetrics/VictoriaMetrics/issues/2978
                 let label_name = if is_metric_group { METRIC_GROUP_TAG_KEY } else { label_name };
-                return self.index_search().get_label_values_for_metric_ids(
+                return self.index_search(tenant).get_label_values_for_metric_ids(
                     ctx,
                     qt,
                     date,
@@ -244,13 +257,14 @@ impl IndexDb {
                 None => key.extend_from_slice(label_name),
             }
         }
-        self.index_search().scan_label_values(ctx, date, &key, filter.as_deref(), max_metrics)
+        self.index_search(tenant).scan_label_values(ctx, date, &key, filter.as_deref(), max_metrics)
     }
 }
 
 /// Leaves only the values of the label `key`, which match `tf`.
-fn filter_label_values(lvs: &mut StringSet, tf: &TagFilter, key: &[u8]) {
-    let mut prefix = vec![NS_PREFIX_TAG_TO_METRIC_IDS];
+fn filter_label_values(tenant: Tenant, lvs: &mut StringSet, tf: &TagFilter, key: &[u8]) {
+    let mut prefix = Vec::new();
+    marshal_common_prefix(&mut prefix, NS_PREFIX_TAG_TO_METRIC_IDS, tenant);
     marshal_tag_value(&mut prefix, key);
     let mut b = Vec::new();
     lvs.retain(|lv| {
@@ -278,7 +292,7 @@ impl IndexSearch<'_> {
         let Buffers { ts, kb, value: prev_label_name, .. } = &mut *self.b;
         prev_label_name.clear();
         let mut date_prefix = Vec::new();
-        marshal_common_prefix_for_date(&mut date_prefix, date);
+        marshal_common_prefix_for_date(&mut date_prefix, self.tenant, date);
         let mut prefix = date_prefix.clone();
         if let Some(name) = metric_name {
             let mut composite_key = Vec::new();
@@ -380,7 +394,7 @@ impl IndexSearch<'_> {
         let Buffers { ts, kb, value: prev_label_value, .. } = &mut *self.b;
         prev_label_value.clear();
         let mut prefix = Vec::new();
-        marshal_common_prefix_for_date(&mut prefix, date);
+        marshal_common_prefix_for_date(&mut prefix, self.tenant, date);
         marshal_tag_value(&mut prefix, key);
         let mut lvs = StringSet::new();
         let mut pace_limiter = PaceLimiter::fast(ctx);

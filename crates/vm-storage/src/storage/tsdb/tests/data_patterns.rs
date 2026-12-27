@@ -3,6 +3,7 @@ use std::collections::{BTreeMap, BTreeSet};
 use super::*;
 use crate::storage::MetricRow;
 use crate::storage::time::{MSEC_PER_DAY, TimeRange, timestamp_to_partition_name};
+use crate::testutil::tenant;
 
 #[test]
 fn storage_register_metric_names_various_data_patterns() {
@@ -107,7 +108,7 @@ fn check_counts(s: &Storage, want: &Counts, rows_added_total: u64, is_strict: bo
         assert_eq!(count_all_metric_names(s, tr), count, "{tr}: unexpected metric name count; {opts:?}");
         check("metric id count", count_metric_ids(s, ".*", tr) as u64, count as u64);
         let date = (tr.min_timestamp / MSEC_PER_DAY) as u64;
-        let status = s.get_tsdb_status(NO_DEADLINE, &no_trace(), &[], date, b"", 10, 1_000_000).unwrap();
+        let status = s.get_tsdb_status(NO_DEADLINE, &no_trace(), tenant(), &[], date, b"", 10, 1_000_000).unwrap();
         check("total_series", status.total_series, count as u64);
     }
 }

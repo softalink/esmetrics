@@ -13,11 +13,12 @@ use vm_runtime::querytracer::Tracer;
 use vm_storage::storage::block::Block;
 use vm_storage::storage::index_db::{IndexDb, IndexDbEnv};
 use vm_storage::storage::index_key::NS_PREFIX_DELETED_METRIC_ID;
-use vm_storage::storage::metric_name::MetricName;
+use vm_storage::storage::metric_name::{MetricName, marshal_metric_name_raw};
 use vm_storage::storage::partition::{CancelCheck, PartitionIndex};
 use vm_storage::storage::tag_filters::TagFilters;
 use vm_storage::storage::time::{MSEC_PER_DAY, TimeRange};
-use vm_storage::storage::{MetricRow, OpenOptions, Search, Storage};
+use vm_storage::storage::{MetricRow, OpenOptions, Search, Storage, TenantToken};
+use vm_storage::tenant::Tenant;
 use vm_util::uint64set::Set;
 
 use super::go_rand::Rand;
@@ -63,8 +64,13 @@ pub fn days(min_date: (i64, i64, i64), max_date: (i64, i64, i64)) -> TimeRange {
     time_range(date(min_date.0, min_date.1, min_date.2), date(max_date.0, max_date.1, max_date.2) + MSEC_PER_DAY - 1)
 }
 
+/// The tenant of the test data. The single-node server ignores it.
+pub fn tenant() -> Tenant {
+    TenantToken { account_id: 12, project_id: 34 }.into()
+}
+
 pub fn metric_name(group: &str, tags: &[(&str, &str)]) -> MetricName {
-    let mut mn = MetricName { metric_group: group.as_bytes().to_vec(), ..MetricName::default() };
+    let mut mn = MetricName { tenant: tenant(), metric_group: group.as_bytes().to_vec(), ..MetricName::default() };
     tags.iter().for_each(|(key, value)| mn.add_tag(key, value));
     mn
 }
@@ -74,6 +80,7 @@ pub fn marshal_raw(mn: &MetricName) -> Vec<u8> {
     let mut mn = mn.clone();
     mn.sort_tags();
     let mut dst = Vec::new();
+    marshal_metric_name_raw(&mut dst, mn.tenant, []);
     let mut push = |s: &[u8]| {
         dst.extend_from_slice(&(s.len() as u16).to_be_bytes());
         dst.extend_from_slice(s);
@@ -106,7 +113,7 @@ pub fn generate_metric_rows(rng: &mut Rand, rows: usize, prefix: &str, tr: TimeR
 pub type Filter<'a> = (&'a str, &'a str, bool, bool);
 
 pub fn tag_filters(filters: &[Filter<'_>]) -> Arc<TagFilters> {
-    let mut tfs = TagFilters::new();
+    let mut tfs = TagFilters::new(tenant());
     for &(key, value, is_negative, is_regexp) in filters {
         tfs.add(key.as_bytes(), value.as_bytes(), is_negative, is_regexp).unwrap();
     }
@@ -145,21 +152,24 @@ pub fn search_metric_groups(s: &Storage, re: &str, tr: TimeRange) -> Vec<String>
 }
 
 pub fn search_label_names(s: &Storage, tfss: &[Arc<TagFilters>], tr: TimeRange) -> Vec<String> {
-    sorted_strings(s.search_label_names(NO_DEADLINE, &no_trace(), tfss, tr, NO_LIMIT, NO_LIMIT).unwrap())
+    sorted_strings(s.search_label_names(NO_DEADLINE, &no_trace(), tenant(), tfss, tr, NO_LIMIT, NO_LIMIT).unwrap())
 }
 
 pub fn search_label_values(s: &Storage, name: &str, tfss: &[Arc<TagFilters>], tr: TimeRange) -> Vec<String> {
     let name = name.as_bytes();
-    sorted_strings(s.search_label_values(NO_DEADLINE, &no_trace(), name, tfss, tr, NO_LIMIT, NO_LIMIT).unwrap())
+    sorted_strings(
+        s.search_label_values(NO_DEADLINE, &no_trace(), tenant(), name, tfss, tr, NO_LIMIT, NO_LIMIT).unwrap(),
+    )
 }
 
 pub fn search_tag_value_suffixes(s: &Storage, prefix: &str, tr: TimeRange) -> Vec<String> {
-    let suffixes = s.search_tag_value_suffixes(NO_DEADLINE, &no_trace(), tr, b"", prefix.as_bytes(), b'.', NO_LIMIT);
+    let suffixes =
+        s.search_tag_value_suffixes(NO_DEADLINE, &no_trace(), tenant(), tr, b"", prefix.as_bytes(), b'.', NO_LIMIT);
     sorted_strings(suffixes.unwrap())
 }
 
 pub fn search_graphite_paths(s: &Storage, query: &str, tr: TimeRange) -> Vec<String> {
-    sorted_strings(s.search_graphite_paths(NO_DEADLINE, &no_trace(), tr, query.as_bytes(), NO_LIMIT).unwrap())
+    sorted_strings(s.search_graphite_paths(NO_DEADLINE, &no_trace(), tenant(), tr, query.as_bytes(), NO_LIMIT).unwrap())
 }
 
 /// Returns the number of names of all time series within the given time range.
@@ -289,7 +299,10 @@ fn copy_index_entries(s: &Storage, legacy: &IndexDb) {
             let day = time_range(ts, ts + MSEC_PER_DAY - 1);
             for tsid in idb.search_tsids(NO_DEADLINE, &no_trace(), &name_filter(".*"), day, NO_LIMIT).unwrap() {
                 let mut name = Vec::new();
-                assert!(idb.search_metric_name(&mut name, date, tsid.metric_id, false), "missing name for {tsid:?}");
+                assert!(
+                    idb.search_metric_name(&mut name, tenant(), date, tsid.metric_id, false),
+                    "missing name for {tsid:?}"
+                );
                 // Only one of the indexes is enabled.
                 if seen_metric_ids.insert(tsid.metric_id) {
                     legacy.create_global_indexes(&tsid, &name);

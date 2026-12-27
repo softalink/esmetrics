@@ -17,6 +17,7 @@ use crate::storage::tsdb::hours::{HourMetricIds, NextDayMetricIds};
 use crate::storage::tsdb::{SECS_PER_DAY, Storage};
 use crate::storage::tsid::Tsid;
 use crate::storage::tsid_cache::Requests;
+use crate::tenant::{Tenant, TenantSets};
 
 /// The raw name of a metric.
 #[derive(Clone, Copy)]
@@ -40,20 +41,24 @@ pub(super) struct Counts {
 }
 
 /// An open partition with a search in its index.
-pub(super) struct SearchedPartition {
+pub(in crate::storage::tsdb) struct SearchedPartition {
     /// The suspended search. It must be declared before `ptw`, since it must be dropped before closing the partition.
     search: Option<PooledBuffers>,
-    pub(super) ptw: PartitionRef,
+    pub(in crate::storage::tsdb) ptw: PartitionRef,
 }
 
 impl SearchedPartition {
-    pub(super) fn new(ptw: PartitionRef) -> Self {
+    pub(in crate::storage::tsdb) fn new(ptw: PartitionRef) -> Self {
         Self { search: None, ptw }
     }
 
-    /// Calls `f` with the search, which is created only once.
-    pub(super) fn with_search<R>(&mut self, f: impl FnOnce(&mut IndexSearch<'_>) -> R) -> R {
-        let mut is = self.ptw.idb().resume_search(self.search.take());
+    /// Calls `f` with the search among the series of `tenant`. The memory of the search is allocated only once.
+    pub(in crate::storage::tsdb) fn with_search<R>(
+        &mut self,
+        tenant: Tenant,
+        f: impl FnOnce(&mut IndexSearch<'_>) -> R,
+    ) -> R {
+        let mut is = self.ptw.idb().resume_search(tenant, self.search.take());
         let result = f(&mut is);
         self.search = Some(is.detach());
         result
@@ -108,6 +113,8 @@ pub(super) struct Batch {
     pub(super) next_month: Option<NextMonth>,
 
     pub(super) pending_hour_entries: Vec<u64>,
+    /// The same ids by tenant.
+    pending_hour_tenants: TenantSets,
     pub(super) pending_next_day_metric_ids: Vec<u64>,
     pub(super) pending_dates: Vec<PendingDate>,
     pub(super) pending_names: Vec<u8>,
@@ -160,6 +167,7 @@ impl Batch {
             is_first_hour_of_day: is_first_hour_of_day(now),
             next_month: NextMonth::new(s, now as i64),
             pending_hour_entries: Vec::new(),
+            pending_hour_tenants: TenantSets::default(),
             pending_next_day_metric_ids: Vec::new(),
             pending_dates: Vec::new(),
             pending_names: Vec::new(),
@@ -225,9 +233,9 @@ impl Batch {
         self.partition.as_ref().is_some_and(|p| !p.deleted_metric_ids.is_empty() && p.deleted_metric_ids.has(metric_id))
     }
 
-    /// Calls `f` with the search in the index of the current partition.
-    pub(super) fn with_search<R>(&mut self, f: impl FnOnce(&mut IndexSearch<'_>) -> R) -> R {
-        self.partition.as_mut().expect("BUG: set_partition must be called before").pt.with_search(f)
+    /// Calls `f` with the search among the series of `tenant` in the index of the current partition.
+    pub(super) fn with_search<R>(&mut self, tenant: Tenant, f: impl FnOnce(&mut IndexSearch<'_>) -> R) -> R {
+        self.partition.as_mut().expect("BUG: set_partition must be called before").pt.with_search(tenant, f)
     }
 
     /// Registers the first error.
@@ -268,9 +276,10 @@ impl Batch {
         Some(())
     }
 
-    pub(super) fn add_to_pending_hour_entries(&mut self, hour: u64, metric_id: u64) {
-        if hour == self.hm_curr.hour && !self.hm_curr.metric_ids.has(metric_id) {
-            self.pending_hour_entries.push(metric_id);
+    pub(super) fn add_to_pending_hour_entries(&mut self, hour: u64, tsid: &Tsid) {
+        if hour == self.hm_curr.hour && !self.hm_curr.metric_ids.has(tsid.metric_id) {
+            self.pending_hour_entries.push(tsid.metric_id);
+            self.pending_hour_tenants.add(tsid.tenant, tsid.metric_id);
         }
     }
 
@@ -282,7 +291,8 @@ impl Batch {
             let mut pending = s.pending_hour_entries.lock();
             // The hour could change since the start of the batch. Then the ids may be registered only for the previous day.
             if s.curr_hour_metric_ids.read().hour == self.hm_curr.hour {
-                pending.add_multi(&self.pending_hour_entries);
+                pending.metric_ids.add_multi(&self.pending_hour_entries);
+                pending.by_tenant.union(&self.pending_hour_tenants);
             }
         }
         if !self.pending_next_day_metric_ids.is_empty() {

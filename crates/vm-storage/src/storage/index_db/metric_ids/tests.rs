@@ -8,6 +8,7 @@ use crate::storage::index_db::tests::{
 };
 use crate::storage::metric_name::MetricName;
 use crate::storage::time::MSEC_PER_HOUR;
+use crate::testutil::tenant;
 
 fn open(dir: &tempfile::TempDir) -> TestIndexDb {
     TestIndexDb::open(dir, TIMESTAMP, new_test_env(false))
@@ -98,9 +99,9 @@ fn index_db_search_tsids_concurrent_flush() {
             s.spawn(move || (i..).take_while(|_| !stop.load(Relaxed)).for_each(|j| _ = search(j)));
         }
         for i in 0..SERIES {
-            let mut mn = MetricName { metric_group: b"testMetric".to_vec(), ..MetricName::default() };
+            let mut mn = MetricName { tenant: tenant(), metric_group: b"testMetric".to_vec(), ..MetricName::default() };
             mn.add_tag("series", format!("{i}"));
-            let tsid = get_or_create_tsid(&mut db.index_search(), &mn, BASE_DATE);
+            let tsid = get_or_create_tsid(&mut db.index_search(tenant()), &mn, BASE_DATE);
             db.debug_flush();
             for j in 0..tfss.len() {
                 let tsids = search(j);
@@ -148,7 +149,7 @@ fn filters_give_the_same_results_with_any_loops_stats() {
         // Pretend that every filter is expensive in turn.
         for expensive in &tfs.tfs {
             for heavy in [1, HEAVY_FILTER_LOOPS + 1, i64::MAX] {
-                let mut is = db.index_search();
+                let mut is = db.index_search(tenant());
                 for tfs in convert_to_composite_tag_filterss(&tfss).iter().chain(&tfss) {
                     for tf in &tfs.tfs {
                         let loops = if tf.value == expensive.value { heavy } else { 1 };

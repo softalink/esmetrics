@@ -17,6 +17,7 @@ use crate::storage::partition::{CancelCheck, PartitionIndex};
 use crate::storage::quote::quote_bytes;
 use crate::storage::tag_filters::TagFilters;
 use crate::storage::time::date_to_string;
+use crate::tenant::Tenant;
 use vm_util::uint64set::Set;
 
 /// Data for `/api/v1/status/tsdb`.
@@ -121,6 +122,7 @@ impl IndexDb {
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         tfss: &[Arc<TagFilters>],
         date: u64,
         focus_label: &[u8],
@@ -136,7 +138,7 @@ impl IndexDb {
                 quote_bytes(focus_label)
             ),
         );
-        let Some(date) = self.contains_date(date) else {
+        let Some(date) = self.contains_date(tenant, date) else {
             qt.printf(format_args!("indexDB doesn't contain data for the given date: {}", date_to_string(date)));
             return Ok(TsdbStatus::default());
         };
@@ -146,7 +148,7 @@ impl IndexDb {
                 qt.printf(format_args!("no matching series for filter={}", Filters(tfss)));
                 return Ok(TsdbStatus::default());
             }
-            self.index_search().collect_tsdb_status(ctx, date, filter.as_deref(), focus_label, top_n)
+            self.index_search(tenant).collect_tsdb_status(ctx, date, filter.as_deref(), focus_label, top_n)
         };
         collect().map_err(|e| self.wrap_error("collect TSDB status", e))
     }
@@ -259,7 +261,7 @@ impl IndexSearch<'_> {
             series_by_current_value: 0,
         };
         let mut prefix = Vec::new();
-        marshal_common_prefix_for_date(&mut prefix, date);
+        marshal_common_prefix_for_date(&mut prefix, self.tenant, date);
         let mut pace_limiter = PaceLimiter::fast(ctx);
         ts.seek(&prefix);
         while ts.next_item().context("error when counting time series by metric names")? {

@@ -19,6 +19,7 @@ use vm_storage::storage::metricsmetadata;
 use vm_storage::storage::partition::CancelCheck;
 use vm_storage::storage::time::TimeRange;
 use vm_storage::storage::{SearchQuery, SearchTagFilter};
+use vm_storage::tenant::Tenant;
 
 mod block_decoder;
 mod export;
@@ -71,7 +72,7 @@ pub fn new_search_query(start: i64, end: i64, tag_filterss: &[Vec<TagFilter>], m
         is_regexp: tf.is_regexp,
     };
     let tag_filterss = tag_filterss.iter().map(|tfs| tfs.iter().map(convert).collect()).collect();
-    SearchQuery::new(start, end, tag_filterss, max_metrics)
+    SearchQuery::new(Tenant {}, start, end, tag_filterss, max_metrics)
 }
 
 /// Read access to the storage with the limits and the query tracing of `vmselect`.

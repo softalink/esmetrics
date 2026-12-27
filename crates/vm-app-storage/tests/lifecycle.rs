@@ -9,6 +9,7 @@ use vm_runtime::querytracer::Tracer;
 use vm_runtime::{clock, flagutil, metrics};
 use vm_storage::storage::metric_name::marshal_metric_name_raw;
 use vm_storage::storage::{MetricBlock, SearchQuery, SearchTagFilter};
+use vm_storage::tenant::Tenant;
 
 fn request(method: &str, target: &str) -> (u16, String) {
     let mut w = ResponseWriter::recorder();
@@ -67,7 +68,7 @@ fn lifecycle() {
     const DAY_MS: i64 = 24 * 3600 * 1000;
     let now = (clock::now_millis() / DAY_MS - 1) * DAY_MS + DAY_MS / 2;
     let mut labels = Vec::new();
-    marshal_metric_name_raw(&mut labels, [(&b"host"[..], &b"a"[..])]);
+    marshal_metric_name_raw(&mut labels, Tenant {}, [(&b"host"[..], &b"a"[..])]);
     let sample = |metric_group, timestamp| Sample { metric_group, timestamp, value: 1.0 };
     let mut inserter = vms.rows_inserter().unwrap();
     inserter.add(&labels, &[sample(b"cpu_user", now), sample(b"cpu_system", now - 10)]);
@@ -83,7 +84,7 @@ fn lifecycle() {
     let ctx = || Ok(());
     let qt = Tracer::new(false, format_args!(""));
     let filter = SearchTagFilter { value: b"cpu_.*".to_vec(), is_regexp: true, ..Default::default() };
-    let mut sq = SearchQuery::new(now - 1000, now + 1000, vec![vec![filter]], 0);
+    let mut sq = SearchQuery::new(Tenant {}, now - 1000, now + 1000, vec![vec![filter]], 0);
     let mut sr = vms.get_search(&ctx, &qt, &sq).unwrap();
     assert_eq!(sr.series_count(), 2);
     let mut block_refs = Vec::new();

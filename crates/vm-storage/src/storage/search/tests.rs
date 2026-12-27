@@ -72,7 +72,7 @@ fn search_stale_markers_with_large_values() {
     let dir = tempfile::tempdir().unwrap();
     let s = open(&dir);
     let mut metric_name_raw = Vec::new();
-    marshal_metric_name_raw(&mut metric_name_raw, [(&b"__name__"[..], &b"gauge"[..])]);
+    marshal_metric_name_raw(&mut metric_name_raw, tenant(), [(&b"__name__"[..], &b"gauge"[..])]);
     let mut timestamp = clock::now_millis() - 3600 * 1000;
     let mut want = Vec::new();
     // Every batch is flushed into a separate part, so stale-only blocks

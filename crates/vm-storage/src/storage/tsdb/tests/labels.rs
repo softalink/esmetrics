@@ -1,6 +1,7 @@
 use super::*;
 use crate::storage::MetricRow;
 use crate::storage::time::MSEC_PER_DAY;
+use crate::testutil::tenant;
 
 #[test]
 fn storage_search_metric_names_too_many_timeseries() {
@@ -61,7 +62,9 @@ fn storage_search_label_values_single_filter_on_label_name() {
 
     let f = |label: &str, key: &str, re: &str, want: &[String]| {
         let tfss = [tag_filters(&[(key, re, false, true)])];
-        let got = s.search_label_values(NO_DEADLINE, &no_trace(), label.as_bytes(), &tfss, tr, N + 1, N + 1).unwrap();
+        let got = s
+            .search_label_values(NO_DEADLINE, &no_trace(), tenant(), label.as_bytes(), &tfss, tr, N + 1, N + 1)
+            .unwrap();
         assert_eq!(sorted_strings(got), want, "label={label:?}, key={key:?}, re={re:?}");
     };
     f("", "", "metric_.*", &names);
@@ -116,7 +119,7 @@ fn storage_get_series_count() {
             }
         }
         s.debug_flush();
-        assert_eq!(s.get_series_count(NO_DEADLINE).unwrap(), want);
+        assert_eq!(s.get_series_count(NO_DEADLINE, tenant()).unwrap(), want);
         s.must_close();
     };
     let per_month = NUM_METRICS * NUM_DAYS as u64;
@@ -136,7 +139,9 @@ fn storage_search_tag_value_suffixes_max_tag_value_suffixes() {
     s.add_rows(&generate_metric_rows(&mut Rand::new(1), NUM_METRICS, "metric.", tr), DEFAULT_PRECISION_BITS);
     s.debug_flush();
     let count = |max_suffixes| {
-        s.search_tag_value_suffixes(NO_DEADLINE, &no_trace(), tr, b"", b"metric.", b'.', max_suffixes).unwrap().len()
+        s.search_tag_value_suffixes(NO_DEADLINE, &no_trace(), tenant(), tr, b"", b"metric.", b'.', max_suffixes)
+            .unwrap()
+            .len()
     };
     // First, check that all the suffixes are returned if the limit is higher than their number.
     assert_eq!(count(NUM_METRICS + 1), NUM_METRICS);

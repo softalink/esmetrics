@@ -8,6 +8,7 @@ use crate::storage::index_key::{GRAPHITE_REVERSE_TAG_KEY, TAG_SEPARATOR_CHAR, un
 use crate::storage::metric_name::MarshaledMetricName;
 use crate::storage::quote::quote_bytes;
 use crate::storage::tag_filters::{GRAPHITE_TAG_KEY, TagFilter};
+use crate::tenant::Tenant;
 
 /// Converts composite filters to regular ones, since metric names don't contain composite tags.
 ///
@@ -60,9 +61,9 @@ fn match_tag_filter(mn: &MarshaledMetricName<'_>, tf: &TagFilter) -> Result<bool
         // since the name doesn't contain the corresponding tag.
         return Ok(true);
     }
-    // The filter prefix consists of a namespace, the escaped key with the separator, and the start of the value.
+    // The filter prefix consists of a namespace, the tenant, the escaped key with the separator, and the start of the value.
     // The rest of the row is matched by match_suffix().
-    let prefix = &tf.prefix[1..];
+    let (tenant, prefix) = tf.prefix[1..].split_at(Tenant::SIZE);
     let key_len = prefix.iter().position(|&ch| ch == TAG_SEPARATOR_CHAR).context("missing tag key in the filter")?;
     let (key, value_prefix) = (&prefix[..key_len], &prefix[key_len + 1..]);
 
@@ -85,8 +86,8 @@ fn match_tag_filter(mn: &MarshaledMetricName<'_>, tf: &TagFilter) -> Result<bool
         return Ok(tf.is_negative != tf.is_empty_match);
     };
     let is_match = match value.strip_prefix(value_prefix) {
-        Some(suffix) => tf.match_suffix(suffix)?,
-        None => false,
+        Some(suffix) if tenant == mn.tenant.to_be_bytes() => tf.match_suffix(suffix)?,
+        _ => false,
     };
     Ok(is_match != tf.is_negative)
 }

@@ -1,6 +1,7 @@
 use super::*;
 use crate::storage::index_db::{TopHeapEntry, TsdbStatus};
 use crate::storage::time::{GLOBAL_INDEX_DATE, MSEC_PER_DAY};
+use crate::testutil::tenant;
 
 fn entries(want: &[(&str, u64)]) -> Vec<TopHeapEntry> {
     want.iter().map(|&(name, count)| TopHeapEntry { name: name.as_bytes().to_vec(), count }).collect()
@@ -44,7 +45,7 @@ fn storage_get_tsdb_status() {
     s.add_rows(&mrs, DEFAULT_PRECISION_BITS);
     s.debug_flush();
     let status = |date, focus_label: &str| {
-        s.get_tsdb_status(NO_DEADLINE, &no_trace(), &[], date, focus_label.as_bytes(), 6, NO_LIMIT).unwrap()
+        s.get_tsdb_status(NO_DEADLINE, &no_trace(), tenant(), &[], date, focus_label.as_bytes(), 6, NO_LIMIT).unwrap()
     };
 
     // Check the date on which there is no data.

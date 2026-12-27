@@ -2,6 +2,7 @@
 use std::path::Path;
 use std::sync::Arc;
 
+use anyhow::Result;
 use vm_encoding::encoding;
 use vm_fs::fs;
 use vm_runtime::{errorf, infof, panicf};
@@ -11,15 +12,26 @@ use super::{SECS_PER_DAY, Storage};
 use crate::storage::filenames::NEXT_DAY_METRIC_IDS_FILENAME;
 use crate::storage::table::Table;
 use crate::storage::time::{MSEC_PER_DAY, MSEC_PER_HOUR, is_first_hour_of_day};
+use crate::tenant::TenantSets;
 
 /// Metric ids seen during an hour. They are registered in the per-day index.
 #[derive(Clone, Debug, Default, PartialEq)]
 pub struct HourMetricIds {
     pub metric_ids: Set,
+    /// The same ids by tenant.
+    pub by_tenant: TenantSets,
     /// The number of hours since the Unix epoch.
     pub hour: u64,
     /// The id of the index for the partition with the hour.
     pub idb_id: u64,
+}
+
+/// Metric ids to be added to [`HourMetricIds`].
+#[derive(Default)]
+pub(super) struct PendingHourEntries {
+    pub(super) metric_ids: Set,
+    /// The same ids by tenant.
+    pub(super) by_tenant: TenantSets,
 }
 
 /// Metric ids registered in the per-day index for the day after `date`.
@@ -42,7 +54,14 @@ fn next_day_idb_id(tb: &Table, date: u64) -> u64 {
 }
 
 /// Loads the set stored in the file for the given key, which is either an hour or a date.
-fn must_load_metric_ids(path: &Path, key_name: &str, key: u64) -> Option<Set> {
+///
+/// The data after the set is read by `unmarshal_tail`.
+fn must_load_metric_ids<T>(
+    path: &Path,
+    key_name: &str,
+    key: u64,
+    unmarshal_tail: impl FnOnce(&[u8]) -> Result<(T, &[u8])>,
+) -> Option<(Set, T)> {
     if !fs::is_path_exist(path) {
         return None;
     }
@@ -57,34 +76,40 @@ fn must_load_metric_ids(path: &Path, key_name: &str, key: u64) -> Option<Set> {
         infof!("discarding {}, since it contains outdated {}; got {}; want {}", path, key_name, stored_key, key);
         return None;
     }
-    match Set::unmarshal(metric_ids) {
-        Ok((metric_ids, [])) => Some(metric_ids),
+    let (metric_ids, tail) = Set::unmarshal(metric_ids)
+        .inspect_err(|e| infof!("discarding {} because cannot load uint64set: {:#}", path, e))
+        .ok()?;
+    match unmarshal_tail(tail) {
+        Ok((value, [])) => Some((metric_ids, value)),
         Ok((_, tail)) => {
             infof!("discarding {} because non-empty tail left; len(tail)={}", path, tail.len());
             None
         }
         Err(e) => {
-            infof!("discarding {} because cannot load uint64set: {:#}", path, e);
+            errorf!("discarding {}, since it has {:#}", path, e);
             None
         }
     }
 }
 
-fn must_save_metric_ids(path: &Path, key: u64, metric_ids: &Set) {
+fn must_save_metric_ids(path: &Path, key: u64, metric_ids: &Set, marshal_tail: impl FnOnce(&mut Vec<u8>)) {
     let mut dst = Vec::with_capacity(metric_ids.len() * 8 + 16);
     encoding::marshal_uint64(&mut dst, key);
     metric_ids.marshal(&mut dst);
+    marshal_tail(&mut dst);
     fs::must_write_sync(path, &dst);
 }
 
 impl HourMetricIds {
     pub(super) fn must_load(tb: &Table, hour: u64, path: &Path) -> Self {
         let idb_id = tb.must_get_partition(hour as i64 * MSEC_PER_HOUR).idb().id();
-        Self { metric_ids: must_load_metric_ids(path, "hour", hour).unwrap_or_default(), hour, idb_id }
+        let (metric_ids, by_tenant) =
+            must_load_metric_ids(path, "hour", hour, TenantSets::unmarshal).unwrap_or_default();
+        Self { metric_ids, by_tenant, hour, idb_id }
     }
 
     pub(super) fn must_save(&self, path: &Path) {
-        must_save_metric_ids(path, self.hour, &self.metric_ids);
+        must_save_metric_ids(path, self.hour, &self.metric_ids, |dst| self.by_tenant.marshal(dst));
     }
 }
 
@@ -97,12 +122,12 @@ impl NextDayMetricIds {
             date -= 1;
         }
         let path = cache_path.join(NEXT_DAY_METRIC_IDS_FILENAME);
-        let metric_ids = must_load_metric_ids(&path, "date", date).unwrap_or_default();
+        let (metric_ids, ()) = must_load_metric_ids(&path, "date", date, |tail| Ok(((), tail))).unwrap_or_default();
         Self { idb_id: next_day_idb_id(tb, date), date, metric_ids }
     }
 
     pub(super) fn must_save(&self, cache_path: &Path) {
-        must_save_metric_ids(&cache_path.join(NEXT_DAY_METRIC_IDS_FILENAME), self.date, &self.metric_ids);
+        must_save_metric_ids(&cache_path.join(NEXT_DAY_METRIC_IDS_FILENAME), self.date, &self.metric_ids, |_| ());
     }
 }
 
@@ -114,23 +139,25 @@ impl Storage {
         // the hour of the current set.
         let mut pending = self.pending_hour_entries.lock();
         let hm = Arc::clone(&self.curr_hour_metric_ids.read());
-        let new_metric_ids = std::mem::take(&mut *pending);
-        if new_metric_ids.is_empty() && hm.hour == hour {
+        let new = std::mem::take(&mut *pending);
+        if new.metric_ids.is_empty() && hm.hour == hour {
             // Fast path: nothing to update.
             return;
         }
 
         let hm_new = if hm.hour == hour {
-            let mut metric_ids = hm.metric_ids.clone();
-            metric_ids.union_may_own(new_metric_ids);
-            HourMetricIds { metric_ids, ..*hm }
+            let mut hm = HourMetricIds::clone(&hm);
+            hm.metric_ids.union_may_own(new.metric_ids);
+            hm.by_tenant.union(&new.by_tenant);
+            hm
         } else {
             // Do not add pending ids from the previous hour to the current hour on the next day,
             // since this may result in missing registration of the ids in the per-day index.
             // See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/3309
-            let metric_ids = if hour.is_multiple_of(24) { Set::default() } else { new_metric_ids };
+            let PendingHourEntries { metric_ids, by_tenant } =
+                if hour.is_multiple_of(24) { PendingHourEntries::default() } else { new };
             let idb_id = self.tb.must_get_partition(hour as i64 * MSEC_PER_HOUR).idb().id();
-            HourMetricIds { metric_ids, hour, idb_id }
+            HourMetricIds { metric_ids, by_tenant, hour, idb_id }
         };
         *self.curr_hour_metric_ids.write() = Arc::new(hm_new);
         if hm.hour != hour {

@@ -50,8 +50,8 @@ fn series() -> Vec<Series> {
     for (account_id, project_id) in tenants {
         for labels in names {
             let mut raw = Vec::new();
-            Tenant { account_id, project_id }.marshal(&mut raw);
-            marshal_metric_name_raw(&mut raw, labels.iter().map(|(k, v)| (k.as_bytes(), v.as_bytes())));
+            let tenant = Tenant { account_id, project_id };
+            marshal_metric_name_raw(&mut raw, tenant, labels.iter().map(|(k, v)| (k.as_bytes(), v.as_bytes())));
             let mut mn = MetricName::default();
             mn.unmarshal_raw(&raw).unwrap();
             mn.sort_tags();
@@ -185,23 +185,23 @@ fn index_items_are_equal_and_series_are_found() {
         for (date, s) in (FIRST_DATE..).zip(&series) {
             let other = Tsid { tenant: Tenant { account_id: 5, ..s.tsid.tenant }, ..s.tsid };
             let is_registered = |tsid: &Tsid| {
-                let mut is = db.index_search();
+                let mut is = db.index_search(tsid.tenant);
                 if disable_per_day_index {
-                    is.has_metric_id(tsid.tenant, tsid.metric_id)
+                    is.has_metric_id(tsid.metric_id)
                 } else {
-                    is.has_date_metric_id(date, tsid.tenant, tsid.metric_id)
+                    is.has_date_metric_id(date, tsid.metric_id)
                 }
             };
             assert!(!is_registered(&other));
             assert!(is_registered(&s.tsid));
 
-            let mut is = db.index_search_for(s.tsid.tenant);
+            let mut is = db.index_search(s.tsid.tenant);
             assert_eq!(is.get_tsid_by_metric_name(&s.name, date), Some(s.tsid));
             assert_eq!(is.search_tsid(date, s.tsid.metric_id), Some(s.tsid));
             let mut name = Vec::new();
             assert!(is.search_metric_name(&mut name, date, s.tsid.metric_id));
             assert_eq!(name, s.name);
-            assert_eq!(db.index_search_for(other.tenant).search_tsid(date, s.tsid.metric_id), None);
+            assert_eq!(db.index_search(other.tenant).search_tsid(date, s.tsid.metric_id), None);
         }
         db.must_close();
     }
@@ -255,7 +255,7 @@ fn storage_registers_equal_names_of_different_tenants() {
         let mut name = Vec::new();
         mn.marshal(&mut name);
         let date = (timestamp / MSEC_PER_DAY) as u64;
-        let tsid = ptw.idb().index_search().get_tsid_by_metric_name(&name, date).unwrap();
+        let tsid = ptw.idb().index_search(mn.tenant).get_tsid_by_metric_name(&name, date).unwrap();
         assert_eq!(Tsid { metric_id: expected.tsid.metric_id, ..tsid }, expected.tsid);
     }
     drop(ptw);

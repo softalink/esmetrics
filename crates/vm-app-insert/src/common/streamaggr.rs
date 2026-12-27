@@ -15,6 +15,7 @@ use vm_runtime::metrics::{Counter, get_or_create_counter, get_or_create_gauge};
 use vm_runtime::ratelimiter::RateLimiter;
 use vm_runtime::{errorf, fatalf, flag, infof, procutil, redact};
 use vm_storage::storage::metric_name::marshal_metric_name_raw;
+use vm_storage::tenant::Tenant;
 use vm_streamaggr::{Aggregators, Deduplicator, Options, PushFunc};
 use vm_util::fasttime;
 
@@ -176,7 +177,7 @@ fn push_aggregate_series(tss: &[prompb::TimeSeries<'_, '_>]) {
         let group_at = ts.labels.iter().rposition(|l| is_name(l) && !l.value.is_empty());
         let rest = ts.labels.iter().enumerate().filter(|(i, _)| Some(*i) != group_at);
         name.clear();
-        marshal_metric_name_raw(&mut name, rest.map(|(_, l)| (l.name.as_ref(), l.value.as_ref())));
+        marshal_metric_name_raw(&mut name, Tenant {}, rest.map(|(_, l)| (l.name.as_ref(), l.value.as_ref())));
         let metric_group = group_at.map_or(&[][..], |i| ts.labels[i].value.as_ref());
         let sample = Sample { metric_group, timestamp: current_timestamp, value: sample.value };
         if let Err(e) = writer.write(&name, &[sample]) {

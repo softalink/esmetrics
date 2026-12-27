@@ -4,6 +4,7 @@ use crate::storage::index_db::generate_tsid;
 use crate::storage::index_db::tests::{date_timestamp, marshal, new_test_env};
 use crate::storage::metric_name::MetricName;
 use crate::storage::time::GLOBAL_INDEX_TIME_RANGE;
+use crate::testutil::tenant;
 
 /// Creates a legacy index with 10000 metrics registered at random timestamps from `tr`.
 ///
@@ -13,7 +14,8 @@ fn create_legacy_index(path: &Path, tr: TimeRange, disable_per_day_index: bool) 
     let max_tr = TimeRange { min_timestamp: 0, max_timestamp: i64::MAX };
     let db = IndexDb::must_open(1, max_tr, "legacy", path, Arc::new(new_test_env(disable_per_day_index)), false);
     for i in 0..10_000 {
-        let mut mn = MetricName { metric_group: format!("metric_{i}").into_bytes(), ..MetricName::default() };
+        let mut mn =
+            MetricName { tenant: tenant(), metric_group: format!("metric_{i}").into_bytes(), ..MetricName::default() };
         mn.add_tag("job", "webservice");
         mn.add_tag("instance", "1.2.3.4");
         mn.sort_tags();
@@ -43,7 +45,7 @@ fn legacy_index_db_contains_time_range() {
             let want = want.map(|(min_timestamp, max_timestamp)| {
                 if disable_per_day_index { GLOBAL_INDEX_TIME_RANGE } else { TimeRange { min_timestamp, max_timestamp } }
             });
-            assert_eq!(db.contains_time_range(tr), want, "{tr}");
+            assert_eq!(db.contains_time_range(tenant(), tr), want, "{tr}");
         };
 
         for tr in [
@@ -94,11 +96,14 @@ fn index_search_legacy_contains_time_range_concurrent() {
             let timestamp = min_timestamp + MSEC_PER_DAY * i;
             let db = &db;
             s.spawn(move || {
-                db.legacy_contains_time_range(TimeRange { min_timestamp: timestamp, max_timestamp: timestamp })
+                db.legacy_contains_time_range(
+                    tenant(),
+                    TimeRange { min_timestamp: timestamp, max_timestamp: timestamp },
+                )
             });
         }
     });
-    assert_eq!(db.legacy_min_missing_timestamp.load(Ordering::Relaxed), min_timestamp);
+    assert_eq!(db.legacy_min_missing_timestamps.lock().get(&tenant()), Some(&min_timestamp));
     db.must_close();
 }
 
