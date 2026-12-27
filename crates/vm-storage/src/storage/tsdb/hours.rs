@@ -110,8 +110,11 @@ impl Storage {
     /// Moves pending metric ids to the set for the current `hour`.
     #[doc(hidden)]
     pub fn update_curr_hour_metric_ids(&self, hour: u64) {
+        // Keep the lock until the new set is stored, since ids are added to the pending ones only if they belong to
+        // the hour of the current set.
+        let mut pending = self.pending_hour_entries.lock();
         let hm = Arc::clone(&self.curr_hour_metric_ids.read());
-        let new_metric_ids = std::mem::take(&mut *self.pending_hour_entries.lock());
+        let new_metric_ids = std::mem::take(&mut *pending);
         if new_metric_ids.is_empty() && hm.hour == hour {
             // Fast path: nothing to update.
             return;
@@ -142,8 +145,10 @@ impl Storage {
     pub(super) fn update_next_day_metric_ids(&self, timestamp: u64) {
         let date = timestamp / SECS_PER_DAY;
         let idb_id = next_day_idb_id(&self.tb, date);
+        // Keep the lock until the new set is stored, as in `update_curr_hour_metric_ids`.
+        let mut pending = self.pending_next_day_metric_ids.lock();
         let e = Arc::clone(&self.next_day_metric_ids.read());
-        let mut metric_ids = std::mem::take(&mut *self.pending_next_day_metric_ids.lock());
+        let mut metric_ids = std::mem::take(&mut *pending);
 
         if e.date + 1 == date && is_first_hour_of_day(timestamp) {
             // Ingestion relies on the sets for the current and the previous hour to decide whether the per-day index

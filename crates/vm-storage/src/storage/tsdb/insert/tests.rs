@@ -1,0 +1,92 @@
+use std::time::Instant;
+
+use super::*;
+use crate::storage::tsdb::hours::{HourMetricIds, NextDayMetricIds};
+use crate::storage::tsdb::tests::open_without_watcher;
+use crate::testutil::{date, metric_row};
+
+/// The number of days between the Unix epoch and 2024-01-10.
+const DATE: u64 = 19_732;
+const SECS_PER_HOUR: u64 = 3600;
+
+/// Pre-filling of the index during the last hour of a day may end when the set of ids already belongs to the next day.
+#[test]
+fn next_day_metric_ids_of_the_previous_day_are_dropped() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open_without_watcher(dir.path());
+    let last_hour = DATE * 24 + 23;
+    s.update_next_day_metric_ids(last_hour * SECS_PER_HOUR);
+    let new_batch = |metric_id| {
+        let mut batch = Batch::new(&s);
+        batch.current_hour = last_hour;
+        batch.pending_next_day_metric_ids.push(metric_id);
+        batch
+    };
+
+    new_batch(1).finish(&s);
+    s.update_next_day_metric_ids(last_hour * SECS_PER_HOUR);
+    let next_day = s.next_day_metric_ids();
+    assert_eq!((next_day.date, next_day.metric_ids.len()), (DATE, 1));
+
+    let mut late_batch = new_batch(2);
+    // The set is kept during the first hour of the next day.
+    let next_date_secs = (last_hour + 2) * SECS_PER_HOUR;
+    s.update_next_day_metric_ids(next_date_secs);
+    late_batch.finish(&s);
+    s.update_next_day_metric_ids(next_date_secs);
+    let next_day = s.next_day_metric_ids();
+    assert_eq!((next_day.date, next_day.metric_ids.len()), (DATE + 1, 0));
+    s.must_close();
+}
+
+/// Other threads skip the registration of the ids from the shared sets, and then they add rows. So the entries must
+/// be in the index by this time, since a flush of rows to disk stores only the entries which are already there.
+#[test]
+fn ids_are_published_after_their_index_entries() {
+    let timestamp = date(2024, 1, 10);
+    assert_eq!(timestamp / MSEC_PER_DAY, DATE as i64);
+    for is_next_day in [false, true] {
+        let dir = tempfile::tempdir().unwrap();
+        let s = open_without_watcher(dir.path());
+        // The series exists, but it isn't registered for the date.
+        s.add_rows(&[metric_row("m", &[("job", "a")], timestamp - MSEC_PER_DAY, 1.0)], 64);
+        let ptw = s.tb.must_get_partition(timestamp);
+        let (idb_id, metric_ids) = (ptw.idb().id(), Default::default());
+        *s.curr_hour_metric_ids.write() = Arc::new(HourMetricIds { metric_ids, hour: DATE * 24, idb_id });
+        *s.next_day_metric_ids.write() =
+            Arc::new(NextDayMetricIds { idb_id, date: DATE, metric_ids: Default::default() });
+
+        // Suspend the publication.
+        let pending = if is_next_day { &s.pending_next_day_metric_ids } else { &s.pending_hour_entries };
+        let guard = pending.lock();
+        std::thread::scope(|scope| {
+            let (id_tx, id_rx) = crossbeam_channel::bounded(1);
+            let s = &s;
+            scope.spawn(move || {
+                let mr = metric_row("m", &[("job", "a")], timestamp, 2.0);
+                let (labels, metric_group) = split_metric_name_raw(&mr.metric_name_raw);
+                let mut inserter = s.rows_inserter(64);
+                inserter.add(labels, &[Sample { metric_group, timestamp, value: mr.value }]);
+                let batch = inserter.batch.as_mut().unwrap();
+                assert_eq!((batch.pending_dates.len(), batch.pending_hour_entries.len()), (1, 1));
+                let metric_id = batch.pending_hour_entries[0];
+                batch.current_hour = DATE * 24;
+                batch.pending_next_day_metric_ids.push(metric_id);
+                id_tx.send(metric_id).unwrap();
+            });
+            let metric_id = id_rx.recv().unwrap();
+            let start = Instant::now();
+            let mut is_registered = false;
+            while !is_registered && start.elapsed() < Duration::from_secs(30) {
+                std::thread::sleep(Duration::from_millis(1));
+                is_registered = ptw.idb().date_metric_id_cache().has(DATE, metric_id);
+            }
+            // Let the thread finish before the check.
+            drop(guard);
+            assert!(is_registered, "is_next_day={is_next_day}: the id is published before adding its entries");
+        });
+        assert_eq!(pending.lock().len(), 1);
+        drop(ptw);
+        s.must_close();
+    }
+}

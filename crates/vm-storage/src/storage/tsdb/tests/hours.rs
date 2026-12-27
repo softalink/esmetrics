@@ -1,4 +1,11 @@
+use std::time::Instant;
+
+use parking_lot::RwLock;
+
 use super::*;
+use crate::storage::metric_row::split_metric_name_raw;
+use crate::storage::time::MSEC_PER_HOUR;
+use crate::storage::tsdb::insert::Sample;
 
 fn set(metric_ids: &[u64]) -> Set {
     let mut s = Set::default();
@@ -82,4 +89,62 @@ fn hour_metric_ids_survive_restart() {
         std::fs::write(&path, data).unwrap();
         assert!(load(hour).is_empty());
     }
+}
+
+/// A block, whose processing starts before midnight and ends after it, mustn't hide the need to register its series
+/// in the per-day index for the new day.
+#[test]
+fn block_finished_after_midnight() {
+    let dir = tempfile::tempdir().unwrap();
+    let s = open_without_watcher(dir.path());
+    let midnight = date(2024, 1, 11);
+    let hour = (midnight / MSEC_PER_HOUR) as u64;
+    let idb_id = s.table().must_get_partition(midnight).idb().id();
+    *s.curr_hour_metric_ids.write() = Arc::new(HourMetricIds { metric_ids: Set::default(), hour: hour - 1, idb_id });
+    let before = metric_row("m", &[("job", "a")], midnight - 1000, 1.0);
+    let after = metric_row("m", &[("job", "a")], midnight + 5000, 2.0);
+
+    let mut inserter = s.rows_inserter(DEFAULT_PRECISION_BITS);
+    let (labels, metric_group) = split_metric_name_raw(&before.metric_name_raw);
+    inserter.add(labels, &[Sample { metric_group, timestamp: before.timestamp, value: before.value }]);
+    s.update_curr_hour_metric_ids(hour);
+    drop(inserter);
+    s.update_curr_hour_metric_ids(hour);
+
+    s.add_rows(std::slice::from_ref(&after), DEFAULT_PRECISION_BITS);
+    s.table().debug_flush();
+    let new_day = days((2024, 1, 11), (2024, 1, 11));
+    check_search_result(&s, new_day, &name_filter(".*"), &[after]).unwrap();
+    s.must_close();
+}
+
+/// Ids are added to the pending ones only if the current set belongs to the same time, so the pending ones must stay
+/// locked until the new set is stored. Otherwise ids for the previous set may slip in between.
+#[test]
+fn pending_ids_are_locked_until_new_set_is_stored() {
+    fn check<T: Send + Sync>(current: &RwLock<T>, pending: &Mutex<Set>, update: impl FnOnce() + Send) {
+        let is_locked = std::thread::scope(|scope| {
+            // Suspend the update just before storing the new set.
+            let current_guard = current.read();
+            scope.spawn(update);
+            let start = Instant::now();
+            // New readers aren't allowed when there is a waiting writer.
+            while current.try_read().is_some() && start.elapsed() < Duration::from_secs(60) {
+                std::thread::yield_now();
+            }
+            let is_locked = current.try_read().is_none() && pending.is_locked();
+            drop(current_guard);
+            is_locked
+        });
+        assert!(is_locked);
+    }
+
+    let dir = tempfile::tempdir().unwrap();
+    let s = open_without_watcher(dir.path());
+    let timestamp = date(2024, 1, 11) as u64 / 1000 + 2 * 3600;
+    check(&s.curr_hour_metric_ids, &s.pending_hour_entries, || s.update_curr_hour_metric_ids(timestamp / 3600));
+    check(&s.next_day_metric_ids, &s.pending_next_day_metric_ids, || s.update_next_day_metric_ids(timestamp));
+    assert_eq!(s.curr_hour_metric_ids().hour, timestamp / 3600);
+    assert_eq!(s.next_day_metric_ids().date, timestamp / SECS_PER_DAY);
+    s.must_close();
 }

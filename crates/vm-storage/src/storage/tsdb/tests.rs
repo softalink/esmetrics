@@ -34,6 +34,16 @@ fn open(dir: &Path) -> Arc<Storage> {
     Storage::must_open(dir, OpenOptions::default())
 }
 
+/// Opens a storage, whose sets of metric ids are updated only by the test.
+pub(super) fn open_without_watcher(dir: &Path) -> Arc<Storage> {
+    let s = open(dir);
+    if let Some((stop, watcher)) = s.watcher.lock().take() {
+        drop(stop);
+        watcher.join().unwrap();
+    }
+    s
+}
+
 /// Runs `f` in 3 threads.
 fn run_concurrently(f: impl Fn(i64) + Sync) {
     with_go_timeout(Duration::from_secs(10), || {
