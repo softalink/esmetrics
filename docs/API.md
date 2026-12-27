@@ -687,3 +687,24 @@ NEW
 TOOLS
 - tools/cluster_compat.py <dir of the official cluster binaries> <Rust vmstorage> compares the responses of the official vminsert and vmselect with both kinds of vmstorage.
 - Go's cluster apptests: VM_REF=<cluster tree> APPTEST_DIR=<copy> VMSTORAGE_PATH=.. VMINSERT_PATH=.. VMSELECT_PATH=.. VMSTORAGE_V1_132_0_PATH=.. VMSTORAGE_V1_157_0_PATH=.. tools/apptest.sh <vmsingle> '^Test(Cluster|Mixed|Legacy.*Cluster)'. TestClusterTenantsToTenantsVmctlNativeProtocol fails with the official vmstorage in the same way.
+
+## vminsert (cluster)
+PACKAGES
+- vminsert compiles the handlers, relabel.rs, request.rs, responses.rs, servers.rs and common/{insert_rows,sort_labels}.rs of vm-app-insert, and common/tenant_labels.rs of vmstorage. Its own common/{insert_ctx,metrics,metadata}.rs, opentsdbhttp.rs, relabel_reload.rs, routes.rs, node.rs and flags.rs have the same names and interfaces as, or stand in for, the single-node ones. netstorage/ and clusternative.rs exist only there.
+- A handler takes `at: At`, the tenant of the request: a type without a size in vm-app-insert, `Option<Token>` in vminsert, where None means that the labels give the tenant. It writes to `Target::current()` with `InsertCtx::new(&target, &relabel, at)` and ends with `ctx.finish(&METRICS, rows)`, which counts the rows, too. A new handler works in both programs.
+
+CHOICE OF THE NODE
+- All the vminsert nodes, Go or Rust, must send a series to the same vmstorage. Go hashes the tenant and the labels in the order of the request, and the order of its calls matters: remote write and OpenTelemetry hash the name `__name__`, all the other protocols hash an empty name. Use `write_series_with_original_names` for the first ones only.
+- The nodes are sorted and hashed by the addresses at -storageNode, without the default port.
+
+DIFFERENCES FROM GO
+- A series whose name is bigger than the buffer of a node, or has a label longer than 65535 bytes, is dropped with a warning. Go panics. With -maxConcurrentInserts=1 the buffer of a request is limited to the one of a node, where Go panics, too.
+- Waiting for free nodes ends on a graceful shutdown in every case.
+
+CHANGED
+- vm_app_insert: check_relabel_config is at the root; relabel is private.
+- vm_storage: the text of ReadOnlyError is in tenant.rs. In the cluster version it is a part of the protocol.
+- NEW: vm_util::consistenthash (the same file as in the branch of vmagent), writeconcurrencylimiter::get_max_concurrent_inserts, vm_http::httpserver::parse_tenant_path (ParsePath with the texts of the cluster version).
+
+TOOLS
+- tools/vminsert_compat.py <dir of the official cluster binaries> <Rust vminsert> [dir with a legacy vmstorage-prod] sends the same requests through both vminsert programs to three official vmstorage nodes, and compares the responses, the metrics and the contents of every node. ONLY=<scenario> runs one scenario.

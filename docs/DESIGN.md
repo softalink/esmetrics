@@ -94,7 +94,7 @@ observable behaviour (index contents, counters, limits, log messages, per-day in
   binaries and the port.
 - As in Go, `search_tenants` skips a legacy index if the tenant 0:0 has no series there since the start of the time range.
 
-- App crates which serve both versions follow the same rule: `vmstorage` compiles files of `vm-app-storage`, `vm-rpc` those of `vmselectapi`. The storage is a
+- App crates which serve both versions follow the same rule: `vmstorage` compiles files of `vm-app-storage`, `vm-rpc` those of `vmselectapi`, `vminsert` those of `vm-app-insert`. The storage is a
   renamed dependency there, so these files name it `vm_storage` in both versions. They take the tenant from the query or as an argument.
 - Go tests which the cluster version skips are run there too if the code is shared (`TestGetSearchMaxMetrics`).
 
