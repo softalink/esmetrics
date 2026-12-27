@@ -687,3 +687,26 @@ NEW
 TOOLS
 - tools/cluster_compat.py <dir of the official cluster binaries> <Rust vmstorage> compares the responses of the official vminsert and vmselect with both kinds of vmstorage.
 - Go's cluster apptests: VM_REF=<cluster tree> APPTEST_DIR=<copy> VMSTORAGE_PATH=.. VMINSERT_PATH=.. VMSELECT_PATH=.. VMSTORAGE_V1_132_0_PATH=.. VMSTORAGE_V1_157_0_PATH=.. tools/apptest.sh <vmsingle> '^Test(Cluster|Mixed|Legacy.*Cluster)'. TestClusterTenantsToTenantsVmctlNativeProtocol fails with the official vmstorage in the same way.
+
+## vmselect (cluster)
+PACKAGES
+- vm-promql-cluster and vm-graphite-cluster compile the files of vm-promql and vm-graphite over vm-storage-cluster. vmselect names them vm_promql and vm_graphite, so shared files compile unchanged.
+- vmselect compiles from vm-app-select: metric.rs, prometheus/, stats.rs, vmalertproxy.rs, vmui/, router/{dynamic,graphite,limiter,simple}.rs, netstorage/{decode_timestamps,found_series,graphite,max_workers,results,sort_blocks,tmp_blocks_file}.rs. Its own product.rs, router/{mod,static_routes,counters}.rs and the rest of netstorage/ stand in for the single-node ones.
+- product.rs of vm-promql: Tenant, QueryTenants (Single or Multi in the cluster), QueryOwner, PartialResponse, CACHE_TIMESTAMP_OFFSET, the shares of memory for caches. All of them are empty types or constants in the single-node version.
+
+CHANGED
+- vm_promql: EvalConfig::new(tenants) instead of Default; it has the fields tenants and partial. SearchQuery::new(tenants, ..). QueryStorage::search(qt, sq, deadline, &PartialResponse). An implementation must call set() if data is missing, and the engine doesn't cache the results then.
+- vm_graphite: GraphiteStorage has tenants() and partial().
+- vm_http: Token::new reports the token in its error (Go's NewToken), Token::parse doesn't (ParseToken). ConnPool returns Go's texts of dial errors. parse_tenant_path and parse_path_and_headers return Path.
+- vm_util::timeutil::{start_of_day, end_of_day}. vm_rpc::vmselectapi::Context::time_left is public.
+
+NETSTORAGE
+- StorageNodes: the nodes, one per process. NetStorage::new(nodes, at, deny_partial_response): the handle of a request; at = None stands for all the tenants.
+- StorageNodes::request(ctx, qt, f) runs f for every node. collect_all needs all of them, collect applies the replication factors and returns whether the response is partial. Dropping the request tells the remaining nodes to stop.
+- Never allocate for a count or a size received from a node before its data has arrived. RawBlock::parse checks the headers of blocks, since marshaling a block with a wrong one panics.
+- A repeated search starts with BlockHandler::restart, which must forget the received blocks.
+- clusternative::new_vmselect_server(addr, nodes) serves other vmselect nodes. Partial responses are always denied there, as the protocol can't mark them.
+
+TOOLS
+- tools/vmselect_compat.py <dir of the official cluster binaries> <Rust vmselect> [new work dir] compares about 5200 responses of the official and the Rust vmselect..
+- crates/vmselect/tests/node.rs runs the binary with a fake vmstorage which sends broken responses. VMSELECT_PATH=<release binary> checks that nothing aborts there.

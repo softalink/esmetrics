@@ -97,6 +97,12 @@ observable behaviour (index contents, counters, limits, log messages, per-day in
 - App crates which serve both versions follow the same rule: `vmstorage` compiles files of `vm-app-storage`, `vm-rpc` those of `vmselectapi`. The storage is a
   renamed dependency there, so these files name it `vm_storage` in both versions. They take the tenant from the query or as an argument.
 - Go tests which the cluster version skips are run there too if the code is shared (`TestGetSearchMaxMetrics`).
+- `vm-promql`, `vm-graphite` and `vm-app-select` have a `product.rs` each with what differs between the versions, and `vm-promql-cluster`, `vm-graphite-cluster` and
+  `vmselect` have their own one. In the single-node packages its types take no space. Shared files don't ask which version they are in; they use the items of `product.rs`.
+- The key of the rollup result cache starts with the tenant. The key of a multi-tenant query contains all its tenants and has another type byte, so it can't
+  be equal to the one of a single tenant.
+- `vmselect` creates a `NetStorage` for every request. It has the tenant, whether partial responses are denied, and whether some data was missing. It has the
+  methods of the single-node `NetStorage`, so the handlers are shared.
 
 ## Partial ports
 These checks of ported Go tests have no Rust counterpart, as the API differs. Everything else of these tests is ported.
