@@ -83,6 +83,15 @@ impl Headers {
         self.entries.iter().map(|&(s, n, v)| (&self.buf[s as usize..n as usize], &self.buf[n as usize..v as usize]))
     }
 
+    /// [`iter`](Self::iter) without replacing invalid UTF-8.
+    pub fn iter_bytes(&self) -> impl Iterator<Item = (&str, &[u8])> {
+        self.entries.iter().map(|&(s, n, v)| {
+            let raw = self.raw.iter().find(|(start, _)| *start == n);
+            let value = raw.map_or(&self.buf.as_bytes()[n as usize..v as usize], |(_, value)| value);
+            (&self.buf[s as usize..n as usize], value)
+        })
+    }
+
     pub fn is_empty(&self) -> bool {
         self.entries.is_empty()
     }

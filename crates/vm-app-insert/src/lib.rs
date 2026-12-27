@@ -24,7 +24,6 @@ mod promscrape;
 pub mod relabel;
 mod request;
 mod request_handler;
-mod static_files;
 mod vmimport;
 mod zabbixconnector;
 

@@ -5,19 +5,20 @@ use std::fmt::Write;
 
 use anyhow::{Result, anyhow, bail};
 
-use crate::arena::recycle_vec;
-use crate::{fastfloat, quote_bytes};
+use crate::fastfloat;
+use crate::slicesutil::recycle_vec;
+use crate::stringsutil::quote_bytes;
 
 const MAX_DEPTH: usize = 300;
 /// The number of bytes quoted from each end of a longer unparsed tail.
 const TAIL_END_LEN: usize = 40;
 
 /// The members of an object.
-pub(crate) type Members<'a> = Vec<(Cow<'a, [u8]>, Value<'a>)>;
+pub type Members<'a> = Vec<(Cow<'a, [u8]>, Value<'a>)>;
 
 /// The arrays of parsed values, kept to parse the next value without allocations.
 #[derive(Debug, Default)]
-pub(crate) struct Cache<'a> {
+pub struct Cache<'a> {
     arrays: Vec<Vec<Value<'a>>>,
     objects: Vec<Members<'a>>,
 }
@@ -53,7 +54,7 @@ impl<'a> Cache<'a> {
 }
 
 #[derive(Debug, PartialEq)]
-pub(crate) enum Value<'a> {
+pub enum Value<'a> {
     Null,
     Bool(bool),
     Number(&'a [u8]),
@@ -134,6 +135,13 @@ impl<'a> Value<'a> {
     pub fn int64(&self) -> Result<i64> {
         match self {
             Value::Number(n) => fastfloat::parse_int64(n),
+            _ => bail!("value doesn't contain number; it contains {}", self.type_name()),
+        }
+    }
+
+    pub fn uint64(&self) -> Result<u64> {
+        match self {
+            Value::Number(n) => fastfloat::parse_uint64(n),
             _ => bail!("value doesn't contain number; it contains {}", self.type_name()),
         }
     }

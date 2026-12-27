@@ -26,6 +26,7 @@ vm-app-storage = { path = "crates/vm-app-storage" }
 vm-app-select = { path = "crates/vm-app-select" }
 vm-app-insert = { path = "crates/vm-app-insert" }
 vm-backup = { path = "crates/vm-backup" }
+vm-auth-lib = { path = "crates/vm-auth-lib" }
 vm-testutil = { path = "crates/vm-testutil" }
 anyhow = "1"
 base64 = "0.22"

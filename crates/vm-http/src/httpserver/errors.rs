@@ -9,7 +9,7 @@ use vm_runtime::redact;
 use super::prometheus::UserReadableError;
 use super::request::Request;
 use super::response::ResponseWriter;
-use crate::url::query_escape_bytes;
+use crate::url::{Url, query_escape_bytes};
 
 pub use vm_util::httperror::ErrorWithStatusCode;
 
@@ -54,7 +54,7 @@ pub fn get_quoted_remote_addr(r: &Request) -> String {
 
 /// Whether the request parameter `name` holds a credential: `authKey`, the `api_key` of DataDog
 /// agents, the password `p` of InfluxDB v1 clients, a token and the like.
-fn is_secret_param(name: &[u8]) -> bool {
+pub fn is_secret_param(name: &[u8]) -> bool {
     name.eq_ignore_ascii_case(b"p") || redact::is_secret_name(name)
 }
 
@@ -66,6 +66,12 @@ fn mask_request_uri(uri: &str) -> String {
         Some((path, query)) => format!("{path}?{}", redact::query_values(query, is_secret_param)),
         None => uri.into_owned(),
     }
+}
+
+/// [`Url::redacted`] which also hides the other parameters masked by [`get_request_uri`].
+pub fn redacted_url(url: &Url) -> String {
+    let raw_query = redact::query_values(&url.raw_query, is_secret_param).into_owned();
+    Url { raw_query, ..url.clone() }.redacted()
 }
 
 /// The request URI, with the body parameters of a `POST` appended. Secrets are masked in both,
@@ -119,6 +125,13 @@ pub fn log_error(r: &mut Request, message: &str) {
         "uri: {}, remote address: {}: {}",
         format_args!("uri: {uri}, remote address: {}: {message}", Quoted(&addr)),
     );
+}
+
+/// Returns [`log_error`] for use while the body of `r` is read. So the parameters in a form body are left out.
+pub fn error_logger(r: &Request) -> impl Fn(&str) + Send + Sync + 'static {
+    let uri = mask_request_uri(&r.request_uri);
+    let addr = get_quoted_remote_addr(r);
+    move |message| vm_runtime::errorf!("uri: {}, remote address: {}: {}", uri, Quoted(&addr), message)
 }
 
 /// Logs `err` and sends it to the client, like Go's `httpserver.Errorf`.

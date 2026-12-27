@@ -588,5 +588,22 @@ pub fn sanitize_metric_name(name: &str) -> String {
     name.chars().map(|c| if c.is_ascii_alphanumeric() || c == '_' || c == ':' { c } else { '_' }).collect()
 }
 
+/// Replaces the characters unsupported by Prometheus in metric and label names.
+pub fn fix_prom_compatible_naming(labels: &mut [Label<'_>]) {
+    let is_valid =
+        |s: &[u8], colon: bool| s.iter().all(|&c| c.is_ascii_alphanumeric() || c == b'_' || (colon && c == b':'));
+    for label in labels {
+        if label.name.as_ref() == b"__name__" {
+            if !is_valid(&label.value, true) {
+                let value = sanitize_metric_name(&String::from_utf8_lossy(&label.value));
+                label.value = value.into_bytes().into();
+            }
+        } else if !is_valid(&label.name, false) {
+            let name = sanitize_label_name(&String::from_utf8_lossy(&label.name));
+            label.name = name.into_bytes().into();
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests;

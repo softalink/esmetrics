@@ -14,6 +14,7 @@ mod request;
 mod response;
 mod routes;
 mod server;
+mod static_files;
 
 use std::sync::Arc;
 
@@ -22,19 +23,20 @@ use vm_runtime::flagutil::ArrayBool;
 pub use crate::wire::{BareLf, ChunkSizes, MAX_CHUNK_LINE, check_chunk_end, trailers_len};
 pub(crate) use errors::html_escape;
 pub use errors::{
-    ErrorWithStatusCode, errorf, get_quoted_remote_addr, get_request_uri, log_error, log_http_error, redirect,
-    send_error, with_status_code, write_api_help,
+    ErrorWithStatusCode, error_logger, errorf, get_quoted_remote_addr, get_request_uri, is_secret_param, log_error,
+    log_http_error, redacted_url, redirect, send_error, with_status_code, write_api_help,
 };
 pub use framing::BodyFraming;
 pub use healthcheck::check_health;
 pub use path::{Path, parse_path, parse_path_and_headers};
 pub use prometheus::{UserReadableError, invalid_param_error, send_prometheus_error, write_prometheus_error_response};
-pub use request::{Body, ConnBody, Request};
+pub use request::{Body, ConnBody, ReadLimit, Request};
 pub use response::{ResponseWriter, status_text};
 pub use routes::{
     check_auth_flag, check_basic_auth, check_csrf, enable_cors, get_path_prefix, register_auth_key_protected_paths,
 };
 pub use server::{local_addr, serve, stop};
+pub use static_files::serve_static;
 
 /// Serves a request. Returns false if the path isn't handled.
 pub type Handler = dyn Fn(&mut ResponseWriter, &mut Request) -> bool + Send + Sync;

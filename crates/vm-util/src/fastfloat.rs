@@ -2,7 +2,7 @@
 //! from `str::parse`, so parsers must use these functions.
 use anyhow::{Result, anyhow, bail};
 
-use crate::quote_bytes as q;
+use crate::stringsutil::quote_bytes as q;
 
 const POW10: [f64; 17] = [1e0, 1e1, 1e2, 1e3, 1e4, 1e5, 1e6, 1e7, 1e8, 1e9, 1e10, 1e11, 1e12, 1e13, 1e14, 1e15, 1e16];
 

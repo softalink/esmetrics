@@ -1,5 +1,7 @@
 //! Space for unescaped names while rows borrow the parsed buffer.
 
+pub(crate) use vm_util::slicesutil::recycle_vec;
+
 /// Unescaping only shrinks, so a buffer as long as the input holds all of its unescaped parts.
 pub(crate) struct Arena<'a> {
     free: &'a mut [u8],
@@ -21,16 +23,4 @@ impl<'a> Arena<'a> {
         self.free = tail;
         head
     }
-}
-
-/// Empties `v` and returns its allocation as a vector of another lifetime.
-pub(crate) fn recycle_vec<T, U>(mut v: Vec<T>) -> Vec<U> {
-    /// Arrays bigger than this many items are not kept.
-    const MAX_RETAINED_ITEMS: usize = 256 * 1024;
-    if v.capacity() > MAX_RETAINED_ITEMS {
-        return Vec::new();
-    }
-    v.clear();
-    // The in-place collect of an empty vector keeps its allocation.
-    v.into_iter().filter_map(|_| None).collect()
 }

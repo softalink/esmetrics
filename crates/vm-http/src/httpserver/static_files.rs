@@ -1,9 +1,9 @@
-//! The embedded `static` directory, served as Go's `http.FileServer` serves it.
+//! The `static` directory embedded in vminsert, vmagent and vmalert, served as Go's `http.FileServer` serves it.
 use std::io::Write;
 
-use vm_http::httpserver::{Request, ResponseWriter};
+use super::{Request, ResponseWriter};
 
-const BOOTSTRAP: &[u8] = include_bytes!("../static/css/bootstrap.min.css");
+const BOOTSTRAP: &[u8] = include_bytes!("../../static/css/bootstrap.min.css");
 
 enum Node {
     Dir(&'static [&'static str]),
@@ -49,8 +49,8 @@ fn not_found(w: &mut ResponseWriter) {
     w.error("404 page not found", 404);
 }
 
-/// Serves the file or directory at `path`.
-pub(crate) fn serve(w: &mut ResponseWriter, r: &Request, path: &str) {
+/// Serves the file or directory at `path`, which starts with `/static`.
+pub fn serve_static(w: &mut ResponseWriter, r: &Request, path: &str) {
     if path.ends_with("/index.html") {
         return local_redirect(w, r, "./");
     }

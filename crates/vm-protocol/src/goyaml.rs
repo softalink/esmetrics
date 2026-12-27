@@ -1,11 +1,15 @@
 //! The parts of `gopkg.in/yaml.v2` behaviour the configs depend on: YAML 1.1 scalar resolution
 //! when parsing and its scalar styles when marshaling.
+mod value;
+
 use std::collections::BTreeMap;
 use std::fmt::Write;
 
 use anyhow::{Result, anyhow, bail};
 use yaml_rust2::parser::{Event, MarkedEventReceiver, Parser};
 use yaml_rust2::scanner::{Marker, TScalarStyle};
+
+pub use value::Value;
 
 /// A parsed YAML node. `plain` scalars are subject to type resolution.
 #[derive(Clone, Debug, PartialEq)]

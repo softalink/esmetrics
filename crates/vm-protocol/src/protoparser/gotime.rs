@@ -318,7 +318,8 @@ fn next_is_fraction(layout: &str) -> bool {
         .unwrap_or(false)
 }
 
-pub(crate) fn parse_millis(layout: &str, value: &str) -> Result<i64> {
+/// Parses `value` in the Go time format `layout`.
+pub fn parse_millis(layout: &str, value: &str) -> Result<i64> {
     let mut t = Time::default();
     let (mut layout, mut value) = (layout, value);
     while !layout.is_empty() {

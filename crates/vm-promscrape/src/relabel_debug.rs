@@ -169,7 +169,7 @@ fn normalized(metric: &str) -> String {
 /// The URL which the target relabeling of `metric` leads to, without credentials; empty if
 /// the input is invalid.
 fn target_url(metric: &str, relabel_configs: &str) -> String {
-    let metric = normalized(metric);
+    let metric = normalized(if metric.is_empty() { "{}" } else { metric });
     let (Ok(mut labels), Ok(pcs)) =
         (Labels::from_string(&metric), promrelabel::parse_relabel_configs_data(relabel_configs.as_bytes()))
     else {
