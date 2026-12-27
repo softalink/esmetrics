@@ -106,4 +106,8 @@
     report "expression nests too deeply". Both reject it.
   - Known difference: functions with a regexp argument (`label_replace`, `label_match`, Graphite `grep`, relabeling) reject regexps whose compiled form exceeds
     10 MB in the `regex` crate, such as `\pL{1000}`, which Go accepts. Label filters accept them.
+  - Known differences found by a later review (by reading; all concern unusual patterns): the same functions reject repeated or numeric group
+    names, repeated flags and surrogates, since the `regex` crate does. `check_limits` always computes the size, while Go does so only for
+    patterns with many nodes, so `(?:P){1000}b` with a literal P of 3400 letters is rejected here only. A pattern with a syntax error before invalid UTF-8
+    is rejected with the UTF-8 error.
   - The limits on threads (`pids.max` of cgroup v1 and v2, `ulimit -u`) have tests, also with a server under a lowered limit.

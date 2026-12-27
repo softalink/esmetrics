@@ -237,7 +237,7 @@ impl Parser<'_> {
         let mut negate = s.as_bytes()[1] == b'P';
         let mut it = s[2..].chars();
         let Some(c) = it.next() else {
-            return Ok(None);
+            return err(ERR_INVALID_CHAR_RANGE, s);
         };
         let (seq, mut name, rest) = if c != '{' {
             let seq = &s[..s.len() - it.as_str().len()];

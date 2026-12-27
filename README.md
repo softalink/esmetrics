@@ -47,7 +47,9 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
   skipped, logged and counted in `vm_rows_ignored_total`. Go creates partitions for them, which makes it panic for extreme
   timestamps, either immediately or at the next start.
 - **Regular expressions:** functions with a regexp argument (`label_replace`, `label_match`, Graphite `grep`, ...) and relabeling reject regexps which take more
-  than 10 MB when compiled, such as `\pL{1000}`. Label filters accept them.
+  than 10 MB when compiled, such as `\pL{1000}`, repeated or numeric group names (`(?P<n>a)|(?P<n>b)`, `(?P<1st>a)`), repeated flags
+  (`(?ii)a`) and surrogates (`\x{D800}`). Label filters accept them. Go also accepts some repeated strings of more than 3 MB in total,
+  which are rejected here with "expression too large".
 - **Binary:** it is linked dynamically with glibc (2.34 or newer), while the official binary is static.
 
 ## Performance

@@ -40,6 +40,24 @@ fn rejected_with_the_error_of_go() {
 }
 
 #[test]
+fn trailing_unicode_class_is_rejected_with_the_error_of_go() {
+    for re in [r"\p", r"a\P"] {
+        let class = &re[re.len() - 2..];
+        let expected = format!("error parsing regexp: invalid character class range: `{class}`");
+        assert_eq!(compile_regexp(re).unwrap_err().to_string(), expected);
+    }
+}
+
+#[test]
+fn size_is_counted_after_factoring_common_prefixes() {
+    let prefix = "a".repeat(3400);
+    let re = format!("(?:{prefix}b[xy]|{prefix}c[xy]){{500}}");
+    for op in ["=~", "!~"] {
+        parse(&format!("foo{{a{op}'{re}'}}")).unwrap();
+    }
+}
+
+#[test]
 fn accepted_like_in_go() {
     on_connection_stack(|| {
         // Nested alternations and concatenations are merged, so they may be nested deeper than groups.

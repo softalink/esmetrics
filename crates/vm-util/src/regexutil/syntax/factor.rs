@@ -258,6 +258,8 @@ fn leading_string(re: &Regexp) -> (&[u32], u16) {
 
 /// Removes the first `n` runes of the leading string of `re`.
 fn remove_leading_string(mut re: Regexp, n: usize) -> Regexp {
+    // The cached size is outdated once the string is shorter.
+    re.size = 0;
     if re.op == Op::Concat && !re.sub.is_empty() {
         let sub = remove_leading_string(re.sub.remove(0), n);
         if sub.op != Op::EmptyMatch {
@@ -290,6 +292,7 @@ fn leading_regexp(re: &Regexp) -> Option<&Regexp> {
 }
 
 fn remove_leading_regexp(mut re: Regexp) -> Regexp {
+    re.size = 0;
     if re.op == Op::Concat && !re.sub.is_empty() {
         re.sub.remove(0);
         match re.sub.len() {
