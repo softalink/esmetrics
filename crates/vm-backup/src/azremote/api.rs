@@ -68,8 +68,11 @@ impl ResponseError {
         let shown = String::from_utf8_lossy(body);
         let shown = match shown.trim_start_matches('\u{feff}') {
             "" => "Response contained no body".to_owned(),
-            // The details of failed authentications have the signature.
-            s if s.contains("AuthenticationErrorDetail") || s.len() > MAX_SHOWN_BODY => {
+            // The storage may reflect the signature in the details of failed authentications and of invalid
+            // parameters and headers.
+            s if s.len() > MAX_SHOWN_BODY
+                || ["ErrorDetail", "ParameterValue", "sig="].iter().any(|p| s.contains(p)) =>
+            {
                 format!("Response body: {} bytes", s.len())
             }
             s => s.to_owned(),

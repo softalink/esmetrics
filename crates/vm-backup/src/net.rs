@@ -5,7 +5,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{bounded, select};
-use vm_http::client::{Client, Request, Response};
+use vm_http::client::{Client, Proxy, Request, Response};
 use vm_http::httputil::new_transport;
 use vm_http::netutil::{BoxStream, DialError, DialFunc, Stream};
 use vm_http::tls::TlsConfig;
@@ -97,6 +97,8 @@ const MAX_IDLE_CONNS_PER_HOST: usize = 100;
 #[derive(Clone)]
 pub(crate) struct HttpClient {
     client: Client,
+    /// Ignores the proxy of the environment.
+    direct: Client,
     pub ctx: Context,
 }
 
@@ -108,15 +110,21 @@ impl HttpClient {
         transport.max_idle_conns_per_host = MAX_IDLE_CONNS_PER_HOST;
         // Objects must arrive as they are stored.
         transport.disable_compression = true;
-        let mut client = Client::new(Arc::new(transport));
-        client.follow_redirects = false;
-        Self { client, ctx: ctx.clone() }
+        let new_client = |transport| {
+            let mut client = Client::new(Arc::new(transport));
+            client.follow_redirects = false;
+            client
+        };
+        let mut direct = transport.clone();
+        direct.proxy = Proxy::None;
+        Self { client: new_client(transport), direct: new_client(direct), ctx: ctx.clone() }
     }
 
     /// Sends `request` once. Fails with [`Canceled`] if the context is canceled meanwhile.
     pub fn send(&self, request: Request) -> anyhow::Result<Response> {
         self.ctx.check()?;
-        self.client.send(request).or_else(|e| self.ctx.check().and(Err(e)))
+        let client = if is_metadata_host(request.url.hostname()) { &self.direct } else { &self.client };
+        client.send(request).or_else(|e| self.ctx.check().and(Err(e)))
     }
 
     /// Sends `request` with a time limit and reads the response.
@@ -131,6 +139,12 @@ impl HttpClient {
         }
         Ok((response, body))
     }
+}
+
+/// Whether `host` is a metadata service of a cloud. It is reachable only directly, and its answers have credentials,
+/// which a proxy must not see.
+fn is_metadata_host(host: &str) -> bool {
+    host.starts_with("169.254.") || matches!(host, "fd00:ec2::23" | "fd00:ec2::254" | "metadata.google.internal")
 }
 
 /// The maximum size of responses other than objects. A page of a listing takes about 1 MB.
@@ -193,4 +207,19 @@ pub(crate) fn is_retryable_send_error(e: &anyhow::Error) -> bool {
     }
     let text = format!("{e:#}");
     !["Name or service not known", "No address associated with hostname"].iter().any(|s| text.contains(s))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn metadata_hosts() {
+        for host in ["169.254.169.254", "169.254.170.2", "fd00:ec2::254", "metadata.google.internal"] {
+            assert!(is_metadata_host(host), "{host}");
+        }
+        for host in ["127.0.0.1", "s3.eu-west-1.amazonaws.com", "169.25.4.1", ""] {
+            assert!(!is_metadata_host(host), "{host}");
+        }
+    }
 }

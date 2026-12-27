@@ -251,6 +251,12 @@ fn retries_temporary_errors_and_hides_signatures() {
     assert_eq!(server.take_requests().len(), 11);
 
     let detail = "<Error><Code>AuthenticationFailed</Code><AuthenticationErrorDetail>TOP=SECRET</AuthenticationErrorDetail></Error>";
+    hides_signatures(detail);
+    // As for the header `x-ms-copy-source`.
+    hides_signatures("<Error><Code>X</Code><HeaderValue>https://h/c/x?sv=1&amp;sig=TOP%3DSECRET</HeaderValue></Error>");
+}
+
+fn hides_signatures(detail: &'static str) {
     let server = Server::start(move |_| Answer::new(403, detail));
     let fs = new_fs(&server.url, "d", BTreeMap::new());
     let p = part("p", 1);
