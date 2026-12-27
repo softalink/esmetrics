@@ -163,7 +163,8 @@
   NOT REVIEWED: remote crashes, which abort the process.
   Found by the last reviewer:
   (22) DONE: the OpenTSDB HTTP server took the last of several `Content-Length` headers and ignored unknown `Transfer-Encoding` values. It shares the strict rules of
-  `vm_http` now (`BodyFraming`), and closes the connection. As in Go, `Transfer-Encoding` is ignored for HTTP/1.0.
+  `vm_http` now (`BodyFraming`), and closes the connection. As in Go, `Transfer-Encoding` is ignored for HTTP/1.0. Unlike in Go, folded headers are rejected, as by
+  `vm_http`.
   (23) DONE: names in `parts.json` which aren't a single path component, such as absolute ones, are a fatal error now.
   (24) DONE: different OR groups of tag filters could have the same key in the in-memory cache of metric ids, if a tag name starts with a byte 0..2. The key has the
   number of filters per group now.

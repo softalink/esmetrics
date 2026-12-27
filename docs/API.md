@@ -217,7 +217,7 @@ SERVER (`vm_http::httpserver`)
 
 CLIENT (`vm_http::client`)
 - `Request::new(method, url)?.with_body(bytes)`, fields `headers, host, deadline`. `Client{transport: Arc<dyn RoundTripper>, timeout, follow_redirects}`, `Client::default().send(req)`. Non-2xx is not an error. `Response{status, headers, content_length, body: Box<dyn Read + Send>}`, `.bytes()`. `Response::new(status, body)` for fake round trippers.
-- `Transport::default()` then assign fields (`dial, tls, proxy: Proxy::{Environment,None,Url}, proxy_connect_headers, disable_keep_alives, max_idle_conns_per_host, response_header_timeout, disable_compression`). It can't be built with struct update syntax. gzip is requested and decoded transparently.
+- `Transport::default()` then assign fields (`dial, tls, proxy: Proxy::{Environment,None,Url}, proxy_auth, disable_keep_alives, max_idle_conns_per_host, response_header_timeout, disable_compression`). It can't be built with struct update syntax. gzip is requested and decoded transparently.
 - `read_file_or_http` / `read_password_from_file_or_http` (with https), `fetch_url`.
 
 OTHER
