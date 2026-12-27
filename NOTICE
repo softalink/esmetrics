@@ -14,4 +14,5 @@ those of the web interface's dependencies, Bootstrap and the Rust crates linked 
 - metricsql (https://github.com/VictoriaMetrics/metricsql), Apache License 2.0
 - metrics (https://github.com/VictoriaMetrics/metrics), MIT License
 - fastcache (https://github.com/VictoriaMetrics/fastcache), MIT License
+- fastjson, histogram and quicktemplate (https://github.com/valyala), MIT License
 - the Go standard library (https://go.dev), BSD 3-Clause License

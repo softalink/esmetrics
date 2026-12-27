@@ -90,6 +90,8 @@ def main():
     add("metricsql (Apache-2.0)", [read(f"{EXT}/metricsql/LICENSE")])
     add("metrics (MIT)", [read(f"{EXT}/metrics/LICENSE")])
     add("fastcache (MIT)", [read(f"{EXT}/fastcache/LICENSE")])
+    for name in ("fastjson", "histogram", "quicktemplate"):
+        add(f"{name} (MIT)", [read(f"{REF}/vendor/github.com/valyala/{name}/LICENSE")])
     # The same text as in the Go distribution.
     add("Go standard library (BSD-3-Clause)", [read(f"{REF}/vendor/golang.org/x/sys/LICENSE")])
     css = read(f"{ROOT}/crates/vm-app-insert/static/css/bootstrap.min.css")
