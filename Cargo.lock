@@ -1066,6 +1066,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-rpc"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "libc",
+ "parking_lot",
+ "vm-encoding",
+ "vm-http",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-storage-cluster",
+ "vm-util",
+]
+
+[[package]]
 name = "vm-runtime"
 version = "0.1.0"
 dependencies = [

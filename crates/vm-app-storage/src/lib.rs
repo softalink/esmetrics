@@ -25,12 +25,10 @@ pub use lifecycle::{
     InitOptions, StartVmselectServer, StopVmselectServer, VmselectServerOptions, debug_flush, init, stop, storage,
 };
 pub use routes::request_handler;
-/// The sample type of [`Inserter::add`].
-pub use vm_storage::storage::Sample;
 /// The error of writes.
 pub use vm_storage::storage::ReadOnlyError;
-pub use vmstorage::{
-    BlockIterator, SearchGuard, StorageHold, VMStorage, calculate_max_unique_timeseries,
-};
+/// The sample type of [`Inserter::add`].
+pub use vm_storage::storage::Sample;
+pub use vmstorage::{BlockIterator, SearchGuard, StorageHold, VMStorage, calculate_max_unique_timeseries};
 pub use with_tenant_id::{TenantBlockIterator, VMStorageWithTenantID};
 pub use write::{Inserter, ResetCacheFn};

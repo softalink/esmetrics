@@ -36,7 +36,7 @@ impl<'a> MetricRowRef<'a> {
         Ok((Self { metric_name_raw, timestamp, value }, &tail[8..]))
     }
 
-    pub fn to_owned(self) -> MetricRow {
+    pub fn to_row(self) -> MetricRow {
         MetricRow { metric_name_raw: self.metric_name_raw.to_vec(), timestamp: self.timestamp, value: self.value }
     }
 }
@@ -53,7 +53,7 @@ impl MetricRow {
 
     /// Unmarshals a row from `src` and returns it with the rest of `src`.
     pub fn unmarshal(src: &[u8]) -> Result<(Self, &[u8])> {
-        MetricRowRef::unmarshal(src).map(|(row, tail)| (row.to_owned(), tail))
+        MetricRowRef::unmarshal(src).map(|(row, tail)| (row.to_row(), tail))
     }
 }
 
