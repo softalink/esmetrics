@@ -422,6 +422,10 @@ impl Url {
                 None => "xxxxx".clone_into(&mut user.username),
             }
         }
+        // In `user:password@host`, a URL without a scheme, the user is taken for the scheme.
+        if let Some((_, host)) = u.opaque.rsplit_once('@') {
+            u.opaque = format!("xxxxx@{host}");
+        }
         if let Cow::Owned(query) = redact::query_values(&u.raw_query, redact::is_secret_name) {
             u.raw_query = query;
         }
@@ -629,6 +633,10 @@ mod tests {
         let u = Url::parse("HTTP://u:secret@h:1/x y?a=b").unwrap();
         assert_eq!((u.scheme.as_str(), u.hostname(), u.port()), ("http", "h", "1"));
         assert_eq!(u.redacted(), "http://u:xxxxx@h:1/x%20y?a=b");
+
+        // Without a scheme, the user is taken for one.
+        assert_eq!(Url::parse("u:p@ss@h:1/x?a=b").unwrap().redacted(), "u:xxxxx@h:1/x?a=b");
+        assert_eq!(Url::parse("mailto:x").unwrap().redacted(), "mailto:x");
         for bad in [":invalid-proxy-url", "http://some-url:bad-port", "127.0.0.1:8880", "http://a b/", "%zz"] {
             assert!(Url::parse(bad).is_err(), "{bad}");
         }
