@@ -96,7 +96,8 @@ fn read_head(r: &mut impl BufRead) -> io::Result<Head> {
         if name.is_empty() || name.contains(|c: char| c.is_whitespace()) {
             return Err(invalid("malformed header name"));
         }
-        let value = value.trim();
+        // Other white space is a part of the value, as in Go.
+        let value = value.trim_matches([' ', '\t']);
         // HTTP/1.0 has no `Transfer-Encoding`, so Go ignores it there.
         if version != "HTTP/1.0" || !name.eq_ignore_ascii_case("transfer-encoding") {
             head.framing.add_header(name, value).map_err(|_| invalid("bad request framing"))?;
