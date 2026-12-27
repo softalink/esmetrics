@@ -805,17 +805,21 @@ name = "vm-alert"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "crossbeam-channel",
  "metricsql",
  "parking_lot",
  "regex",
  "serde",
  "serde_json",
+ "tempfile",
  "vm-gotemplate",
  "vm-http",
+ "vm-promscrape",
  "vm-protocol",
  "vm-runtime",
  "vm-testutil",
  "vm-util",
+ "yaml-rust2",
 ]
 
 [[package]]

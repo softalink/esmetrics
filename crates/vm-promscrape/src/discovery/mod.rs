@@ -120,6 +120,18 @@ pub struct SdProvider {
 
 inventory::collect!(SdProvider);
 
+/// Parses an entry of the list `key`, one of [`SD_KEYS`], ignoring its unknown fields. For users of the service
+/// discovery without a scrape config.
+pub fn parse_config(key: &str, v: &Yaml) -> Result<Arc<dyn SdConfig>> {
+    let Some(kind) = SD_KEYS.iter().position(|k| *k == key) else { bail!("unknown service discovery `{key}`") };
+    parse(kind, v, false)
+}
+
+/// The value of the `-promscrape.*SDCheckInterval` flag for the list `key`.
+pub fn check_interval(key: &str) -> Option<Duration> {
+    provider(key).map(|p| (p.check_interval)())
+}
+
 pub(crate) fn provider(key: &str) -> Option<&'static SdProvider> {
     inventory::iter::<SdProvider>.into_iter().find(|p| p.key == key)
 }

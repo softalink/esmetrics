@@ -10,15 +10,19 @@ workspace = true
 [dependencies]
 anyhow.workspace = true
 metricsql.workspace = true
+crossbeam-channel.workspace = true
 parking_lot.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 vm-gotemplate.workspace = true
 vm-http.workspace = true
+vm-promscrape.workspace = true
 vm-protocol.workspace = true
 vm-runtime.workspace = true
 vm-util.workspace = true
+yaml-rust2.workspace = true
 
 [dev-dependencies]
+tempfile.workspace = true
 vm-testutil.workspace = true

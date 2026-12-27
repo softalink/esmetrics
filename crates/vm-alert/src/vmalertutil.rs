@@ -99,3 +99,27 @@ pub(crate) fn parse_float(s: &str) -> Result<f64> {
     }
     Ok(v)
 }
+
+/// The FNV-1a hash of `v` as hexadecimal digits. It covers secrets, so they are noticed when they change.
+pub(crate) fn checksum(v: &impl std::fmt::Debug) -> String {
+    let mut h = Fnv64::default();
+    h.write(format!("{v:?}").as_bytes());
+    format!("{:016x}", h.0)
+}
+
+/// `hash/fnv.New64a`.
+pub(crate) struct Fnv64(pub u64);
+
+impl Default for Fnv64 {
+    fn default() -> Self {
+        Fnv64(0xcbf2_9ce4_8422_2325)
+    }
+}
+
+impl Fnv64 {
+    pub fn write(&mut self, data: &[u8]) {
+        for b in data {
+            self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3);
+        }
+    }
+}
