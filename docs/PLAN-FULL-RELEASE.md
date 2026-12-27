@@ -20,9 +20,11 @@ Decided by the user on 2026-12-27 (see docs/STATUS.md). Rules and gates are thos
 vmui is embedded prebuilt, as before. victoria-logs, vmgateway and vmbackupmanager have no source in this release (enterprise or moved away).
 
 Decisions:
-- **Tenants (9a):** no cargo feature, since features are unified across a workspace build, which would add tenants to the single-node server. A small
-  trial decides the mechanism. It must show that `Tsid` stays 24 bytes for single-node, that Go still reads the data, and that a small TSBS run is unchanged. The merge
-  of 9a is gated on the 3-day benchmark against `result-fin-*` (tag `single-node-baseline`).
+- **Tenants (9a):** decided by a trial on 2026-12-27. A second package `vm-storage-cluster` compiles the files of `vm-storage` through `#[path]`; only
+  `tenant.rs` differs (zero-sized for single-node, 8 bytes for the cluster). No features, `cfg` or type parameters. Crates which name storage types and
+  serve both products get the same treatment. Both packages must never be linked into one binary. The tenant is a mandatory argument, never a
+  default, and every cache key contains it. The trial's single-node build did the same work as before; note that code placement alone moves the load CPU by up to
+  3%. The merge of 9a is gated on the 3-day benchmark against `result-fin-*` (tag `single-node-baseline`).
 - **Dependencies:** no new ones. S3, GCS and Azure are used over their REST APIs with the HTTP client of vm-http; Go templates, Prometheus blocks and remote read
   are ported as far as the release uses them.
 - **Test manifest:** gets a column for the source tree. A test which exists in both trees with different bodies needs its own Rust test.
