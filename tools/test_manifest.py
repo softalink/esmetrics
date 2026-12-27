@@ -19,13 +19,17 @@ the package (last component) and whose name is the snake_case form.
   Different ones need a Rust test each.
 - If a cluster test differs from the single one, the path of its Rust test must also contain a module `cluster_tree`. Such
   Rust tests never count for the single tree.
+- The crates in CLUSTER_CRATES are ports of the cluster tree only. All their tests count as tests in a module
+  `cluster_tree`, also those in files shared with a crate of the single tree. Every cluster test of their Go packages needs
+  one of them, even if it's the same in both trees, since its Rust test in the other crate runs other code.
+  If a shared Rust test replaces a different cluster test, review that it covers the difference. The tool can't see this.
 
 `check` exits with 1 if a required test is missing or a Rust test is ignored. Tests in state `todo` are always listed, also
 when a Rust test matches, but only `--complete` fails on them. The port of the whole release needs `check --complete` to pass.
 
 Exclusions need a written reason: <tree>\t<pkg>\t<file>\t<GoTest>\t<reason>.
 """
-import collections, os, re, subprocess, sys
+import collections, json, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REF = os.path.expanduser(os.environ.get("VM_REF", "~/esmetrics-ref/VictoriaMetrics"))
@@ -40,7 +44,10 @@ SCOPE = {
     "cluster": ["./app/vminsert", "./app/vmselect", "./app/vmstorage"],
 }
 # The part of the scope whose port is done, with all the dependencies.
-FINISHED = {"single": ["./app/victoria-metrics"], "cluster": []}
+FINISHED = {"single": ["./app/victoria-metrics"], "cluster": ["./lib/storage"]}
+
+# Crates with the cluster variant of a Go package and its subpackages.
+CLUSTER_CRATES = {"vm-storage-cluster": "lib/storage"}
 
 Test = collections.namedtuple("Test", "tree pkg file name state hash")
 
@@ -97,12 +104,29 @@ def gen():
         print(f"{n:5} {tree:8} {state}")
 
 
-def rust_tests(*args):
-    out = subprocess.run(["cargo", "test", "--workspace", "--release", "--", "--list", "--format=terse", *args], cwd=ROOT,
-                         capture_output=True, text=True)
+def cargo_test(*args):
+    out = subprocess.run(["cargo", "test", "--workspace", "--release", *args], cwd=ROOT, capture_output=True, text=True)
     if out.returncode:
         sys.exit(out.stderr[-4000:])
-    return [l.rsplit(": ", 1)[0] for l in out.stdout.splitlines() if l.endswith(": test")]
+    return out.stdout
+
+
+def listed_tests(out):
+    return [l.rsplit(": ", 1)[0] for l in out.splitlines() if l.endswith(": test")]
+
+
+def rust_tests():
+    """Returns the paths of the tests. The output of `cargo test -- --list` doesn't show their crates."""
+    crates = {f"{ROOT}/crates/{crate}/Cargo.toml" for crate in CLUSTER_CRATES}
+    tests = []
+    for message in map(json.loads, cargo_test("--no-run", "--message-format=json").splitlines()):
+        if message["reason"] != "compiler-artifact" or not message["profile"]["test"] or not message["executable"]:
+            continue
+        cmd = [message["executable"], "--list", "--format=terse"]
+        paths = listed_tests(subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True).stdout)
+        prefix = "cluster_tree::" if message["manifest_path"] in crates else ""
+        tests += [prefix + path for path in paths]
+    return tests
 
 
 def read_exclusions(tests):
@@ -117,6 +141,10 @@ def read_exclusions(tests):
     if unknown:
         sys.exit(f"exclusions for tests which aren't required: {sorted(unknown)}")
     return excluded
+
+
+def in_cluster_crate(pkg):
+    return any(pkg == p or pkg.startswith(p + "/") for p in CLUSTER_CRATES.values())
 
 
 def match(tests, rust):
@@ -134,7 +162,7 @@ def match(tests, rust):
     groups = collections.defaultdict(lambda: collections.defaultdict(list))
     for t in tests:
         twins = single.get((t.pkg, t.name))
-        needs_cluster = t.tree == "cluster" and twins is not None and t.hash not in twins
+        needs_cluster = t.tree == "cluster" and (in_cluster_crate(t.pkg) or twins is not None and t.hash not in twins)
         groups[norm(os.path.basename(t.pkg)), norm(t.name.removeprefix("Test")), needs_cluster][t.hash].append(t)
     missing, shared = [], []
     for (leaf, name, needs_cluster), by_hash in groups.items():
@@ -159,7 +187,7 @@ def check():
     tests = [Test(*l.rstrip("\n").split("\t")) for l in open(MANIFEST)]
     excluded = read_exclusions(tests)
     missing, shared = match([t for t in tests if t[:4] not in excluded], rust_tests())
-    ignored = rust_tests("--ignored")
+    ignored = listed_tests(cargo_test("--", "--list", "--format=terse", "--ignored"))
     todo = [t for t in tests if t.state == "todo"]
     required = [t for t in tests if t.state == "required"]
     missing_required = [t for t in missing if t.state == "required"]

@@ -53,6 +53,8 @@ test function; `tools/test_manifest.py` documents the format.
   differs from the one in the single tree, its Rust test goes into a module `cluster_tree`.
 - Cluster tests are `required` right away only if also the code of their package is the same in both trees. For `lib/storage` and
   others it differs, so passing Rust tests of the single-node code say nothing about the cluster code.
+- `lib/storage` of the cluster is finished. Each of its Go tests needs a test in `vm-storage-cluster`, where the shared tests run with
+  real tenants. The tool tells the tests of both crates apart by the crate, as their paths are equal.
 
 ## Durability
 A flush of rows to disk first stores all the index entries added before these rows (`PartitionIndex::flush_to_disk`), so a crash
