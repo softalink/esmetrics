@@ -31,7 +31,7 @@ Opponent: official `victoria-metrics-prod` v1.159.0 linux-amd64 release binary
 The definitions above are fixed. This section only explains what the results do and don't show.
 
 - **Final results:** see the last entry of `docs/STATUS.md` (3 days, 3 alternating runs per side on agent-2.home). Rust wins on every
-  metric above. Round r1 there is an earlier round with an older binary.
+  primary metric. Round r1 there is an earlier round with an older binary.
 - **Settled storage depends on the load speed.** The load runs as fast as the server accepts it, so the slower side goes through
   more flush cycles and ends up with other unmerged parts. In r1 the settled size of Go varied between 158.6 and 174.1 MB
   for the same input. The merged size is the more reliable one. `workloads.py rw-paced` loads both sides at the same rate and

@@ -62,10 +62,10 @@ On TSBS cpu-only (4000 hosts, 3 days, 1.04 billion samples), medians of 3 runs a
 
 | | Go | Rust |
 |---|---|---|
-| CPU, load | 2077 s | 357 s |
-| CPU, queries | 852 s | 371 s |
-| Peak RSS | 1177 MB | 859 MB |
-| Storage, settled / merged | 433 / 378 MB | 349 / 312 MB |
+| CPU, load | 2089 s | 357 s |
+| CPU, queries | 882 s | 374 s |
+| Peak RSS | 1133 MB | 890 MB |
+| Storage, settled / merged | 436 / 377 MB | 362 / 313 MB |
 
 The results depend on the workload. With other data, load CPU is about 0.55-0.7x of Go's and the storage size is about the same.
 [bench/README.md](bench/README.md) defines the comparison and lists other workloads.

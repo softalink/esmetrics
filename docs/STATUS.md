@@ -111,7 +111,7 @@
     patterns with many nodes, so `(?:P){1000}b` with a literal P of 3400 letters is rejected here only. A pattern with a syntax error before invalid UTF-8
     is rejected with the UTF-8 error.
   - The limits on threads (`pids.max` of cgroup v1 and v2, `ulimit -u`) have tests, also with a server under a lowered limit.
-- 2026-12-27: FINAL RESULTS on agent-2.home, TSBS cpu-only, 4000 hosts, 3 days (1.0368G samples), 3 alternating runs per side
+- 2026-12-27: First 3-day round (superseded by the last entry) on agent-2.home, TSBS cpu-only, 4000 hosts, 3 days (1.0368G samples), 3 alternating runs per side
   (`result-final3d-*.json`; Rust at 10636ff), medians Go -> Rust: load CPU 2077 -> 357 s, query CPU 852 -> 371 s, peak RSS 1177 -> 859 MB
   (anon 1153 -> 538), storage settled 433 -> 349 MB, merged 378 -> 312 MB, ingest 1.97 -> 11.6 M/s, all 11 query types faster (0.41x-0.79x). The
   ranges don't overlap for any primary metric; for the latency of single-groupby-1-1-1 they do (one Rust run at 1.54 ms).
@@ -133,3 +133,14 @@
   `-loggerLevel` differ; JSON nesting depth doesn't count scalars; an overflowing 10-byte varint is accepted; the memory of the force merge
   isn't measured by the benchmark, for both sides.
   Error texts still differ for corrupt zstd bodies outside of remote write, for OTLP fields looked up by number, and for truncated gzip in native import.
+- 2026-12-27: FINAL RESULTS, both sides measured again with the final code (d38a414; later commits change only docs and `bench/compare.py`), TSBS cpu-only,
+  4000 hosts, 3 days, 3 alternating runs per side on agent-2.home (`result-fin-*.json`). Medians Go -> Rust: load CPU 2089 -> 357 s, query CPU 882 -> 374 s,
+  peak RSS 1133 -> 890 MB, peak anon 1110 -> 547 MB, storage settled 436 -> 362 MB, merged 377 -> 313 MB, ingest 1.96 -> 11.5 M/s. The ranges of these
+  don't overlap. Mean latency is lower for 10 of 11 query types (0.42x-0.75x).
+  - Exception: single-groupby-1-1-1 had a mean of 0.75 ms (Go, 0.67..0.80) and 0.82 ms (Rust, 0.43..1.12). It is the first batch after the load and takes
+    0.2-0.3 s, so a few slow queries decide the mean; the median query was faster in all Rust runs. Over all 3-day runs the median of the means is 0.81 ms
+    (Go, 6 runs) and 0.50 ms (Rust, 7 runs; 3 of them were at or above Go's level). Repeated 8 times per side after a load of 1 day: Go 0.42..0.51 ms,
+    Rust 0.31..0.33 ms. So it isn't worse beyond noise. The cause of the slow starts after the 3-day load wasn't found.
+  - Checks at d38a414: fmt, clippy, 1530 tests passed, 0 failed, 0 ignored; 975/978 Go tests ported, 3 excluded; apptest 47/47;
+    `compare_responses.py` equal except for the order of series in 1 response; Go reads the Rust data dir (1036800000 samples, equal exports);
+    crash loss max 11.5 s (Go) and 10.7 s (Rust), no holes.
