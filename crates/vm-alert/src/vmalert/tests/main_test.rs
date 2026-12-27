@@ -19,6 +19,17 @@ fn get_external_url() {
     assert_eq!(get("").unwrap().to_string(), format!("http://{}:8880", hostname.trim()));
 }
 
+/// The links of alerts are shown and sent to the notifiers.
+#[test]
+fn external_url_has_no_credentials() {
+    let f = super::super::without_userinfo;
+    assert_eq!(f("http://user:PASS@host/a?b=c"), "http://host/a?b=c");
+    assert_eq!(f("http://token@host"), "http://host");
+    for url in ["", "http://host/a@b", "HTTP://host/%zz", "host"] {
+        assert_eq!(f(url), url);
+    }
+}
+
 const RULES1: &str = r"
 groups:
   - name: group-1

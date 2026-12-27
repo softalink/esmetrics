@@ -45,7 +45,7 @@ pub fn run() {
     }
     httpserver::check_health(&listen_addrs);
 
-    let external_url = EXTERNAL_URL.get();
+    let external_url = external_url_flag();
     let external_url = get_external_url(&external_url)
         .unwrap_or_else(|e| fatalf!("failed to init external.url {}: {:#}", Quoted(&redact::url(&external_url)), e));
     let templates_path = RULE_TEMPLATES_PATH.get();
@@ -178,11 +178,24 @@ fn parse_external_labels(form: &str) -> Result<BTreeMap<String, String>> {
 fn new_manager(ctx: &Context) -> Result<Manager> {
     let querier = datasource::init(Values::default()).context("failed to init datasource")?;
     let labels = parse_external_labels("Name=value")?;
-    notifier::init(labels.clone(), &EXTERNAL_URL.get()).context("failed to init notifier")?;
+    notifier::init(labels.clone(), &external_url_flag()).context("failed to init notifier")?;
     let rw = remotewrite::init(ctx).context("failed to init remoteWrite")?;
     let rw = rw.map(|rw| Arc::new(rw) as Arc<dyn remotewrite::RemoteWriter>);
     let rr = remoteread::init().context("failed to init remoteRead")?;
     Ok(Manager::new(querier, rw, rr, labels))
+}
+
+/// The URL as it is unless it has credentials, which are cut off. Unlike in Go they don't get into the links of
+/// alerts, which the API shows.
+fn without_userinfo(url: &str) -> String {
+    match Url::parse(url) {
+        Ok(parsed) if parsed.user.is_some() => Url { user: None, ..parsed }.to_string(),
+        _ => url.to_owned(),
+    }
+}
+
+fn external_url_flag() -> String {
+    without_userinfo(&EXTERNAL_URL.get())
 }
 
 /// `-external.url`, or the host name with the port of the first `-httpListenAddr`.
