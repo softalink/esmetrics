@@ -95,11 +95,13 @@ def main():
         add(f"{name} (MIT)", [read(f"{REF}/vendor/github.com/valyala/{name}/LICENSE")])
     # The same text as in the Go distribution.
     add("Go standard library (BSD-3-Clause)", [read(f"{REF}/vendor/golang.org/x/sys/LICENSE")])
-    css = read(f"{ROOT}/crates/vm-http/static/css/bootstrap.min.css")
-    copyright = "\n".join(re.findall(r"^ \* (Copyright .*)$", css[:1000], re.M))
     mit = read(f"{EXT}/metrics/LICENSE")
     terms = mit[mit.index("Permission is hereby granted"):]
-    add("Bootstrap v5.0.2 (MIT)", [f"The MIT License (MIT)\n\n{copyright}\n\n{terms}"])
+    for path in ("vm-http/static/css/bootstrap.min.css", "vm-alert/static/js/bootstrap.bundle.min.js"):
+        head = read(f"{ROOT}/crates/{path}")[:1000]
+        version = re.search(r"Bootstrap (v[0-9.]+)", head)[1]
+        copyright = "\n".join(re.findall(r"^ +\* (Copyright .*)$", head, re.M))
+        add(f"Bootstrap {version} (MIT)", [f"The MIT License (MIT)\n\n{copyright}\n\n{terms}"])
     for name, package in npm_packages():
         add(f"{name} {package['version']} ({package.get('license', 'see below')}), npm", npm_license(name, package))
     for p in linked_crates():

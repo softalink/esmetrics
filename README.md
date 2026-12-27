@@ -30,9 +30,11 @@ for the differences below.
 | `victoria-metrics` | the single-node server |
 | `vmagent` | collects metrics by scraping and all the push protocols, relabels, aggregates, and sends them to remote storages |
 | `vmauth` | an HTTP proxy which authorizes, routes and balances requests |
+| `vmalert` | evaluates alerting and recording rules |
+| `vmalert-tool` | unit tests for these rules |
 | `vmbackup`, `vmrestore` | backups of snapshots to a directory, S3, GCS or Azure Blob Storage, and restoring them |
 
-They have the flags of the official programs. vmalert, vmalert-tool, vmctl and the cluster version aren't ported yet, see
+They have the flags of the official programs. vmctl and the cluster version aren't ported yet, see
 [docs/PLAN-FULL-RELEASE.md](docs/PLAN-FULL-RELEASE.md).
 
 ## Compatibility
@@ -85,6 +87,12 @@ The same holds for the on-disk queues of vmagent and for backups: each side cont
 - **vmagent:** the credentials in `-remoteWrite.url` are hidden even with `-remoteWrite.showURL`. The rounding for one URL (`-remoteWrite.roundDigits`,
   `-remoteWrite.significantFigures`) doesn't change the samples sent to the others. A series without samples whose labels exceed
   `-remoteWrite.maxBlockSize` is dropped. The number of connections per remote storage host has no limit of its own.
+- **vmalert:** credentials in URLs and headers stay hidden with the `-*.showURL` flags too, credentials in `-external.url` are cut off, and a duration which is too
+  long is an error. Headers and params are masked by name, as in Go: a credential in a header like `X-B` is visible in the API. Texts of YAML and
+  JSON errors differ. Bytes of a response which aren't UTF-8 are replaced by U+FFFD, which changes the ID of such an alert. Unknown fields inside of `basic_auth`, `oauth2`
+  and `tls_config` of `-notifier.config` are errors. Templates don't support complex numbers, `%x` of floats and custom delimiters, and
+  `/vmalert/static/` has no directory listing. `-group.maxStartDelay=0` means no delay, while Go panics.
+- **vmalert-tool:** it takes about 5 seconds to stop after SIGINT or SIGTERM.
 - **vmbackup, vmrestore:** symlink loops and file names which aren't UTF-8 are errors. Wrong S3 settings, such as an endpoint without a scheme, are
   reported at the start and not at the first request. Requests to the metadata services of the clouds never go through a proxy. See also
   [Cloud storages](#cloud-storages).
@@ -154,6 +162,7 @@ Two properties are the same as in Go, but easy to miss:
   | `tools/apptest.sh <binary>` | Go's integration tests against the binary; needs Go |
   | `tools/compare_responses.py` | responses of the Go and Rust binaries to the same requests |
   | `tools/compare_vmagent.py` | behaviour of the Go and Rust vmagent, including `-help` and metrics |
+  | `tools/compare_help.py` | all the programs build in release mode, start, and have the `-help` of the official ones |
   | `tools/zstd_cross_check/run.sh` | zstd frames are readable by both Go decoders; needs Go |
   | `tools/third_party_licenses.py` | regenerates `THIRD_PARTY_LICENSES.txt` |
   | `bench/orphan_samples.py`, `bench/crash_loss.py` | what `kill -9` loses |

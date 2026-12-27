@@ -692,8 +692,22 @@ CRATES
 - `vm_backup::snapshot::{create, delete}` call the snapshot API of the server.
 
 CHANGES IN SHARED CRATES
-- vm-util: `snapshotutil`, `backupnames` and the calendar helpers of `timeutil` moved here from vm-storage, which re-exports the first two. `formatutil::humanize_bytes`.
+- vm-util: `snapshotutil`, `backupnames` and the calendar helpers of `timeutil` moved here from vm-storage, which re-exports the first two.
 - vm-http: `awsapi::{SigningCredentials, sign_all_headers}`, a general signer for AWS signature v4.
+
+## vm-alert, vmalert-tool, vm-gotemplate, vm-logsql
+CRATES
+- `vm-alert`: the library and the binary `vmalert`. `config`, `datasource`, `notifier`, `remoteread`, `remotewrite`, `rule`, `templates` follow the Go packages, `vmalert` is the application. `datasource::faker::FakeQuerier` is for tests.
+- `vmalert-tool`: `unittest` runs the rules against a storage in the same process.
+- `vm-gotemplate`: the part of `text/template` and `html/template` which vmalert uses, with Go's `time.Time` and `time.Duration`.
+- `vm-logsql`: the LogsQL parser for rules of the type `vlogs`.
+
+CHANGES IN SHARED CRATES
+- vm-util: `contextutil::Context`, cancellation like Go's with children and `after_cancel` hooks. `formatutil::humanize_bytes`.
+- vm-http client: `Request::context` interrupts dialing, the handshake and the exchange at once. `Request::cancel` is for proxies: it watches the connection of a client, and doesn't interrupt dialing. vm-backup has its own `Context` with sockets.
+- vm-http: `promauth::yaml::{parse_documents, lenient_mapping}` read YAML like `yaml.Unmarshal`, `parse` like `UnmarshalStrict`.
+- vm-runtime: `gofmt::format_float` is `strconv.FormatFloat`.
+- vm-promscrape: `relabel_configs`, `discovery::{parse_config, check_interval}` for `-notifier.config`. vm-protocol: `promrelabel::expand`.
 
 ## vm-alloc
 - The global allocator (jemalloc) and its options, for every program: linking the crate is enough. It must not be linked into libraries, since some tests have their own allocator.
