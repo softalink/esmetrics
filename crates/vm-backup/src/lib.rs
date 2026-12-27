@@ -16,5 +16,6 @@ pub mod snapshot;
 #[cfg(test)]
 mod testutil;
 
+pub use checksum::crc32c;
 pub use context::Context;
 pub use filepath::{abs, base, clean, join, rel};

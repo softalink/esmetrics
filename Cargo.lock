@@ -1147,6 +1147,32 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmctl"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crossbeam-channel",
+ "flate2",
+ "inventory",
+ "libc",
+ "memmap2",
+ "parking_lot",
+ "rand",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "vm-backup",
+ "vm-encoding",
+ "vm-http",
+ "vm-promql",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-util",
+]
+
+[[package]]
 name = "vmrestore"
 version = "0.1.0"
 dependencies = [

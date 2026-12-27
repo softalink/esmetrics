@@ -1,0 +1,20 @@
+{
+	"ulid": "01MAWJFYP4W1WEYEN55EVBERRN",
+	"minTime": 1699999200018,
+	"maxTime": 1700001990981,
+	"stats": {
+		"numSamples": 6306,
+		"numFloatSamples": 6282,
+		"numHistogramSamples": 24,
+		"numSeries": 70,
+		"numChunks": 94,
+		"numTombstones": 15
+	},
+	"compaction": {
+		"level": 1,
+		"sources": [
+			"01MAWJFYP4W1WEYEN55EVBERRN"
+		]
+	},
+	"version": 1
+}
