@@ -26,13 +26,12 @@ static REACHED: LazyLock<Arc<Counter>> =
 static TIMEOUT: LazyLock<Arc<Counter>> =
     LazyLock::new(|| get_or_create_counter("vm_concurrent_insert_limit_timeout_total"));
 
-vm_runtime::inventory::submit! {
-    metrics::Init(|| {
-        LazyLock::force(&REACHED);
-        LazyLock::force(&TIMEOUT);
-        metrics::register_gauge("vm_concurrent_insert_capacity", || LIMIT_CH.0.capacity().unwrap_or(0) as f64);
-        metrics::register_gauge("vm_concurrent_insert_current", || LIMIT_CH.0.len() as f64);
-    })
+/// Registers the metrics of the limiter. Programs which ingest data call it on startup, since the others link it too.
+pub fn register_metrics() {
+    LazyLock::force(&REACHED);
+    LazyLock::force(&TIMEOUT);
+    metrics::register_gauge("vm_concurrent_insert_capacity", || LIMIT_CH.0.capacity().unwrap_or(0) as f64);
+    metrics::register_gauge("vm_concurrent_insert_current", || LIMIT_CH.0.len() as f64);
 }
 
 /// Obtains a concurrency token. It must be returned with [`dec_concurrency`].

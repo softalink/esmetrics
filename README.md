@@ -2,6 +2,7 @@
 
 An unofficial port of single-node [VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics) v1.159.0 to Rust: a
 time series database with the same flags, HTTP API, ingestion protocols, scraping, web interface and on-disk format.
+Some of the tools of the release are ported too, see [Programs](#programs).
 It isn't affiliated with or endorsed by the VictoriaMetrics authors.
 
 The project isn't ready for production use: see the open items in [docs/STATUS.md](docs/STATUS.md), some of which are
@@ -12,7 +13,7 @@ security-related.
 Only Linux on x86-64 is tested. A Rust toolchain with edition 2024 (1.101 is used for development) and a C compiler are needed.
 
 ```bash
-cargo build --release --locked          # target/release/victoria-metrics and vmauth
+cargo build --release --locked          # the programs below, in target/release
 cargo test --workspace
 target/release/victoria-metrics -storageDataPath=victoria-metrics-data -retentionPeriod=1y
 curl -d 'foo{a="b"} 42' http://localhost:8428/api/v1/import/prometheus
@@ -22,9 +23,22 @@ curl 'http://localhost:8428/api/v1/query?query=foo'
 Run with `-help` for all the flags. The [VictoriaMetrics docs](https://docs.victoriametrics.com/victoriametrics/) apply, except
 for the differences below.
 
+## Programs
+
+| Program | Purpose |
+|---|---|
+| `victoria-metrics` | the single-node server |
+| `vmagent` | collects metrics by scraping and all the push protocols, relabels, aggregates, and sends them to remote storages |
+| `vmauth` | an HTTP proxy which authorizes, routes and balances requests |
+| `vmbackup`, `vmrestore` | backups of snapshots to a directory, S3, GCS or Azure Blob Storage, and restoring them |
+
+They have the flags of the official programs. vmalert, vmalert-tool, vmctl and the cluster version aren't ported yet, see
+[docs/PLAN-FULL-RELEASE.md](docs/PLAN-FULL-RELEASE.md).
+
 ## Compatibility
 
 Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open directories written by this port. Make a backup first.
+The same holds for the on-disk queues of vmagent and for backups: each side continues and restores those of the other.
 
 ## Differences from Go
 
@@ -53,7 +67,8 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
 - **Client connections:** their number is limited to half of the open files limit (`ulimit -n`) and of the thread limits (`ulimit -u`,
   cgroup `pids.max`, `kernel.threads-max`, `kernel.pid_max`, a quarter of `vm.max_map_count`), over all the listeners.
   A `vmselect` connection counts as 4. The connections above the limit are closed at once, so the storage doesn't run out of
-  files and threads. `vm_rejected_conns_total` counts them, also the ones for which no thread could be started.
+  files and threads. `vm_rejected_conns_total` counts them, also the ones for which no thread could be started. The tools
+  export this metric only after the first rejected connection.
 - **Registration of metric names** (`vmselect` RPC): names with timestamps outside `1970-01-02..2262-03-31`, the range allowed for samples, are
   skipped, logged and counted in `vm_rows_ignored_total`. Go creates partitions for them, which makes it panic for extreme
   timestamps, either immediately or at the next start.
@@ -63,11 +78,35 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
   which are rejected here with "expression too large".
 - **vmauth:** JWT with RSA keys below 2048 bits, or with a PSS salt which isn't as long as the hash, are rejected; RFC 7518 forbids both. Request paths
   with bytes which aren't UTF-8 reach the backend with U+FFFD in their place. With `-requestBufferSize=0` and `-maxRequestBodySizeToRetry=0`,
-  requests with a body are never sent to a second backend.
+  requests with a body are never sent to a second backend. `Connection: close` of a client isn't passed on to the backend. A client which leaves
+  doesn't cancel dialing a backend, which ends after 30 s at most.
+- **vmagent:** the credentials in `-remoteWrite.url` are hidden even with `-remoteWrite.showURL`. The rounding for one URL (`-remoteWrite.roundDigits`,
+  `-remoteWrite.significantFigures`) doesn't change the samples sent to the others. A series without samples whose labels exceed
+  `-remoteWrite.maxBlockSize` is dropped. The number of connections per remote storage host has no limit of its own.
+- **vmbackup, vmrestore:** symlink loops and file names which aren't UTF-8 are errors. Wrong S3 settings, such as an endpoint without a scheme, are
+  reported at the start and not at the first request. Requests to the metadata services of the clouds never go through a proxy. See also
+  [Cloud storages](#cloud-storages).
 - **Binary:** it is linked dynamically with glibc (2.34 or newer), while the official binary is static.
 - **Time zones:** `-loggerTimezone` needs the zoneinfo of the system (`/usr/share/zoneinfo`), which Go embeds in its binary.
 - **Switching back to Go:** the TSID cache is persisted in another format under Go's name, so Go logs an error about
   `cache/metricName_tsid` when it opens a data directory written here. It is harmless: Go starts with an empty TSID cache.
+
+## Cloud storages
+
+vmbackup and vmrestore use the REST APIs of S3, GCS and Azure Blob Storage without the SDKs, over HTTP/1.1. They were compared with the
+official programs on local servers which imitate these APIs, and **never tested with real accounts**. These parts of the SDKs are missing:
+
+- **S3:** credentials from SSO and `aws login` sessions, roles which need an MFA token, access point ARNs as bucket names, dual-stack and FIPS endpoints,
+  S3 Express, correction of clock skew, the retry quota over all requests, and SDK settings such as `AWS_MAX_ATTEMPTS`, `AWS_RETRY_MODE`,
+  `AWS_DEFAULTS_MODE` and the `services` sections of profiles. Static keys, profiles, `credential_process`, web identity, assumed roles, and the
+  credentials of containers and instances work.
+- **GCS:** credentials files of the types `external_account`, `external_account_authorized_user`, `impersonated_service_account` and
+  `gdch_service_account`, universe domains other than `googleapis.com`, and mTLS endpoints.
+- **Azure:** of the default credentials, client certificates, username with password, Azure CLI, Azure Developer CLI, PowerShell, and the managed
+  identities of Azure Arc and Service Fabric. A client secret, workload identity, and the managed identities of App Service and VMs work. A
+  `Retry-After` with a date is ignored, and one above 2 minutes fails the request.
+
+A listing which S3 answers with status 200 but without XML is an error; the SDK takes it for an empty one.
 
 ## Performance
 
@@ -112,6 +151,7 @@ Two properties are the same as in Go, but easy to miss:
   | `tools/test_manifest.py check` | every Go test has a port or a written exclusion |
   | `tools/apptest.sh <binary>` | Go's integration tests against the binary; needs Go |
   | `tools/compare_responses.py` | responses of the Go and Rust binaries to the same requests |
+  | `tools/compare_vmagent.py` | behaviour of the Go and Rust vmagent, including `-help` and metrics |
   | `tools/zstd_cross_check/run.sh` | zstd frames are readable by both Go decoders; needs Go |
   | `tools/third_party_licenses.py` | regenerates `THIRD_PARTY_LICENSES.txt` |
   | `bench/orphan_samples.py`, `bench/crash_loss.py` | what `kill -9` loses |
@@ -119,4 +159,4 @@ Two properties are the same as in Go, but easy to miss:
 ## License
 
 Apache License 2.0, see [LICENSE](LICENSE), [NOTICE](NOTICE) and [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
-Ship these files with the binary.
+Ship these files with the binaries.

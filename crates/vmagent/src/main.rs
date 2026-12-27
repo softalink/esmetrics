@@ -133,6 +133,8 @@ fn main() {
         warnf!("cannot raise the limit on the number of open files: {}", e);
     }
     metricsql::register_regexp_cache_metrics();
+    vm_encoding::encoding::register_zstd_metrics();
+    vm_http::writeconcurrencylimiter::register_metrics();
     init_decode_options();
     timeserieslimits::init(limit(&MAX_LABELS_PER_TIMESERIES), limit(&MAX_LABEL_NAME_LEN), limit(&MAX_LABEL_VALUE_LEN));
 

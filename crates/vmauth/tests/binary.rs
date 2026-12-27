@@ -120,6 +120,12 @@ fn router_reloads_the_config_on_sighup() {
         std::thread::sleep(Duration::from_millis(50));
     }
 
+    // Go's vmauth doesn't link the code of these metrics.
+    let metrics = get(addr, "/metrics", "").1;
+    for name in ["vm_concurrent_insert_", "vm_zstd_block_", "vm_rejected_conns_total"] {
+        assert!(!metrics.contains(name), "{name}");
+    }
+
     // ensure unauthorized requests no longer served
     assert_eq!(get(addr, "/backend/health", "").0, 401);
     assert_eq!(counts(), (1, 1));

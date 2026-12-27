@@ -75,6 +75,9 @@ fn check_configs() {
 fn start_layers() {
     vm_promql::promql::parse_cache::register_metrics();
     metricsql::register_regexp_cache_metrics();
+    vm_encoding::encoding::register_zstd_metrics();
+    vm_http::writeconcurrencylimiter::register_metrics();
+    vm_http::netutil::register_rejected_conns_metrics();
     let max_concurrent_requests = *MAX_CONCURRENT_REQUESTS.get();
     // Go panics on a negative limit when it creates the channel of this size.
     let concurrency = usize::try_from(max_concurrent_requests).unwrap_or_else(|_| {

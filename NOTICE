@@ -9,7 +9,7 @@ The files of the original work were changed: its Go sources, including the tests
 The prebuilt web interface (crates/vm-app-select/vmui) and other static files are copied from it.
 
 Parts of the code are translated from the following works. Their license texts are in THIRD_PARTY_LICENSES.txt, together with
-those of the web interface's dependencies, Bootstrap and the Rust crates linked into the binary:
+those of the web interface's dependencies, Bootstrap and the Rust crates linked into the programs:
 
 - metricsql (https://github.com/VictoriaMetrics/metricsql), Apache License 2.0
 - metrics (https://github.com/VictoriaMetrics/metrics), MIT License

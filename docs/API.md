@@ -671,6 +671,31 @@ CRATES
 
 CHANGES IN SHARED CRATES
 - vm-util: `fastjson`, `fastfloat`, `stringsutil::quote_bytes` and `slicesutil::recycle_vec` moved here from vm-protocol, which re-exports them. `timeutil::parse_go_duration` (Go's `time.ParseDuration`) moved here from vm-streamaggr. New: `timeutil::wait_or_stop(d, &stop)`, which follows the fake clock.
-- vm-runtime: `flagutil::remove_flags(&[names])`, called before parsing, removes flags of linked crates which the Go app doesn't have.
 - vm-http client: `Request::{body_stream: Option<BodyStream>, cancel: Option<Canceler>}`, `Client::check_redirect`, `Transport::max_idle_conns`. A response which arrives before the whole body is sent ends the upload.
-- vm-http server: `Request::{canceler(), limit_body_reads(deadline)}`, `cookie::{get, SetCookie}`, `Headers::iter_bytes`. `ResponseWriter` keeps a `Content-Length` set by the handler and closes the connection if the body is shorter. `redacted_url(&url)` and `is_secret_param` mask URLs in messages like `get_request_uri` does. Requests with an invalid `Host` get status 400. As in Go, a flushed response of unknown length is compressed even if it is small so far.
+- vm-http server: `Request::{canceler(), limit_body_reads(deadline)}`, `cookie::{get, SetCookie}`, `Headers::iter_bytes`. `ResponseWriter` keeps a `Content-Length` set by the handler and closes the connection if the body is shorter. `redacted_url(&url)` and `is_secret_param` mask URLs in messages like `get_request_uri` does, and `mask_request_uri(&str)` does it for the text of a URL. Requests with an invalid `Host` get status 400. As in Go, a flushed response of unknown length is compressed even if it is small so far.
+
+## vmagent
+CRATE
+- `vmagent` is a library plus a thin `main.rs`. It doesn't link vm-app-insert, which registers the same flags with other texts and defaults; it shares the parsers and ingest servers of vm-protocol, vm-promscrape, vm-streamaggr and relabeling.
+- `persistentqueue` and `mdx` are modules of this crate, since their flags and metrics must not appear in other programs.
+
+CHANGES IN SHARED CRATES
+- vm-http: `Transport::tls_handshake_timeout` (zero means no limit), for the proxy as well as for the destination. An early end of a response is an `io::Error` of the kind `UnexpectedEof`, and a passed deadline one of the kind `TimedOut`. `httpserver::{error_logger, serve_static}`. `tenantmetrics::CounterMap`: counters per tenant.
+- vm-protocol: `prompb::marshal_write_request`, `goyaml::Value` (prints like yaml.v2), `gotime::parse_millis`, `firehose::write_success_response`, `promrelabel::fix_prom_compatible_naming`, and `HttpRequest::headers` of the OpenTSDB HTTP server.
+- vm-storage: `storage::native_block::NativeBlock::decode`, moved from vm-app-insert.
+- vm-util: `consistenthash::ConsistentHash::new(&nodes, seed).get_node_idx(hash, &excluded)`.
+
+## vm-backup, vmbackup, vmrestore
+CRATES
+- `vm_backup::actions::{Backup, Restore, RemoteBackupCopy}` with `run`, and `new_remote_fs(..)` for `fs://`, `s3://`, `gs://` and `azblob://` URLs. `common::{OriginFs, RemoteFs, Part}`; the implementations are `fsremote`, `s3remote`, `gcsremote`, `azremote` and `fsnil`. `fslocal::Fs` is the data directory.
+- `vm_backup::Context`: cancellation like Go's `context.Context`. It shuts down the sockets of running requests.
+- `vm_backup::snapshot::{create, delete}` call the snapshot API of the server.
+
+CHANGES IN SHARED CRATES
+- vm-util: `snapshotutil`, `backupnames` and the calendar helpers of `timeutil` moved here from vm-storage, which re-exports the first two. `formatutil::humanize_bytes`.
+- vm-http: `awsapi::{SigningCredentials, sign_all_headers}`, a general signer for AWS signature v4.
+
+## Programs which link more than they use
+The crates are bigger than the Go packages. So that a program shows only the flags and metrics of its Go original:
+- `flagutil::remove_flags(&[names])` before `envflag::parse` removes flags. There is one call per program.
+- Metrics of shared code which only some programs use aren't declared with `counter!`, but registered by those programs: `writeconcurrencylimiter::register_metrics()`, `vm_encoding::encoding::register_zstd_metrics()`, `metricsql::register_regexp_cache_metrics()`, `vm_http::netutil::register_rejected_conns_metrics()`.

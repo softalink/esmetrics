@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate THIRD_PARTY_LICENSES.txt: the licenses of everything the binary is translated from, embeds or links.
+"""Generate THIRD_PARTY_LICENSES.txt: the licenses of everything the programs are translated from, embed or link.
 
   third_party_licenses.py > THIRD_PARTY_LICENSES.txt
 
@@ -33,7 +33,8 @@ def linked_crates():
     meta = json.loads(out)
     packages = {p["id"]: p for p in meta["packages"]}
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-    queue = [p["id"] for p in packages.values() if p["name"] == "victoria-metrics"]
+    is_program = lambda p: p["source"] is None and any("bin" in t["kind"] for t in p["targets"])
+    queue = [p["id"] for p in packages.values() if is_program(p)]
     seen = set(queue)
     while queue:
         for dep in nodes[queue.pop()]["deps"]:
