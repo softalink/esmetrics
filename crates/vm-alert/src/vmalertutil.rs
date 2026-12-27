@@ -200,7 +200,7 @@ pub(crate) fn add_params(q: &mut Values, params: &Values) {
 }
 
 /// Go's `path.Join("/", ..)`.
-pub(crate) fn join_path(parts: &[&str]) -> String {
+pub fn join_path(parts: &[&str]) -> String {
     let is_rooted = parts.iter().find(|p| !p.is_empty()).is_some_and(|p| p.starts_with('/'));
     let mut names: Vec<&str> = Vec::new();
     for name in parts.iter().flat_map(|p| p.split('/')) {
@@ -232,7 +232,7 @@ pub fn prefix(path: &str) -> String {
 }
 
 /// `strconv.ParseFloat`.
-pub(crate) fn parse_float(s: &str) -> Result<f64> {
+pub fn parse_float(s: &str) -> Result<f64> {
     let error = |reason| anyhow!("strconv.ParseFloat: parsing {}: {reason}", Quoted(s));
     let v: f64 = s.parse().map_err(|_| error("invalid syntax"))?;
     if v.is_infinite() && s.contains(|c: char| c.is_ascii_digit()) {

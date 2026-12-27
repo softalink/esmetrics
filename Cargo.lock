@@ -1147,6 +1147,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmalert-tool"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "metricsql",
+ "regex",
+ "serde_json",
+ "tempfile",
+ "vm-alert",
+ "vm-app-insert",
+ "vm-app-select",
+ "vm-app-storage",
+ "vm-encoding",
+ "vm-fs",
+ "vm-gotemplate",
+ "vm-http",
+ "vm-promql",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-util",
+ "yaml-rust2",
+]
+
+[[package]]
 name = "wasi"
 version = "0.11.1+wasi-snapshot-preview1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

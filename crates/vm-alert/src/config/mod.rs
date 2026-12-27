@@ -6,7 +6,7 @@ pub mod log;
 #[cfg(test)]
 mod tests;
 mod types;
-mod yaml;
+pub mod yaml;
 
 use std::collections::{BTreeMap, BTreeSet, HashSet};
 

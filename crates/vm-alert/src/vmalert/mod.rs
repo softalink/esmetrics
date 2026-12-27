@@ -76,10 +76,10 @@ fn init_secret_flags() {
     pushmetrics::init_secret_flags();
 }
 
-/// A list of paths as `%q` prints it.
+/// A list of paths as the logger of Go prints it for `%q`.
 fn quoted_list(paths: &[String]) -> String {
-    let paths: Vec<String> = paths.iter().map(|p| Quoted(&redact::url(p)).to_string()).collect();
-    format!("[{}]", paths.join(" "))
+    let paths: Vec<_> = paths.iter().map(|p| redact::url(p)).collect();
+    Quoted(&format!("[{}]", paths.join(" "))).to_string()
 }
 
 /// The validation of `-rule.validateTemplates`.

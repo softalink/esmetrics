@@ -12,11 +12,13 @@ use yaml_rust2::Yaml;
 use super::{DEFAULT_RULE_TYPE, Group, Header, Rule, Type, check_overflow, hash_rule};
 use crate::vmalertutil::checksum;
 
-fn optional<T>(v: &Yaml, parse: impl FnOnce(&Yaml) -> Result<T>) -> Result<Option<T>> {
+/// `None` for null.
+pub fn optional<T>(v: &Yaml, parse: impl FnOnce(&Yaml) -> Result<T>) -> Result<Option<T>> {
     if v.is_null() { Ok(None) } else { parse(v).map(Some) }
 }
 
-fn duration(v: &Yaml, field: &str) -> Result<Option<Duration>> {
+/// A `promutil.Duration`, which allows units such as days too.
+pub fn duration(v: &Yaml, field: &str) -> Result<Option<Duration>> {
     optional(v, |v| Ok(Duration(promutil::Duration::parse(&string(v, field)?)?.nanos)))
 }
 
@@ -25,7 +27,8 @@ fn integer(v: &Yaml, field: &str) -> Result<i64> {
     s.parse().map_err(|_| anyhow!("yaml: cannot unmarshal {s:?} into field {field} of type int"))
 }
 
-fn list<'a>(v: &'a Yaml, field: &str) -> Result<&'a [Yaml]> {
+/// The items of a list; null is empty.
+pub fn list<'a>(v: &'a Yaml, field: &str) -> Result<&'a [Yaml]> {
     match v {
         Yaml::Array(items) => Ok(items),
         Yaml::Null => Ok(&[]),
@@ -33,7 +36,8 @@ fn list<'a>(v: &'a Yaml, field: &str) -> Result<&'a [Yaml]> {
     }
 }
 
-fn string_map(v: &Yaml, field: &str) -> Result<BTreeMap<String, String>> {
+/// A `map[string]string`.
+pub fn string_map(v: &Yaml, field: &str) -> Result<BTreeMap<String, String>> {
     mapping(v, "map[string]string")?.into_iter().map(|(k, v)| Ok((k, string(v, field)?))).collect()
 }
 
