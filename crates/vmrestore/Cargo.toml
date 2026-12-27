@@ -1,0 +1,15 @@
+[package]
+name = "vmrestore"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+vm-backup = { workspace = true }
+vm-http = { workspace = true }
+vm-runtime = { workspace = true }
+vm-util = { workspace = true }
