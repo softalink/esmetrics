@@ -26,6 +26,7 @@ vm-app-storage = { path = "crates/vm-app-storage" }
 vm-app-select = { path = "crates/vm-app-select" }
 vm-app-insert = { path = "crates/vm-app-insert" }
 vm-testutil = { path = "crates/vm-testutil" }
+vm-logsql = { path = "crates/vm-logsql" }
 anyhow = "1"
 base64 = "0.22"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }

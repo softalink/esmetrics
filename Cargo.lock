@@ -949,6 +949,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-logsql"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "vm-runtime",
+ "vm-util",
+]
+
+[[package]]
 name = "vm-mergeset"
 version = "0.1.0"
 dependencies = [
