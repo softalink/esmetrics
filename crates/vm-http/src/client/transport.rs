@@ -50,8 +50,9 @@ pub struct Transport {
     pub dial: DialFunc,
     pub tls: Arc<TlsConfig>,
     pub proxy: Proxy,
-    /// The authorization and the headers for the HTTP proxy. Only the proxy gets them: in the
-    /// `CONNECT` request, or in a plain HTTP request, which it forwards.
+    /// The settings for the proxy: the TLS settings of the connection to it, and the authorization and the
+    /// headers, which only the proxy gets: in the `CONNECT` request, or in a plain HTTP request, which it
+    /// forwards. Without them `tls` is used for the proxy, too.
     pub proxy_auth: Option<Arc<Config>>,
     pub disable_keep_alives: bool,
     pub max_idle_conns_per_host: usize,
@@ -153,7 +154,7 @@ impl Transport {
             stream = self.through_proxy(stream, proxy, url, &target, deadline)?;
         }
         if url.scheme == "https" {
-            stream = self.start_tls(stream, url.hostname(), deadline)?;
+            stream = Self::start_tls(&self.tls, stream, url.hostname(), deadline)?;
         }
         let mut wire = Wire::new(stream);
         wire.deadline = deadline;
@@ -161,8 +162,8 @@ impl Transport {
     }
 
     /// Starts TLS with the handshake done, so that a silent peer can't block the request.
-    fn start_tls(&self, stream: BoxStream, host: &str, deadline: Option<Instant>) -> Result<BoxStream> {
-        let mut stream = self.tls.connect(stream, host)?;
+    fn start_tls(tls: &TlsConfig, stream: BoxStream, host: &str, deadline: Option<Instant>) -> Result<BoxStream> {
+        let mut stream = tls.connect(stream, host)?;
         let limit = Instant::now() + TLS_HANDSHAKE_TIMEOUT;
         let (until, error) = match deadline {
             Some(d) if d < limit => (d, "context deadline exceeded"),
@@ -188,18 +189,19 @@ impl Transport {
         target: &str,
         deadline: Option<Instant>,
     ) -> Result<BoxStream> {
+        if matches!(proxy.scheme.as_str(), "https" | "tls+socks5") {
+            let tls = match &self.proxy_auth {
+                Some(ac) => ac.get_tls_config().context("cannot initialize the TLS config of the proxy")?,
+                None => Arc::clone(&self.tls),
+            };
+            stream = Self::start_tls(&tls, stream, proxy.hostname(), deadline)?;
+        }
         match proxy.scheme.as_str() {
             "socks5" | "tls+socks5" => {
-                if proxy.scheme == "tls+socks5" {
-                    stream = self.start_tls(stream, proxy.hostname(), deadline)?;
-                }
                 socks5_handshake(&mut stream, proxy.user.as_ref(), target)
                     .with_context(|| format!("cannot connect through proxy {:?}", proxy.redacted()))?;
             }
             "http" | "https" | "" => {
-                if proxy.scheme == "https" {
-                    stream = self.start_tls(stream, proxy.hostname(), deadline)?;
-                }
                 // Plain http requests are sent to the proxy as they are.
                 if url.scheme == "https" {
                     let mut connect = Request::from_url("CONNECT", url.clone());
@@ -214,14 +216,18 @@ impl Transport {
     }
 
     /// Adds what is meant for `proxy` to a request which it reads. This replaces headers of the request
-    /// with the same names. Credentials in the URL of the proxy take priority.
+    /// with the same names. Credentials in the URL of the proxy take priority. Unlike in Go, the request keeps
+    /// its host, which tells the proxy the destination.
     fn set_proxy_headers(&self, proxy: &Url, request: &mut Request) -> Result<()> {
         if let Some(ac) = &self.proxy_auth {
             let auth = ac.get_auth_header().context("cannot obtain Proxy-Authorization headers")?;
             if !auth.is_empty() {
                 request.headers.set("Proxy-Authorization", &auth);
             }
-            ac.set_headers(request, false)?;
+            for (name, value) in ac.http_headers_no_auth().iter().filter(|(name, _)| !name.eq_ignore_ascii_case("Host"))
+            {
+                request.headers.set(name, value);
+            }
         }
         if let Some(auth) = proxy_authorization(proxy) {
             request.headers.set("Proxy-Authorization", &auth);

@@ -8,6 +8,7 @@ use anyhow::{Context, Result, anyhow, bail};
 use vm_http::client::{Client as HttpClient, Proxy, Request, Response, RoundTripper};
 use vm_http::httputil::new_transport;
 use vm_http::netutil::{BoxStream, DialError, DialFunc, new_stat_dial_func};
+use vm_http::promauth::Options;
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::metrics::{Counter, get_or_create_counter};
 use vm_util::chunkedbuffer;
@@ -56,7 +57,6 @@ fn unix_dial_func(path: String) -> DialFunc {
 
 impl Client {
     pub(crate) fn new(sw: Arc<ScrapeWork>) -> Result<Client> {
-        let mut auth = sw.auth_config.clone();
         let mut transport = new_transport("vm_promscrape");
         let proxy = sw.proxy_url.as_ref().and_then(|p| Some((p, p.url.as_ref()?)));
         if !sw.unix_socket.is_empty() {
@@ -72,13 +72,12 @@ impl Client {
             transport.proxy = Proxy::None;
         } else if let Some((proxy_url, url)) = proxy {
             if sw.scrape_url.starts_with("http://") {
-                // Plain HTTP goes to the proxy itself, so the connection is made with the
-                // TLS settings of the proxy.
-                if url.scheme == "https" {
-                    auth.clone_from(&sw.proxy_auth_config);
-                }
                 transport.proxy = Proxy::Url(url.clone());
-                transport.proxy_auth.clone_from(&sw.proxy_auth_config);
+                // Without settings the proxy must not get the TLS settings of the target.
+                transport.proxy_auth = Some(match &sw.proxy_auth_config {
+                    Some(ac) => Arc::clone(ac),
+                    None => Arc::new(Options::default().new_config()?),
+                });
             } else {
                 // A CONNECT or SOCKS5 tunnel keeps the TLS settings of proxy and target apart.
                 let dial = proxy_url.new_dial_func(sw.proxy_auth_config.clone()).with_context(|| {
@@ -94,7 +93,7 @@ impl Client {
         // The response is decompressed during processing, not while reading.
         transport.disable_compression = true;
 
-        let round_tripper: Arc<dyn RoundTripper> = match &auth {
+        let round_tripper: Arc<dyn RoundTripper> = match &sw.auth_config {
             Some(ac) => ac.new_round_tripper(transport),
             None => Arc::new(transport),
         };

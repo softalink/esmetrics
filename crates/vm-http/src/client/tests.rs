@@ -183,3 +183,26 @@ fn redirects_drop_proxy_authorization_of_the_request() {
         }
     }
 }
+
+/// The TLS server name and a `Host` header of the proxy settings are about the proxy. The request names the destination.
+#[test]
+fn proxy_settings_keep_the_host_of_the_destination() {
+    use crate::promauth::{Options, TlsConfig};
+
+    for host in ["", "explicit.invalid"] {
+        let (url, server) = serve(vec![ok("")]);
+        let tls_config = Some(TlsConfig { server_name: "proxy.invalid".to_owned(), ..TlsConfig::default() });
+        let headers = vec!["Host: proxy2.invalid".to_owned(), "X-Token: T".to_owned()];
+        let mut transport = Transport::default();
+        transport.proxy = Proxy::Url(Url::parse(&url).unwrap());
+        transport.proxy_auth =
+            Some(Arc::new(Options { tls_config, headers, ..Options::default() }.new_config().unwrap()));
+        let mut request = Request::get("http://target.invalid/x").unwrap();
+        request.host = host.to_owned();
+        Client::new(Arc::new(transport)).send(request).unwrap();
+        let head = &server.join().unwrap()[0].1;
+        let want = if host.is_empty() { "target.invalid" } else { host };
+        assert!(head.starts_with(&format!("GET http://{want}/x HTTP/1.1\r\nHost: {want}\r\n")), "{head}");
+        assert!(!head.contains("proxy") && head.contains("X-Token: T\r\n"), "{head}");
+    }
+}

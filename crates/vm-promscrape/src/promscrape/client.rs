@@ -376,3 +376,41 @@ fn proxy_credentials_go_only_to_the_proxy() {
         }
     }
 }
+
+/// A plain HTTP target behind an HTTPS proxy redirects to HTTPS: each side has its own TLS settings.
+#[test]
+fn tls_settings_of_proxy_and_destination_are_separate() {
+    let tls = serve(true, |conn, _| respond(conn, "200 OK", "ok"));
+    let location = format!("302 Found\r\nLocation: https://{tls}/");
+    let plain = serve(false, move |conn, _| respond(conn, &location, ""));
+    for use_discovery in [false, true] {
+        for (trusts_target, trusts_proxy) in [(true, true), (true, false), (false, true)] {
+            let at_proxy = Heads::default();
+            let proxy_address = proxy(true, None, record(&at_proxy));
+            let proxy_url = Some(format!("https://{proxy_address}").parse().unwrap());
+            // The certificates are self-signed.
+            let (auth, proxy_auth) = (Some(auth_config(trusts_target, None)), Some(auth_config(trusts_proxy, None)));
+            let result = if use_discovery {
+                let url = format!("http://{plain}");
+                let client =
+                    discoveryutil::Client::new(&url, auth, proxy_url, proxy_auth, &Default::default()).unwrap();
+                client.get_api_response("/").map(|_| ())
+            } else {
+                let sw = ScrapeWork {
+                    scrape_url: format!("http://{plain}"),
+                    proxy_url,
+                    scrape_timeout: Duration::from_secs(5),
+                    auth_config: auth,
+                    proxy_auth_config: proxy_auth,
+                    max_scrape_size: 1000,
+                    ..ScrapeWork::default()
+                };
+                Client::new(Arc::new(sw)).unwrap().read_data(&mut chunkedbuffer::get()).map(|_| ())
+            };
+            let case = format!("discovery={use_discovery} target={trusts_target} proxy={trusts_proxy}: {result:?}");
+            assert_eq!(result.is_ok(), trusts_target && trusts_proxy, "{case}");
+            // Without trust in the proxy nothing is sent; else the CONNECT for the redirect arrives, too.
+            assert_eq!(at_proxy.lock().unwrap().len(), if trusts_proxy { 2 } else { 0 }, "{case}");
+        }
+    }
+}

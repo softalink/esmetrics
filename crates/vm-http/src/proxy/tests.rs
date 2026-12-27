@@ -74,3 +74,20 @@ fn dials_through_proxies() {
     assert_eq!(&auth, b"\x01\x01u\x01p");
     assert_eq!(&connect, b"\x05\x01\x00\x03\x06target\x00\x50");
 }
+
+/// Neither replaces the destination of a tunnel, and a second `Host` header would be ambiguous.
+#[test]
+fn connect_requests_have_one_host() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let proxy: ProxyUrl = format!("http://{}", listener.local_addr().unwrap()).parse().unwrap();
+    let server = std::thread::spawn(move || {
+        let (mut conn, _) = listener.accept().unwrap();
+        let request = String::from_utf8(read_until(&mut conn, b"\r\n\r\n")).unwrap();
+        conn.write_all(b"HTTP/1.1 200 OK\r\n\r\n").unwrap();
+        request
+    });
+    let headers = vec!["Host: proxy.invalid".to_owned(), "X-Token: T".to_owned()];
+    let ac = crate::promauth::Options { headers, ..Default::default() }.new_config().unwrap();
+    proxy.new_dial_func(Some(Arc::new(ac))).unwrap()("target:80", Duration::from_secs(5)).unwrap();
+    assert_eq!(server.join().unwrap(), "CONNECT target:80 HTTP/1.1\r\nHost: target:80\r\nX-Token: T\r\n\r\n");
+}
