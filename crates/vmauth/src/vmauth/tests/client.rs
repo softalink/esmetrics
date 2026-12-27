@@ -199,3 +199,94 @@ unauthorized_user:
     assert!(!response.contains("hunter2"), "{response}");
     assert!(response.contains("X: y") && response.contains("b=c"), "{response}");
 }
+
+/// The backend URL in errors and logs holds what the client sent, also inside of `request_path`.
+#[test]
+fn masks_credentials_in_backend_urls() {
+    let addr = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let config = format!(
+        "
+users:
+- username: default
+  url_map: [{{src_paths: [/x], url_prefix: 'http://{addr}'}}]
+  default_url: http://{addr}/default
+- username: plain
+  url_prefix: http://{addr}
+"
+    );
+    let gateway = gateway(&config);
+    let log = CapturedLog::start();
+    for user in ["default", "plain"] {
+        // Bodies above -maxRequestBodySizeToRetry can't be retried, so the client gets the error.
+        for len in [1, 20_000] {
+            let url = "http://u:s3cr3t@a/query?authKey=s3cr3t&u=me&p=s3cr3t&b=c";
+            let r = Request::new("POST", url).unwrap().with_body("x".repeat(len));
+            // The credentials of the user aren't the ones of the URL.
+            let mut r =
+                r.with_header("Authorization", &super::super::config::basic_auth_token(user, "")["http_auth:".len()..]);
+            let response = serve(&gateway, &mut r);
+            assert!(!response.contains("s3cr3t"), "{response}");
+            assert_eq!(response.contains("cannot proxy the request to"), len > 1, "{response}");
+        }
+    }
+    let log = log.text();
+    assert!(log.contains("retrying the request at another backend") && log.contains("request_path="), "{log}");
+    assert!(!log.contains("s3cr3t"), "{log}");
+}
+
+/// `-httpAuthHeader` tells which headers hold credentials.
+#[test]
+fn masks_custom_auth_headers() {
+    let options = Options { auth_headers: vec!["X-Login".to_owned()], ..options() };
+    let config = "
+unauthorized_user:
+  dump_request_on_errors: true
+  access_log: {headers: [x-login]}
+  url_map:
+  - src_paths: [/foo]
+    url_prefix: http://a
+";
+    let gateway = gateway_with(options, config);
+    let log = CapturedLog::start();
+    let r = Request::new("GET", "http://a/x?p=s3cr3t").unwrap();
+    let response = serve(&gateway, &mut r.with_header("X-Login", "Bearer s3cr3t"));
+    let log = log.text();
+    assert!(response.contains("X-Login: xxxxx"), "{response}");
+    assert!(!response.contains("s3cr3t"), "{response}");
+    assert!(log.contains("headers.x-login=\"xxxxx\"") && !log.contains("s3cr3t"), "{log}");
+}
+
+/// As in Go, only the client limits how long a login waits for other requests.
+#[test]
+fn sso_start_waits_for_other_requests() {
+    let options = Options { max_concurrent_requests: 1, max_queue_duration: Duration::from_millis(50), ..options() };
+    let gateway = gateway_with(options, "unauthorized_user: {url_prefix: 'http://a'}");
+    let r = Request::new("GET", "http://a/_vmauth/sso/start").unwrap();
+    std::thread::scope(|s| {
+        let permit = gateway.begin_concurrency_limit(&gateway.context(&r)).unwrap();
+        let login = s.spawn(|| serve(&gateway, &mut Request::new("GET", "http://a/_vmauth/sso/start").unwrap()));
+        std::thread::sleep(Duration::from_millis(400));
+        drop(permit);
+        let response = login.join().unwrap();
+        assert!(response.starts_with("statusCode=401\n"), "{response}");
+    });
+}
+
+/// Stopping doesn't wait for the dial of a health check, so an unreachable backend can't delay a reload.
+#[test]
+fn stops_health_checks_at_once() {
+    // A full queue of connections makes further dials hang.
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap();
+    let mut queue = Vec::new();
+    while let Ok(conn) = TcpStream::connect_timeout(&addr, Duration::from_millis(300)) {
+        queue.push(conn);
+    }
+    let up = super::super::url_prefix::UrlPrefix::new(&[&format!("http://{addr}")]).unwrap();
+    up.backend_url().unwrap().set_broken();
+    // The dial starts after -failTimeout=3s and lasts for a second.
+    std::thread::sleep(Duration::from_millis(3200));
+    let start = Instant::now();
+    up.stop_health_checks();
+    assert!(start.elapsed() < Duration::from_millis(400), "{:?}", start.elapsed());
+}

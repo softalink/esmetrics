@@ -10,7 +10,8 @@ use vm_auth_lib::jwt::Token;
 use vm_http::client::{self, Response};
 use vm_http::cookie;
 use vm_http::httpserver::{
-    Request, ResponseWriter, check_auth_flag, errorf, get_quoted_remote_addr, get_request_uri, with_status_code,
+    Request, ResponseWriter, check_auth_flag, errorf, get_quoted_remote_addr, get_request_uri, redacted_url,
+    with_status_code,
 };
 use vm_http::netutil::is_trivial_network_error;
 use vm_http::url::Url;
@@ -92,7 +93,7 @@ struct Proxied<'a> {
     token: Option<&'a Token>,
     body: RequestBody,
     canceler: Canceler,
-    remove_forwarded_for: bool,
+    opts: &'a Options,
 }
 
 /// Where a request goes.
@@ -102,6 +103,20 @@ struct Destination<'a> {
     hc: &'a HeadersConf,
     /// Whether this is the `default_url`.
     is_default: bool,
+}
+
+/// The URL of a request to a backend. It prints without credentials.
+#[derive(Clone, Copy)]
+struct Target<'a> {
+    url: &'a Url,
+    /// `url` without the credentials which are encoded in its `request_path` parameter.
+    shown: &'a Url,
+}
+
+impl std::fmt::Display for Target<'_> {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(&redacted_url(self.shown))
+    }
 }
 
 impl Gateway {
@@ -203,7 +218,7 @@ impl Gateway {
             return;
         }
         if let Some(user) = user {
-            user.info.log_request(r, "unauthorized", 401, Duration::ZERO);
+            user.info.log_request(r, "unauthorized", 401, Duration::ZERO, &self.opts.auth_headers);
         }
         handle_missing_authorization_error(w);
     }
@@ -216,7 +231,7 @@ impl Gateway {
         }
         INVALID_AUTH_TOKEN_REQUESTS.inc();
         if let Some(user) = user {
-            user.info.log_request(r, "unauthorized", 401, Duration::ZERO);
+            user.info.log_request(r, "unauthorized", 401, Duration::ZERO, &self.opts.auth_headers);
         }
         if self.opts.log_invalid_auth_tokens {
             let err = anyhow!("cannot authorize request with auth tokens {}", masked_tokens(tokens));
@@ -250,7 +265,7 @@ impl Gateway {
             // Go logs the status 0 if there was no response.
             let status = if w.started() { w.status() } else { 0 };
             let elapsed = Duration::from_nanos((clock::monotonic_nanos() - start).unsigned_abs());
-            user.info.log_request(r, &user_name, status, elapsed);
+            user.info.log_request(r, &user_name, status, elapsed, &self.opts.auth_headers);
         }
         user.requests_duration.update_duration(start);
     }
@@ -278,8 +293,7 @@ impl Gateway {
             Ok(permit) => permit,
             Err(err) => return handle_concurrency_limit_error(w, r, &err),
         };
-        let remove_forwarded_for = self.opts.remove_forwarded_for;
-        let mut p = Proxied { user, user_name, token, body, canceler: r.canceler(), remove_forwarded_for };
+        let mut p = Proxied { user, user_name, token, body, canceler: r.canceler(), opts: &self.opts };
         p.process_request(w, r, state);
     }
 
@@ -388,7 +402,9 @@ impl Proxied<'_> {
         // to a route that is not in the configuration for unauthorized user.
         // See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5236
         let may_authorize = info.name().is_empty() && !state.users.is_empty();
-        let dump = |r: &Request| if info.dump_request_on_errors { debug_info(&u, r) } else { String::new() };
+        let auth_headers = &self.opts.auth_headers;
+        let dump =
+            |r: &Request| if info.dump_request_on_errors { debug_info(&u, r, auth_headers) } else { String::new() };
         let destination = match info.route(&u, &r.host, &r.headers) {
             Route::Found(up, hc) => Destination { up, hc, is_default: false },
             // Request authorization instead of confirming the path is denied.
@@ -398,7 +414,7 @@ impl Proxied<'_> {
                 let err = anyhow!(
                     "user {} is denied access to {} via `deny_paths`{}",
                     self.user_name,
-                    Quoted(&u.redacted()),
+                    Quoted(&redacted_url(&u)),
                     dump(r)
                 );
                 return errorf(w, r, &with_status_code(err, 403));
@@ -408,7 +424,8 @@ impl Proxied<'_> {
                 None if may_authorize => return handle_missing_authorization_error(w),
                 None => {
                     MISSING_ROUTE_REQUESTS.inc();
-                    let err = anyhow!("user {} missing route for {}{}", self.user_name, Quoted(&u.redacted()), dump(r));
+                    let err =
+                        anyhow!("user {} missing route for {}{}", self.user_name, Quoted(&redacted_url(&u)), dump(r));
                     return errorf(w, r, &err);
                 }
             },
@@ -450,20 +467,22 @@ impl Proxied<'_> {
             }
             None => (Cow::Borrowed(&bu.url), Cow::Borrowed(hc)),
         };
-        let target = if is_default {
+        let (target, shown) = if is_default {
             // Don't change path and add request_path query param for default route.
-            let mut target = url.into_owned();
-            let mut query = target.query();
-            query.set("request_path", &u.to_string());
-            target.raw_query = query.encode();
-            target
+            let with_request_path = |path: &str| {
+                let mut query = url.query();
+                query.set("request_path", path);
+                Url { raw_query: query.encode(), ..Url::clone(&url) }
+            };
+            (with_request_path(&u.to_string()), Some(with_request_path(&redacted_url(u))))
         } else {
             // Update path for regular routes.
-            merge_urls(&url, u, up.drop_src_path_prefix_parts, &up.merge_query_args)
+            (merge_urls(&url, u, up.drop_src_path_prefix_parts, &up.merge_query_args), None)
         };
+        let target = Target { shown: shown.as_ref().unwrap_or(&target), url: &target };
         let retry_codes = up.retry_status_codes.as_deref().unwrap_or_default();
         for is_retry in [false, true] {
-            match self.try_processing_request(w, r, &target, &hc, retry_codes, bu) {
+            match self.try_processing_request(w, r, target, &hc, retry_codes, bu) {
                 Attempt::Done => return true,
                 Attempt::RetryLocally if !is_retry => {}
                 _ => return false,
@@ -473,7 +492,7 @@ impl Proxied<'_> {
     }
 
     fn backend_request(&self, r: &Request, target: &Url, hc: &HeadersConf) -> client::Request {
-        let mut headers = sanitize_request_headers(r, self.remove_forwarded_for);
+        let mut headers = sanitize_request_headers(r, self.opts.remove_forwarded_for);
         headers.set("User-Agent", "vmauth");
         update_headers_by_config(&mut headers, &hc.request_headers);
         let cookie_header = self.user.info.jwt.as_ref().map_or("", |c| &c.proxy_cookie_authorization_token);
@@ -499,7 +518,7 @@ impl Proxied<'_> {
         &mut self,
         w: &mut ResponseWriter,
         r: &mut Request,
-        target: &Url,
+        target: Target,
         hc: &HeadersConf,
         retry_codes: &[i64],
         bu: &BackendLease,
@@ -507,7 +526,7 @@ impl Proxied<'_> {
         let user = self.user;
         user.backend_requests.inc();
         let can_retry = self.body.can_retry();
-        let mut request = self.backend_request(r, target, hc);
+        let mut request = self.backend_request(r, target.url, hc);
         self.body.attach(&mut request, r.content_length);
         let result = user.transport.round_trip(&request);
         // Closes the connection of an incomplete upload.
@@ -518,7 +537,7 @@ impl Proxied<'_> {
             CLIENT_CANCELED_REQUESTS.inc();
             return Attempt::Done;
         }
-        let shown = target.redacted();
+        let shown = target;
         let response = match result {
             Ok(response) => response,
             Err(err) if !can_retry => {
@@ -569,7 +588,7 @@ impl Proxied<'_> {
             );
             return Attempt::Failed;
         }
-        self.send_response(w, r, response, hc, &shown);
+        self.send_response(w, r, response, hc, shown);
         Attempt::Done
     }
 
@@ -580,7 +599,7 @@ impl Proxied<'_> {
         r: &mut Request,
         response: Response,
         hc: &HeadersConf,
-        shown: &str,
+        shown: Target,
     ) {
         for (name, value) in without_hop_headers(&response.headers).iter_bytes() {
             w.headers_mut().add_bytes(name, value);

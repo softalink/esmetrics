@@ -12,13 +12,16 @@ mod target_url_routing;
 mod token;
 
 use std::collections::BTreeMap;
+use std::io::Write;
 use std::sync::Arc;
 use std::time::Duration;
 
+use parking_lot::{Mutex, MutexGuard};
 use vm_http::headers::canonical_header_key;
 use vm_http::httpserver::{Request, ResponseWriter};
 use vm_http::netutil::dns::{MxRecord, Resolver, SrvRecord};
 use vm_runtime::flagutil::Password;
+use vm_runtime::logger;
 
 use super::body::BufferSizes;
 use super::proxy::{Gateway, Options};
@@ -57,6 +60,49 @@ pub(super) fn serve(gateway: &Gateway, r: &mut Request) -> String {
         }
     }
     out + &String::from_utf8_lossy(w.body()).replace("\r\n", "\n")
+}
+
+/// Collects the log lines of all the threads until it is dropped. One test at a time does so.
+pub(super) struct CapturedLog {
+    lines: Arc<Mutex<Vec<u8>>>,
+    _guard: MutexGuard<'static, ()>,
+}
+
+struct LogWriter(Arc<Mutex<Vec<u8>>>);
+
+impl Write for LogWriter {
+    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
+        self.0.lock().extend_from_slice(buf);
+        Ok(buf.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
+impl CapturedLog {
+    pub fn start() -> Self {
+        static LOCK: Mutex<()> = Mutex::new(());
+        let guard = LOCK.lock();
+        let lines = Arc::new(Mutex::default());
+        logger::set_output_for_tests(Box::new(LogWriter(Arc::clone(&lines))));
+        CapturedLog { lines, _guard: guard }
+    }
+
+    pub fn clear(&self) {
+        self.lines.lock().clear();
+    }
+
+    pub fn text(&self) -> String {
+        String::from_utf8_lossy(&self.lines.lock()).into_owned()
+    }
+}
+
+impl Drop for CapturedLog {
+    fn drop(&mut self) {
+        logger::reset_output_for_tests();
+    }
 }
 
 /// A resolver with fixed answers. Unknown names fail.

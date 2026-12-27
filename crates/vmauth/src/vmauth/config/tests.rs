@@ -1,14 +1,11 @@
 //! Ports of `auth_config_test.go`.
-use std::io::Write;
-use std::sync::Mutex;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
 use vm_http::httpserver::Request;
 use vm_http::url::Url;
-use vm_runtime::logger;
 
-use super::super::tests::FakeResolver;
+use super::super::tests::{CapturedLog, FakeResolver};
 use super::super::url_prefix::{BackendUrl, LoadBalancingPolicy, first_available};
 use super::*;
 
@@ -221,26 +218,10 @@ fn discover_backend_ips_without_enable_tcp6() {
     f("http://vminsert.local", "10.0.10.13:");
 }
 
-/// Collects the log lines of the test thread.
-#[derive(Clone, Default)]
-struct Output(Arc<Mutex<Vec<u8>>>);
-
-impl Write for Output {
-    fn write(&mut self, buf: &[u8]) -> std::io::Result<usize> {
-        self.0.lock().unwrap().extend_from_slice(buf);
-        Ok(buf.len())
-    }
-
-    fn flush(&mut self) -> std::io::Result<()> {
-        Ok(())
-    }
-}
-
 #[test]
 fn log_request() {
     let mut ui = UserInfo { access_log: Some(AccessLog::default()), ..Default::default() };
-    let output = Output::default();
-    logger::set_output_for_tests(Box::new(output.clone()));
+    let log = CapturedLog::start();
 
     let mut req = Request::new("GET", "http://localhost:8080/select/0/prometheus").unwrap();
     req.request_uri.clear();
@@ -252,10 +233,10 @@ fn log_request() {
     req.headers.set("X-Auth-Token", "hunter2");
 
     let mut f = |ui: &UserInfo, user: &str, status: u16, millis: u64, expected: &str| {
-        output.0.lock().unwrap().clear();
-        ui.log_request(&mut req, user, status, Duration::from_millis(millis));
+        log.clear();
+        ui.log_request(&mut req, user, status, Duration::from_millis(millis), &[]);
         // Other tests log at the same time.
-        let got = String::from_utf8(output.0.lock().unwrap().clone()).unwrap();
+        let got = log.text();
         if expected.is_empty() {
             assert!(!got.contains("access_log "), "expected empty log, got {got:?}");
         }
@@ -299,7 +280,6 @@ fn log_request() {
 
     ui.access_log = Some(AccessLog { headers: strings(&["x-auth-token"]), ..Default::default() });
     f(&ui, "foo", 404, 10, r#"username="foo" headers.x-auth-token="xxxxx""#);
-    logger::reset_output_for_tests();
 }
 
 #[test]

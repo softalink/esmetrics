@@ -6,6 +6,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use crossbeam_channel::{Receiver, Sender};
 use parking_lot::{Mutex, RwLock};
+use vm_http::Canceler;
 use vm_http::netutil::{dial_tcp, join_host_port};
 use vm_http::url::Url;
 use vm_runtime::gofmt::{Quoted, format_duration};
@@ -129,13 +130,12 @@ pub(super) struct HealthChecks {
     /// `None` after the stop.
     stop: Mutex<Option<Sender<()>>>,
     stopped: Receiver<()>,
-    threads: Mutex<Vec<std::thread::JoinHandle<()>>>,
 }
 
 impl HealthChecks {
     fn new() -> Self {
         let (stop, stopped) = crossbeam_channel::bounded(0);
-        HealthChecks { stop: Mutex::new(Some(stop)), stopped, threads: Mutex::default() }
+        HealthChecks { stop: Mutex::new(Some(stop)), stopped }
     }
 
     fn run(&self, url: &Arc<BackendUrl>) {
@@ -143,28 +143,21 @@ impl HealthChecks {
         if is_stopped.is_none() {
             return;
         }
-        let mut threads = self.threads.lock();
-        threads.retain(|t| !t.is_finished());
         let (backend, stopped) = (Arc::clone(url), self.stopped.clone());
         let check = std::thread::Builder::new().name("health-check".to_owned()).spawn(move || {
             backend.run_health_check(&stopped);
             backend.broken.store(false, Ordering::Release);
         });
-        match check {
-            Ok(thread) => threads.push(thread),
-            Err(err) => {
-                // Without the check, the backend must stay in use.
-                url.broken.store(false, Ordering::Release);
-                warnf!("cannot start the health check of {}: {}", url.url.redacted(), err);
-            }
+        if let Err(err) = check {
+            // Without the check, the backend must stay in use.
+            url.broken.store(false, Ordering::Release);
+            warnf!("cannot start the health check of {}: {}", url.url.redacted(), err);
         }
     }
 
+    /// Makes the threads end, without waiting for a dial which takes up to a second. They only touch the replaced backends.
     pub fn stop(&self) {
         drop(self.stop.lock().take());
-        for thread in std::mem::take(&mut *self.threads.lock()) {
-            let _ = thread.join();
-        }
     }
 }
 
@@ -230,6 +223,7 @@ impl BackendUrl {
             // See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/9997
             match dial_tcp(&addr, Duration::from_secs(1)) {
                 Ok(_) => return,
+                Err(_) if Canceler::from_channel(stopped.clone()).is_canceled() => return,
                 Err(err) => warnf!(
                     "ignoring the backend at {} for {} because of dial error: {}",
                     addr,

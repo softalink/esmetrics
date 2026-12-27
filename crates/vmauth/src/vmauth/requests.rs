@@ -1,6 +1,8 @@
 //! Helpers for headers and log messages of requests.
+use std::time::Duration;
+
 use vm_http::headers::{Headers, canonical_header_key};
-use vm_http::httpserver::{Request, get_quoted_remote_addr, get_request_uri};
+use vm_http::httpserver::{Request, get_quoted_remote_addr, get_request_uri, is_secret_param};
 use vm_http::netutil::split_host_port;
 use vm_http::url::Url;
 use vm_runtime::gofmt::Quoted;
@@ -100,16 +102,21 @@ pub(super) fn masked_tokens(tokens: &[String]) -> String {
     format!("[{}]", tokens.iter().map(mask).collect::<Vec<_>>().join(" "))
 }
 
+/// Whether the header holds credentials: by its name or as one of `auth_headers` with the tokens.
+fn is_secret_header(name: &str, auth_headers: &[String]) -> bool {
+    redact::is_secret_header(name) || auth_headers.iter().any(|h| h.eq_ignore_ascii_case(name))
+}
+
 /// Describes a request for `dump_request_on_errors`. Go shows the credentials too.
-pub(super) fn debug_info(u: &Url, r: &Request) -> String {
+pub(super) fn debug_info(u: &Url, r: &Request, auth_headers: &[String]) -> String {
     let args = u.query().encode();
-    let args = redact::query_values(&args, redact::is_secret_name);
+    let args = redact::query_values(&args, is_secret_param);
     let mut headers: Vec<_> = r.headers.iter().map(|(name, value)| (canonical_header_key(name), value)).collect();
     headers.sort_by(|a, b| a.0.cmp(&b.0));
     let headers: String = headers
         .into_iter()
         .map(|(name, value)| {
-            let value = if redact::is_secret_header(&name) { "xxxxx" } else { value };
+            let value = if is_secret_header(&name, auth_headers) { "xxxxx" } else { value };
             format!("{name}: {value}\r\n")
         })
         .collect();
@@ -117,11 +124,11 @@ pub(super) fn debug_info(u: &Url, r: &Request) -> String {
 }
 
 /// The headers of the access log.
-fn logged_headers(h: &Headers, names: &[String]) -> String {
+fn logged_headers(h: &Headers, names: &[String], auth_headers: &[String]) -> String {
     let mut out = String::new();
     for name in names {
         for value in h.values(name) {
-            let value = if redact::is_secret_header(name) { "xxxxx" } else { value.trim() };
+            let value = if is_secret_header(name, auth_headers) { "xxxxx" } else { value.trim() };
             // The name comes from the config, and quoting the value escapes everything unsafe.
             out += &format!(" headers.{name}={}", Quoted(value));
         }
@@ -131,12 +138,19 @@ fn logged_headers(h: &Headers, names: &[String]) -> String {
 
 impl UserInfo {
     /// Writes a line to the access log if it is enabled.
-    pub fn log_request(&self, r: &mut Request, user_name: &str, status: u16, duration: std::time::Duration) {
+    pub fn log_request(
+        &self,
+        r: &mut Request,
+        user_name: &str,
+        status: u16,
+        duration: Duration,
+        auth_headers: &[String],
+    ) {
         let Some(access_log) = &self.access_log else { return };
         if access_log.skip_status_codes.contains(&i64::from(status)) {
             return;
         }
-        let headers = logged_headers(&r.headers, &access_log.headers);
+        let headers = logged_headers(&r.headers, &access_log.headers, auth_headers);
         let remote_addr = get_quoted_remote_addr(r);
         let request_uri = get_request_uri(r);
         infof!(

@@ -388,6 +388,9 @@ fn parse_request(buf: &[u8], headers: &mut Headers) -> Result<Option<Parsed>, Re
         let value = String::from_utf8_lossy(bytes);
         let value = value.as_ref();
         if h.name.eq_ignore_ascii_case("Host") {
+            if !bytes.iter().all(|&b| is_host_byte(b)) {
+                return Err(bad);
+            }
             if host.replace(value.to_owned()).is_some() {
                 return Err(bad);
             }
@@ -429,6 +432,11 @@ fn parse_request(buf: &[u8], headers: &mut Headers) -> Result<Option<Parsed>, Re
         if n == 0 { Framing::Done } else { Framing::Length(n) }
     };
     Ok(Some((request, len, framing, expect && http11)))
+}
+
+/// Go's `httpguts.ValidHostHeader`.
+fn is_host_byte(b: u8) -> bool {
+    b.is_ascii_alphanumeric() || b"!$%&'()*+,-.:;=[]_~".contains(&b)
 }
 
 /// Percent-encodes the non-ASCII bytes of a target which isn't UTF-8. Returns the new request

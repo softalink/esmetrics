@@ -1,6 +1,7 @@
 //! Preparing users for serving requests.
 use std::collections::HashMap;
 use std::sync::Arc;
+use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use base64::Engine;
@@ -81,6 +82,16 @@ impl User {
     }
 }
 
+/// Zero means no limit in Go's transport.
+fn idle_conn_timeout(flag: Duration) -> Duration {
+    if flag.is_zero() { Duration::MAX } else { flag }
+}
+
+/// Zero means the default 2 in Go's transport, and a negative number means none.
+fn max_idle_conns_per_host(flag: i64) -> usize {
+    if flag == 0 { 2 } else { usize::try_from(flag).unwrap_or(0) }
+}
+
 fn new_round_tripper(info: &UserInfo) -> Result<Arc<dyn RoundTripper>> {
     let or_flag = |value: &String, flag: &String| if value.is_empty() { flag.clone() } else { value.clone() };
     let tls_config = TlsConfig {
@@ -98,8 +109,8 @@ fn new_round_tripper(info: &UserInfo) -> Result<Arc<dyn RoundTripper>> {
     transport.response_header_timeout = Some(*flags::RESPONSE_TIMEOUT.get()).filter(|t| !t.is_zero());
     // Automatic compression must be disabled in order to fix https://github.com/VictoriaMetrics/VictoriaMetrics/issues/535
     transport.disable_compression = true;
-    transport.idle_conn_timeout = *flags::IDLE_CONN_TIMEOUT.get();
-    transport.max_idle_conns_per_host = usize::try_from(*flags::MAX_IDLE_CONNS_PER_BACKEND.get()).unwrap_or(0);
+    transport.idle_conn_timeout = idle_conn_timeout(*flags::IDLE_CONN_TIMEOUT.get());
+    transport.max_idle_conns_per_host = max_idle_conns_per_host(*flags::MAX_IDLE_CONNS_PER_BACKEND.get());
     transport.max_idle_conns = transport.max_idle_conns.max(transport.max_idle_conns_per_host);
     Ok(config.new_round_tripper(transport))
 }
@@ -297,5 +308,17 @@ impl super::UrlMap {
             bail!("`src_headers_match_all` cannot be used without `src_headers` in `url_map`");
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn idle_connection_flags_like_go() {
+        assert_eq!(idle_conn_timeout(Duration::ZERO), Duration::MAX);
+        assert_eq!(idle_conn_timeout(Duration::from_secs(5)), Duration::from_secs(5));
+        assert_eq!([0, 100, -1].map(max_idle_conns_per_host), [2, 100, 0]);
     }
 }

@@ -29,6 +29,11 @@ impl Context {
         Context { canceler, deadline_nanos: clock::monotonic_nanos().saturating_add(nanos), timeout }
     }
 
+    /// A context which only ends when the client is gone.
+    pub fn without_timeout(canceler: Canceler) -> Self {
+        Self::new(canceler, Duration::MAX)
+    }
+
     /// The whole time from the start.
     pub fn timeout(&self) -> Duration {
         self.timeout

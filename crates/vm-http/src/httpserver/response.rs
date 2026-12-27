@@ -245,7 +245,9 @@ impl ResponseWriter {
     /// Appends the status line and the headers to `out`. `body` is used to detect the type.
     fn write_head(&mut self, out: &mut Vec<u8>, body: &[u8], content_length: Option<usize>) {
         use std::io::Write as _;
-        if self.body_allowed() && !body.is_empty() && !self.headers.contains("Content-Type") {
+        // `body` isn't what the type describes if the handler has encoded it.
+        let is_encoded = self.gzip.is_none() && !self.headers.value("Content-Encoding").is_empty();
+        if self.body_allowed() && !body.is_empty() && !is_encoded && !self.headers.contains("Content-Type") {
             self.headers.set("Content-Type", detect_content_type(body));
         }
         let version = if self.http11 { "1.1" } else { "1.0" };
@@ -399,7 +401,7 @@ impl ResponseWriter {
             }
             // A HEAD response announces the length of the GET one.
             let length = body.len();
-            if !self.head_only && self.announced_length().is_some_and(|n| n > length as u64) {
+            if !self.head_only && self.body_allowed() && self.announced_length().is_some_and(|n| n > length as u64) {
                 // Only the end of the connection tells the client that the body is cut off.
                 self.keep_alive = false;
             }

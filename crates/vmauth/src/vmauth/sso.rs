@@ -22,6 +22,7 @@ use vm_util::timeutil::parse_go_duration;
 use yaml_rust2::Yaml;
 
 use super::config::{AuthConfig, Regex};
+use super::limiter::Context;
 use super::oidc::{CodeExchange, OidcProviderMetadata, Slot, exchange_code_for_id_token, validate_id_token};
 use super::proxy::Gateway;
 use super::sso_page::{error_page, login_page};
@@ -384,7 +385,7 @@ impl Gateway {
             w.write_header(405);
             return;
         }
-        let Ok(_permit) = self.begin_concurrency_limit(&self.context(r)) else {
+        let Ok(_permit) = self.begin_concurrency_limit(&Context::without_timeout(r.canceler())) else {
             w.write_header(429);
             return;
         };
@@ -415,7 +416,7 @@ impl Gateway {
 
     /// Handles `/_vmauth/sso/callback`, where the identity provider sends the browser with the authorization code.
     pub(super) fn process_sso_callback(&self, w: &mut ResponseWriter, r: &Request) {
-        let Ok(_permit) = self.begin_concurrency_limit(&self.context(r)) else {
+        let Ok(_permit) = self.begin_concurrency_limit(&Context::without_timeout(r.canceler())) else {
             w.write_header(429);
             return;
         };

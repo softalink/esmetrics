@@ -178,6 +178,14 @@ fn server_keeps_announced_lengths_and_limits_reads() {
                     w.write_all(b"small").unwrap();
                     w.flush().unwrap();
                 }
+                "/not-modified" => {
+                    w.set_header("Content-Length", "10");
+                    w.write_header(304);
+                }
+                "/encoded" => {
+                    w.set_header("Content-Encoding", "zstd");
+                    w.write_all(b"abc").unwrap();
+                }
                 _ => return false,
             }
             true
@@ -209,5 +217,25 @@ fn server_keeps_announced_lengths_and_limits_reads() {
 
     let response = get("/compressed", "Accept-Encoding: gzip\r\n");
     assert!(response.contains("Content-Encoding: gzip\r\n"), "{response}");
+
+    // A response which has no body misses nothing, so the connection stays.
+    let two =
+        "GET /not-modified HTTP/1.1\r\nHost: a\r\n\r\nGET /length HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n";
+    let response = exchange(addr, two);
+    assert!(response.starts_with("HTTP/1.1 304 ") && response.ends_with("abcdef"), "{response}");
+
+    // As in Go, the type of an encoded body isn't guessed.
+    let response = get("/encoded", "");
+    assert!(!response.contains("Content-Type"), "{response}");
+
+    // Go's ValidHostHeader.
+    for host in ["a b", "a/b", "a@b", "a\\b", "\u{e9}"] {
+        let response = exchange(addr, &format!("GET /length HTTP/1.1\r\nHost: {host}\r\n\r\n"));
+        assert!(response.starts_with("HTTP/1.1 400 Bad Request\r\n"), "{host}: {response}");
+    }
+    for host in ["", "[::1%25eth0]:80", "a_b-c.d~:1"] {
+        let response = exchange(addr, &format!("GET /length HTTP/1.1\r\nHost: {host}\r\nConnection: close\r\n\r\n"));
+        assert!(response.starts_with("HTTP/1.1 200 OK\r\n"), "{host}: {response}");
+    }
     httpserver::stop(&addrs).unwrap();
 }
