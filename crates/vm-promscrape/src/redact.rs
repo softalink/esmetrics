@@ -108,8 +108,12 @@ fn redact_urls(value: &str) -> Cow<'_, str> {
 
 /// The value of a query parameter, not encoded for the query yet, as it may be shown.
 pub(crate) fn redact_param_value(value: &str) -> Cow<'_, str> {
+    let is_url = value.split_once("://").is_some_and(|(scheme, _)| scheme.bytes().all(|b| b.is_ascii_alphanumeric()));
     // This keeps the encoding of the URL as it is.
-    let shown = if value.contains("://") { redact_url(value) } else { Cow::Borrowed(value) };
+    redact_nested(if is_url { redact_url(value) } else { Cow::Borrowed(value) })
+}
+
+fn redact_nested(shown: Cow<'_, str>) -> Cow<'_, str> {
     match redact_urls(&shown) {
         Cow::Owned(masked) => Cow::Owned(masked),
         Cow::Borrowed(_) => shown,
@@ -156,7 +160,7 @@ pub(crate) fn redact_label_value<'a>(name: &str, value: &'a str) -> Cow<'a, str>
     if matches!(name, "__address__" | "__metrics_path__" | "instance") {
         return redact_url(value);
     }
-    redact_param_value(value)
+    redact_nested(if value.contains("://") { redact_url(value) } else { Cow::Borrowed(value) })
 }
 
 /// An address without its userinfo, for the `instance` label, which gets stored.

@@ -28,7 +28,11 @@ pub fn url(target: &str) -> Cow<'_, str> {
 /// `is_secret` replaced by `secret`, and with the credentials of URLs in the other values hidden.
 /// Everything else is kept byte for byte.
 pub fn query_values(query: &str, is_secret: impl Fn(&[u8]) -> bool) -> Cow<'_, str> {
-    Urls { is_secret: &is_secret_name, hidden: "secret" }.query(query, &is_secret, 0)
+    let urls = Urls { is_secret: &is_secret_name, hidden: "secret" };
+    urls.query(query, &is_secret, &|value| match urls.value(value, 0) {
+        Cow::Owned(masked) => Some(masked),
+        Cow::Borrowed(_) => None,
+    })
 }
 
 /// `value`, a query value, with the userinfo and the parameters passing `is_secret` hidden in the
@@ -38,9 +42,9 @@ pub fn query_value<'a>(value: &'a str, is_secret: &dyn Fn(&[u8]) -> bool, hidden
     Urls { is_secret, hidden }.value(value, 0)
 }
 
-/// How many levels of encodings and of URLs in URLs are looked into. This bounds the time, which
-/// may double with every level.
-const MAX_NESTING: usize = 6;
+/// How many levels of percent-encoding are looked into. This bounds the time, which may double with
+/// every level.
+const MAX_ENCODINGS: usize = 6;
 
 /// Masks URLs inside of query values.
 struct Urls<'f> {
@@ -49,40 +53,58 @@ struct Urls<'f> {
 }
 
 impl Urls<'_> {
-    fn query<'a>(&self, query: &'a str, is_secret: &dyn Fn(&[u8]) -> bool, depth: usize) -> Cow<'a, str> {
+    /// Masks the values whose name passes `is_secret`, and the others with `mask_value`.
+    fn query<'a>(
+        &self,
+        query: &'a str,
+        is_secret: &dyn Fn(&[u8]) -> bool,
+        mask_value: &dyn Fn(&str) -> Option<String>,
+    ) -> Cow<'a, str> {
         // `;` isn't a separator for Go, but whatever follows it may still be a secret.
         let is_separator = |c| c == '&' || c == ';';
         let mut out = String::with_capacity(query.len());
         for part in query.split_inclusive(is_separator) {
             let pair = part.strip_suffix(is_separator).unwrap_or(part);
             let named = mask_named(pair, is_secret, self.hidden);
-            let name_len =
-                named.split_once('=').filter(|(name, _)| !name.contains("://")).map_or(0, |(n, _)| n.len() + 1);
-            out.push_str(&named[..name_len]);
-            out.push_str(&self.value(&named[name_len..], depth));
+            let name = named.split_once('=').map(|(name, _)| name).filter(|name| !name.contains("://"));
+            let value_start = name.map_or(0, |name| name.len() + 1);
+            out.push_str(&named[..value_start]);
+            let value = &named[value_start..];
+            out.push_str(mask_value(value).as_deref().unwrap_or(value));
             out.push_str(&part[pair.len()..]);
         }
         borrow_if_same(query, out)
     }
 
+    /// `depth` is the number of encodings already removed.
     fn value<'a>(&self, value: &'a str, depth: usize) -> Cow<'a, str> {
         let shown = self.urls(value, depth);
-        if !has_escape(&shown) {
-            return shown;
+        match self.encoded(&shown, depth) {
+            Some(masked) => Cow::Owned(masked),
+            None => shown,
         }
-        if depth >= MAX_NESTING {
-            return Cow::Owned(MASK.to_owned());
+    }
+
+    /// Masks what is visible in `value` only after decoding it; `None` if there is nothing to mask.
+    fn encoded(&self, value: &str, depth: usize) -> Option<String> {
+        if !has_escape(value) {
+            return None;
         }
-        let decoded = String::from_utf8_lossy(&decode(&shown)).into_owned();
+        if depth >= MAX_ENCODINGS {
+            return Some(MASK.to_owned());
+        }
+        let decoded = String::from_utf8_lossy(&decode(value)).into_owned();
         match self.value(&decoded, depth + 1) {
-            Cow::Owned(masked) => Cow::Owned(escape(&masked)),
-            Cow::Borrowed(_) => shown,
+            Cow::Owned(masked) => Some(escape(&masked)),
+            Cow::Borrowed(_) => None,
         }
     }
 
     /// Masks the URLs of a text which isn't percent-encoded as a whole.
     fn urls<'a>(&self, text: &'a str, depth: usize) -> Cow<'a, str> {
-        if text.starts_with('/') {
+        // A URL without a scheme has no spaces, quotes and the like before its parameters.
+        let is_url_char = |c: char| c.is_alphanumeric() || "-._~:/%@+[]".contains(c);
+        if text.starts_with('/') || text.split_once('?').is_some_and(|(head, _)| head.chars().all(is_url_char)) {
             return self.url(text, depth);
         }
         let mut out = String::new();
@@ -112,14 +134,8 @@ impl Urls<'_> {
     fn url<'a>(&self, url: &'a str, depth: usize) -> Cow<'a, str> {
         let masked = mask_userinfo(url);
         let Some((head, tail)) = masked.split_once('?') else { return masked };
-        let query = |part| {
-            // The names were already looked at in raw nested URLs, and the userinfo too.
-            if depth >= MAX_NESTING {
-                mask_named(part, self.is_secret, self.hidden)
-            } else {
-                self.query(part, self.is_secret, depth + 1)
-            }
-        };
+        // The userinfo and the names in URLs nested without encoding are masked by now or by `query`.
+        let query = |part| self.query(part, self.is_secret, &|value| self.encoded(value, depth));
         let tail = tail.split('#').map(query).collect::<Vec<_>>().join("#");
         borrow_if_same(url, format!("{head}?{tail}"))
     }
@@ -140,12 +156,12 @@ fn ends_word(c: char) -> bool {
 /// Hides the userinfo after every `://`.
 fn mask_userinfo(s: &str) -> Cow<'_, str> {
     let mut out = String::new();
-    let (mut done, mut from) = (0, 0);
+    let (mut done, mut from, mut is_first) = (0, 0, true);
     // The end of the current word and its last `@`, found once per word.
     let (mut word_end, mut word_at) = (0, None);
     while let Some(n) = s[from..].find("://") {
         let start = from + n + 3;
-        let is_whole = s[..start - 3].chars().all(is_scheme_char);
+        let is_whole = std::mem::take(&mut is_first) && s[..start - 3].chars().all(is_scheme_char);
         if is_whole || start >= word_end {
             let end = if is_whole { None } else { s[start..].find(ends_word) };
             let end = end.map_or(s.len(), |n| start + n);
@@ -336,6 +352,31 @@ mod tests {
         ] {
             assert!(matches!(query_values(query, is_secret_name), Cow::Borrowed(q) if q == query), "{query}");
         }
+    }
+
+    #[test]
+    fn looks_into_six_encodings() {
+        let nest = |s: &str, n: usize| (0..n).fold(s.to_owned(), |s, _| escape(&s));
+        for n in 0..=6 {
+            for secret in ["http://h/?a=1&token=S3CRET", "http://h/?a=1&b=http://u:S3CRET@h", "h/x?token=S3CRET"] {
+                // Unencoded, the `&` ends the value.
+                let got = query_values(&format!("a={}", nest(secret, n)), is_secret_name).into_owned();
+                assert!(!got.contains("S3CRET") && got != "a=xxxxx", "{n} {secret}: {got}");
+            }
+            let kept = format!("a={}", nest("http://h/?a=1&b=2", n));
+            assert_eq!(query_values(&kept, is_secret_name), kept);
+        }
+        // Every URL is encoded once more than the one which holds it.
+        let urls = (0..5).fold("http://h/".to_owned(), |s, _| format!("http://h/?u={}", escape(&s)));
+        assert_eq!(query_value(&urls, &is_secret_name, "secret"), urls);
+    }
+
+    #[test]
+    fn long_values_take_linear_time() {
+        let start = std::time::Instant::now();
+        let long = "a".repeat(1 << 19) + &"://".repeat(1 << 17) + "@%25252541";
+        query_values(&format!("a={long}"), is_secret_name);
+        assert!(start.elapsed() < std::time::Duration::from_secs(5), "{:?}", start.elapsed());
     }
 
     #[test]

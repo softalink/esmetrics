@@ -302,7 +302,8 @@ scrape_configs:
 - job_name: a
   metrics_path: /probe?token=SK01&next=http://u:SK02@h
   params:
-    target: ['https://user:SK03@host/x?authKey=SK04', 'https%3A%2F%2Fuser%3ASK05%40host', 'http://h/?u=http%3A%2F%2Fu%3ASK06%40h', a@example.com]
+    target: ['https://user:SK03@host/x?authKey=SK04', 'https%3A%2F%2Fuser%3ASK05%40host', 'http://h/?u=http%3A%2F%2Fu%3ASK06%40h', 'host/x?token=SK13', a@example.com]
+    match[]: ['{instance="http://h:9090",mail="a@b"}']
   oauth2: {client_id: a, client_secret: x, token_url: 'http://h', endpoint_params: {resource: 'http://u:SK07@h', r: 'http%3A%2F%2Fu%3ASK08%40h'}}
   static_configs:
   - targets: ['h:1']
@@ -317,6 +318,7 @@ scrape_configs:
     let leaks: Vec<&str> = shown.lines().filter(|l| l.contains("SK")).collect();
     assert!(leaks.is_empty(), "{leaks:#?}");
     assert!(shown.contains("- https://xxxxx@host/x?authKey=xxxxx\n"), "{shown}");
+    assert!(shown.contains(r#"{instance="http://h:9090",mail="a@b"}"#), "{shown}");
     assert!(shown.contains("- a@example.com\n") && shown.contains("kept: a@example.com\n"), "{shown}");
 
     let works = cfg.get_static_scrape_work();
