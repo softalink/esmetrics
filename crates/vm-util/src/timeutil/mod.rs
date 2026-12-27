@@ -2,6 +2,7 @@
 mod backoff;
 mod civil;
 mod duration;
+mod go_duration;
 mod time;
 mod timezone;
 
@@ -9,6 +10,7 @@ use std::time::Duration;
 
 pub use backoff::BackoffTimer;
 pub use duration::parse_duration;
+pub use go_duration::parse_go_duration;
 pub use time::{parse_time_at, parse_time_msec, try_parse_unix_timestamp};
 pub use timezone::get_local_timezone_offset_nsecs;
 

@@ -53,3 +53,15 @@ impl<T> Default for BufferPool<T> {
         Self::new()
     }
 }
+
+/// Empties `v` and returns its allocation as a vector of another lifetime.
+pub fn recycle_vec<T, U>(mut v: Vec<T>) -> Vec<U> {
+    /// Arrays bigger than this many items are not kept.
+    const MAX_RETAINED_ITEMS: usize = 256 * 1024;
+    if v.capacity() > MAX_RETAINED_ITEMS {
+        return Vec::new();
+    }
+    v.clear();
+    // The in-place collect of an empty vector keeps its allocation.
+    v.into_iter().filter_map(|_| None).collect()
+}

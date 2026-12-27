@@ -4,6 +4,8 @@ pub mod bloomfilter;
 pub mod bufferedwriter;
 pub mod bytesutil;
 pub mod chunkedbuffer;
+pub mod fastfloat;
+pub mod fastjson;
 pub mod fasttime;
 #[cfg(test)]
 mod go_rand;

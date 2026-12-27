@@ -78,6 +78,20 @@ pub fn append_lowercase(dst: &mut Vec<u8>, s: &str) {
     }
 }
 
+/// Go's `%q` for a byte string that may not be valid UTF-8.
+pub fn quote_bytes(s: &[u8]) -> String {
+    let mut out = String::from("\"");
+    for chunk in s.utf8_chunks() {
+        let q = format!("{}", vm_runtime::gofmt::Quoted(chunk.valid()));
+        out.push_str(&q[1..q.len() - 1]);
+        for b in chunk.invalid() {
+            out.push_str(&format!("\\x{b:02x}"));
+        }
+    }
+    out.push('"');
+    out
+}
+
 #[cfg(test)]
 mod tests {
     #[test]
