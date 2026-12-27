@@ -32,12 +32,13 @@ fn parse_id(s: &str, what: &str) -> Result<u32> {
 }
 
 impl Token {
-    /// Parses `accountID[:projectID]`.
+    /// `NewToken`: parses `accountID[:projectID]`.
     pub fn new(auth_token: &str) -> Result<Token> {
         Self::parse(auth_token).with_context(|| format!("cannot parse authToken {auth_token:?}"))
     }
 
-    fn parse(auth_token: &str) -> Result<Token> {
+    /// `ParseToken`: like [`new`](Self::new), but the error doesn't start with the token.
+    pub fn parse(auth_token: &str) -> Result<Token> {
         let items: Vec<&str> = auth_token.split(':').collect();
         if items.len() > 2 {
             bail!("unexpected number of items in authToken {auth_token:?}; got {}; want 1 or 2", items.len());
