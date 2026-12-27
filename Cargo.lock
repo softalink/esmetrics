@@ -1184,6 +1184,26 @@ dependencies = [
 ]
 
 [[package]]
+name = "vminsert"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "metricsql",
+ "parking_lot",
+ "tempfile",
+ "tikv-jemallocator",
+ "vm-encoding",
+ "vm-http",
+ "vm-protocol",
+ "vm-rpc",
+ "vm-runtime",
+ "vm-storage-cluster",
+ "vm-util",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "vmrestore"
 version = "0.1.0"
 dependencies = [
