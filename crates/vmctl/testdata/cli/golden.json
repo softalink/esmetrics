@@ -1,0 +1,1250 @@
+{
+ "texts": {
+  "opentsdb": "NAME:\n   vmctl opentsdb - Migrate time series from OpenTSDB\n\nUSAGE:\n   vmctl opentsdb [command options]\n\nOPTIONS:\n   -s                                                                 Whether to run in silent mode. If set to true no confirmation prompts will appear. (default: false)\n   --verbose                                                          Whether to enable verbosity in logs output. (default: false)\n   --disable-progress-bar                                             Whether to disable progress bar during the import. (default: false)\n   --pushmetrics.url value [ --pushmetrics.url value ]                Optional URL to push metrics. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#push-metrics\n   --pushmetrics.interval value                                       Interval for pushing metrics to every -pushmetrics.url (default: 10s)\n   --pushmetrics.extraLabel value [ --pushmetrics.extraLabel value ]  Extra labels to add to pushed metrics. In case of collision, label value defined by flag will have priority. Flag can be set multiple times, to add few additional labels. For example, -pushmetrics.extraLabel='instance=\"foo\"' adds instance=\"foo\" label to all the metrics pushed to every -pushmetrics.url\n   --pushmetrics.header value [ --pushmetrics.header value ]          Optional HTTP headers to add to pushed metrics. Flag can be set multiple times, to add few additional headers.\n   --pushmetrics.disableCompression                                   Whether to disable compression when pushing metrics. (default: false)\n   --otsdb-addr value                                                 OpenTSDB server addr (default: \"http://localhost:4242\")\n   --otsdb-concurrency value                                          Number of concurrently running fetch queries to OpenTSDB per metric (default: 1)\n   --otsdb-retentions value [ --otsdb-retentions value ]              Retentions patterns to collect on. Each pattern should describe the aggregation performed for the query, the row size (in HBase) that will define how long each individual query is, and the time range to query for. e.g. sum-1m-avg:1h:3d. The first time range defined should be a multiple of the row size in HBase. e.g. if the row size is 2 hours, 4h is good, 5h less so. We want each query to land on unique rows.\n   --otsdb-filters value [ --otsdb-filters value ]                    Filters to process for discovering metrics in OpenTSDB (default: \"a\", \"b\", \"c\", \"d\", \"e\", \"f\", \"g\", \"h\", \"i\", \"j\", \"k\", \"l\", \"m\", \"n\", \"o\", \"p\", \"q\", \"r\", \"s\", \"t\", \"u\", \"v\", \"w\", \"x\", \"y\", \"z\")\n   --otsdb-offset-days value                                          Days to offset our 'starting' point for collecting data from OpenTSDB (default: 0)\n   --otsdb-hard-ts-start value                                        A specific timestamp to start from, will override using an offset (default: 0)\n   --otsdb-query-limit value                                          Result limit on meta queries to OpenTSDB (affects both metric name and tag value queries, recommended to use a value exceeding your largest series) (default: 100000000)\n   --otsdb-msecstime                                                  Whether OpenTSDB is writing values in milliseconds or seconds (default: false)\n   --otsdb-normalize                                                  Whether to normalize all data received to lower case before forwarding to VictoriaMetrics (default: false)\n   --otsdb-cert-file value                                            Optional path to client-side TLS certificate file to use when connecting to -otsdb-addr\n   --otsdb-key-file value                                             Optional path to client-side TLS key to use when connecting to -otsdb-addr\n   --otsdb-CA-file value                                              Optional path to TLS CA file to use for verifying connections to -otsdb-addr. By default, system CA is used\n   --otsdb-server-name value                                          Optional TLS server name to use for connections to -otsdb-addr. By default, the server name from -otsdb-addr is used\n   --otsdb-insecure-skip-verify                                       Whether to skip tls verification when connecting to -otsdb-addr (default: false)\n   --vm-addr value                                                    VictoriaMetrics address to perform import requests. \n      Should be the same as --httpListenAddr value for single-node version or vminsert component. \n      When importing into the clustered version do not forget to set additionally --vm-account-id flag. \n      Please note, that vmctl performs initial readiness check for the given address by checking /health endpoint. (default: \"http://localhost:8428\")\n   --vm-user value      VictoriaMetrics username for basic auth [$VM_USERNAME]\n   --vm-password value  VictoriaMetrics password for basic auth [$VM_PASSWORD]\n   --vm-headers value   Optional HTTP headers to send with each request to the corresponding destination address. \n      For example, --vm-headers='My-Auth:foobar' would send 'My-Auth: foobar' HTTP header with every request to the corresponding destination address. \n      Multiple headers must be delimited by '^^': --vm-headers='header1:value1^^header2:value2'\n   --vm-bearer-token value  Optional bearer auth token to use for the corresponding --vm-addr\n   --vm-account-id value    AccountID is an arbitrary 32-bit integer identifying namespace for data ingestion (aka tenant). \n      AccountID is required when importing into the clustered version of VictoriaMetrics. \n      It is possible to set it as accountID:projectID, where projectID is also arbitrary 32-bit integer. \n      If projectID isn't set, then it equals to 0\n   --vm-concurrency value                             Number of workers concurrently performing import requests to VM (default: 2)\n   --vm-compress                                      Whether to apply gzip compression to import requests (default: true)\n   --vm-batch-size value                              How many samples importer collects before sending the import request to VM (default: 200000)\n   --vm-significant-figures value                     The number of significant figures to leave in metric values before importing. See https://en.wikipedia.org/wiki/Significant_figures. Zero value saves all the significant figures. This option may be used for increasing on-disk compression level for the stored metrics. See also --vm-round-digits option (default: 0)\n   --vm-round-digits value                            Round metric values to the given number of decimal digits after the point. This option may be used for increasing on-disk compression level for the stored metrics. See also --vm-significant-figures option (default: 100)\n   --vm-extra-label value [ --vm-extra-label value ]  Extra labels, that will be added to imported timeseries. In case of collision, label value defined by flag will have priority. Flag can be set multiple times, to add few additional labels.\n   --vm-rate-limit value                              Optional data transfer rate limit in bytes per second.\n      By default, the rate limit is disabled. It can be useful for limiting load on configured via '--vm-addr' destination. (default: 0)\n   --vm-cert-file value             Optional path to client-side TLS certificate file to use when connecting to '--vm-addr'\n   --vm-key-file value              Optional path to client-side TLS key to use when connecting to '--vm-addr'\n   --vm-CA-file value               Optional path to TLS CA file to use for verifying connections to '--vm-addr'. By default, system CA is used\n   --vm-server-name value           Optional TLS server name to use for connections to '--vm-addr'. By default, the server name from '--vm-addr' is used\n   --vm-insecure-skip-verify        Whether to skip tls verification when connecting to '--vm-addr' (default: false)\n   --vm-backoff-retries value       How many import retries to perform before giving up. (default: 10)\n   --vm-backoff-factor value        Factor to multiply the base duration after each failed import retry. Must be greater than 1.0 (default: 1.8)\n   --vm-backoff-min-duration value  Minimum duration to wait before the first import retry. Each subsequent import retry will be multiplied by the '--vm-backoff-factor'. (default: 2s)\n   --help, -h                       show help\n",
+  "influx": "NAME:\n   vmctl influx - Migrate time series from InfluxDB\n\nUSAGE:\n   vmctl influx [command options]\n\nOPTIONS:\n   -s                                                                 Whether to run in silent mode. If set to true no confirmation prompts will appear. (default: false)\n   --verbose                                                          Whether to enable verbosity in logs output. (default: false)\n   --disable-progress-bar                                             Whether to disable progress bar during the import. (default: false)\n   --pushmetrics.url value [ --pushmetrics.url value ]                Optional URL to push metrics. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#push-metrics\n   --pushmetrics.interval value                                       Interval for pushing metrics to every -pushmetrics.url (default: 10s)\n   --pushmetrics.extraLabel value [ --pushmetrics.extraLabel value ]  Extra labels to add to pushed metrics. In case of collision, label value defined by flag will have priority. Flag can be set multiple times, to add few additional labels. For example, -pushmetrics.extraLabel='instance=\"foo\"' adds instance=\"foo\" label to all the metrics pushed to every -pushmetrics.url\n   --pushmetrics.header value [ --pushmetrics.header value ]          Optional HTTP headers to add to pushed metrics. Flag can be set multiple times, to add few additional headers.\n   --pushmetrics.disableCompression                                   Whether to disable compression when pushing metrics. (default: false)\n   --influx-addr value                                                InfluxDB server addr (default: \"http://localhost:8086\")\n   --influx-user value                                                InfluxDB user [$INFLUX_USERNAME]\n   --influx-password value                                            InfluxDB user password [$INFLUX_PASSWORD]\n   --influx-database value                                            InfluxDB database\n   --influx-retention-policy value                                    InfluxDB retention policy (default: \"autogen\")\n   --influx-chunk-size value                                          The chunkSize defines max amount of series to be returned in one chunk (default: 10000)\n   --influx-concurrency value                                         Number of concurrently running fetch queries to InfluxDB (default: 1)\n   --influx-filter-series value                                       InfluxDB filter expression to select series. E.g. \"from cpu where arch='x86' AND hostname='host_2753'\".\n      See for details https://docs.influxdata.com/influxdb/v1.7/query_language/schema_exploration#show-series\n   --influx-filter-time-start value            The time filter to select timeseries with timestamp equal or higher than provided value. E.g. '2020-01-01T20:07:00Z'\n   --influx-filter-time-end value              The time filter to select timeseries with timestamp equal or lower than provided value. E.g. '2020-01-01T20:07:00Z'\n   --influx-measurement-field-separator value  The {separator} symbol used to concatenate {measurement} and {field} names into series name {measurement}{separator}{field}. (default: \"_\")\n   --influx-skip-database-label                Whether to skip adding the label 'db' to timeseries. (default: false)\n   --influx-prometheus-mode                    Whether to restore the original timeseries name previously written from Prometheus to InfluxDB v1 via remote_write. (default: false)\n   --influx-cert-file value                    Optional path to client-side TLS certificate file to use when connecting to -influx-addr\n   --influx-key-file value                     Optional path to client-side TLS key to use when connecting to -influx-addr\n   --influx-CA-file value                      Optional path to TLS CA file to use for verifying connections to -influx-addr. By default, system CA is used\n   --influx-server-name value                  Optional TLS server name to use for connections to -influx-addr. By default, the server name from -influx-addr is used\n   --influx-insecure-skip-verify               Whether to skip tls verification when connecting to -influx-addr (default: false)\n   --vm-addr value                             VictoriaMetrics address to perform import requests. \n      Should be the same as --httpListenAddr value for single-node version or vminsert component. \n      When importing into the clustered version do not forget to set additionally --vm-account-id flag. \n      Please note, that vmctl performs initial readiness check for the given address by checking /health endpoint. (default: \"http://localhost:8428\")\n   --vm-user value      VictoriaMetrics username for basic auth [$VM_USERNAME]\n   --vm-password value  VictoriaMetrics password for basic auth [$VM_PASSWORD]\n   --vm-headers value   Optional HTTP headers to send with each request to the corresponding destination address. \n      For example, --vm-headers='My-Auth:foobar' would send 'My-Auth: foobar' HTTP header with every request to the corresponding destination address. \n      Multiple headers must be delimited by '^^': --vm-headers='header1:value1^^header2:value2'\n   --vm-bearer-token value  Optional bearer auth token to use for the corresponding --vm-addr\n   --vm-account-id value    AccountID is an arbitrary 32-bit integer identifying namespace for data ingestion (aka tenant). \n      AccountID is required when importing into the clustered version of VictoriaMetrics. \n      It is possible to set it as accountID:projectID, where projectID is also arbitrary 32-bit integer. \n      If projectID isn't set, then it equals to 0\n   --vm-concurrency value                             Number of workers concurrently performing import requests to VM (default: 2)\n   --vm-compress                                      Whether to apply gzip compression to import requests (default: true)\n   --vm-batch-size value                              How many samples importer collects before sending the import request to VM (default: 200000)\n   --vm-significant-figures value                     The number of significant figures to leave in metric values before importing. See https://en.wikipedia.org/wiki/Significant_figures. Zero value saves all the significant figures. This option may be used for increasing on-disk compression level for the stored metrics. See also --vm-round-digits option (default: 0)\n   --vm-round-digits value                            Round metric values to the given number of decimal digits after the point. This option may be used for increasing on-disk compression level for the stored metrics. See also --vm-significant-figures option (default: 100)\n   --vm-extra-label value [ --vm-extra-label value ]  Extra labels, that will be added to imported timeseries. In case of collision, label value defined by flag will have priority. Flag can be set multiple times, to add few additional labels.\n   --vm-rate-limit value                              Optional data transfer rate limit in bytes per second.\n      By default, the rate limit is disabled. It can be useful for limiting load on configured via '--vm-addr' destination. (default: 0)\n   --vm-cert-file value             Optional path to client-side TLS certificate file to use when connecting to '--vm-addr'\n   --vm-key-file value              Optional path to client-side TLS key to use when connecting to '--vm-addr'\n   --vm-CA-file value               Optional path to TLS CA file to use for verifying connections to '--vm-addr'. By default, system CA is used\n   --vm-server-name value           Optional TLS server name to use for connections to '--vm-addr'. By default, the server name from '--vm-addr' is used\n   --vm-insecure-skip-verify        Whether to skip tls verification when connecting to '--vm-addr' (default: false)\n   --vm-backoff-retries value       How many import retries to perform before giving up. (default: 10)\n   --vm-backoff-factor value        Factor to multiply the base duration after each failed import retry. Must be greater than 1.0 (default: 1.8)\n   --vm-backoff-min-duration value  Minimum duration to wait before the first import retry. Each subsequent import retry will be multiplied by the '--vm-backoff-factor'. (default: 2s)\n   --help, -h                       show help\n",
+  "remote-read": "NAME:\n   vmctl remote-read - Migrate time series via Prometheus remote-read protocol\n\nUSAGE:\n   vmctl remote-read [command options]\n\nOPTIONS:\n   -s                                                                                 Whether to run in silent mode. If set to true no confirmation prompts will appear. (default: false)\n   --verbose                                                                          Whether to enable verbosity in logs output. (default: false)\n   --disable-progress-bar                                                             Whether to disable progress bar during the import. (default: false)\n   --pushmetrics.url value [ --pushmetrics.url value ]                                Optional URL to push metrics. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#push-metrics\n   --pushmetrics.interval value                                                       Interval for pushing metrics to every -pushmetrics.url (default: 10s)\n   --pushmetrics.extraLabel value [ --pushmetrics.extraLabel value ]                  Extra labels to add to pushed metrics. In case of collision, label value defined by flag will have priority. Flag can be set multiple times, to add few additional labels. For example, -pushmetrics.extraLabel='instance=\"foo\"' adds instance=\"foo\" label to all the metrics pushed to every -pushmetrics.url\n   --pushmetrics.header value [ --pushmetrics.header value ]                          Optional HTTP headers to add to pushed metrics. Flag can be set multiple times, to add few additional headers.\n   --pushmetrics.disableCompression                                                   Whether to disable compression when pushing metrics. (default: false)\n   --remote-read-concurrency value                                                    Number of concurrently running remote read readers (default: 1)\n   --remote-read-filter-time-start value                                              The time filter in RFC3339 format to select timeseries with timestamp equal or higher than provided value. E.g. '2020-01-01T20:07:00Z'\n   --remote-read-filter-time-end value                                                The time filter in RFC3339 format to select timeseries with timestamp equal or lower than provided value. E.g. '2020-01-01T20:07:00Z'\n   --remote-read-filter-label value [ --remote-read-filter-label value ]              Prometheus label name to filter timeseries by. E.g. '__name__' will filter timeseries by name. (default: __name__)\n   --remote-read-filter-label-value value [ --remote-read-filter-label-value value ]  Prometheus regular expression to filter label from \"remote-read-filter-label-value\" flag. (default: .*)\n   --remote-read                                                                      Use Prometheus remote read protocol (default: false)\n   --remote-read-use-stream                                                           Defines whether to use SAMPLES or STREAMED_XOR_CHUNKS mode. By default, is uses SAMPLES mode. See https://prometheus.io/docs/prometheus/latest/querying/remote_read_api/#streamed-chunks (default: false)\n   --remote-read-step-interval value                                                  The time interval to split the migration into steps. For example, to migrate 1y of data with '--remote-read-step-interval=month' vmctl will execute it in 12 separate requests from the beginning of the time range to its end. To reverse the order use '--remote-read-filter-time-reverse'. Requires setting '--remote-read-filter-time-start'. Valid values are 'month','week','day','hour','minute'.\n   --remote-read-filter-time-reverse                                                  Whether to reverse the order of time intervals split by '--remote-read-step-interval' cmd-line flag. When set, the migration will start from the newest to the oldest data. (default: false)\n   --remote-read-src-addr value                                                       Remote read address to perform read from.\n   --remote-read-user value                                                           Remote read username for basic auth [$REMOTE_READ_USERNAME]\n   --remote-read-password value                                                       Remote read password for basic auth [$REMOTE_READ_PASSWORD]\n   --remote-read-http-timeout value                                                   Timeout defines timeout for HTTP requests made by remote read client (default: 0s)\n   --remote-read-headers value                                                        Optional HTTP headers to send with each request to the corresponding remote source storage \n      For example, --remote-read-headers='My-Auth:foobar' would send 'My-Auth: foobar' HTTP header with every request to the corresponding remote source storage. \n      Multiple headers must be delimited by '^^': --remote-read-headers='header1:value1^^header2:value2'\n   --remote-read-cert-file value       Optional path to client-side TLS certificate file to use when connecting to -remote-read-src-addr\n   --remote-read-key-file value        Optional path to client-side TLS key to use when connecting to -remote-read-src-addr\n   --remote-read-CA-file value         Optional path to TLS CA file to use for verifying connections to -remote-read-src-addr. By default, system CA is used\n   --remote-read-server-name value     Optional TLS server name to use for connections to remoteReadSrcAddr. By default, the server name from -remote-read-src-addr is used\n   --remote-read-insecure-skip-verify  Whether to skip TLS certificate verification when connecting to the remote read address (default: false)\n   --remote-read-disable-path-append   Whether to disable automatic appending of the /api/v1/read suffix to --remote-read-src-addr (default: false)\n   --vm-addr value                     VictoriaMetrics address to perform import requests. \n      Should be the same as --httpListenAddr value for single-node version or vminsert component. \n      When importing into the clustered version do not forget to set additionally --vm-account-id flag. \n      Please note, that vmctl performs initial readiness check for the given address by checking /health endpoint. (default: \"http://localhost:8428\")\n   --vm-user value      VictoriaMetrics username for basic auth [$VM_USERNAME]\n   --vm-password value  VictoriaMetrics password for basic auth [$VM_PASSWORD]\n   --vm-headers value   Optional HTTP headers to send with each request to the corresponding destination address. \n      For example, --vm-headers='My-Auth:foobar' would send 'My-Auth: foobar' HTTP header with every request to the corresponding destination address. \n      Multiple headers must be delimited by '^^': --vm-headers='header1:value1^^header2:value2'\n   --vm-bearer-token value  Optional bearer auth token to use for the corresponding --vm-addr\n   --vm-account-id value    AccountID is an arbitrary 32-bit integer identifying namespace for data ingestion (aka tenant). \n      AccountID is required when importing into the clustered version of VictoriaMetrics. \n      It is possible to set it as accountID:projectID, where projectID is also arbitrary 32-bit integer. \n      If projectID isn't set, then it equals to 0\n   --vm-concurrency value                             Number of workers concurrently performing import requests to VM (default: 2)\n   --vm-compress                                      Whether to apply gzip compression to import requests (default: true)\n   --vm-batch-size value                              How many samples importer collects before sending the import request to VM (default: 200000)\n   --vm-significant-figures value                     The number of significant figures to leave in metric values before importing. See https://en.wikipedia.org/wiki/Significant_figures. Zero value saves all the significant figures. This option may be used for increasing on-disk compression level for the stored metrics. See also --vm-round-digits option (default: 0)\n   --vm-round-digits value                            Round metric values to the given number of decimal digits after the point. This option may be used for increasing on-disk compression level for the stored metrics. See also --vm-significant-figures option (default: 100)\n   --vm-extra-label value [ --vm-extra-label value ]  Extra labels, that will be added to imported timeseries. In case of collision, label value defined by flag will have priority. Flag can be set multiple times, to add few additional labels.\n   --vm-rate-limit value                              Optional data transfer rate limit in bytes per second.\n      By default, the rate limit is disabled. It can be useful for limiting load on configured via '--vm-addr' destination. (default: 0)\n   --vm-cert-file value             Optional path to client-side TLS certificate file to use when connecting to '--vm-addr'\n   --vm-key-file value              Optional path to client-side TLS key to use when connecting to '--vm-addr'\n   --vm-CA-file value               Optional path to TLS CA file to use for verifying connections to '--vm-addr'. By default, system CA is used\n   --vm-server-name value           Optional TLS server name to use for connections to '--vm-addr'. By default, the server name from '--vm-addr' is used\n   --vm-insecure-skip-verify        Whether to skip tls verification when connecting to '--vm-addr' (default: false)\n   --vm-backoff-retries value       How many import retries to perform before giving up. (default: 10)\n   --vm-backoff-factor value        Factor to multiply the base duration after each failed import retry. Must be greater than 1.0 (default: 1.8)\n   --vm-backoff-min-duration value  Minimum duration to wait before the first import retry. Each subsequent import retry will be multiplied by the '--vm-backoff-factor'. (default: 2s)\n   --help, -h                       show help\n",
+  "prometheus": "NAME:\n   vmctl prometheus - Migrate time series from Prometheus\n\nUSAGE:\n   vmctl prometheus [command options]\n\nOPTIONS:\n   -s                                                                 Whether to run in silent mode. If set to true no confirmation prompts will appear. (default: false)\n   --verbose                                                          Whether to enable verbosity in logs output. (default: false)\n   --disable-progress-bar                                             Whether to disable progress bar during the import. (default: false)\n   --pushmetrics.url value [ --pushmetrics.url value ]                Optional URL to push metrics. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#push-metrics\n   --pushmetrics.interval value                                       Interval for pushing metrics to every -pushmetrics.url (default: 10s)\n   --pushmetrics.extraLabel value [ --pushmetrics.extraLabel value ]  Extra labels to add to pushed metrics. In case of collision, label value defined by flag will have priority. Flag can be set multiple times, to add few additional labels. For example, -pushmetrics.extraLabel='instance=\"foo\"' adds instance=\"foo\" label to all the metrics pushed to every -pushmetrics.url\n   --pushmetrics.header value [ --pushmetrics.header value ]          Optional HTTP headers to add to pushed metrics. Flag can be set multiple times, to add few additional headers.\n   --pushmetrics.disableCompression                                   Whether to disable compression when pushing metrics. (default: false)\n   --prom-snapshot value                                              Path to Prometheus snapshot. Pls see for details https://www.robustperception.io/taking-snapshots-of-prometheus-data\n   --prom-concurrency value                                           Number of concurrently running snapshot readers (default: 1)\n   --prom-filter-time-start value                                     The time filter in RFC3339 format to select timeseries with timestamp equal or higher than provided value. E.g. '2020-01-01T20:07:00Z'\n   --prom-filter-time-end value                                       The time filter in RFC3339 format to select timeseries with timestamp equal or lower than provided value. E.g. '2020-01-01T20:07:00Z'\n   --prom-filter-label value                                          Prometheus label name to filter timeseries by. E.g. '__name__' will filter timeseries by name.\n   --prom-filter-label-value value                                    Prometheus regular expression to filter label from \"prom-filter-label\" flag. (default: \".*\")\n   --prom-tmp-dir-path value                                          Path to directory to be used for temporary files. (default: \"/tmp\")\n   --vm-addr value                                                    VictoriaMetrics address to perform import requests. \n      Should be the same as --httpListenAddr value for single-node version or vminsert component. \n      When importing into the clustered version do not forget to set additionally --vm-account-id flag. \n      Please note, that vmctl performs initial readiness check for the given address by checking /health endpoint. (default: \"http://localhost:8428\")\n   --vm-user value      VictoriaMetrics username for basic auth [$VM_USERNAME]\n   --vm-password value  VictoriaMetrics password for basic auth [$VM_PASSWORD]\n   --vm-headers value   Optional HTTP headers to send with each request to the corresponding destination address. \n      For example, --vm-headers='My-Auth:foobar' would send 'My-Auth: foobar' HTTP header with every request to the corresponding destination address. \n      Multiple headers must be delimited by '^^': --vm-headers='header1:value1^^header2:value2'\n   --vm-bearer-token value  Optional bearer auth token to use for the corresponding --vm-addr\n   --vm-account-id value    AccountID is an arbitrary 32-bit integer identifying namespace for data ingestion (aka tenant). \n      AccountID is required when importing into the clustered version of VictoriaMetrics. \n      It is possible to set it as accountID:projectID, where projectID is also arbitrary 32-bit integer. \n      If projectID isn't set, then it equals to 0\n   --vm-concurrency value                             Number of workers concurrently performing import requests to VM (default: 2)\n   --vm-compress                                      Whether to apply gzip compression to import requests (default: true)\n   --vm-batch-size value                              How many samples importer collects before sending the import request to VM (default: 200000)\n   --vm-significant-figures value                     The number of significant figures to leave in metric values before importing. See https://en.wikipedia.org/wiki/Significant_figures. Zero value saves all the significant figures. This option may be used for increasing on-disk compression level for the stored metrics. See also --vm-round-digits option (default: 0)\n   --vm-round-digits value                            Round metric values to the given number of decimal digits after the point. This option may be used for increasing on-disk compression level for the stored metrics. See also --vm-significant-figures option (default: 100)\n   --vm-extra-label value [ --vm-extra-label value ]  Extra labels, that will be added to imported timeseries. In case of collision, label value defined by flag will have priority. Flag can be set multiple times, to add few additional labels.\n   --vm-rate-limit value                              Optional data transfer rate limit in bytes per second.\n      By default, the rate limit is disabled. It can be useful for limiting load on configured via '--vm-addr' destination. (default: 0)\n   --vm-cert-file value             Optional path to client-side TLS certificate file to use when connecting to '--vm-addr'\n   --vm-key-file value              Optional path to client-side TLS key to use when connecting to '--vm-addr'\n   --vm-CA-file value               Optional path to TLS CA file to use for verifying connections to '--vm-addr'. By default, system CA is used\n   --vm-server-name value           Optional TLS server name to use for connections to '--vm-addr'. By default, the server name from '--vm-addr' is used\n   --vm-insecure-skip-verify        Whether to skip tls verification when connecting to '--vm-addr' (default: false)\n   --vm-backoff-retries value       How many import retries to perform before giving up. (default: 10)\n   --vm-backoff-factor value        Factor to multiply the base duration after each failed import retry. Must be greater than 1.0 (default: 1.8)\n   --vm-backoff-min-duration value  Minimum duration to wait before the first import retry. Each subsequent import retry will be multiplied by the '--vm-backoff-factor'. (default: 2s)\n   --help, -h                       show help\n",
+  "mimir": "NAME:\n   vmctl mimir - Migrate time series from Mimir object storage or local filesystem\n\nUSAGE:\n   vmctl mimir [command options]\n\nOPTIONS:\n   -s                                                                 Whether to run in silent mode. If set to true no confirmation prompts will appear. (default: false)\n   --verbose                                                          Whether to enable verbosity in logs output. (default: false)\n   --disable-progress-bar                                             Whether to disable progress bar during the import. (default: false)\n   --pushmetrics.url value [ --pushmetrics.url value ]                Optional URL to push metrics. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#push-metrics\n   --pushmetrics.interval value                                       Interval for pushing metrics to every -pushmetrics.url (default: 10s)\n   --pushmetrics.extraLabel value [ --pushmetrics.extraLabel value ]  Extra labels to add to pushed metrics. In case of collision, label value defined by flag will have priority. Flag can be set multiple times, to add few additional labels. For example, -pushmetrics.extraLabel='instance=\"foo\"' adds instance=\"foo\" label to all the metrics pushed to every -pushmetrics.url\n   --pushmetrics.header value [ --pushmetrics.header value ]          Optional HTTP headers to add to pushed metrics. Flag can be set multiple times, to add few additional headers.\n   --pushmetrics.disableCompression                                   Whether to disable compression when pushing metrics. (default: false)\n   --mimir-path value                                                 Path to Mimir storage bucket or local folder.\n   --mimir-tenant-id value                                            Tenant ID for Mimir storage\n   --mimir-concurrency value                                          Number of concurrently running block readers (default: 1)\n   --mimir-filter-time-start value                                    The time filter in RFC3339 format to select timeseries with timestamp equal or higher than provided value. E.g. '2020-01-01T20:07:00Z'\n   --mimir-filter-time-end value                                      The time filter in RFC3339 format to select timeseries with timestamp equal or lower than provided value. E.g. '2020-01-01T20:07:00Z'\n   --mimir-filter-label value                                         Mimir label name to filter timeseries by. E.g. '__name__' will filter timeseries by name.\n   --mimir-filter-label-value value                                   Regular expression to filter label from \"mimir-filter-label\" flag. (default: \".*\")\n   --mimir-creds-file-path value                                      Path to file with GCS or S3 credentials. Credentials are loaded from default locations if not set. See https://cloud.google.com/iam/docs/creating-managing-service-account-keys and https://docs.aws.amazon.com/general/latest/gr/aws-security-credentials.html\n   --mimir-config-file-path value                                     Path to file with S3 configs. Configs are loaded from default location if not set. See https://docs.aws.amazon.com/general/latest/gr/aws-security-credentials.html\n   --mimir-config-profile value                                       Profile name for S3 configs. If no set, the value of the environment variable will be loaded (AWS_PROFILE or AWS_DEFAULT_PROFILE), or if both not set, DefaultSharedConfigProfile is used\n   --mimir-custom-s3-endpoint value                                   Custom S3 endpoint for use with S3-compatible storages (e.g. MinIO). S3 is used if not set\n   --mimir-s3-force-path-style                                        Prefixing endpoint with bucket name when set false, true by default. (default: true)\n   --mimir-s3-tls-insecure-skip-verify                                Whether to skip TLS verification when connecting to the S3 endpoint. (default: false)\n   --mimir-s3-sse-kms-key-id value                                    SSE KMS Key ID for use with S3-compatible storages.\n   --mimir-s3-sse-algorithm value                                     SSE algorithm for use with S3-compatible storages.\n   --vm-addr value                                                    VictoriaMetrics address to perform import requests. \n      Should be the same as --httpListenAddr value for single-node version or vminsert component. \n      When importing into the clustered version do not forget to set additionally --vm-account-id flag. \n      Please note, that vmctl performs initial readiness check for the given address by checking /health endpoint. (default: \"http://localhost:8428\")\n   --vm-user value      VictoriaMetrics username for basic auth [$VM_USERNAME]\n   --vm-password value  VictoriaMetrics password for basic auth [$VM_PASSWORD]\n   --vm-headers value   Optional HTTP headers to send with each request to the corresponding destination address. \n      For example, --vm-headers='My-Auth:foobar' would send 'My-Auth: foobar' HTTP header with every request to the corresponding destination address. \n      Multiple headers must be delimited by '^^': --vm-headers='header1:value1^^header2:value2'\n   --vm-bearer-token value  Optional bearer auth token to use for the corresponding --vm-addr\n   --vm-account-id value    AccountID is an arbitrary 32-bit integer identifying namespace for data ingestion (aka tenant). \n      AccountID is required when importing into the clustered version of VictoriaMetrics. \n      It is possible to set it as accountID:projectID, where projectID is also arbitrary 32-bit integer. \n      If projectID isn't set, then it equals to 0\n   --vm-concurrency value                             Number of workers concurrently performing import requests to VM (default: 2)\n   --vm-compress                                      Whether to apply gzip compression to import requests (default: true)\n   --vm-batch-size value                              How many samples importer collects before sending the import request to VM (default: 200000)\n   --vm-significant-figures value                     The number of significant figures to leave in metric values before importing. See https://en.wikipedia.org/wiki/Significant_figures. Zero value saves all the significant figures. This option may be used for increasing on-disk compression level for the stored metrics. See also --vm-round-digits option (default: 0)\n   --vm-round-digits value                            Round metric values to the given number of decimal digits after the point. This option may be used for increasing on-disk compression level for the stored metrics. See also --vm-significant-figures option (default: 100)\n   --vm-extra-label value [ --vm-extra-label value ]  Extra labels, that will be added to imported timeseries. In case of collision, label value defined by flag will have priority. Flag can be set multiple times, to add few additional labels.\n   --vm-rate-limit value                              Optional data transfer rate limit in bytes per second.\n      By default, the rate limit is disabled. It can be useful for limiting load on configured via '--vm-addr' destination. (default: 0)\n   --vm-cert-file value             Optional path to client-side TLS certificate file to use when connecting to '--vm-addr'\n   --vm-key-file value              Optional path to client-side TLS key to use when connecting to '--vm-addr'\n   --vm-CA-file value               Optional path to TLS CA file to use for verifying connections to '--vm-addr'. By default, system CA is used\n   --vm-server-name value           Optional TLS server name to use for connections to '--vm-addr'. By default, the server name from '--vm-addr' is used\n   --vm-insecure-skip-verify        Whether to skip tls verification when connecting to '--vm-addr' (default: false)\n   --vm-backoff-retries value       How many import retries to perform before giving up. (default: 10)\n   --vm-backoff-factor value        Factor to multiply the base duration after each failed import retry. Must be greater than 1.0 (default: 1.8)\n   --vm-backoff-min-duration value  Minimum duration to wait before the first import retry. Each subsequent import retry will be multiplied by the '--vm-backoff-factor'. (default: 2s)\n   --help, -h                       show help\n",
+  "thanos": "NAME:\n   vmctl thanos - Migrate time series from Thanos blocks (supports raw and downsampled data)\n\nUSAGE:\n   vmctl thanos [command options]\n\nOPTIONS:\n   -s                                                                 Whether to run in silent mode. If set to true no confirmation prompts will appear. (default: false)\n   --verbose                                                          Whether to enable verbosity in logs output. (default: false)\n   --disable-progress-bar                                             Whether to disable progress bar during the import. (default: false)\n   --pushmetrics.url value [ --pushmetrics.url value ]                Optional URL to push metrics. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#push-metrics\n   --pushmetrics.interval value                                       Interval for pushing metrics to every -pushmetrics.url (default: 10s)\n   --pushmetrics.extraLabel value [ --pushmetrics.extraLabel value ]  Extra labels to add to pushed metrics. In case of collision, label value defined by flag will have priority. Flag can be set multiple times, to add few additional labels. For example, -pushmetrics.extraLabel='instance=\"foo\"' adds instance=\"foo\" label to all the metrics pushed to every -pushmetrics.url\n   --pushmetrics.header value [ --pushmetrics.header value ]          Optional HTTP headers to add to pushed metrics. Flag can be set multiple times, to add few additional headers.\n   --pushmetrics.disableCompression                                   Whether to disable compression when pushing metrics. (default: false)\n   --thanos-snapshot value                                            Path to Thanos snapshot directory containing raw and/or downsampled blocks.\n   --thanos-concurrency value                                         Number of concurrently running snapshot readers (default: 1)\n   --thanos-filter-time-start value                                   The time filter in RFC3339 format to select timeseries with timestamp equal or higher than provided value. E.g. '2020-01-01T20:07:00Z'\n   --thanos-filter-time-end value                                     The time filter in RFC3339 format to select timeseries with timestamp equal or lower than provided value. E.g. '2020-01-01T20:07:00Z'\n   --thanos-filter-label value                                        Thanos label name to filter timeseries by. E.g. '__name__' will filter timeseries by name.\n   --thanos-filter-label-value value                                  Thanos regular expression to filter label from \"thanos-filter-label\" flag. (default: \".*\")\n   --thanos-aggr-types value [ --thanos-aggr-types value ]            Aggregate types to import from Thanos downsampled blocks. Supported values: count, sum, min, max, counter. Each aggregate will be imported as a separate metric with the aggregate type as suffix (e.g., metric_name:5m:count). If not specified, all aggregate types will be imported from downsampled blocks.\n   --vm-addr value                                                    VictoriaMetrics address to perform import requests. \n      Should be the same as --httpListenAddr value for single-node version or vminsert component. \n      When importing into the clustered version do not forget to set additionally --vm-account-id flag. \n      Please note, that vmctl performs initial readiness check for the given address by checking /health endpoint. (default: \"http://localhost:8428\")\n   --vm-user value      VictoriaMetrics username for basic auth [$VM_USERNAME]\n   --vm-password value  VictoriaMetrics password for basic auth [$VM_PASSWORD]\n   --vm-headers value   Optional HTTP headers to send with each request to the corresponding destination address. \n      For example, --vm-headers='My-Auth:foobar' would send 'My-Auth: foobar' HTTP header with every request to the corresponding destination address. \n      Multiple headers must be delimited by '^^': --vm-headers='header1:value1^^header2:value2'\n   --vm-bearer-token value  Optional bearer auth token to use for the corresponding --vm-addr\n   --vm-account-id value    AccountID is an arbitrary 32-bit integer identifying namespace for data ingestion (aka tenant). \n      AccountID is required when importing into the clustered version of VictoriaMetrics. \n      It is possible to set it as accountID:projectID, where projectID is also arbitrary 32-bit integer. \n      If projectID isn't set, then it equals to 0\n   --vm-concurrency value                             Number of workers concurrently performing import requests to VM (default: 2)\n   --vm-compress                                      Whether to apply gzip compression to import requests (default: true)\n   --vm-batch-size value                              How many samples importer collects before sending the import request to VM (default: 200000)\n   --vm-significant-figures value                     The number of significant figures to leave in metric values before importing. See https://en.wikipedia.org/wiki/Significant_figures. Zero value saves all the significant figures. This option may be used for increasing on-disk compression level for the stored metrics. See also --vm-round-digits option (default: 0)\n   --vm-round-digits value                            Round metric values to the given number of decimal digits after the point. This option may be used for increasing on-disk compression level for the stored metrics. See also --vm-significant-figures option (default: 100)\n   --vm-extra-label value [ --vm-extra-label value ]  Extra labels, that will be added to imported timeseries. In case of collision, label value defined by flag will have priority. Flag can be set multiple times, to add few additional labels.\n   --vm-rate-limit value                              Optional data transfer rate limit in bytes per second.\n      By default, the rate limit is disabled. It can be useful for limiting load on configured via '--vm-addr' destination. (default: 0)\n   --vm-cert-file value             Optional path to client-side TLS certificate file to use when connecting to '--vm-addr'\n   --vm-key-file value              Optional path to client-side TLS key to use when connecting to '--vm-addr'\n   --vm-CA-file value               Optional path to TLS CA file to use for verifying connections to '--vm-addr'. By default, system CA is used\n   --vm-server-name value           Optional TLS server name to use for connections to '--vm-addr'. By default, the server name from '--vm-addr' is used\n   --vm-insecure-skip-verify        Whether to skip tls verification when connecting to '--vm-addr' (default: false)\n   --vm-backoff-retries value       How many import retries to perform before giving up. (default: 10)\n   --vm-backoff-factor value        Factor to multiply the base duration after each failed import retry. Must be greater than 1.0 (default: 1.8)\n   --vm-backoff-min-duration value  Minimum duration to wait before the first import retry. Each subsequent import retry will be multiplied by the '--vm-backoff-factor'. (default: 2s)\n   --help, -h                       show help\n",
+  "vm-native": "NAME:\n   vmctl vm-native - Migrate time series between VictoriaMetrics installations\n\nUSAGE:\n   vmctl vm-native [command options]\n\nOPTIONS:\n   -s                                                                 Whether to run in silent mode. If set to true no confirmation prompts will appear. (default: false)\n   --verbose                                                          Whether to enable verbosity in logs output. (default: false)\n   --disable-progress-bar                                             Whether to disable progress bar during the import. (default: false)\n   --pushmetrics.url value [ --pushmetrics.url value ]                Optional URL to push metrics. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#push-metrics\n   --pushmetrics.interval value                                       Interval for pushing metrics to every -pushmetrics.url (default: 10s)\n   --pushmetrics.extraLabel value [ --pushmetrics.extraLabel value ]  Extra labels to add to pushed metrics. In case of collision, label value defined by flag will have priority. Flag can be set multiple times, to add few additional labels. For example, -pushmetrics.extraLabel='instance=\"foo\"' adds instance=\"foo\" label to all the metrics pushed to every -pushmetrics.url\n   --pushmetrics.header value [ --pushmetrics.header value ]          Optional HTTP headers to add to pushed metrics. Flag can be set multiple times, to add few additional headers.\n   --pushmetrics.disableCompression                                   Whether to disable compression when pushing metrics. (default: false)\n   --state-dir value                                                  Directory for migration state files, which allow resuming interrupted migrations when per-metric migration is enabled. The current working directory is used if empty. Supported only in vm-native mode - see https://docs.victoriametrics.com/victoriametrics/vmctl/victoriametrics/#resuming-migration\n   --vm-native-filter-match value                                     Time series selector to match series for export. For example, select {instance!=\"localhost\"} will match all series with \"instance\" label different to \"localhost\".\n       See more details here https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#how-to-export-data-in-native-format (default: \"{__name__!=\\\"\\\"}\")\n   --vm-native-filter-time-start value  The time filter may contain different timestamp formats. See more details here https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#timestamp-formats\n   --vm-native-filter-time-end value    The time filter may contain different timestamp formats. See more details here https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#timestamp-formats\n   --vm-native-step-interval value      The time interval to split the migration into steps. For example, to migrate 1y of data with '--vm-native-step-interval=month' vmctl will execute it in 12 separate requests from the beginning of the time range to its end. To reverse the order use '--vm-native-filter-time-reverse'. Requires setting '--vm-native-filter-time-start'. Valid values are 'month','week','day','hour','minute'. (default: \"month\")\n   --vm-native-filter-time-reverse      Whether to reverse the order of time intervals split by '--vm-native-step-interval' cmd-line flag. When set, the migration will start from the newest to the oldest data. (default: false)\n   --vm-native-disable-http-keep-alive  Disable HTTP persistent connections for requests made to VictoriaMetrics components during export (default: false)\n   --vm-native-src-addr value           VictoriaMetrics address to perform export from. \n       Should be the same as --httpListenAddr value for single-node version or vmselect component. If exporting from cluster version see https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/#url-format\n   --vm-native-src-user value      VictoriaMetrics username for basic auth [$VM_NATIVE_SRC_USERNAME]\n   --vm-native-src-password value  VictoriaMetrics password for basic auth [$VM_NATIVE_SRC_PASSWORD]\n   --vm-native-src-headers value   Optional HTTP headers to send with each request to the corresponding source address. \n      For example, --vm-native-src-headers='My-Auth:foobar' would send 'My-Auth: foobar' HTTP header with every request to the corresponding source address. \n      Multiple headers must be delimited by '^^': --vm-native-src-headers='header1:value1^^header2:value2'\n   --vm-native-src-bearer-token value    Optional bearer auth token to use for the corresponding --vm-native-src-addr\n   --vm-native-src-cert-file value       Optional path to client-side TLS certificate file to use when connecting to --vm-native-src-addr\n   --vm-native-src-key-file value        Optional path to client-side TLS key to use when connecting to --vm-native-src-addr\n   --vm-native-src-ca-file value         Optional path to TLS CA file to use for verifying connections to --vm-native-src-addr. By default, system CA is used\n   --vm-native-src-server-name value     Optional TLS server name to use for connections to --vm-native-src-addr. By default, the server name from --vm-native-src-addr is used\n   --vm-native-src-insecure-skip-verify  Whether to skip TLS certificate verification when connecting to --vm-native-src-addr (default: false)\n   --vm-native-dst-addr value            VictoriaMetrics address to perform import to. \n       Should be the same as --httpListenAddr value for single-node version or vminsert component. If importing into cluster version see https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/#url-format\n   --vm-native-dst-user value      VictoriaMetrics username for basic auth [$VM_NATIVE_DST_USERNAME]\n   --vm-native-dst-password value  VictoriaMetrics password for basic auth [$VM_NATIVE_DST_PASSWORD]\n   --vm-native-dst-headers value   Optional HTTP headers to send with each request to the corresponding destination address. \n      For example, --vm-native-dst-headers='My-Auth:foobar' would send 'My-Auth: foobar' HTTP header with every request to the corresponding destination address. \n      Multiple headers must be delimited by '^^': --vm-native-dst-headers='header1:value1^^header2:value2'\n   --vm-native-dst-bearer-token value                 Optional bearer auth token to use for the corresponding --vm-native-dst-addr\n   --vm-native-dst-cert-file value                    Optional path to client-side TLS certificate file to use when connecting to --vm-native-dst-addr\n   --vm-native-dst-key-file value                     Optional path to client-side TLS key to use when connecting to --vm-native-dst-addr\n   --vm-native-dst-ca-file value                      Optional path to TLS CA file to use for verifying connections to --vm-native-dst-addr. By default, system CA is used\n   --vm-native-dst-server-name value                  Optional TLS server name to use for connections to --vm-native-dst-addr. By default, the server name from --vm-native-dst-addr is used\n   --vm-native-dst-insecure-skip-verify               Whether to skip TLS certificate verification when connecting to --vm-native-dst-addr (default: false)\n   --vm-extra-label value [ --vm-extra-label value ]  Extra labels, that will be added to imported timeseries. In case of collision, label value defined by flag will have priority. Flag can be set multiple times, to add few additional labels.\n   --vm-rate-limit value                              Optional data transfer rate limit in bytes per second.\n      By default, the rate limit is disabled. It can be useful for limiting load on source or destination databases. \n      Rate limit is applied per worker, see --vm-concurrency. (default: 0)\n   --vm-intercluster  Enables cluster-to-cluster migration mode with automatic tenants data migration.\n       In this mode --vm-native-src-addr flag format is: 'http://vmselect:8481/'. --vm-native-dst-addr flag format is: http://vminsert:8480/. \n       TenantID will be appended automatically after discovering tenants from src. (default: false)\n   --vm-concurrency value                    Number of workers concurrently performing import requests to VM (default: 2)\n   --vm-native-disable-per-metric-migration  Defines whether to disable per-metric migration and migrate all data via one connection. In this mode, vmctl makes less export/import requests, but can't provide a progress bar, retry failed requests, or resume the migration state (https://docs.victoriametrics.com/victoriametrics/vmctl/victoriametrics/#resuming-migration). (default: false)\n   --vm-native-disable-binary-protocol       Whether to use https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#how-to-export-data-in-json-line-format instead of https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#how-to-export-data-in-native-format API. Binary export/import API protocol implies less network and resource usage, as it transfers compressed binary data blocks. Non-binary export/import API is less efficient, but supports deduplication if it is configured on vm-native-src-addr side. (default: false)\n   --vm-native-backoff-retries value         How many export/import retries to perform before giving up. (default: 10)\n   --vm-native-backoff-factor value          Factor to multiply the base duration after each failed export/import retry. Must be greater than 1.0 (default: 1.8)\n   --vm-native-backoff-min-duration value    Minimum duration to wait before the first export/import retry. Each subsequent export/import retry will be multiplied by the '--vm-native-backoff-factor'. (default: 2s)\n   --help, -h                                show help\n",
+  "verify-block": "NAME:\n   vmctl verify-block - Verifies exported block with VictoriaMetrics Native format\n\nUSAGE:\n   vmctl verify-block [command options]\n\nOPTIONS:\n   --gunzip    Use GNU zip decompression for exported block (default: false)\n   --help, -h  show help\n",
+  "app": "NAME:\n   vmctl - VictoriaMetrics command-line tool\n\nUSAGE:\n   vmctl [global options] command [command options]\n\nCOMMANDS:\n   opentsdb      Migrate time series from OpenTSDB\n   influx        Migrate time series from InfluxDB\n   remote-read   Migrate time series via Prometheus remote-read protocol\n   prometheus    Migrate time series from Prometheus\n   mimir         Migrate time series from Mimir object storage or local filesystem\n   thanos        Migrate time series from Thanos blocks (supports raw and downsampled data)\n   vm-native     Migrate time series between VictoriaMetrics installations\n   verify-block  Verifies exported block with VictoriaMetrics Native format\n   help, h       Shows a list of commands or help for one command\n\nGLOBAL OPTIONS:\n   --help, -h  show help\n"
+ },
+ "cases": [
+  {
+   "args": [],
+   "code": 0,
+   "out": "{{app}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "--version"
+   ],
+   "code": 0,
+   "out": "vmctl version vmctl-20261218-124525-tags-v1.159.0-0-g23dfa56644\n",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "-v"
+   ],
+   "code": 0,
+   "out": "vmctl version vmctl-20261218-124525-tags-v1.159.0-0-g23dfa56644\n",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "--help"
+   ],
+   "code": 0,
+   "out": "{{app}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "help"
+   ],
+   "code": 0,
+   "out": "{{app}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "h"
+   ],
+   "code": 0,
+   "out": "{{app}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "help",
+    "influx"
+   ],
+   "code": 0,
+   "out": "{{influx}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "help",
+    "nosuch"
+   ],
+   "code": 3,
+   "out": "",
+   "err": "No help topic for 'nosuch'\n"
+  },
+  {
+   "args": [
+    "nosuch"
+   ],
+   "code": 3,
+   "out": "",
+   "err": "No help topic for 'nosuch'\n"
+  },
+  {
+   "args": [
+    "nosuch",
+    "help"
+   ],
+   "code": 3,
+   "out": "",
+   "err": "No help topic for 'nosuch'\n"
+  },
+  {
+   "args": [
+    "influx"
+   ],
+   "code": 1,
+   "out": "{{influx}}",
+   "err": "<time> Required flag \"influx-database\" not set\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--help"
+   ],
+   "code": 0,
+   "out": "{{influx}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "influx",
+    "-h"
+   ],
+   "code": 0,
+   "out": "{{influx}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "influx",
+    "help"
+   ],
+   "code": 1,
+   "out": "NAME:\n   vmctl influx help - Shows a list of commands or help for one command\n\nUSAGE:\n   vmctl influx help [command options] [command]\n\nOPTIONS:\n   --help, -h  show help\n",
+   "err": "<time> Required flag \"influx-database\" not set\n"
+  },
+  {
+   "args": [
+    "opentsdb",
+    "--help"
+   ],
+   "code": 0,
+   "out": "{{opentsdb}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "remote-read",
+    "--help"
+   ],
+   "code": 0,
+   "out": "{{remote-read}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "prometheus",
+    "--help"
+   ],
+   "code": 0,
+   "out": "{{prometheus}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "mimir",
+    "--help"
+   ],
+   "code": 0,
+   "out": "{{mimir}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "thanos",
+    "--help"
+   ],
+   "code": 0,
+   "out": "{{thanos}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "vm-native",
+    "--help"
+   ],
+   "code": 0,
+   "out": "{{vm-native}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "vm-native"
+   ],
+   "code": 1,
+   "out": "{{vm-native}}",
+   "err": "<time> Required flags \"vm-native-filter-time-start, vm-native-filter-time-end, vm-native-src-addr, vm-native-dst-addr\" not set\n"
+  },
+  {
+   "args": [
+    "vm-native",
+    "help",
+    "vm-native"
+   ],
+   "code": 1,
+   "out": "NAME:\n   vmctl vm-native help - Shows a list of commands or help for one command\n\nUSAGE:\n   vmctl vm-native help [command options] [command]\n\nOPTIONS:\n   --help, -h  show help\n",
+   "err": "<time> Required flags \"vm-native-filter-time-start, vm-native-filter-time-end, vm-native-src-addr, vm-native-dst-addr\" not set\n"
+  },
+  {
+   "args": [
+    "vm-native",
+    "help"
+   ],
+   "code": 1,
+   "out": "NAME:\n   vmctl vm-native help - Shows a list of commands or help for one command\n\nUSAGE:\n   vmctl vm-native help [command options] [command]\n\nOPTIONS:\n   --help, -h  show help\n",
+   "err": "<time> Required flags \"vm-native-filter-time-start, vm-native-filter-time-end, vm-native-src-addr, vm-native-dst-addr\" not set\n"
+  },
+  {
+   "args": [
+    "verify-block",
+    "--help"
+   ],
+   "code": 0,
+   "out": "{{verify-block}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "verify-block"
+   ],
+   "code": 1,
+   "out": "",
+   "err": "you must provide path for exported data block\n"
+  },
+  {
+   "args": [
+    "verify-block",
+    "help"
+   ],
+   "code": 0,
+   "out": "{{verify-block}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "verify-block",
+    "/nonexistent"
+   ],
+   "code": 1,
+   "out": "",
+   "err": "<time> verifying block at path=\"/nonexistent\"\ncannot open exported block at path=\"/nonexistent\": open /nonexistent: No such file or directory (os error 2)\n"
+  },
+  {
+   "args": [
+    "verify-block",
+    "/etc/passwd"
+   ],
+   "code": 1,
+   "out": "",
+   "err": "<time> verifying block at path=\"/etc/passwd\"\ncannot parse block at path=\"/etc/passwd\", blocksCount=0: too big metricName size; got 796028783; shouldn't exceed 1048576\n"
+  },
+  {
+   "args": [
+    "--foo"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: flag provided but not defined: -foo\n\n{{app}}",
+   "err": "<time> flag provided but not defined: -foo\n"
+  },
+  {
+   "args": [
+    "-foo",
+    "influx"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: flag provided but not defined: -foo\n\n{{app}}",
+   "err": "<time> flag provided but not defined: -foo\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--foo"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: flag provided but not defined: -foo\n\n{{influx+commands}}",
+   "err": "<time> flag provided but not defined: -foo\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: flag needs an argument: -influx-database\n\n{{influx+commands}}",
+   "err": "<time> flag needs an argument: -influx-database\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--influx-concurrency",
+    "abc"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: invalid value \"abc\" for flag -influx-concurrency: parse error\n\n{{influx+commands}}",
+   "err": "<time> invalid value \"abc\" for flag -influx-concurrency: parse error\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--vm-concurrency",
+    "-1"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: invalid value \"-1\" for flag -vm-concurrency: parse error\n\n{{influx+commands}}",
+   "err": "<time> invalid value \"-1\" for flag -vm-concurrency: parse error\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--vm-backoff-factor",
+    "zz"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: invalid value \"zz\" for flag -vm-backoff-factor: parse error\n\n{{influx+commands}}",
+   "err": "<time> invalid value \"zz\" for flag -vm-backoff-factor: parse error\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--vm-backoff-min-duration",
+    "5"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: invalid value \"5\" for flag -vm-backoff-min-duration: parse error\n\n{{influx+commands}}",
+   "err": "<time> invalid value \"5\" for flag -vm-backoff-min-duration: parse error\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--vm-compress=maybe"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: invalid boolean value \"maybe\" for -vm-compress: parse error\n\n{{influx+commands}}",
+   "err": "<time> invalid boolean value \"maybe\" for -vm-compress: parse error\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--influx-addr=ftp://foo"
+   ],
+   "code": 1,
+   "out": "InfluxDB import mode\n",
+   "err": "<time> failed to create influx client: failed to establish conn: Unsupported protocol scheme: ftp, your address must start with http:// or https://\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--influx-addr=http://127.0.0.1:1"
+   ],
+   "code": 1,
+   "out": "InfluxDB import mode\n",
+   "err": "<time> failed to create influx client: ping failed: Get \"http://127.0.0.1:1/ping?wait_for_leader=1s\": dial tcp 127.0.0.1:1: Connection refused (os error 111)\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--influx-addr=:foo"
+   ],
+   "code": 1,
+   "out": "InfluxDB import mode\n",
+   "err": "<time> failed to create influx client: failed to establish conn: parse \":foo\": missing protocol scheme\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database=x",
+    "help"
+   ],
+   "code": 0,
+   "out": "{{influx}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "remote-read",
+    "--remote-read-filter-time-start=2020",
+    "--remote-read-step-interval=day",
+    "--remote-read-src-addr=http://x"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: invalid value \"2020\" for flag -remote-read-filter-time-start: parsing time \"2020\" as \"2006-01-02T15:04:05Z07:00\": cannot parse \"\" as \"-\"\n\n{{remote-read+commands}}",
+   "err": "<time> invalid value \"2020\" for flag -remote-read-filter-time-start: parsing time \"2020\" as \"2006-01-02T15:04:05Z07:00\": cannot parse \"\" as \"-\"\n"
+  },
+  {
+   "args": [
+    "remote-read",
+    "--remote-read-filter-time-start=2020-01-01T00:00:00Z",
+    "--remote-read-step-interval=day",
+    "--remote-read-src-addr=http://127.0.0.1:1",
+    "--remote-read-filter-label=a"
+   ],
+   "code": 1,
+   "out": "Remote-read import mode\n",
+   "err": "<time> error create remote read client: the number of label names and label values must be the same\n"
+  },
+  {
+   "args": [
+    "remote-read",
+    "--remote-read-filter-time-start=2020-01-01T00:00:00Z",
+    "--remote-read-step-interval=day",
+    "--remote-read-src-addr=http://127.0.0.1:1",
+    "--remote-read-headers=foo"
+   ],
+   "code": 1,
+   "out": "Remote-read import mode\n",
+   "err": "<time> error create remote read client: missing ':' in header \"foo\"; expecting \"key: value\" format\n"
+  },
+  {
+   "args": [
+    "remote-read",
+    "--remote-read-filter-time-start=2020-01-01T00:00:00Z",
+    "--remote-read-step-interval=day",
+    "--remote-read-src-addr=http://127.0.0.1:1",
+    "--vm-addr=http://127.0.0.1:1"
+   ],
+   "code": 1,
+   "out": "Remote-read import mode\n",
+   "err": "<time> failed to create VM importer: ping to \"http://127.0.0.1:1\" failed: Get \"http://127.0.0.1:1/health\": dial tcp 127.0.0.1:1: Connection refused (os error 111)\n"
+  },
+  {
+   "args": [
+    "opentsdb",
+    "--otsdb-addr=foo",
+    "--otsdb-retentions=a"
+   ],
+   "code": 1,
+   "out": "OpenTSDB import mode\n",
+   "err": "<time> Will collect data starting at TS <now>\n<time> failed to create opentsdb client: couldn't parse retention \"a\" :: invalid retention string: \"a\"\n"
+  },
+  {
+   "args": [
+    "opentsdb",
+    "--otsdb-addr=http://127.0.0.1:1",
+    "--otsdb-retentions=a"
+   ],
+   "code": 1,
+   "out": "OpenTSDB import mode\n",
+   "err": "<time> Will collect data starting at TS <now>\n<time> failed to create opentsdb client: couldn't parse retention \"a\" :: invalid retention string: \"a\"\n"
+  },
+  {
+   "args": [
+    "opentsdb",
+    "--otsdb-addr=http://127.0.0.1:1",
+    "--otsdb-retentions=sum-1m-avg:1h:30d",
+    "--vm-addr=http://127.0.0.1:1"
+   ],
+   "code": 1,
+   "out": "OpenTSDB import mode\n",
+   "err": "<time> Will collect data starting at TS <now>\n<time> failed to create VM importer: ping to \"http://127.0.0.1:1\" failed: Get \"http://127.0.0.1:1/health\": dial tcp 127.0.0.1:1: Connection refused (os error 111)\n"
+  },
+  {
+   "args": [
+    "prometheus",
+    "--prom-snapshot=/nonexistent",
+    "--vm-addr=http://127.0.0.1:1"
+   ],
+   "code": 1,
+   "out": "Prometheus import mode\n",
+   "err": "<time> failed to create VM importer: ping to \"http://127.0.0.1:1\" failed: Get \"http://127.0.0.1:1/health\": dial tcp 127.0.0.1:1: Connection refused (os error 111)\n"
+  },
+  {
+   "args": [
+    "prometheus",
+    "--prom-snapshot=/nonexistent",
+    "--vm-addr=x"
+   ],
+   "code": 1,
+   "out": "Prometheus import mode\n",
+   "err": "<time> failed to create VM importer: ping to \"x\" failed: Get \"x/health\": unsupported protocol scheme \"\"\n"
+  },
+  {
+   "args": [
+    "prometheus",
+    "--prom-snapshot=/nonexistent",
+    "--vm-backoff-retries=0"
+   ],
+   "code": 1,
+   "out": "Prometheus import mode\n",
+   "err": "<time> failed to init VM configuration: failed to create backoff object: number of backoff retries must be greater than 0\n"
+  },
+  {
+   "args": [
+    "prometheus",
+    "--prom-snapshot=/nonexistent",
+    "--vm-user=foo",
+    "--vm-bearer-token=bar"
+   ],
+   "code": 1,
+   "out": "Prometheus import mode\n",
+   "err": "<time> failed to init VM configuration: error initialize auth config for destination: http://localhost:8428: cannot simultaneously use `authorization`, `basic_auth` and `bearer_token`\n"
+  },
+  {
+   "args": [
+    "prometheus",
+    "--prom-snapshot=/nonexistent",
+    "--vm-headers=foo"
+   ],
+   "code": 1,
+   "out": "Prometheus import mode\n",
+   "err": "<time> failed to init VM configuration: error initialize auth config for destination: http://localhost:8428: cannot parse headers: missing ':' in header \"foo\"; expecting \"key: value\" format\n"
+  },
+  {
+   "args": [
+    "prometheus",
+    "--prom-snapshot=/nonexistent",
+    "--vm-concurrency=0"
+   ],
+   "code": 1,
+   "out": "Prometheus import mode\n",
+   "err": "<time> failed to create VM importer: concurrency can't be lower than 1\n"
+  },
+  {
+   "args": [
+    "prometheus",
+    "--prom-snapshot=/nonexistent",
+    "--vm-extra-label=foo"
+   ],
+   "code": 1,
+   "out": "Prometheus import mode\n",
+   "err": "<time> failed to create VM importer: bad format for extra_label flag, it must be `key=value`, got: \"foo\"\n"
+  },
+  {
+   "args": [
+    "thanos",
+    "--thanos-snapshot=/nonexistent",
+    "--vm-addr=http://127.0.0.1:1"
+   ],
+   "code": 1,
+   "out": "Thanos import mode\n",
+   "err": "<time> failed to create VM importer: ping to \"http://127.0.0.1:1\" failed: Get \"http://127.0.0.1:1/health\": dial tcp 127.0.0.1:1: Connection refused (os error 111)\n"
+  },
+  {
+   "args": [
+    "vm-native",
+    "--vm-native-filter-match=",
+    "--vm-native-src-addr=a",
+    "--vm-native-dst-addr=b",
+    "--vm-native-filter-time-start=1",
+    "--vm-native-filter-time-end=2"
+   ],
+   "code": 1,
+   "out": "VictoriaMetrics Native import mode\n",
+   "err": "<time> flag \"vm-native-filter-match\" can't be empty\n"
+  },
+  {
+   "args": [
+    "vm-native",
+    "--vm-native-src-addr=http://127.0.0.1:1",
+    "--vm-native-dst-addr=http://127.0.0.1:1",
+    "--vm-native-filter-time-start=abc",
+    "--vm-native-filter-time-end=2"
+   ],
+   "code": 1,
+   "out": "VictoriaMetrics Native import mode\n",
+   "err": "<time> failed to parse vm-native-filter-time-start, provided: abc: cannot parse abc: cannot parse duration \"abc\"\n"
+  },
+  {
+   "args": [
+    "vm-native",
+    "--vm-native-src-addr=http://127.0.0.1:1",
+    "--vm-native-dst-addr=http://127.0.0.1:1",
+    "--vm-native-filter-time-start=1600000000",
+    "--vm-native-filter-time-end=abc"
+   ],
+   "code": 1,
+   "out": "VictoriaMetrics Native import mode\n",
+   "err": "<time> failed to parse vm-native-filter-time-end, provided: abc: cannot parse abc: cannot parse duration \"abc\"\n"
+  },
+  {
+   "args": [
+    "vm-native",
+    "--vm-native-src-addr=http://127.0.0.1:1",
+    "--vm-native-dst-addr=http://127.0.0.1:1",
+    "--vm-native-filter-time-start=1700000000",
+    "--vm-native-filter-time-end=1600000000"
+   ],
+   "code": 1,
+   "out": "VictoriaMetrics Native import mode\n",
+   "err": "<time> Migration state is stored at \"vmctl-vm-native-d28e84a04b3bd90e.state\"\n<time> failed to create date ranges for the given time filters: start time \"2023-11-14T22:13:20Z\" should come before end time \"2020-09-13T12:26:40Z\"\n"
+  },
+  {
+   "args": [
+    "vm-native",
+    "--vm-native-src-addr=http://127.0.0.1:1",
+    "--vm-native-dst-addr=http://127.0.0.1:1",
+    "--vm-native-filter-time-start=1600000000",
+    "--vm-native-filter-time-end=1700000000",
+    "--vm-native-step-interval=foo"
+   ],
+   "code": 1,
+   "out": "VictoriaMetrics Native import mode\n",
+   "err": "<time> Migration state is stored at \"vmctl-vm-native-4e29e97abc7f096c.state\"\n<time> failed to create date ranges for the given time filters: failed to parse step value, valid values are: 'month', 'day', 'hour', 'minute'. provided: 'foo'\n"
+  },
+  {
+   "args": [
+    "vm-native",
+    "--vm-native-src-addr=http://127.0.0.1:1",
+    "--vm-native-dst-addr=http://127.0.0.1:1",
+    "--vm-native-filter-time-start=2024-01-01",
+    "--vm-native-filter-time-end=2024-03-05T10:00:00+03:00"
+   ],
+   "code": 1,
+   "out": "VictoriaMetrics Native import mode\n",
+   "err": "<time> Migration state is stored at \"vmctl-vm-native-9eb0ba969213ac44.state\"\n\n<time> Initing import process from \"http://127.0.0.1:1/api/v1/export/native\" to \"http://127.0.0.1:1/api/v1/import/native\" with filter \n\tfilter: match[]={__name__!=\"\"}\n\tstart: 2024-01-01\n\tend: 2024-03-05T10:00:00+03:00\n<time> Selected time range will be split into 3 ranges according to \"month\" step\n<time> Exploring metrics...\nExplore requests to make: 0 / 3 [▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒] 0.00%\n<time> migration failed: failed to explore metric names: cannot get metrics from http://127.0.0.1:1 on interval 2024-01-01 00:00:00 +0000 UTC-2024-01-31 23:59:59.999999999 +0000 UTC: series request failed: unexpected error when performing request: Get \"http://127.0.0.1:1/api/v1/label/__name__/values?end=2024-01-31T23%3A59%3A59Z&match%5B%5D=%7B__name__%21%3D%22%22%7D&start=2024-01-01T00%3A00%3A00Z\": dial tcp 127.0.0.1:1: Connection refused (os error 111)\n"
+  },
+  {
+   "args": [
+    "vm-native",
+    "--disable-progress-bar",
+    "--vm-native-src-addr=http://127.0.0.1:1",
+    "--vm-native-dst-addr=http://127.0.0.1:1",
+    "--vm-native-filter-time-start=2024-01-01",
+    "--vm-native-filter-time-end=2024-03-05T10:00:00Z",
+    "--vm-native-disable-per-metric-migration",
+    "--vm-native-backoff-retries=0"
+   ],
+   "code": 1,
+   "out": "VictoriaMetrics Native import mode\n",
+   "err": "<time> failed to create backoff object: number of backoff retries must be greater than 0\n"
+  },
+  {
+   "args": [
+    "vm-native",
+    "--vm-intercluster",
+    "--vm-native-src-addr=http://127.0.0.1:1/",
+    "--vm-native-dst-addr=http://127.0.0.1:1/",
+    "--vm-native-filter-time-start=2024-01-01",
+    "--vm-native-filter-time-end=2024-03-05T10:00:00Z"
+   ],
+   "code": 1,
+   "out": "VictoriaMetrics Native import mode\n",
+   "err": "<time> Migration state is stored at \"vmctl-vm-native-487327ccc26df61b.state\"\n<time> Discovering tenants...\n<time> failed to get tenants: tenants request failed: unexpected error when performing request: Get \"http://127.0.0.1:1/admin/tenants?end=2024-03-05T10%3A00%3A00Z&start=2024-01-01\": dial tcp 127.0.0.1:1: Connection refused (os error 111)\n"
+  },
+  {
+   "args": [
+    "mimir",
+    "--mimir-path=foo",
+    "--mimir-filter-time-start=a",
+    "--mimir-filter-time-end=b",
+    "--vm-addr=http://127.0.0.1:1"
+   ],
+   "code": 1,
+   "out": "Mimir import mode\n",
+   "err": "<time> failed to create VM importer: ping to \"http://127.0.0.1:1\" failed: Get \"http://127.0.0.1:1/health\": dial tcp 127.0.0.1:1: Connection refused (os error 111)\n"
+  },
+  {
+   "args": [
+    "--",
+    "influx"
+   ],
+   "code": 1,
+   "out": "{{influx}}",
+   "err": "<time> Required flag \"influx-database\" not set\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--",
+    "--influx-database"
+   ],
+   "code": 1,
+   "out": "",
+   "err": "<time> Required flag \"influx-database\" not set\n"
+  },
+  {
+   "args": [
+    "-influx"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: flag provided but not defined: -influx\n\n{{app}}",
+   "err": "<time> flag provided but not defined: -influx\n"
+  },
+  {
+   "args": [
+    "---x"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: bad flag syntax: ---x\n\n{{app}}",
+   "err": "<time> bad flag syntax: ---x\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--=x"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: bad flag syntax: --=x\n\n{{influx+commands}}",
+   "err": "<time> bad flag syntax: --=x\n"
+  },
+  {
+   "args": [
+    "help",
+    "help"
+   ],
+   "code": 0,
+   "out": "NAME:\n    help - Shows a list of commands or help for one command\n\nUSAGE:\n    help [command options] [command]\n\nOPTIONS:\n   --help, -h  show help\n",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "help",
+    "h"
+   ],
+   "code": 0,
+   "out": "NAME:\n    help - Shows a list of commands or help for one command\n\nUSAGE:\n    help [command options] [command]\n\nOPTIONS:\n   --help, -h  show help\n",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "h",
+    "help",
+    "help"
+   ],
+   "code": 0,
+   "out": "NAME:\n    help - Shows a list of commands or help for one command\n\nUSAGE:\n    help [command options] [command]\n\nOPTIONS:\n   --help, -h  show help\n",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "help",
+    "-h"
+   ],
+   "code": 0,
+   "out": "{{app}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "help",
+    "--foo"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: flag provided but not defined: -foo\n\nNAME:\n    help - Shows a list of commands or help for one command\n\nUSAGE:\n    help [command options] [command]\n\nCOMMANDS:\n   help, h  Shows a list of commands or help for one command\n\nOPTIONS:\n   --help, -h  show help\n",
+   "err": "<time> flag provided but not defined: -foo\n"
+  },
+  {
+   "args": [
+    "help",
+    "help",
+    "-h"
+   ],
+   "code": 0,
+   "out": "NAME:\n    help - Shows a list of commands or help for one command\n\nUSAGE:\n    help [command options] [command]\n\nOPTIONS:\n   --help, -h  show help\n",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "--help",
+    "influx"
+   ],
+   "code": 0,
+   "out": "{{influx}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "--help",
+    "nosuch"
+   ],
+   "code": 1,
+   "out": "",
+   "err": "<time> No help topic for 'nosuch'\n"
+  },
+  {
+   "args": [
+    "--help",
+    "--version"
+   ],
+   "code": 0,
+   "out": "{{app}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "--version",
+    "influx"
+   ],
+   "code": 0,
+   "out": "vmctl version vmctl-20261218-124525-tags-v1.159.0-0-g23dfa56644\n",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "--version",
+    "--help"
+   ],
+   "code": 0,
+   "out": "{{app}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "-h",
+    "--help"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: Cannot use two forms of the same flag: h help\n\n{{app}}",
+   "err": "<time> Cannot use two forms of the same flag: h help\n"
+  },
+  {
+   "args": [
+    "-v",
+    "--version"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: Cannot use two forms of the same flag: v version\n\n{{app}}",
+   "err": "<time> Cannot use two forms of the same flag: v version\n"
+  },
+  {
+   "args": [
+    "--help=false"
+   ],
+   "code": 0,
+   "out": "{{app}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "--help=foo"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: invalid boolean value \"foo\" for -help: parse error\n\n{{app}}",
+   "err": "<time> invalid boolean value \"foo\" for -help: parse error\n"
+  },
+  {
+   "args": [
+    "-v=false",
+    "help"
+   ],
+   "code": 0,
+   "out": "{{app}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--help",
+    "foo"
+   ],
+   "code": 1,
+   "out": "",
+   "err": "<time> No help topic for 'foo'\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--help",
+    "help"
+   ],
+   "code": 0,
+   "out": "NAME:\n   vmctl influx help - Shows a list of commands or help for one command\n\nUSAGE:\n   vmctl influx help [command options] [command]\n\nOPTIONS:\n   --help, -h  show help\n",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--version"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: flag provided but not defined: -version\n\n{{influx+commands}}",
+   "err": "<time> flag provided but not defined: -version\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database=x",
+    "help",
+    "foo"
+   ],
+   "code": 3,
+   "out": "",
+   "err": "No help topic for 'foo'\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database=x",
+    "help",
+    "help"
+   ],
+   "code": 0,
+   "out": "NAME:\n   vmctl influx help - Shows a list of commands or help for one command\n\nUSAGE:\n   vmctl influx help [command options] [command]\n\nOPTIONS:\n   --help, -h  show help\n",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database=x",
+    "h"
+   ],
+   "code": 0,
+   "out": "{{influx}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "influx",
+    "foo"
+   ],
+   "code": 1,
+   "out": "",
+   "err": "<time> Required flag \"influx-database\" not set\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database=x",
+    "-h=false",
+    "--influx-addr=http://127.0.0.1:1",
+    "influx-database"
+   ],
+   "code": 1,
+   "out": "InfluxDB import mode\n",
+   "err": "<time> failed to create influx client: ping failed: Get \"http://127.0.0.1:1/ping?wait_for_leader=1s\": dial tcp 127.0.0.1:1: Connection refused (os error 111)\n"
+  },
+  {
+   "args": [
+    "verify-block",
+    "a",
+    "b"
+   ],
+   "code": 1,
+   "out": "",
+   "err": "<time> verifying block at path=\"a\"\ncannot open exported block at path=\"a\": open a: No such file or directory (os error 2)\n"
+  },
+  {
+   "args": [
+    "verify-block",
+    "-gunzip=1",
+    "h",
+    "x"
+   ],
+   "code": 3,
+   "out": "",
+   "err": "No help topic for 'x'\n"
+  },
+  {
+   "args": [
+    "verify-block",
+    "--",
+    "help"
+   ],
+   "code": 0,
+   "out": "{{verify-block}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "verify-block",
+    "-"
+   ],
+   "code": 1,
+   "out": "",
+   "err": "<time> verifying block at path=\"-\"\ncannot open exported block at path=\"-\": open -: No such file or directory (os error 2)\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--vm-concurrency",
+    "256",
+    "--influx-addr=http://127.0.0.1:1"
+   ],
+   "code": 1,
+   "out": "InfluxDB import mode\n",
+   "err": "<time> failed to create influx client: ping failed: Get \"http://127.0.0.1:1/ping?wait_for_leader=1s\": dial tcp 127.0.0.1:1: Connection refused (os error 111)\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--vm-concurrency",
+    "99999999999999999999"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: invalid value \"99999999999999999999\" for flag -vm-concurrency: value out of range\n\n{{influx+commands}}",
+   "err": "<time> invalid value \"99999999999999999999\" for flag -vm-concurrency: value out of range\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--influx-concurrency",
+    "0x10",
+    "--influx-addr=http://127.0.0.1:1"
+   ],
+   "code": 1,
+   "out": "InfluxDB import mode\n",
+   "err": "<time> failed to create influx client: ping failed: Get \"http://127.0.0.1:1/ping?wait_for_leader=1s\": dial tcp 127.0.0.1:1: Connection refused (os error 111)\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--influx-concurrency",
+    "08"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: invalid value \"08\" for flag -influx-concurrency: parse error\n\n{{influx+commands}}",
+   "err": "<time> invalid value \"08\" for flag -influx-concurrency: parse error\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--vm-backoff-factor",
+    "1e400"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: invalid value \"1e400\" for flag -vm-backoff-factor: value out of range\n\n{{influx+commands}}",
+   "err": "<time> invalid value \"1e400\" for flag -vm-backoff-factor: value out of range\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--vm-backoff-min-duration"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: flag needs an argument: -vm-backoff-min-duration\n\n{{influx+commands}}",
+   "err": "<time> flag needs an argument: -vm-backoff-min-duration\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--pushmetrics.interval=1x"
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: invalid value \"1x\" for flag -pushmetrics.interval: parse error\n\n{{influx+commands}}",
+   "err": "<time> invalid value \"1x\" for flag -pushmetrics.interval: parse error\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "-s=T",
+    "--verbose=F",
+    "--influx-addr=http://127.0.0.1:1"
+   ],
+   "code": 1,
+   "out": "InfluxDB import mode\n",
+   "err": "<time> failed to create influx client: ping failed: Get \"http://127.0.0.1:1/ping?wait_for_leader=1s\": dial tcp 127.0.0.1:1: Connection refused (os error 111)\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--s="
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: invalid boolean value \"\" for -s: parse error\n\n{{influx+commands}}",
+   "err": "<time> invalid boolean value \"\" for -s: parse error\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--vm-compress="
+   ],
+   "code": 1,
+   "out": "Incorrect Usage: invalid boolean value \"\" for -vm-compress: parse error\n\n{{influx+commands}}",
+   "err": "<time> invalid boolean value \"\" for -vm-compress: parse error\n"
+  },
+  {
+   "args": [
+    "prometheus",
+    "--prom-snapshot=/nonexistent",
+    "--vm-concurrency=256"
+   ],
+   "code": 1,
+   "out": "Prometheus import mode\n",
+   "err": "<time> failed to create VM importer: concurrency can't be lower than 1\n"
+  },
+  {
+   "args": [
+    "prometheus",
+    "--prom-snapshot=/nonexistent",
+    "--vm-backoff-min-duration=-5s"
+   ],
+   "code": 1,
+   "out": "Prometheus import mode\n",
+   "err": "<time> failed to init VM configuration: failed to create backoff object: backoff retry minimum duration must be greater than 0\n"
+  },
+  {
+   "args": [
+    "prometheus",
+    "--prom-snapshot=/nonexistent",
+    "--vm-backoff-factor=1"
+   ],
+   "code": 1,
+   "out": "Prometheus import mode\n",
+   "err": "<time> failed to init VM configuration: failed to create backoff object: backoff retry factor must be greater than 1\n"
+  },
+  {
+   "args": [
+    "prometheus",
+    "--prom-snapshot=/nonexistent",
+    "--vm-CA-file=/nonexistent.pem"
+   ],
+   "code": 1,
+   "out": "Prometheus import mode\n",
+   "err": "<time> failed to init VM configuration: failed to create transport for -vm-addr=\"http://localhost:8428\": cannot load root CAs: cannot read `ca_file`: cannot read \"/nonexistent.pem\": open /nonexistent.pem: No such file or directory (os error 2)\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--influx-CA-file=/nonexistent.pem"
+   ],
+   "code": 1,
+   "out": "InfluxDB import mode\n",
+   "err": "<time> failed to create TLS Config: cannot load root CAs: cannot read `ca_file`: cannot read \"/nonexistent.pem\": open /nonexistent.pem: No such file or directory (os error 2)\n"
+  },
+  {
+   "args": [
+    ""
+   ],
+   "code": 0,
+   "out": "{{app}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "",
+    "influx"
+   ],
+   "code": 0,
+   "out": "{{app}}",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "influx",
+    "--influx-database",
+    "x",
+    "--influx-addr=http://127.0.0.1:1",
+    "extra",
+    "args"
+   ],
+   "code": 1,
+   "out": "InfluxDB import mode\n",
+   "err": "<time> failed to create influx client: ping failed: Get \"http://127.0.0.1:1/ping?wait_for_leader=1s\": dial tcp 127.0.0.1:1: Connection refused (os error 111)\n"
+  },
+  {
+   "args": [
+    "--help",
+    "help"
+   ],
+   "code": 0,
+   "out": "NAME:\n    - Shows a list of commands or help for one command\n\nUSAGE:\n    [command options] [command]\n\nOPTIONS:\n   --help, -h  show help\n",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "help",
+    "-h",
+    "help"
+   ],
+   "code": 0,
+   "out": "NAME:\n    help - Shows a list of commands or help for one command\n\nUSAGE:\n    help [command options] [command]\n\nCOMMANDS:\n   help, h  Shows a list of commands or help for one command\n\nOPTIONS:\n   --help, -h  show help\n",
+   "err": "<time> Total time: <duration>\n"
+  },
+  {
+   "args": [
+    "remote-read",
+    "--remote-read-filter-time-start=2020-01-01T00:00:00Z",
+    "--remote-read-step-interval=day",
+    "--remote-read-src-addr=ftp://x",
+    "--vm-addr=http://127.0.0.1:1"
+   ],
+   "code": 1,
+   "out": "Remote-read import mode\n",
+   "err": "<time> failed to create VM importer: ping to \"http://127.0.0.1:1\" failed: Get \"http://127.0.0.1:1/health\": dial tcp 127.0.0.1:1: Connection refused (os error 111)\n"
+  },
+  {
+   "args": [
+    "vm-native",
+    "--vm-native-src-addr=http://127.0.0.1:1",
+    "--vm-native-dst-addr=http://127.0.0.1:1",
+    "--vm-native-filter-time-start=2024-01-01",
+    "--vm-native-filter-time-end=2024-01-02",
+    "--vm-extra-label=a=<b>,c=d&e",
+    "--vm-native-src-headers=a:b",
+    "--state-dir=sub/dir"
+   ],
+   "code": 1,
+   "out": "VictoriaMetrics Native import mode\n",
+   "err": "<time> Migration state is stored at \"sub/dir/vmctl-vm-native-8ec774791db8a02b.state\"\n\n<time> Initing import process from \"http://127.0.0.1:1/api/v1/export/native\" to \"http://127.0.0.1:1/api/v1/import/native?extra_label=a%3D%3Cb%3E&extra_label=c%3Dd%26e\" with filter \n\tfilter: match[]={__name__!=\"\"}\n\tstart: 2024-01-01\n\tend: 2024-01-02\n<time> Exploring metrics...\nExplore requests to make: 0 / 1 [▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒▒] 0.00%\n<time> migration failed: failed to explore metric names: cannot get metrics from http://127.0.0.1:1 on interval 2024-01-01 00:00:00 +0000 UTC-2024-01-02 00:00:00 +0000 UTC: series request failed: unexpected error when performing request: Get \"http://127.0.0.1:1/api/v1/label/__name__/values?end=2024-01-02T00%3A00%3A00Z&match%5B%5D=%7B__name__%21%3D%22%22%7D&start=2024-01-01T00%3A00%3A00Z\": dial tcp 127.0.0.1:1: Connection refused (os error 111)\n"
+  },
+  {
+   "args": [
+    "vm-native",
+    "--vm-native-src-addr=http://127.0.0.1:1",
+    "--vm-native-dst-addr=http://127.0.0.1:1",
+    "--vm-native-filter-time-start=2024-01-01",
+    "--vm-native-filter-time-end=2024-01-02",
+    "--vm-extra-label=a"
+   ],
+   "code": 1,
+   "out": "VictoriaMetrics Native import mode\n",
+   "err": "<time> Migration state is stored at \"vmctl-vm-native-94c78f7ef41eb851.state\"\n<time> migration failed: failed to add labels to import path: bad format for extra_label flag, it must be `key=value`, got: \"a\"\n"
+  },
+  {
+   "args": [
+    "vm-native",
+    "--vm-native-src-addr=http://127.0.0.1:1",
+    "--vm-native-dst-addr=http://127.0.0.1:1",
+    "--vm-native-filter-time-start=2024-01-01",
+    "--vm-native-filter-time-end=2024-01-02",
+    "--vm-native-disable-per-metric-migration",
+    "--vm-native-disable-binary-protocol",
+    "--vm-native-step-interval="
+   ],
+   "code": 1,
+   "out": "VictoriaMetrics Native import mode\n",
+   "err": "\n<time> Initing import process from \"http://127.0.0.1:1/api/v1/export\" to \"http://127.0.0.1:1/api/v1/import\" with filter \n\tfilter: match[]={__name__!=\"\"}\n\tstart: 2024-01-01\n\tend: 2024-01-02\nTotal: 0 / 1 ↖ Speed: ? p/s \n<time> migration failed: import process failed: failed to init export pipe: export request failed: unexpected error when performing request: Get \"http://127.0.0.1:1/api/v1/export?end=2024-01-02T00%3A00%3A00Z&match%5B%5D=%7B__name__%21%3D%22%22%7D&start=2024-01-01T00%3A00%3A00Z\": dial tcp 127.0.0.1:1: Connection refused (os error 111)\n"
+  }
+ ]
+}

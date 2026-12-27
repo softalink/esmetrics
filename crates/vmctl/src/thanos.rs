@@ -9,7 +9,7 @@ use std::sync::atomic::{AtomicBool, Ordering};
 use anyhow::{Context, Result};
 
 pub use aggr_chunk::AggrType;
-pub use block_meta::{RESOLUTION_RAW, ResolutionLevel};
+pub use block_meta::RESOLUTION_RAW;
 pub use block_reader::BlockInfo;
 
 use crate::stdlog;

@@ -97,6 +97,11 @@ impl Time {
         self.unix_nanos.div_euclid(1_000_000) as i64
     }
 
+    /// `UnixNano() / 1e6`, which rounds towards zero.
+    pub fn unix_millis_truncated(&self) -> i64 {
+        (self.unix_nanos / 1_000_000) as i64
+    }
+
     pub fn add_nanos(self, nanos: i128) -> Time {
         Time { unix_nanos: self.unix_nanos + nanos, ..self }
     }

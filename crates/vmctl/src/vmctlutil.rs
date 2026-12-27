@@ -70,13 +70,13 @@ pub fn byte_count_si(b: u64) -> String {
     format!("{:.1} {}B", b as f64 / div as f64, char::from(b"kMGTPE"[exp]))
 }
 
-/// Adds the names of the parsed values to the error of parsing the time filters.
+/// Parses the optional filters in the RFC 3339 format to Unix milliseconds.
 pub fn parse_time_filters(start: &str, end: &str) -> Result<(i64, i64)> {
     let parse = |s: &str| {
         if s.is_empty() {
             return Ok(0);
         }
-        Time::parse_rfc3339(s).map(|t| t.unix_millis()).with_context(|| format!("failed to parse {s:?}"))
+        Time::parse_rfc3339(s).map(|t| t.unix_millis_truncated()).with_context(|| format!("failed to parse {s:?}"))
     };
     Ok((parse(start)?, parse(end)?))
 }
