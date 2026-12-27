@@ -977,7 +977,6 @@ dependencies = [
  "vm-encoding",
  "vm-fs",
  "vm-runtime",
- "vm-storage",
  "vm-util",
  "xxhash-rust",
 ]
