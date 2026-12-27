@@ -2,6 +2,7 @@
 //!
 //! `set_yaml_field` lets a containing struct embed them inline, and `to_yaml` writes the
 //! fields back in Go's order with the secrets masked, as the `/config` page needs.
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 
 use anyhow::{Result, anyhow};
@@ -36,9 +37,12 @@ fn masked_headers(headers: &[String]) -> Vec<String> {
         .collect()
 }
 
-/// Parameters with the secret values hidden.
-fn masked_params(params: &BTreeMap<String, String>) -> impl Iterator<Item = (&str, &str)> {
-    params.iter().map(|(k, v)| (k.as_str(), if redact::is_secret_name(k.as_bytes()) { MASKED } else { v.as_str() }))
+/// Parameters with the secret values and the credentials of URLs hidden.
+fn masked_params(params: &BTreeMap<String, String>) -> impl Iterator<Item = (&str, Cow<'_, str>)> {
+    params.iter().map(|(k, v)| {
+        let is_secret = redact::is_secret_name(k.as_bytes());
+        (k.as_str(), if is_secret { MASKED.into() } else { redact::query_value(v, &redact::is_secret_name, MASKED) })
+    })
 }
 
 /// `TLSConfig`. `key` is secret: compare configs with `==`, never by their masked YAML.
@@ -394,7 +398,7 @@ impl OAuth2Config {
         put(h, "token_url", Yaml::String(redact::url(&self.token_url).into_owned()));
         if !self.endpoint_params.is_empty() {
             let params = masked_params(&self.endpoint_params);
-            let params = params.map(|(k, v)| (Yaml::String(k.to_owned()), Yaml::String(v.to_owned())));
+            let params = params.map(|(k, v)| (Yaml::String(k.to_owned()), Yaml::String(v.into_owned())));
             put(h, "endpoint_params", Yaml::Hash(params.collect()));
         }
         put_struct(h, "tls_config", &self.tls_config, TlsConfig::to_yaml);
