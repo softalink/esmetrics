@@ -34,18 +34,18 @@ fn tag_filters(tenant: Tenant, key: &str, value: &str, is_regexp: bool) -> [Arc<
     [Arc::new(tfs)]
 }
 
-/// Adds rows in the form `[account id, project id, {label: value}, timestamp, value]`.
+/// `[account id, project id, {label: value}, timestamp, value]`
+type JsonRow = (u32, u32, BTreeMap<String, String>, i64, f64);
+
 fn add(s: &Storage, path: &str) -> Value {
-    let rows: Vec<(u32, u32, BTreeMap<String, String>, i64, f64)> =
-        serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
-    let to_row =
-        |(account_id, project_id, labels, timestamp, value): &(u32, u32, BTreeMap<String, String>, i64, f64)| {
-            let tenant = Tenant { account_id: *account_id, project_id: *project_id };
-            let mut metric_name_raw = Vec::new();
-            let labels = labels.iter().map(|(name, value)| (name.as_bytes(), value.as_bytes()));
-            marshal_metric_name_raw(&mut metric_name_raw, tenant, labels);
-            MetricRow { metric_name_raw, timestamp: *timestamp, value: *value }
-        };
+    let rows: Vec<JsonRow> = serde_json::from_slice(&std::fs::read(path).unwrap()).unwrap();
+    let to_row = |(account_id, project_id, labels, timestamp, value): &JsonRow| {
+        let tenant = Tenant { account_id: *account_id, project_id: *project_id };
+        let mut metric_name_raw = Vec::new();
+        let labels = labels.iter().map(|(name, value)| (name.as_bytes(), value.as_bytes()));
+        marshal_metric_name_raw(&mut metric_name_raw, tenant, labels);
+        MetricRow { metric_name_raw, timestamp: *timestamp, value: *value }
+    };
     s.add_rows(&rows.iter().map(to_row).collect::<Vec<_>>(), 64);
     json!({"new_series": new_series_created(s)})
 }

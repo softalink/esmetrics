@@ -217,6 +217,7 @@ impl Storage {
     }
 
     /// Searches for label names of `tenant` matching the given filters on the given time range.
+    #[expect(clippy::too_many_arguments, reason = "the same arguments as in Go")]
     pub fn search_label_names(
         &self,
         ctx: CancelCheck<'_>,

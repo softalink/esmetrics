@@ -58,6 +58,7 @@ impl IndexDb {
         Ok(suffixes)
     }
 
+    #[expect(clippy::too_many_arguments, reason = "the same arguments as in Go")]
     fn tag_value_suffixes(
         &self,
         ctx: CancelCheck<'_>,
@@ -92,6 +93,7 @@ impl IndexDb {
 
     /// Returns all the metric names matching the Graphite query, which consists of `q_head` without wildcards
     /// and of `q_tail`.
+    #[expect(clippy::too_many_arguments, reason = "the same arguments as in Go")]
     pub fn search_graphite_paths(
         &self,
         ctx: CancelCheck<'_>,

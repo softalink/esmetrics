@@ -47,6 +47,7 @@ fn unescape(escaped: &[u8]) -> Result<Vec<u8>> {
 
 impl IndexDb {
     /// Returns all the label names of `tenant`, which match the given `tfss` on the given `tr`.
+    #[expect(clippy::too_many_arguments, reason = "the same arguments as in Go")]
     pub fn search_label_names(
         &self,
         ctx: CancelCheck<'_>,
@@ -78,6 +79,7 @@ impl IndexDb {
         Ok(lns)
     }
 
+    #[expect(clippy::too_many_arguments, reason = "the same arguments as in Go")]
     fn search_label_names_by_date(
         &self,
         ctx: CancelCheck<'_>,
@@ -190,6 +192,7 @@ impl IndexDb {
         self.search_label_values_on_time_range(ctx, qt, tenant, label_name, tfss, tr, max_metrics)
     }
 
+    #[expect(clippy::too_many_arguments, reason = "the same arguments as in Go")]
     fn search_label_values_on_time_range(
         &self,
         ctx: CancelCheck<'_>,
@@ -213,6 +216,7 @@ impl IndexDb {
         Ok(lvs)
     }
 
+    #[expect(clippy::too_many_arguments, reason = "the same arguments as in Go")]
     fn search_label_values_by_date(
         &self,
         ctx: CancelCheck<'_>,

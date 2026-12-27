@@ -2,4 +2,4 @@
 extern crate vm_storage_cluster as vm_storage;
 
 #[path = "../../vm-storage/tests/metricsmetadata.rs"]
-mod metricsmetadata;
+mod shared;

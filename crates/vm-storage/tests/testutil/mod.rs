@@ -65,7 +65,7 @@ pub fn days(min_date: (i64, i64, i64), max_date: (i64, i64, i64)) -> TimeRange {
 }
 
 /// Whether the tests run for the cluster version.
-pub const HAS_TENANTS: bool = Tenant::SIZE > 0;
+pub const HAS_TENANTS: bool = Tenant::SIZE != 0;
 
 /// The same tenant is returned for all the ids in the single-node version.
 pub fn tenant_with_ids(account_id: u32, project_id: u32) -> Tenant {
