@@ -143,7 +143,7 @@ impl Runner {
             }
             if !errors.is_empty() {
                 println!("FAILED");
-                print!("failed to run unit test for file {}: \n{}", Quoted(name), join_errors(&errors));
+                print!("failed to run unit test for file {}: \n{}", Quoted(&redact::url(name)), join_errors(&errors));
                 return true;
             }
             println!("SUCCESS");
@@ -153,7 +153,7 @@ impl Runner {
 
     /// The errors of the tests in the file.
     fn run_file(&self, name: &str, data: &[u8]) -> Result<Vec<anyhow::Error>> {
-        println!("\n\nUnit Testing:  {name}");
+        println!("\n\nUnit Testing:  {}", redact::url(name));
         let mut file = UnitTestFile::parse(data).context("failed to unmarshal file")?;
         let rule_files: Vec<String> = file.rule_files.iter().map(|f| resolve_rule_file(name, f)).collect();
         if file.evaluation_interval.0 == 0 {
@@ -168,7 +168,8 @@ impl Runner {
         }
         let mut groups = config::parse(&rule_files, None, true).context("failed to parse `rule_files`")?;
         if groups.is_empty() {
-            bail!("found no rule group in [{}]", rule_files.join(" "));
+            let shown: Vec<_> = rule_files.iter().map(|f| redact::url(f)).collect();
+            bail!("found no rule group in [{}]", shown.join(" "));
         }
         groups.sort_by_key(|g| order.get(g.name.as_str()).copied().unwrap_or(0));
 

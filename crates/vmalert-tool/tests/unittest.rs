@@ -1,4 +1,5 @@
 //! Runs the binary, since the flags, which it sets for every run, can't change within a process.
+use std::io::{Read, Write};
 use std::path::Path;
 use std::process::{Command, Output};
 
@@ -85,4 +86,25 @@ fn output_is_that_of_the_official_binary() {
         assert_eq!(normalize(&output.stderr), case["stderr"].as_str().unwrap(), "stderr of {args:?}");
         assert_eq!(output.status.code().map(i64::from), case["rc"].as_i64(), "exit code of {args:?}");
     }
+}
+
+/// The files may be URLs.
+#[test]
+fn output_hides_credentials_of_urls() {
+    let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://user:PASS1@{}/x.yaml?token=PASS2", listener.local_addr().unwrap());
+    std::thread::spawn(move || {
+        for conn in listener.incoming() {
+            let mut conn = conn.unwrap();
+            let n = conn.read(&mut [0; 4096]).unwrap();
+            assert!(n > 0);
+            let body = "rule_files: ['http://user:PASS3@127.0.0.1:1/r?token=PASS4']\n";
+            write!(conn, "HTTP/1.1 200 OK\r\nConnection: close\r\nContent-Length: {}\r\n\r\n{body}", body.len())
+                .unwrap();
+        }
+    });
+    let output = run(&["unittest", &format!("--files={url}")]);
+    let text = format!("{}{}", String::from_utf8_lossy(&output.stdout), String::from_utf8_lossy(&output.stderr));
+    assert!(text.contains("Unit Testing:  http://xxxxx@127.0.0.1:"), "{text}");
+    assert!(text.contains("failed to parse `rule_files`") && !text.contains("PASS"), "{text}");
 }
