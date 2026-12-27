@@ -1,4 +1,4 @@
-//! The reset of the cache when samples older than the cached time ranges are ingested.
+//! The reset of the rollup result cache when samples older than the cached time ranges are ingested.
 
 use std::sync::Once;
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -8,7 +8,8 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use vm_runtime::{clock, flag, gofmt, panicf, warnf};
 
-use super::{CACHE_TIMESTAMP_OFFSET, reset_rollup_result_cache};
+use crate::product::CACHE_TIMESTAMP_OFFSET;
+use crate::promql::rollup_result_cache::reset_rollup_result_cache;
 
 flag!(pub DISABLE_AUTO_CACHE_RESET: bool, "search.disableAutoCacheReset", false,
     "Whether to disable automatic response cache reset if a sample with timestamp outside -search.cacheTimestampOffset is inserted into VictoriaMetrics");

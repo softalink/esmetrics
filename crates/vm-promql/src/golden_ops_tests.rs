@@ -10,6 +10,7 @@ use std::sync::Arc;
 use anyhow::{Result, anyhow};
 use metricsql::Expr;
 
+use crate::product::QueryTenants;
 use crate::promql::aggr::{AggrFuncArg, get_aggr_func};
 use crate::promql::aggr_incremental::{IncrementalAggrFuncContext, get_incremental_aggr_func_callbacks};
 use crate::promql::binary_op::{BinaryOpFuncArg, get_binary_op_func};
@@ -95,7 +96,13 @@ fn parse_series(s: &str, timestamps: &Arc<[i64]>) -> Vec<Timeseries> {
 
 fn config() -> EvalConfig {
     let (start, step) = (1_600_000_000_000, 3_600_000);
-    EvalConfig { start, end: start + step * 11, step, max_points_per_series: 1000, ..Default::default() }
+    EvalConfig {
+        start,
+        end: start + step * 11,
+        step,
+        max_points_per_series: 1000,
+        ..EvalConfig::new(QueryTenants::for_tests())
+    }
 }
 
 fn inputs(ec: &EvalConfig) -> Data {

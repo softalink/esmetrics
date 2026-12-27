@@ -8,10 +8,12 @@ use parking_lot::Mutex;
 use vm_runtime::clock;
 use vm_util::stringsutil::json_string;
 
+use crate::product::{QueryOwner, Tenant};
 use crate::promql::eval_config::EvalConfig;
 
 #[derive(Clone)]
 struct ActiveQueryEntry {
+    owner: QueryOwner,
     start: i64,
     end: i64,
     step: i64,
@@ -38,6 +40,7 @@ impl Drop for ActiveQuery {
 pub fn add(ec: &EvalConfig, q: &str) -> ActiveQuery {
     let qid = NEXT_ACTIVE_QUERY_ID.fetch_add(1, Ordering::Relaxed).wrapping_add(1);
     let entry = ActiveQueryEntry {
+        owner: ec.tenants.owner(),
         start: ec.start,
         end: ec.end,
         step: ec.step,
@@ -50,9 +53,11 @@ pub fn add(ec: &EvalConfig, q: &str) -> ActiveQuery {
     ActiveQuery(qid)
 }
 
-/// Writes the response of `/api/v1/status/active_queries`, which is `application/json`.
-pub fn write_active_queries_json(w: &mut String) {
+/// Writes the response of `/api/v1/status/active_queries`, which is `application/json`. Only the queries of `tenant` are written, if it
+/// is set.
+pub fn write_active_queries_json(w: &mut String, tenant: Option<Tenant>) {
     let mut entries: Vec<ActiveQueryEntry> = ACTIVE_QUERIES.lock().values().cloned().collect();
+    entries.retain(|e| tenant.is_none_or(|t| e.owner.is(t)));
     entries.sort_by_key(|e| (e.start_nanos, e.qid));
     let now = clock::monotonic_nanos();
     w.push_str(r#"{"status":"ok","data":["#);
@@ -61,10 +66,11 @@ pub fn write_active_queries_json(w: &mut String) {
             w.push(',');
         }
         let d = (now - e.start_nanos) as f64 / 1e9;
+        let (ids, end) = e.owner.active_query_fields();
         // Writing to a String cannot fail.
         let _ = write!(
             w,
-            r#"{{"duration":"{d:.3}s","id":"{:016X}","remote_addr":{},"query":{},"start":{},"end":{},"step":{}}}"#,
+            r#"{{"duration":"{d:.3}s","id":"{:016X}","remote_addr":{},{ids}"query":{},"start":{},"end":{},"step":{}{end}}}"#,
             e.qid,
             e.quoted_remote_addr,
             json_string(&e.q),

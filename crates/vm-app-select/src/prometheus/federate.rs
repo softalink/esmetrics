@@ -15,7 +15,8 @@ use super::params::{get_common_params, get_deadline, get_max_lookback};
 use super::scalable_writer::ScalableWriter;
 use super::{DEFAULT_STEP, DurationUpdater, StartTime, series_limit, with_cancel};
 use crate::metric::summary;
-use crate::netstorage::{NetStorage, new_search_query};
+use crate::netstorage::NetStorage;
+use crate::product::check_federated;
 
 flag!(MAX_FEDERATE_SERIES: i64, "search.maxFederateSeries", 1_000_000,
     "The maximum number of unique time series the storage can return for a request to the /federate API. In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value `-search.maxUniqueTimeseries` on vmstorage or vmsingle side. This option allows limiting memory usage");
@@ -52,13 +53,17 @@ pub fn federate_handler(ns: &NetStorage, start: StartTime, w: &mut ResponseWrite
     if cp.is_default_time_range() {
         cp.start = cp.end - lookback_delta;
     }
-    let sq = new_search_query(cp.start, cp.end, &cp.filterss, series_limit(*MAX_FEDERATE_SERIES.get()));
+    let max_series = series_limit(*MAX_FEDERATE_SERIES.get());
     let escape_scheme = get_escape_scheme(r);
     let qt = Tracer::default();
     with_cancel(r, &deadline, || {
+        let sq = ns
+            .search_query(&qt, &deadline, (cp.start, cp.end), &cp.filterss, max_series)
+            .context("cannot obtain search query")?;
         let rss = ns
             .process_search_query(&qt, &sq, &deadline)
             .with_context(|| format!("cannot fetch data for {}", Quoted(&sq.to_string())))?;
+        check_federated(ns.partial_response())?;
         w.set_header("Content-Type", "text/plain; charset=utf-8");
         let sw = ScalableWriter::new(w);
         let write = |rs: &mut Series, worker_id: usize| {

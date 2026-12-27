@@ -54,7 +54,7 @@ pub(crate) fn eval_expr(ec: &EvalConfig, expr: &Expr) -> Result<NextSeries> {
                 ..Default::default()
             }];
             let tfss = join_tag_filterss(vec![tfs], ec.etfs.to_vec());
-            let sq = SearchQuery::new(ec.start_time, ec.end_time, tfss, max_graphite_series());
+            let sq = SearchQuery::new(ec.storage.tenants(), ec.start_time, ec.end_time, tfss, max_graphite_series());
             search_series(ec, sq, expr.clone(), safe_path_expression(expr))
         }
         Expr::Func(fe) => {

@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use anyhow::Result;
+use vm_promql::product::{PartialResponse, QueryTenants};
 use vm_promql::promql::{CanceledError, EvalConfig, QueryStorage, SearchQuery, Series, SeriesFn, SeriesSet, exec};
 use vm_promql::searchutil::Deadline;
 use vm_runtime::querytracer::Tracer;
@@ -32,7 +33,13 @@ impl SeriesSet for OneSeries {
 }
 
 impl QueryStorage for Storage {
-    fn search(&self, _: &Tracer, _: &SearchQuery, deadline: &Deadline) -> Result<Box<dyn SeriesSet>> {
+    fn search(
+        &self,
+        _: &Tracer,
+        _: &SearchQuery,
+        deadline: &Deadline,
+        _: &PartialResponse,
+    ) -> Result<Box<dyn SeriesSet>> {
         self.searches.fetch_add(1, Ordering::Relaxed);
         (self.on_search)(deadline);
         Ok(Box::new(OneSeries))
@@ -54,7 +61,7 @@ fn run(q: &str, on_search: impl Fn(&Deadline) + Send + Sync + 'static) -> (Optio
         max_series: 1000,
         round_digits: 100,
         storage: Some(storage.clone()),
-        ..Default::default()
+        ..EvalConfig::new(QueryTenants::for_tests())
     };
     let rv = exec(&Tracer::new(false, format_args!("test")), &ec, q, false);
     let err = rv.err().map(|err| {

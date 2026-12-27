@@ -7,6 +7,7 @@ use vm_encoding::encoding::{marshal_uint16, marshal_uint64, unmarshal_uint16, un
 use vm_runtime::{gofmt, panicf};
 
 use crate::gocompat::sort::sort_slice;
+use crate::product::Tenant;
 use crate::storage::{MetricName, Tag};
 
 /// A series of values at the given timestamps.
@@ -95,11 +96,12 @@ pub fn unmarshal_timeseries_fast(src: &[u8]) -> Result<Vec<Timeseries>> {
 }
 
 fn marshaled_fast_metric_name_size(mn: &MetricName) -> usize {
-    4 + mn.metric_group.len() + mn.tags.iter().map(|t| 4 + t.key.len() + t.value.len()).sum::<usize>()
+    Tenant::SIZE + 4 + mn.metric_group.len() + mn.tags.iter().map(|t| 4 + t.key.len() + t.value.len()).sum::<usize>()
 }
 
 /// Appends marshaled `mn` to `dst`. See [`unmarshal_metric_name_fast`].
 pub fn marshal_metric_name_fast(dst: &mut Vec<u8>, mn: &MetricName) {
+    mn.tenant.marshal(dst);
     marshal_bytes_fast(dst, &mn.metric_group);
     marshal_uint16(dst, mn.tags.len() as u16);
     // There is no need in sorting tags - they must be sorted after unmarshaling.
@@ -109,6 +111,8 @@ pub fn marshal_metric_name_fast(dst: &mut Vec<u8>, mn: &MetricName) {
 /// Unmarshals `mn` from `src` and returns the tail.
 pub fn unmarshal_metric_name_fast<'a>(mn: &mut MetricName, src: &'a [u8]) -> Result<&'a [u8]> {
     mn.reset();
+    let (tenant, src) = Tenant::unmarshal(src)?;
+    mn.tenant = tenant;
     let (metric_group, mut src) = unmarshal_bytes_fast(src).context("cannot unmarshal MetricGroup")?;
     mn.metric_group.extend_from_slice(metric_group);
     if src.len() < 2 {
@@ -137,6 +141,7 @@ pub(crate) fn marshal_metric_tags_fast(dst: &mut Vec<u8>, tags: &[Tag]) {
 /// Appends the canonical key of `mn` to `dst`, sorting its tags.
 pub fn marshal_metric_name_sorted(dst: &mut Vec<u8>, mn: &mut MetricName) {
     marshal_bytes_fast(dst, &mn.metric_group);
+    mn.tenant.marshal(dst);
     marshal_metric_tags_sorted(dst, mn);
 }
 

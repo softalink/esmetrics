@@ -7,6 +7,8 @@ use std::fmt;
 use vm_runtime::gofmt;
 use vm_util::stringsutil::limit_string_len;
 
+use crate::product::Tenant;
+
 /// A single label of a [`MetricName`].
 #[derive(Debug, Default, PartialEq, Eq)]
 pub struct Tag {
@@ -29,6 +31,7 @@ impl Clone for Tag {
 /// A metric name with labels.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct MetricName {
+    pub tenant: Tenant,
     pub metric_group: Vec<u8>,
     /// Sorted by key for the canonical view.
     pub tags: Vec<Tag>,
@@ -42,12 +45,14 @@ fn has_tag(tags: &[String], key: &[u8]) -> bool {
 
 impl MetricName {
     pub fn reset(&mut self) {
+        self.tenant = Tenant::default();
         self.metric_group.clear();
         self.tags.clear();
     }
 
     /// Copies `src` into `self`, reusing the buffers.
     pub fn copy_from(&mut self, src: &MetricName) {
+        self.tenant = src.tenant;
         self.metric_group.clone_from(&src.metric_group);
         self.tags.clone_from(&src.tags);
     }
@@ -152,7 +157,7 @@ impl fmt::Display for MetricName {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
         let mut tags: Vec<&Tag> = self.tags.iter().collect();
         tags.sort_by(|a, b| a.key.cmp(&b.key));
-        write!(f, "{}{{", String::from_utf8_lossy(&self.metric_group))?;
+        write!(f, "{}{}{{", self.tenant, String::from_utf8_lossy(&self.metric_group))?;
         for (i, t) in tags.iter().enumerate() {
             let sep = if i > 0 { "," } else { "" };
             let key = String::from_utf8_lossy(&t.key);

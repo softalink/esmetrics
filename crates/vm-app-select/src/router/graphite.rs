@@ -6,7 +6,8 @@ use vm_graphite::graphite::{self, Deadline, GraphiteStorage};
 use vm_http::httpserver::{Request, ResponseWriter};
 use vm_runtime::metrics::Counter;
 
-use super::{State, record_request_error};
+use super::limiter::record_request_error;
+use crate::netstorage::NetStorage;
 use crate::prometheus::{StartTime, with_cancel};
 
 /// A handler of `vm-graphite`.
@@ -85,14 +86,14 @@ pub(super) fn route(path: &str) -> Option<(Handler, bool, &'static Counter, &'st
 
 /// Runs the handler of a route, counting and sending its error.
 pub(super) fn serve(
-    state: &State,
+    ns: &Arc<NetStorage>,
     start: StartTime,
     w: &mut ResponseWriter,
     r: &mut Request,
     handler: Handler,
     errors: &Counter,
 ) {
-    let storage: Arc<dyn GraphiteStorage> = state.ns.clone();
+    let storage: Arc<dyn GraphiteStorage> = ns.clone();
     if let Err(err) = run(r, start, |deadline, r| handler(&storage, deadline, start.nanos, w, r)) {
         record_request_error(r, &err, errors);
         vm_http::httpserver::send_error(w, &err);

@@ -9,6 +9,7 @@
 //! APIs on top of it.
 mod metric;
 pub mod netstorage;
+mod product;
 pub mod prometheus;
 mod router;
 pub mod stats;

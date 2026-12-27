@@ -956,6 +956,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-graphite-cluster"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "inventory",
+ "libc",
+ "metricsql",
+ "parking_lot",
+ "rand",
+ "regex",
+ "serde_json",
+ "vm-http",
+ "vm-promql-cluster",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-util",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "vm-http"
 version = "0.1.0"
 dependencies = [
@@ -1002,6 +1023,22 @@ dependencies = [
 
 [[package]]
 name = "vm-promql"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "metricsql",
+ "parking_lot",
+ "serde_json",
+ "vm-cache",
+ "vm-encoding",
+ "vm-fs",
+ "vm-runtime",
+ "vm-util",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "vm-promql-cluster"
 version = "0.1.0"
 dependencies = [
  "anyhow",

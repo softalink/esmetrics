@@ -6,6 +6,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Result;
+use vm_promql::product::{PartialResponse, QueryTenants};
 use vm_promql::promql::{EvalConfig, QueryStorage, SearchQuery, Series, SeriesFn, SeriesSet, exec};
 use vm_promql::searchutil::Deadline;
 use vm_runtime::querytracer::Tracer;
@@ -42,7 +43,7 @@ impl SeriesSet for OneSeries {
 }
 
 impl QueryStorage for ThreadCounter {
-    fn search(&self, _: &Tracer, _: &SearchQuery, _: &Deadline) -> Result<Box<dyn SeriesSet>> {
+    fn search(&self, _: &Tracer, _: &SearchQuery, _: &Deadline, _: &PartialResponse) -> Result<Box<dyn SeriesSet>> {
         self.peak.fetch_max(threads(), Ordering::Relaxed);
         Ok(Box::new(OneSeries))
     }
@@ -62,7 +63,7 @@ fn run(q: &str) -> (Vec<f64>, usize) {
         max_series: 1000,
         round_digits: 100,
         storage: Some(storage.clone()),
-        ..Default::default()
+        ..EvalConfig::new(QueryTenants::for_tests())
     };
     let rv = exec(&Tracer::new(false, format_args!("test")), &ec, q, false).unwrap();
     let values = rv.iter().flat_map(|r| r.values.iter().copied()).collect();

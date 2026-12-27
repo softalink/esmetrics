@@ -23,7 +23,7 @@ inventory::submit! { Init(|| {
     metrics::register_gauge("vm_tmp_blocks_max_inmemory_file_size_bytes", || max_inmemory_tmp_blocks_file() as f64);
 }) }
 
-static TMP_BLOCKS_DIR: RwLock<Option<PathBuf>> = RwLock::new(None);
+pub(super) static TMP_BLOCKS_DIR: RwLock<Option<PathBuf>> = RwLock::new(None);
 
 /// Initializes the directory for temporary search results, removing the results left there.
 ///
@@ -40,7 +40,7 @@ pub fn init_tmp_blocks_dir(tmp_dir_path: &str) {
 }
 
 /// The maximum size of a [`TmpBlocksFile`] kept in memory.
-fn max_inmemory_tmp_blocks_file() -> usize {
+pub(super) fn max_inmemory_tmp_blocks_file() -> usize {
     match usize::try_from(TMP_BUF_SIZE.get().int_n()) {
         Ok(n) if n > 0 => n,
         _ => (memory::allowed() / 1024).clamp(64 * 1024, 4 * 1024 * 1024),
