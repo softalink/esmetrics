@@ -5,7 +5,7 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 
-use vm_app_select::vmselectapi::start_vmselect_server;
+use vm_app_select::start_vmselect_server;
 use vm_app_storage::{InitOptions, Sample};
 use vm_http::handshake::{self, Conn as _, SocketConn};
 use vm_http::httpserver::{self, Request, ResponseWriter, ServeOptions};

@@ -2,10 +2,8 @@ use std::net::{TcpListener, TcpStream};
 
 use super::*;
 
-type Handshake = fn(Arc<dyn Conn>, i32) -> Result<BufferedConn>;
-
 /// Runs a handshake, and a second one nested inside the established connection.
-fn test_handshake(client: Handshake, server: Handshake) {
+fn test_handshake(client: Func, server: Func) {
     let (c, s) = pipe();
     let server_thread = std::thread::spawn(move || {
         let outer = server(Arc::new(s), 3).expect("error on outer handshake");

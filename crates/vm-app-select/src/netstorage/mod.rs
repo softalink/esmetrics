@@ -164,7 +164,7 @@ impl NetStorage {
     ) -> Result<Vec<Arc<metricsmetadata::Row>>> {
         let message = format_args!("get metrics metadata: limit={limit}, metric_name={}", Quoted(metric_name));
         Self::traced(qt, deadline, message, |qt, _| {
-            let mut metadata = self.vms.metadata_records(qt, limit, metric_name.as_bytes());
+            let mut metadata = self.vms.metadata_records(qt, None, limit, metric_name.as_bytes());
             metadata.sort_by(|a, b| a.metric_family_name.cmp(&b.metric_family_name));
             if limit > 0 {
                 metadata.truncate(limit);
@@ -191,7 +191,7 @@ impl NetStorage {
         Self::traced(qt, deadline, message, |qt, ctx| {
             check_deadline(deadline)?;
             let (key, prefix) = (tag_key.as_bytes(), tag_value_prefix.as_bytes());
-            self.vms.tag_value_suffixes(ctx, qt, tr, key, prefix, delimiter, max_suffixes).with_context(|| {
+            self.vms.tag_value_suffixes(ctx, qt, Tenant {}, tr, key, prefix, delimiter, max_suffixes).with_context(|| {
                 format!(
                     "error during search for suffixes for tagKey={}, tagValuePrefix={}, delimiter={} on time range {tr}",
                     Quoted(tag_key),
@@ -222,7 +222,7 @@ impl NetStorage {
     pub fn series_count(&self, qt: &Tracer, deadline: &Deadline) -> Result<u64> {
         Self::traced(qt, deadline, format_args!("get series count"), |_, ctx| {
             check_deadline(deadline)?;
-            self.vms.series_count(ctx).context("error during series count request")
+            self.vms.series_count(ctx, Tenant {}).context("error during series count request")
         })
     }
 
@@ -253,7 +253,7 @@ impl NetStorage {
             Quoted(match_pattern)
         );
         Self::traced(qt, deadline, message, |_, _| {
-            Ok(self.vms.metric_names_usage_stats(limit, u64::try_from(le).ok(), match_pattern))
+            Ok(self.vms.metric_names_usage_stats(None, limit, u64::try_from(le).ok(), match_pattern))
         })
     }
 
