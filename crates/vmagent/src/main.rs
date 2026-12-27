@@ -8,7 +8,7 @@ use vm_protocol::protoparser::opentelemetry::stream::init_decode_options;
 use vm_protocol::protoparser::protoparserutil::{start_unmarshal_workers, stop_unmarshal_workers};
 use vm_runtime::flagutil::{ArrayBool, ArrayString, Flag};
 use vm_runtime::gofmt::Quoted;
-use vm_runtime::{buildinfo, clock, envflag, fatalf, flag, infof, logger, procutil, warnf};
+use vm_runtime::{buildinfo, clock, envflag, fatalf, flag, flagutil, infof, logger, procutil, warnf};
 use vm_storage::timeserieslimits;
 use vmagent::{graphite, influx, opentsdb, remotewrite, routes};
 
@@ -122,6 +122,8 @@ fn main() {
     // This must be done before opening any files or connections.
     let open_files_limit = procutil::raise_open_files_limit();
     buildinfo::set_version(option_env!("VM_BUILD_VERSION").unwrap_or(DEFAULT_VERSION));
+    // This is for connections between the components of the cluster version.
+    flagutil::exclude_flags(&["rpc.handshakeTimeout"]);
     envflag::parse(USAGE);
     remotewrite::init_secret_flags();
     pushmetrics::init_secret_flags();
@@ -130,6 +132,7 @@ fn main() {
     if let Err(e) = open_files_limit {
         warnf!("cannot raise the limit on the number of open files: {}", e);
     }
+    metricsql::register_regexp_cache_metrics();
     init_decode_options();
     timeserieslimits::init(limit(&MAX_LABELS_PER_TIMESERIES), limit(&MAX_LABEL_NAME_LEN), limit(&MAX_LABEL_VALUE_LEN));
 

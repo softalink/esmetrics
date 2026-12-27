@@ -152,11 +152,22 @@ macro_rules! flag {
     };
 }
 
+static EXCLUDED_FLAGS: OnceLock<&'static [&'static str]> = OnceLock::new();
+
+/// Removes flags which belong to linked code the program never runs. Call it once, before parsing.
+pub fn exclude_flags(names: &'static [&'static str]) {
+    assert!(EXCLUDED_FLAGS.set(names).is_ok(), "BUG: exclude_flags() must be called only once");
+}
+
 /// All the declared flags, sorted by name.
 pub fn all_flags() -> BTreeMap<&'static str, &'static dyn AnyFlag> {
+    let excluded = EXCLUDED_FLAGS.get().copied().unwrap_or_default();
     let mut flags = BTreeMap::new();
     for r in inventory::iter::<Registration> {
         let name = r.0.name();
+        if excluded.contains(&name) {
+            continue;
+        }
         assert!(flags.insert(name, r.0).is_none(), "flag redefined: {name}");
     }
     flags
