@@ -86,6 +86,7 @@ impl ConfigWatcher {
         Ok(())
     }
 
+    #[cfg(test)]
     pub fn must_stop(&self) {
         self.current().must_stop();
     }

@@ -16,7 +16,9 @@ regex.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
 vm-gotemplate.workspace = true
+vm-graphite.workspace = true
 vm-http.workspace = true
+vm-logsql.workspace = true
 vm-promscrape.workspace = true
 vm-protocol.workspace = true
 vm-runtime.workspace = true

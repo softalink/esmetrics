@@ -14,6 +14,11 @@ mod loader;
 /// As yaml.v2 needs the source text of a scalar to fill a string field, plain scalars which
 /// aren't null are [`Yaml::Real`] with that text, and [`Yaml::String`] means quoted or `!!str`.
 pub fn parse(data: &str) -> Result<Yaml> {
+    Ok(parse_documents(data)?.into_iter().next().unwrap_or(Yaml::Null))
+}
+
+/// Like [`parse`], but returns all the documents.
+pub fn parse_documents(data: &str) -> Result<Vec<Yaml>> {
     loader::load(data)
 }
 

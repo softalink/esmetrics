@@ -118,11 +118,12 @@ impl MarkedEventReceiver for Builder {
     }
 }
 
-pub(super) fn load(data: &str) -> Result<Yaml> {
+/// All the documents of `data`.
+pub(super) fn load(data: &str) -> Result<Vec<Yaml>> {
     let mut builder = Builder::default();
     Parser::new_from_str(data).load(&mut builder, true).map_err(|e| anyhow!("yaml: {e}"))?;
     if let Some(e) = builder.error {
         bail!("yaml: {e}");
     }
-    Ok(builder.docs.into_iter().next().unwrap_or(Yaml::Null))
+    Ok(builder.docs)
 }
