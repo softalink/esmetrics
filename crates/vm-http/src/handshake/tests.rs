@@ -1,4 +1,7 @@
 use std::net::{TcpListener, TcpStream};
+use std::time::Duration;
+
+use vm_testutil::with_go_timeout;
 
 use super::*;
 
@@ -11,9 +14,11 @@ fn test_handshake(client: Handshake, server: Handshake) {
         let outer = server(Arc::new(s), 3).expect("error on outer handshake");
         client(Arc::new(outer), 3).expect("error on inner handshake");
     });
-    let outer = client(Arc::new(c), 0).expect("error on outer handshake");
-    server(Arc::new(outer), 0).expect("error on inner handshake");
-    server_thread.join().unwrap();
+    with_go_timeout(Duration::from_secs(5), || {
+        let outer = client(Arc::new(c), 0).expect("error on outer handshake");
+        server(Arc::new(outer), 0).expect("error on inner handshake");
+        server_thread.join().unwrap();
+    });
 }
 
 #[test]

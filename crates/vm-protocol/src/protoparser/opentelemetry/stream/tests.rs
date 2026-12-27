@@ -422,3 +422,18 @@ fn test_parse_stream() {
         &[metadata("my_gauge_milliseconds_ratio", gauge_help, MetricType::GAUGE, "1")],
     );
 }
+
+/// The buffers of a request are reused by the next ones, so nothing of a bigger request may remain.
+#[test]
+fn requests_of_different_sizes() {
+    let naming = Naming { labels: false, metric_names: false, underscore_sanitization: true };
+    for size in [10, 3 << 20, 1, 100_000, 5 << 19, 1000, 1] {
+        let value = "x".repeat(size);
+        check(
+            naming,
+            &[gauge("my-gauge", "", &[string_kv("size", &value)])],
+            vec![series(naming, "my-gauge", 15000, 15.0, &[("job", "vm"), ("label1", "value1"), ("size", &value)])],
+            &[metadata("my-gauge", "I'm a gauge", MetricType::GAUGE, "")],
+        );
+    }
+}

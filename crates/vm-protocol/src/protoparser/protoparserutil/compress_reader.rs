@@ -12,7 +12,7 @@ const MAX_SNAPPY_BLOCK_SIZE: usize = 56_000_000;
 
 /// A buffer for a whole request body.
 #[derive(Default)]
-struct Body(Vec<u8>);
+pub(super) struct Body(pub(super) Vec<u8>);
 
 impl Recycle for Body {
     fn recycle(&mut self) -> bool {

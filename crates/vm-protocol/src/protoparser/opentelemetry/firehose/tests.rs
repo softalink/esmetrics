@@ -29,5 +29,7 @@ fn test_process_request_body() {
 #[test]
 fn process_request_body_incomplete_varint() {
     let data = br#"{"records":[{"data":"gA=="}]}"#;
-    assert!(process_request_body(data).is_err(), "expected error for incomplete varint input");
+    // An infinite loop must fail the test instead of hanging it.
+    let res = vm_testutil::with_go_timeout(std::time::Duration::from_secs(5), || process_request_body(data));
+    assert!(res.is_err(), "expected error for incomplete varint input");
 }

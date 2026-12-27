@@ -314,14 +314,13 @@ fn faulty_rw() {
 fn close_with_eval_interruption() {
     let _lock = lock_globals();
     let cfg = &parse_config(RULES.as_bytes()).unwrap()[0];
-    let delay = std_ms(20_000);
+    let delay = std_ms(2000);
     let fq = FakeQuerierWithDelay { delay, ..FakeQuerierWithDelay::default() };
     let g = Group::new(cfg, &fq, Duration::MILLISECOND, &BTreeMap::new());
     g.init();
     std::thread::scope(|s| {
         s.spawn(|| g.start(&Context::new(), None, None));
         std::thread::sleep(std_ms(20));
-        // Go has 10 times shorter times.
         let start = Instant::now();
         g.close();
         assert!(start.elapsed() < delay / 2);

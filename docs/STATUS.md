@@ -170,6 +170,15 @@
   (23) DONE: names in `parts.json` which aren't a single path component, such as absolute ones, are a fatal error now.
   (24) DONE: different OR groups of tag filters could have the same key in the in-memory cache of metric ids, if a tag name starts with a byte 0..2. The key has the
   number of filters per group now.
+- 2026-12-27: Test gaps closed (branch of wave 6):
+  - No exclusions remain, 978/978 Go tests of the finished scope are ported. The two tests of builds without cgo pass with Go's numbers unchanged, so
+    the reason for excluding them was wrong. `TestPutBigWriteRequestContext` tests the pool of request bodies instead, see "Partial ports" in DESIGN.md.
+  - Tests with time limits use Go's values, without the factor of 10. The 1 s limit of concurrent searches starts again for every result, as in Go.
+  - `tools/test_manifest.py` covers both source trees and the rest of the release: 269 tests of the tools and their libraries and 386 cluster
+    tests are `todo`; 561 cluster tests have the same source and test the same code as in the single tree. Of the 386, 101 differ
+    from the single tree, 22 exist only in the cluster tree, and 263 are equal but test code that differs.
+  - `tools/apptest.sh` also runs `TestLegacy*Single*` and takes other binaries of the tools. With `vm-rust-a8889a1`: 51/51 pass, and 10 more runs
+    of the 4 legacy tests passed. The port needed no fix. The Go release passes the same 4 tests.
 - 2026-12-27: Waves 8a (vmauth), 8b (vmagent), 8c (vmalert, vmalert-tool) and 8d (vmbackup, vmrestore) MERGED with the security fixes (branch integrate-tools). Found while merging:
   - vmauth could give the answer to one client to another one: data which a TLS backend sent after a response was taken for the next response. Such
     connections, and those after a 101 response, aren't reused now. `Content-Length` is dropped from chunked responses, as in Go.
@@ -195,7 +204,7 @@
     slow query through vmauth could run many times. An upload over TLS hung if the server responded early with a head of more than 4 KB.
   - OPEN: `Request::cancel`, `Request::context` and the `Context` of vm-backup are three ways to cancel requests. Control characters in JWT claims other
     than line breaks reach the headers for the backend, where Go answers 502. vmbackup and vmrestore lack the five `vm_cache_*` metrics of Go's regexp cache.
-    `docs/tests/go_tests.tsv` and `tools/test_manifest.py` don't cover the new programs yet. The cloud storages weren't tested with real accounts.
+    The cloud storages weren't tested with real accounts.
   - Checks: fmt, clippy, `cargo test --workspace --release` (1958 passed, 0 failed, 0 ignored), apptest `TestSingle*` 47/47 with all the Rust programs, and
     `TestClusterBackupRestore` and `TestClusterVMAgentForwardMetricsMetadata` with the official cluster binaries. `compare_responses.py`: equal except for the
     order of series in 1 response. `compare_vmagent.py`: 1230 checks equal, 0 differ. `compare_help.py`: all equal.

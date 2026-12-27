@@ -1,30 +1,61 @@
 #!/bin/bash
 # Runs Go's integration tests (apptest) against a single-node binary.
 #
-# Usage: apptest.sh <binary> [test regexp, default ^TestSingle]
+# Usage: apptest.sh <binary> [test regexp, default ^Test(Single|Legacy[0-9]+Single)]
 #
-# The tests run in a private copy of the Go tree, which is created on the first run. The other
-# apps the tests need (vmagent, vmauth, vmctl, vmbackup, vmrestore) are Go builds from that copy.
-# Prints one line per top-level test, and fails if any test fails.
+# The tests run in a private copy of the Go tree, which is created on the first run. For the other apps the tests
+# need, the usual variables of apptest select the binary: VMAGENT_PATH, VMAUTH_PATH, VMCTL_PATH, VMBACKUP_PATH and
+# VMRESTORE_PATH. Without them the apps are Go builds from that copy.
+#
+# The TestLegacy* tests need the official binaries of old releases: VMSINGLE_V1_132_0_PATH and VMSINGLE_V1_157_0_PATH,
+# by default victoria-metrics-linux-amd64-<version>/victoria-metrics-prod in $VM_RELEASES (~/esmetrics-ref/release).
+#
+# Prints the binaries used and one line per top-level test, and fails if any test fails.
 # The full output is in $APPTEST_DIR.out/.
 set -euo pipefail
-BINARY=$(realpath "$1"); RUN=${2:-^TestSingle}
+
+# Prints the absolute path of an executable, since the tests run in another directory.
+executable() {
+  [[ -f $1 && -x $1 ]] || { echo "not an executable file: $1" >&2; return 1; }
+  realpath "$1"
+}
+
+RUN=${2:-^Test(Single|Legacy[0-9]+Single)}
+VMSINGLE_PATH=$(executable "$1"); export VMSINGLE_PATH
+echo "victoria-metrics: $VMSINGLE_PATH"
+RELEASES=${VM_RELEASES:-$HOME/esmetrics-ref/release}
+if [[ $RUN == *Legacy* ]]; then
+  for version in v1.132.0 v1.157.0; do
+    var=VMSINGLE_${version^^}_PATH; var=${var//./_}
+    path=${!var:-$RELEASES/victoria-metrics-linux-amd64-$version/victoria-metrics-prod}
+    path=$(executable "$path"); export "$var=$path"
+    echo "victoria-metrics $version: $path"
+  done
+fi
 REF=${VM_REF:-$HOME/esmetrics-ref/VictoriaMetrics}
 COPY=${APPTEST_DIR:-$HOME/esmetrics-ref/apptest-copy}
 OUT=$COPY.out
+START_DIR=$PWD
 export GOFLAGS=-mod=vendor GOPROXY=off
 
 [[ -d $COPY ]] || cp -r "$REF" "$COPY"
 mkdir -p "$OUT/tmp"
 cd "$COPY"
 for app in vmagent vmauth vmctl vmbackup vmrestore; do
-  [[ -x bin/$app-race ]] || go build -o "bin/$app-race" "./app/$app"
+  var=${app^^}_PATH
+  if [[ -n ${!var:-} ]]; then
+    path=$(cd "$START_DIR" && executable "${!var}"); export "$var=$path"
+    echo "$app: $path"
+  else
+    [[ -x bin/$app-race ]] || go build -o "bin/$app-race" "./app/$app"
+    echo "$app: Go build from $COPY"
+  fi
 done
 
 # The tests leave data directories behind in TMPDIR.
 trap 'rm -rf "$OUT/tmp"' EXIT
 status=0
-TMPDIR=$OUT/tmp VMSINGLE_PATH=$BINARY \
+TMPDIR=$OUT/tmp \
   go test ./apptest/tests -run "$RUN" -count=1 -timeout=30m -json > "$OUT/result.json" 2> "$OUT/stderr.txt" || status=$?
 
 python3 - "$OUT" <<'PY'

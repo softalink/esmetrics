@@ -28,10 +28,11 @@ fn labels() {
     // Go's GetLabels and PutLabels: there is no pool of `Labels`, they are plain owned values.
     let x1 = Labels::from_yaml(x.to_yaml().as_bytes()).unwrap();
     assert_eq!(x1.to_yaml(), want);
-    // Go's InternStrings: `Label` can't hold an interned string, so only the marshaling which follows it remains.
+    // Go calls InternStrings here, which must not change the labels. There is no such step in the port.
     assert_eq!(x1.to_yaml(), want);
     drop(x1);
-    // Go's Len() of nil labels: a `Labels` value can't be nil.
+    // Go checks nil labels, whose closest counterpart is the default value.
+    assert_eq!(Labels::default().len(), 0);
     let x2 = x.clone();
     assert_eq!(x2.to_yaml(), want);
     assert_eq!(x2.to_string(), r#"{instance="foo",job="bar"}"#);

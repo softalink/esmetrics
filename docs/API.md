@@ -658,7 +658,7 @@ CARGO
 - Cargo.lock changed for vm-protocol and victoria-metrics only. No new external crates.
 
 TOOLS
-- tools/apptest.sh <binary> [regexp]: creates the Go copy and builds the helper apps on first use, prints one line per test, and keeps logs in ~/esmetrics-ref/apptest-copy.out.
+- tools/apptest.sh <binary> [regexp]: creates the Go copy and builds the helper apps on first use, prints one line per test, and keeps logs in ~/esmetrics-ref/apptest-copy.out. VMAGENT_PATH, VMAUTH_PATH, VMCTL_PATH, VMBACKUP_PATH and VMRESTORE_PATH replace the Go builds of these apps. TestLegacy* needs the releases v1.132.0 and v1.157.0 in ~/esmetrics-ref/release.
 - tools/compare_responses.py --rust <binary> [--go <binary>] [--work DIR] [--skip-tsbs] [--keep]: takes about a minute. Pass the Go binary as --rust to check the masks.
 
 docs/API.md and docs/STATUS.md were not edited.
