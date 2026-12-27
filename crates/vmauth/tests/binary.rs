@@ -83,8 +83,9 @@ impl Drop for Vmauth {
 fn get(addr: SocketAddr, path: &str, headers: &str) -> (u16, String) {
     let mut conn = TcpStream::connect(addr).unwrap();
     write!(conn, "GET {path} HTTP/1.1\r\nHost: h\r\nConnection: close\r\n{headers}\r\n").unwrap();
-    let mut response = String::new();
-    conn.read_to_string(&mut response).unwrap();
+    let mut response = Vec::new();
+    conn.read_to_end(&mut response).unwrap();
+    let response = String::from_utf8_lossy(&response).into_owned();
     (response.split(' ').nth(1).unwrap().parse().unwrap(), response)
 }
 
@@ -184,8 +185,7 @@ fn auth_keys_override_basic_auth() {
     ];
     let vmauth = Vmauth::start(&config, &flags, 1);
     let addr = vmauth.addrs[0];
-    // Go's test uses the heap profile, which this build doesn't have.
-    for path in ["/metrics", "/debug/pprof/cmdline", "/-/reload"] {
+    for path in ["/metrics", "/debug/pprof/heap", "/debug/pprof/cmdline", "/-/reload"] {
         assert_eq!(get(addr, &format!("{path}?authKey=key"), "").0, 200, "{path}");
         assert_eq!(get(addr, path, "").0, 401, "{path}");
         assert_eq!(get(addr, path, BASIC_AUTH).0, 401, "{path}");

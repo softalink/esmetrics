@@ -66,6 +66,7 @@ pub fn main() {
 
     let listen_addrs = vec![HTTP_LISTEN_ADDR.get().clone()];
     httpserver::check_health(&listen_addrs);
+    httpserver::set_heap_profiler(vm_alloc::heap_profile);
     httpserver::serve(&listen_addrs, httpserver::handler(|_, _| false), httpserver::ServeOptions::default());
 
     let ctx = Context::default();

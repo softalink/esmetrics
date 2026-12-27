@@ -12,8 +12,6 @@ use vm_runtime::{buildinfo, clock, envflag, fatalf, flag, flagutil, infof, logge
 use vm_storage::timeserieslimits;
 use vmagent::{graphite, influx, opentsdb, remotewrite, routes};
 
-mod allocator;
-
 flag!(HTTP_LISTEN_ADDRS: ArrayString, "httpListenAddr", ArrayString::default(),
     "Address to listen for incoming http requests. Set this flag to empty value in order to disable listening on any port. This mode may be useful for running multiple vmagent instances on the same server. Note that /targets and /metrics pages aren't available if -httpListenAddr=''. Use unix:/path/to/socket to listen on Unix domain socket. Note that -tls and -httpListenAddr.useProxyProtocol cannot be used with Unix sockets");
 flag!(USE_PROXY_PROTOCOL: ArrayBool, "httpListenAddr.useProxyProtocol", ArrayBool::default(),
@@ -165,6 +163,7 @@ fn main() {
     vm_promscrape::init(Arc::new(remotewrite::push_drop_samples_on_failure));
 
     // Register paths which could be protected by their own -*AuthKey flag.
+    httpserver::set_heap_profiler(vm_alloc::heap_profile);
     httpserver::register_auth_key_protected_paths(routes::is_auth_key_protected_path);
     httpserver::serve(
         &listen_addrs,

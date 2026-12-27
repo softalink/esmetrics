@@ -157,7 +157,7 @@ def export(storage):
 
 def metric_names(metrics):
     """The names the programs can share: without those of the Go runtime and of values which depend on timing."""
-    skipped = r'go_|process_|vm_app_version|flag\{|.*vmrange=|vm_log_messages_total|.*status_code="|.*quantile=|vm_rejected_conns_total'
+    skipped = r'go_|process_|vm_app_version|flag\{|.*vmrange=|vm_log_messages_total|.*status_code="|.*quantile='
     return {mask_name(k) for k in metrics if not re.match(skipped, k)}
 
 

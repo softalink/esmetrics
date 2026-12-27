@@ -68,6 +68,7 @@ pub fn main() {
     let created = (!SNAPSHOT_CREATE_URL.get().is_empty()).then(|| create_snapshot(&ctx));
     let snapshot_name = created.as_ref().map_or(SNAPSHOT_NAME.get(), |s| &s.name);
 
+    httpserver::set_heap_profiler(vm_alloc::heap_profile);
     httpserver::serve(&listen_addrs, httpserver::handler(|_, _| false), httpserver::ServeOptions::default());
     pushmetrics::init();
     let result = make_backup(&ctx, snapshot_name);

@@ -190,7 +190,7 @@ pub(super) fn builtin_routes_handler(
                 if !check_auth_flag(w, r, flags::PPROF_AUTH_KEY.get()) {
                     return true;
                 }
-                pprof_handler(&profile, w);
+                pprof_handler(&profile, w, r);
                 return true;
             }
             // Handlers with their own authKey check basic auth themselves.

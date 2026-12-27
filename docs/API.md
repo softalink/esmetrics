@@ -695,6 +695,10 @@ CHANGES IN SHARED CRATES
 - vm-util: `snapshotutil`, `backupnames` and the calendar helpers of `timeutil` moved here from vm-storage, which re-exports the first two. `formatutil::humanize_bytes`.
 - vm-http: `awsapi::{SigningCredentials, sign_all_headers}`, a general signer for AWS signature v4.
 
+## vm-alloc
+- The global allocator (jemalloc) and its options, for every program: linking the crate is enough. It must not be linked into libraries, since some tests have their own allocator.
+- `heap_profile(wait)`: starts the sampling if it isn't active yet, calls `wait`, and returns a gzipped profile for pprof with the names from the symbol table of the program. Programs pass it to `vm_http::httpserver::set_heap_profiler`; without it `/debug/pprof/heap` returns 404.
+
 ## Programs which link more than they use
 The crates are bigger than the Go packages. So that a program shows only the flags and metrics of its Go original:
 - `flagutil::remove_flags(&[names])` before `envflag::parse` removes flags. There is one call per program.

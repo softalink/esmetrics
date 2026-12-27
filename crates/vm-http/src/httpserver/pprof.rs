@@ -1,8 +1,13 @@
-//! `/debug/pprof/*`. Go's profiles come from its runtime, so only the command line exists here.
+//! `/debug/pprof/*`. Go's profiles come from its runtime, so only the command line and the heap profile of programs
+//! with a suitable allocator exist here.
 use std::io::Write;
+use std::sync::OnceLock;
+use std::time::{Duration, Instant};
 
 use vm_runtime::{counter, flagutil};
 
+use super::errors::errorf;
+use super::request::Request;
 use super::response::ResponseWriter;
 
 counter!(CMDLINE_REQUESTS, "vm_http_requests_total{path=\"/debug/pprof/cmdline\"}");
@@ -12,7 +17,39 @@ counter!(TRACE_REQUESTS, "vm_http_requests_total{path=\"/debug/pprof/trace\"}");
 counter!(MUTEX_REQUESTS, "vm_http_requests_total{path=\"/debug/pprof/mutex\"}");
 counter!(DEFAULT_REQUESTS, "vm_http_requests_total{path=\"/debug/pprof/default\"}");
 
-pub(super) fn pprof_handler(profile: &str, w: &mut ResponseWriter) {
+/// Takes a heap profile in the format of pprof. It calls its argument once the sampling is on, before it takes the
+/// profile.
+pub type HeapProfiler = fn(&dyn Fn()) -> anyhow::Result<Vec<u8>>;
+
+static HEAP_PROFILER: OnceLock<HeapProfiler> = OnceLock::new();
+
+/// Sets what serves `/debug/pprof/heap`, which otherwise returns the status 404.
+pub fn set_heap_profiler(profiler: HeapProfiler) {
+    let _ = HEAP_PROFILER.set(profiler);
+}
+
+/// Waits for the number of seconds in the parameter `seconds`, unless the client leaves.
+fn wait_seconds(r: &Request, seconds: u64) {
+    let start = Instant::now();
+    while start.elapsed() < Duration::from_secs(seconds) && !r.is_canceled() {
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
+fn serve_heap_profile(profiler: HeapProfiler, w: &mut ResponseWriter, r: &mut Request) {
+    // Like Go, ignores invalid values.
+    let seconds = r.form_value("seconds").parse().unwrap_or(0);
+    match profiler(&|| wait_seconds(r, seconds)) {
+        Ok(profile) => {
+            w.set_header("Content-Type", "application/octet-stream");
+            w.set_header("Content-Disposition", "attachment; filename=\"heap\"");
+            let _ = w.write_all(&profile);
+        }
+        Err(err) => errorf(w, r, &super::with_status_code(err, 500)),
+    }
+}
+
+pub(super) fn pprof_handler(profile: &str, w: &mut ResponseWriter, r: &mut Request) {
     // Profiles which aren't served here are counted like the others.
     match profile {
         "cmdline" => &CMDLINE_REQUESTS,
@@ -32,8 +69,10 @@ pub(super) fn pprof_handler(profile: &str, w: &mut ResponseWriter) {
         }
         "" => {
             w.set_header("Content-Type", "text/html; charset=utf-8");
-            let _ = w.write_all(b"<html><body><a href=\"cmdline\">cmdline</a></body></html>\n");
+            let heap = if HEAP_PROFILER.get().is_some() { " <a href=\"heap\">heap</a>" } else { "" };
+            let _ = writeln!(w, "<html><body><a href=\"cmdline\">cmdline</a>{heap}</body></html>");
         }
+        "heap" if let Some(&profiler) = HEAP_PROFILER.get() => serve_heap_profile(profiler, w, r),
         _ => w.error(&format!("profile {profile:?} isn't supported by this build"), 404),
     }
 }

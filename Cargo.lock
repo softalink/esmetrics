@@ -797,7 +797,7 @@ dependencies = [
  "crossbeam-channel",
  "metricsql",
  "tempfile",
- "tikv-jemallocator",
+ "vm-alloc",
  "vm-app-insert",
  "vm-app-select",
  "vm-app-storage",
@@ -808,6 +808,17 @@ dependencies = [
  "vm-protocol",
  "vm-runtime",
  "vm-storage",
+]
+
+[[package]]
+name = "vm-alloc"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "flate2",
+ "libc",
+ "tikv-jemalloc-sys",
+ "tikv-jemallocator",
 ]
 
 [[package]]
@@ -1165,7 +1176,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
- "tikv-jemallocator",
+ "vm-alloc",
  "vm-encoding",
  "vm-fs",
  "vm-http",
@@ -1195,7 +1206,7 @@ dependencies = [
  "serde_json",
  "sha2",
  "tempfile",
- "tikv-jemallocator",
+ "vm-alloc",
  "vm-auth-lib",
  "vm-fs",
  "vm-http",
@@ -1210,6 +1221,7 @@ name = "vmbackup"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "vm-alloc",
  "vm-backup",
  "vm-http",
  "vm-runtime",
@@ -1221,6 +1233,7 @@ name = "vmrestore"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "vm-alloc",
  "vm-backup",
  "vm-http",
  "vm-runtime",

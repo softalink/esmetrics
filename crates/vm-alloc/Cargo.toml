@@ -1,0 +1,15 @@
+[package]
+name = "vm-alloc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+flate2 = { workspace = true }
+libc = { workspace = true }
+tikv-jemalloc-sys = { workspace = true }
+tikv-jemallocator = { workspace = true }

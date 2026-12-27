@@ -48,8 +48,10 @@ The same holds for the on-disk queues of vmagent and for backups: each side cont
 - **HTTP/2:** outgoing connections use HTTP/1.1 only; `-promscrape.kubernetes.useHTTP2Client` doesn't enable HTTP/2, it only
   logs a warning. The `proxy_url` of the config is used with and without it.
 - **Response compression:** gzip only. Go also sends zstd to clients which don't accept gzip.
-- **Profiling:** `/debug/pprof/` has only `cmdline`; the other profiles return 404. Use `perf` instead: the release build
-  contains line tables.
+- **Profiling:** `/debug/pprof/` has only `cmdline` and `heap`; the other profiles return 404. Use `perf` instead: the release build
+  contains line tables. The heap profile works with `go tool pprof http://host:8428/debug/pprof/heap`, but allocations are sampled only from the first request
+  for it until the program ends, so the first profile is almost empty: request another one later, or use `heap?seconds=60`, which waits before it
+  takes the profile. It shows the memory in use, not all the allocations, and `debug=1` isn't supported. `MALLOC_CONF=prof:false` turns it off.
 - **Metrics:** `/metrics` has no `go_*` metrics, as there is no Go runtime. Panels of the official dashboard which use them stay
   empty, and **the official alert `TooHighGoroutineSchedulingLatency` never fires**. Alert on CPU usage or CPU pressure of
   the process instead.

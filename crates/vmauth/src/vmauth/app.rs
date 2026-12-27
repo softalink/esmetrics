@@ -115,6 +115,7 @@ pub fn main() {
 
 /// Starts the listeners. With separate addresses for it, the internal API isn't served to clients.
 fn start_servers(gateway: &Arc<Gateway>, listen_addrs: &[String], internal_addrs: &[String]) {
+    httpserver::set_heap_profiler(vm_alloc::heap_profile);
     // The handler of this path verifies -reloadAuthKey on its own.
     httpserver::register_auth_key_protected_paths(|r| r.path() == "/-/reload");
     let has_internal_addrs = !internal_addrs.is_empty();
