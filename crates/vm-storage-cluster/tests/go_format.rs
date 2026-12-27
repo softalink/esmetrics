@@ -184,7 +184,7 @@ fn index_items_are_equal_and_series_are_found() {
         let db = open_index(&path, disable_per_day_index);
         for (date, s) in (FIRST_DATE..).zip(&series) {
             let other = Tsid { tenant: Tenant { account_id: 5, ..s.tsid.tenant }, ..s.tsid };
-            let is_registered = |tsid| {
+            let is_registered = |tsid: &Tsid| {
                 let mut is = db.index_search();
                 if disable_per_day_index {
                     is.has_metric_id(tsid.tenant, tsid.metric_id)
