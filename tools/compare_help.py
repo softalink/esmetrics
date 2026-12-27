@@ -6,7 +6,7 @@
 The release profile differs from the others: a panic aborts, and everything is optimized as a whole. Default values in
 the texts depend on the machine, so both programs run here.
 """
-import argparse, difflib, json, os, subprocess, sys
+import argparse, difflib, json, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROGRAMS = {
@@ -20,7 +20,10 @@ SUBCOMMANDS = {"vmalert-tool": [["unittest"]]}
 
 def run(binary, args):
     p = subprocess.run([binary, *args], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
-    return [f"exit code {p.returncode}\n", *p.stdout.splitlines(True), *p.stderr.splitlines(True)]
+    # Of vmalert-tool, whose help shows its version, and which logs how long it ran.
+    masked = re.sub(r"vmalert-tool-\S+-tags-(v[0-9.]+)\S*", r"vmalert-tool-\1", p.stdout + p.stderr)
+    masked = re.sub(r"[0-9/]+ [0-9:]+ Total time: .*", "Total time", masked)
+    return [f"exit code {p.returncode}\n", *masked.splitlines(True)]
 
 
 def main():
