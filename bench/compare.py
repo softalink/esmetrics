@@ -31,11 +31,23 @@ def problems(results):
     counts = {r["name"]: r["rows_in_storage"] for r in results}
     if len(set(counts.values())) > 1:
         yield f"different row counts: {counts}"
+    if len({tuple(rows(r)) for r in results}) > 1:
+        yield "different sets of metrics (partial runs?)"
+    for key in ("dataset", "cpu_model"):
+        if len(values := {r.get(key) for r in results}) > 1:
+            yield f"different {key}: {values}"
+
+
+def mixed_binaries(side):
+    if len({r.get("binary_sha256") for r in side}) > 1:
+        yield f"different binaries for one side: {[r['name'] for r in side]}"
 
 
 results = [[json.load(open(f"{WORK}/result-{n}.json")) for n in names.split(",")] for names in sys.argv[1:3]]
-if found := list(problems([r for side in results for r in side])):
+if found := list(problems([r for side in results for r in side])) + [p for side in results for p in mixed_binaries(side)]:
     sys.exit("cannot compare:\n" + "\n".join(found))
+if missing := [r["name"] for side in results for r in side if "flags" not in r]:
+    print(f"warning: recorded without flags and hashes, so these can't be checked: {missing}", file=sys.stderr)
 sides = [[rows(r) for r in side] for side in results]
 for key in sides[0][0]:
     go, rust = ([r[key] for r in s if key in r] for s in sides)
