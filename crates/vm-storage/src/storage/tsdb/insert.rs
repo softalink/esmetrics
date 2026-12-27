@@ -25,6 +25,7 @@ mod prefill;
 #[cfg(test)]
 mod tests;
 
+pub(super) use batch::SearchedPartition;
 use batch::{Batch, Name};
 
 /// The maximum number of rows processed at once. It limits memory usage.
@@ -275,7 +276,7 @@ fn add_sample(
     let tsid = match prev {
         Some((_, tsid)) => {
             batch.last_created_metric_id = 0;
-            if s.disable_per_day_index && !batch.with_search(|is| is.has_metric_id(tsid.metric_id)) {
+            if s.disable_per_day_index && !batch.with_search(tsid.tenant, |is| is.has_metric_id(tsid.metric_id)) {
                 // The series isn't registered in the index of the current partition.
                 batch.parse_name(name)?;
                 batch.idb().create_global_indexes(&tsid, &batch.metric_name);
@@ -285,7 +286,7 @@ fn add_sample(
         None => {
             batch.last_created_metric_id = 0;
             let tsid = find_or_create_series(s, batch, name, date)?;
-            batch.add_to_pending_hour_entries(hour, tsid.metric_id);
+            batch.add_to_pending_hour_entries(hour, &tsid);
             tsid
         }
     };
@@ -305,7 +306,7 @@ fn find_or_create_series(s: &Storage, batch: &mut Batch, name: Name<'_>, date: u
     let Name { labels, labels_hash, metric_group } = name;
     let cached = s.tsid_cache.get(labels_hash, labels, metric_group, |series| series.tsid);
     if let Some(tsid) = cached.filter(|tsid| !batch.is_deleted(tsid.metric_id)) {
-        if s.disable_per_day_index && !batch.with_search(|is| is.has_metric_id(tsid.metric_id)) {
+        if s.disable_per_day_index && !batch.with_search(tsid.tenant, |is| is.has_metric_id(tsid.metric_id)) {
             // The found series is from the index of another partition. Create it in the current one.
             // The per-day index is updated later in update_per_date_data.
             batch.parse_name(name)?;
@@ -323,11 +324,12 @@ fn find_or_create_series(s: &Storage, batch: &mut Batch, name: Name<'_>, date: u
     // Register metric name on the cache miss. This allows to track metric names since last cache reset
     // and skip index scan to fill metrics tracker.
     if let Some(tracker) = &s.metrics_tracker {
-        tracker.register_ingest_request(0, 0, &batch.mn.metric_group);
+        let (account_id, project_id) = batch.mn.tenant.ids();
+        tracker.register_ingest_request(account_id, project_id, &batch.mn.metric_group);
     }
 
     let metric_name = std::mem::take(&mut batch.metric_name);
-    let found = batch.with_search(|is| is.get_tsid_by_metric_name(&metric_name, date));
+    let found = batch.with_search(batch.mn.tenant, |is| is.get_tsid_by_metric_name(&metric_name, date));
     batch.metric_name = metric_name;
     let tsid = found.unwrap_or_else(|| {
         // Slowest path - the series isn't found in the index. Create it.

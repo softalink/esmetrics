@@ -1,5 +1,6 @@
 //! Search when the index data is located in both partition and legacy indexes.
 use super::*;
+use crate::testutil::tenant;
 
 const NUM_METRICS: i64 = 1000;
 
@@ -128,7 +129,7 @@ fn legacy_storage_get_series_count() {
     let mut rng = Rand::new(1);
     let legacy_data = generate_metric_rows(&mut rng, 1000, "legacy", tr1());
     let new_data = generate_metric_rows(&mut rng, 1000, "new", tr1());
-    let count = |s: &Storage| s.get_series_count(NO_DEADLINE).unwrap();
+    let count = |s: &Storage| s.get_series_count(NO_DEADLINE, tenant()).unwrap();
     check_search_op(&legacy_data, &new_data, |s| assert_eq!(count(s), 1000), |s| assert_eq!(count(s), 2000));
 }
 

@@ -16,7 +16,7 @@ use super::search::PaceLimiter;
 use super::tag_filter::{Budget, TooManyLoops};
 use super::{IndexDb, IndexSearch};
 use crate::storage::partition::{CancelCheck, PartitionIndex};
-use crate::storage::tag_filters::{TagFilter, TagFilters, convert_to_composite_tag_filterss};
+use crate::storage::tag_filters::{TagFilter, TagFilters, convert_to_composite_tag_filterss, tenant_of};
 use crate::storage::time::{GLOBAL_INDEX_TIME_RANGE, MSEC_PER_DAY, TimeRange, date_to_string};
 
 /// The estimated number of index scan loops a single match of a metric name takes.
@@ -68,6 +68,9 @@ impl IndexDb {
         let mut dst = Vec::with_capacity(128);
         dst.extend_from_slice(&self.tag_filters_to_metric_ids_cache.resets().to_be_bytes());
         dst.extend_from_slice(&date.to_be_bytes());
+        if let Some(tenant) = tenant_of(tfss) {
+            dst.extend_from_slice(&tenant.to_be_bytes());
+        }
         for tfs in tfss {
             // Every filter marks its own end, so the number of filters tells where the group ends.
             // Go puts a zero byte before a group, which may also start an escape sequence of a tag key.
@@ -175,6 +178,7 @@ impl IndexDb {
         tfss: &[Arc<TagFilters>],
         max_metrics: usize,
     ) -> Result<Set> {
+        let Some(tenant) = tenant_of(tfss) else { return Ok(Set::default()) };
         let mut composite_tfss = Vec::new();
         let mut tfss = tfss;
         if date as i64 * MSEC_PER_DAY >= self.env.min_timestamp_for_composite_index {
@@ -183,11 +187,11 @@ impl IndexDb {
             qt.printf(format_args!("composite filters={}", Filters(tfss)));
         }
         let mut metric_ids = Set::default();
-        let mut is = self.index_search();
+        let mut is = self.index_search(tenant);
         for tfs in tfss {
             let m = if tfs.tfs.is_empty() {
                 // An empty filters must be equivalent to `{__name__!=""}`
-                let mut tfs = TagFilters::new();
+                let mut tfs = TagFilters::new(tenant);
                 if let Err(e) = tfs.add(&[], &[], true, false) {
                     panicf!("BUG: cannot add {{__name__!=\"\"}} filter: {e:#}");
                 }

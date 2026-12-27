@@ -5,6 +5,7 @@ use std::time::{Duration, Instant};
 
 use vm_storage::storage::metric_name::{marshal_metric_group_raw, marshal_metric_name_raw};
 use vm_storage::storage::{MetricRow, OpenOptions, Sample, Storage};
+use vm_storage::tenant::Tenant;
 
 use crate::data::{Rand, START};
 use crate::storage::metrics;
@@ -71,7 +72,7 @@ pub fn run(dir: &Path, mode: &str) {
         .map(|host| {
             let mut dst = Vec::new();
             for (i, key) in TAGS.iter().enumerate() {
-                marshal_metric_name_raw(&mut dst, [(key.as_bytes(), tag_value(host, i).as_bytes())]);
+                marshal_metric_name_raw(&mut dst, Tenant {}, [(key.as_bytes(), tag_value(host, i).as_bytes())]);
             }
             dst
         })

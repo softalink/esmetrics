@@ -16,6 +16,7 @@ use crate::storage::index_db_legacy::LegacyIndexDb;
 use crate::storage::partition::{CancelCheck, PartitionIndex};
 use crate::storage::table::Table;
 use crate::storage::tag_filters::TagFilters;
+use crate::tenant::Tenant;
 
 static RETENTION_TIMEZONE_OFFSET_SECS: AtomicI64 = AtomicI64::new(0);
 
@@ -216,6 +217,7 @@ impl Storage {
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         tfss: &[Arc<TagFilters>],
         date: u64,
         focus_label: &[u8],
@@ -227,7 +229,7 @@ impl Storage {
             let Some(idb) = idb else { continue };
             let name = idb.name();
             qt.printf(format_args!("collect TSDB status in {kind} legacy indexDB {name}"));
-            let status = idb.get_tsdb_status(ctx, qt, tfss, date, focus_label, top_n, max_metrics)?;
+            let status = idb.get_tsdb_status(ctx, qt, tenant, tfss, date, focus_label, top_n, max_metrics)?;
             if status.has_entries() {
                 qt.printf(format_args!("collected TSDB status in {kind} legacy indexDB {name}"));
                 return Ok(status);

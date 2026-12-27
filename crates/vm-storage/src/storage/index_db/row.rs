@@ -10,11 +10,12 @@ use vm_util::uint64set::Set;
 use crate::storage::index_key::{NS_PREFIX_DATE_TAG_TO_METRIC_IDS, NS_PREFIX_TAG_TO_METRIC_IDS};
 use crate::storage::metric_name::marshaled::{MarshaledTag, split_tag};
 use crate::storage::quote::quote_bytes;
+use crate::tenant::Tenant;
 
 /// Limits the number of metric ids in a tag->metricIDs row.
 ///
 /// This reduces overhead on index and metaindex in mergeset.
-pub(super) const MAX_METRIC_IDS_PER_ROW: usize = 64;
+pub(crate) const MAX_METRIC_IDS_PER_ROW: usize = 64;
 
 /// The number of index blocks where tag->metricIDs rows couldn't be merged because of duplicate metric ids.
 pub static INDEX_BLOCKS_WITH_METRIC_IDS_INCORRECT_ORDER: AtomicU64 = AtomicU64::new(0);
@@ -77,6 +78,9 @@ impl<'a> TagRow<'a> {
             "invalid prefix for tag->metricIDs row {}; got {got}; want {ns_prefix}",
             quote_bytes(row)
         );
+        let tail = tail
+            .get(Tenant::SIZE..)
+            .with_context(|| format!("cannot unmarshal the tenant of tag->metricIDs row {}", quote_bytes(row)))?;
         let date_len = if ns_prefix == NS_PREFIX_DATE_TAG_TO_METRIC_IDS { size_of::<u64>() } else { 0 };
         let tail = tail.get(date_len..).with_context(|| {
             format!(
@@ -105,7 +109,7 @@ thread_local! {
 /// Merges rows with common tags in a block of sorted `items`, which refer to `data`.
 ///
 /// It is called by mergeset for every block. The results must be the same as in Go.
-pub(super) fn merge_tag_to_metric_ids_rows(data: &mut Vec<u8>, items: &mut Vec<Item>) {
+pub(crate) fn merge_tag_to_metric_ids_rows(data: &mut Vec<u8>, items: &mut Vec<Item>) {
     merge_rows(data, items, NS_PREFIX_TAG_TO_METRIC_IDS);
     merge_rows(data, items, NS_PREFIX_DATE_TAG_TO_METRIC_IDS);
 }

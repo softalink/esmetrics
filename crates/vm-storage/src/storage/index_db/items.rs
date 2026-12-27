@@ -18,6 +18,7 @@ use crate::storage::index_key::{
 use crate::storage::metric_name::{MarshaledMetricName, MetricName};
 use crate::storage::quote::quote_bytes;
 use crate::storage::tsid::Tsid;
+use crate::tenant::Tenant;
 
 /// Fills `Tsid` for a new series. The tags of `mn` must be sorted.
 pub fn generate_tsid(mn: &MetricName) -> Tsid {
@@ -28,6 +29,7 @@ pub fn generate_tsid(mn: &MetricName) -> Tsid {
     // are physically adjacent on disk.
     let tag_hash = |i: usize| mn.tags.get(i).map_or(0, |tag| xxh64(&tag.value, 0) as u32);
     Tsid {
+        tenant: mn.tenant,
         metric_group_id: xxh64(&mn.metric_group, 0),
         job_id: tag_hash(0),
         instance_id: tag_hash(1),
@@ -143,10 +145,13 @@ impl IndexDb {
             let mn = parse_metric_name(metric_name);
             let metric_id = &tsid.metric_id.to_be_bytes();
             let tsid_bytes = &tsid.to_bytes();
+            let tenant = &tsid.tenant.to_be_bytes();
             items.push(&[&[NS_PREFIX_METRIC_NAME_TO_TSID], metric_name, &[KV_SEPARATOR_CHAR], tsid_bytes]);
-            items.push(&[&[NS_PREFIX_METRIC_ID_TO_METRIC_NAME], metric_id, metric_name]);
-            items.push(&[&[NS_PREFIX_METRIC_ID_TO_TSID], metric_id, tsid_bytes]);
-            items.register_tag_indexes(&[NS_PREFIX_TAG_TO_METRIC_IDS], &mn, tsid.metric_id);
+            items.push(&[&[NS_PREFIX_METRIC_ID_TO_METRIC_NAME], tenant, metric_id, metric_name]);
+            items.push(&[&[NS_PREFIX_METRIC_ID_TO_TSID], tenant, metric_id, tsid_bytes]);
+            let mut prefix = [NS_PREFIX_TAG_TO_METRIC_IDS; Tenant::SIZE + 1];
+            prefix[1..].copy_from_slice(tenant);
+            items.register_tag_indexes(&prefix, &mn, tsid.metric_id);
         });
         // Other threads add rows without waiting for the entries once the id is in the cache.
         self.metric_id_cache.set(tsid.metric_id);
@@ -163,13 +168,15 @@ impl IndexDb {
             let date = &date.to_be_bytes();
             let metric_id = &tsid.metric_id.to_be_bytes();
             let tsid_bytes = &tsid.to_bytes();
-            items.push(&[&[NS_PREFIX_DATE_TO_METRIC_ID], date, metric_id]);
+            let tenant = &tsid.tenant.to_be_bytes();
+            items.push(&[&[NS_PREFIX_DATE_TO_METRIC_ID], tenant, date, metric_id]);
             items.push(&[&[NS_PREFIX_DATE_METRIC_NAME_TO_TSID], date, metric_name, &[KV_SEPARATOR_CHAR], tsid_bytes]);
-            let mut prefix = [NS_PREFIX_DATE_TAG_TO_METRIC_IDS; 9];
-            prefix[1..].copy_from_slice(date);
+            let mut prefix = [NS_PREFIX_DATE_TAG_TO_METRIC_IDS; Tenant::SIZE + 9];
+            prefix[1..][..Tenant::SIZE].copy_from_slice(tenant);
+            prefix[1 + Tenant::SIZE..].copy_from_slice(date);
             items.register_tag_indexes(&prefix, &mn, tsid.metric_id);
-            items.push(&[&[NS_PREFIX_DATE_METRIC_ID_TO_METRIC_NAME], date, metric_id, metric_name]);
-            items.push(&[&[NS_PREFIX_DATE_METRIC_ID_TO_TSID], date, metric_id, tsid_bytes]);
+            items.push(&[&[NS_PREFIX_DATE_METRIC_ID_TO_METRIC_NAME], tenant, date, metric_id, metric_name]);
+            items.push(&[&[NS_PREFIX_DATE_METRIC_ID_TO_TSID], tenant, date, metric_id, tsid_bytes]);
         });
         // Other threads add rows without waiting for the entries once the id is in the cache.
         self.date_metric_id_cache.set(date, tsid.metric_id);

@@ -2,9 +2,10 @@
 use anyhow::{Result, bail};
 
 use super::heap::MinHeap;
+use crate::tenant::Tenant;
 
 /// The size of a marshaled [`Tsid`].
-pub const MARSHALED_TSID_SIZE: usize = 24;
+pub const MARSHALED_TSID_SIZE: usize = Tenant::SIZE + 24;
 
 /// The unique id of a time series. Blocks are sorted by it; the order of the fields defines the order of ids.
 ///
@@ -12,6 +13,7 @@ pub const MARSHALED_TSID_SIZE: usize = 24;
 /// It is OK if their meaning differs from their naming.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Tsid {
+    pub tenant: Tenant,
     /// The id of the metric group, i.e. of all the metrics with the same name.
     pub metric_group_id: u64,
     /// The id of an individual job (aka service).
@@ -32,17 +34,24 @@ impl Tsid {
     #[inline]
     pub(super) fn to_bytes(self) -> [u8; MARSHALED_TSID_SIZE] {
         let mut b = [0; MARSHALED_TSID_SIZE];
-        b[..8].copy_from_slice(&self.metric_group_id.to_be_bytes());
-        b[8..12].copy_from_slice(&self.job_id.to_be_bytes());
-        b[12..16].copy_from_slice(&self.instance_id.to_be_bytes());
-        b[16..].copy_from_slice(&self.metric_id.to_be_bytes());
+        let (tenant, ids) = b.split_at_mut(Tenant::SIZE);
+        tenant.copy_from_slice(&self.tenant.to_be_bytes());
+        ids[..8].copy_from_slice(&self.metric_group_id.to_be_bytes());
+        ids[8..12].copy_from_slice(&self.job_id.to_be_bytes());
+        ids[12..16].copy_from_slice(&self.instance_id.to_be_bytes());
+        ids[16..].copy_from_slice(&self.metric_id.to_be_bytes());
         b
     }
 
     #[inline]
     pub(super) fn from_bytes(b: &[u8; MARSHALED_TSID_SIZE]) -> Self {
-        let [a0, a1, a2, a3, a4, a5, a6, a7, j0, j1, j2, j3, i0, i1, i2, i3, m0, m1, m2, m3, m4, m5, m6, m7] = *b;
+        let mut tenant = [0; Tenant::SIZE];
+        let mut ids = [0; 24];
+        tenant.copy_from_slice(&b[..Tenant::SIZE]);
+        ids.copy_from_slice(&b[Tenant::SIZE..]);
+        let [a0, a1, a2, a3, a4, a5, a6, a7, j0, j1, j2, j3, i0, i1, i2, i3, m0, m1, m2, m3, m4, m5, m6, m7] = ids;
         Self {
+            tenant: Tenant::from_be_bytes(tenant),
             metric_group_id: u64::from_be_bytes([a0, a1, a2, a3, a4, a5, a6, a7]),
             job_id: u32::from_be_bytes([j0, j1, j2, j3]),
             instance_id: u32::from_be_bytes([i0, i1, i2, i3]),

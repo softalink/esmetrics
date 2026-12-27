@@ -18,6 +18,7 @@ use crate::storage::partition::{CancelCheck, PartitionIndex};
 use crate::storage::quote::quote_bytes;
 use crate::storage::tag_filters::quote_meta;
 use crate::storage::time::{GLOBAL_INDEX_DATE, GLOBAL_INDEX_TIME_RANGE, TimeRange};
+use crate::tenant::Tenant;
 
 /// Limits the recursion for queries from users. Goroutines have big growing stacks, while threads haven't.
 const MAX_NESTING: usize = 500;
@@ -33,6 +34,7 @@ impl IndexDb {
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         tr: TimeRange,
         tag_key: &[u8],
         tag_value_prefix: &[u8],
@@ -48,17 +50,19 @@ impl IndexDb {
                 char::from(delimiter)
             ),
         );
-        let Some(tr) = self.adjust_time_range(&qt, tr) else { return Ok(StringSet::new()) };
+        let Some(tr) = self.adjust_time_range(&qt, tenant, tr) else { return Ok(StringSet::new()) };
         let suffixes = self
-            .tag_value_suffixes(ctx, tr, tag_key, tag_value_prefix, delimiter, max_suffixes)
+            .tag_value_suffixes(ctx, tenant, tr, tag_key, tag_value_prefix, delimiter, max_suffixes)
             .map_err(|e| self.wrap_error("search tag value suffixes", e))?;
         qt.printf(format_args!("found {} tag value suffixes", suffixes.len()));
         Ok(suffixes)
     }
 
+    #[expect(clippy::too_many_arguments, reason = "the same arguments as in Go")]
     fn tag_value_suffixes(
         &self,
         ctx: CancelCheck<'_>,
+        tenant: Tenant,
         tr: TimeRange,
         tag_key: &[u8],
         tag_value_prefix: &[u8],
@@ -67,7 +71,14 @@ impl IndexDb {
     ) -> Result<StringSet> {
         // Do not skip empty suffixes, since they may represent leaf tag values.
         let search = |date| {
-            self.index_search().scan_tag_value_suffixes(ctx, date, tag_key, tag_value_prefix, delimiter, max_suffixes)
+            self.index_search(tenant).scan_tag_value_suffixes(
+                ctx,
+                date,
+                tag_key,
+                tag_value_prefix,
+                delimiter,
+                max_suffixes,
+            )
         };
         if tr == GLOBAL_INDEX_TIME_RANGE {
             return search(GLOBAL_INDEX_DATE);
@@ -82,18 +93,20 @@ impl IndexDb {
 
     /// Returns all the metric names matching the Graphite query, which consists of `q_head` without wildcards
     /// and of `q_tail`.
+    #[expect(clippy::too_many_arguments, reason = "the same arguments as in Go")]
     pub fn search_graphite_paths(
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         tr: TimeRange,
         q_head: &[u8],
         q_tail: &[u8],
         max_paths: usize,
     ) -> Result<StringSet> {
         let qt = new_graphite_paths_span(qt, tr, q_head, q_tail, max_paths);
-        let Some(tr) = self.adjust_time_range(&qt, tr) else { return Ok(StringSet::new()) };
-        let mut search = GraphitePathsSearch { db: self, ctx, tr, max_paths, regexps: HashMap::new() };
+        let Some(tr) = self.adjust_time_range(&qt, tenant, tr) else { return Ok(StringSet::new()) };
+        let mut search = GraphitePathsSearch { db: self, ctx, tenant, tr, max_paths, regexps: HashMap::new() };
         let paths = search.run(&qt, q_head, q_tail, 0).map_err(|e| self.wrap_error("search graphite paths", e))?;
         qt.printf(format_args!("found {} graphite paths", paths.len()));
         Ok(paths)
@@ -114,6 +127,7 @@ fn new_graphite_paths_span(qt: &Tracer, tr: TimeRange, q_head: &[u8], q_tail: &[
 struct GraphitePathsSearch<'a> {
     db: &'a IndexDb,
     ctx: CancelCheck<'a>,
+    tenant: Tenant,
     tr: TimeRange,
     max_paths: usize,
     /// Compiled regexps for nodes of the query. The same node is matched for every parent path.
@@ -130,13 +144,13 @@ impl GraphitePathsSearch<'_> {
         let Some(n) = q_tail.iter().position(|ch| b"*[{".contains(ch)) else {
             // Verify that the query matches a metric name.
             let path = [q_head, q_tail].concat();
-            let suffixes = self.db.tag_value_suffixes(self.ctx, self.tr, &[], &path, b'.', 1)?;
+            let suffixes = self.db.tag_value_suffixes(self.ctx, self.tenant, self.tr, &[], &path, b'.', 1)?;
             // There is a non-empty suffix if the query matches a metric name with additional suffix.
             let is_found = suffixes.iter().next().is_some_and(Vec::is_empty);
             return Ok(if is_found { StringSet::from([path]) } else { StringSet::new() });
         };
         let q_head = [q_head, &q_tail[..n]].concat();
-        let suffixes = self.db.tag_value_suffixes(self.ctx, self.tr, &[], &q_head, b'.', max_paths)?;
+        let suffixes = self.db.tag_value_suffixes(self.ctx, self.tenant, self.tr, &[], &q_head, b'.', max_paths)?;
         if suffixes.is_empty() {
             return Ok(StringSet::new());
         }
@@ -252,7 +266,7 @@ impl IndexSearch<'_> {
         let dmis = self.db.deleted_metric_ids();
         let Buffers { ts, kb, value: tag_value, .. } = &mut *self.b;
         let mut prefix = Vec::new();
-        marshal_common_prefix_for_date(&mut prefix, date);
+        marshal_common_prefix_for_date(&mut prefix, self.tenant, date);
         marshal_tag_value(&mut prefix, tag_key);
         marshal_tag_value_no_trailing_tag_separator(&mut prefix, tag_value_prefix);
         let mut suffixes = StringSet::new();

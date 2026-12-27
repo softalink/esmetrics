@@ -14,8 +14,8 @@ mod storage {
     use vm_runtime::clock::{self, FakeClock};
     use vm_storage::storage::{MetricRow, OpenOptions, Storage};
 
-    use crate::go_rand::Rand;
-    use crate::testutil::*;
+    use super::go_rand::Rand;
+    use super::testutil::*;
 
     mod corrupted_index;
     mod next_day;

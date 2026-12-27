@@ -11,6 +11,7 @@ use vm_storage::storage::partition::CancelCheck;
 use vm_storage::storage::tag_filters::TagFilters;
 use vm_storage::storage::time::{MSEC_PER_DAY, TimeRange};
 use vm_storage::storage::{MetricRow, Metrics, OpenOptions, Search, Storage};
+use vm_storage::tenant::Tenant;
 
 use crate::data::Rand;
 
@@ -43,7 +44,7 @@ fn rows((month, first_day): (u64, i64), is_needed: impl Fn(&str) -> bool) -> Vec
                 let special = [b"a\x00\x01\x02\xff", (i % 3).to_string().as_bytes()].concat();
                 let mut metric_name_raw = Vec::new();
                 let labels = [(&b"host"[..], host.as_bytes()), (b"special", &special)];
-                marshal_metric_name_raw(&mut metric_name_raw, labels);
+                marshal_metric_name_raw(&mut metric_name_raw, Tenant {}, labels);
                 marshal_metric_group_raw(&mut metric_name_raw, format!("pt.m{}", i % 20).as_bytes());
                 mrs.push(MetricRow { metric_name_raw, timestamp, value });
             }
@@ -53,7 +54,7 @@ fn rows((month, first_day): (u64, i64), is_needed: impl Fn(&str) -> bool) -> Vec
 }
 
 fn filters(key: &str, value: &str, is_regexp: bool) -> [Arc<TagFilters>; 1] {
-    let mut tfs = TagFilters::new();
+    let mut tfs = TagFilters::new(Tenant {});
     tfs.add(key.as_bytes(), value.as_bytes(), false, is_regexp).unwrap();
     [Arc::new(tfs)]
 }
@@ -118,12 +119,13 @@ fn dump(s: &Storage, path: &Path) {
             lines.extend(names.unwrap().iter().map(|name| format!("{prefix} {}", hex(name))));
         };
         add(&format!("name{i}"), s.search_metric_names(NO_DEADLINE, qt, &all, tr, NO_LIMIT));
-        add(&format!("label_name{i}"), s.search_label_names(NO_DEADLINE, qt, &[], tr, NO_LIMIT, NO_LIMIT));
+        add(&format!("label_name{i}"), s.search_label_names(NO_DEADLINE, qt, Tenant {}, &[], tr, NO_LIMIT, NO_LIMIT));
         for label in ["__name__", "host", "special"] {
-            let values = s.search_label_values(NO_DEADLINE, qt, label.as_bytes(), &[], tr, NO_LIMIT, NO_LIMIT);
+            let values =
+                s.search_label_values(NO_DEADLINE, qt, Tenant {}, label.as_bytes(), &[], tr, NO_LIMIT, NO_LIMIT);
             add(&format!("label_value{i} {label}"), values);
         }
-        add(&format!("graphite_path{i}"), s.search_graphite_paths(NO_DEADLINE, qt, tr, b"*.m1*", NO_LIMIT));
+        add(&format!("graphite_path{i}"), s.search_graphite_paths(NO_DEADLINE, qt, Tenant {}, tr, b"*.m1*", NO_LIMIT));
     }
     lines.insert(format!("deleted {}", metrics(s).deleted_metrics_count));
 

@@ -13,11 +13,12 @@ use vm_runtime::querytracer::Tracer;
 use vm_storage::storage::block::Block;
 use vm_storage::storage::index_db::{IndexDb, IndexDbEnv};
 use vm_storage::storage::index_key::NS_PREFIX_DELETED_METRIC_ID;
-use vm_storage::storage::metric_name::MetricName;
+use vm_storage::storage::metric_name::{MetricName, marshal_metric_name_raw};
 use vm_storage::storage::partition::{CancelCheck, PartitionIndex};
 use vm_storage::storage::tag_filters::TagFilters;
 use vm_storage::storage::time::{MSEC_PER_DAY, TimeRange};
-use vm_storage::storage::{MetricRow, OpenOptions, Search, Storage};
+use vm_storage::storage::{MetricRow, OpenOptions, Search, Storage, TenantToken};
+use vm_storage::tenant::Tenant;
 use vm_util::uint64set::Set;
 
 use super::go_rand::Rand;
@@ -63,8 +64,21 @@ pub fn days(min_date: (i64, i64, i64), max_date: (i64, i64, i64)) -> TimeRange {
     time_range(date(min_date.0, min_date.1, min_date.2), date(max_date.0, max_date.1, max_date.2) + MSEC_PER_DAY - 1)
 }
 
+/// Whether the tests run for the cluster version.
+pub const HAS_TENANTS: bool = Tenant::SIZE != 0;
+
+/// The same tenant is returned for all the ids in the single-node version.
+pub fn tenant_with_ids(account_id: u32, project_id: u32) -> Tenant {
+    TenantToken { account_id, project_id }.into()
+}
+
+/// The tenant of the test data.
+pub fn tenant() -> Tenant {
+    tenant_with_ids(12, 34)
+}
+
 pub fn metric_name(group: &str, tags: &[(&str, &str)]) -> MetricName {
-    let mut mn = MetricName { metric_group: group.as_bytes().to_vec(), ..MetricName::default() };
+    let mut mn = MetricName { tenant: tenant(), metric_group: group.as_bytes().to_vec(), ..MetricName::default() };
     tags.iter().for_each(|(key, value)| mn.add_tag(key, value));
     mn
 }
@@ -74,6 +88,7 @@ pub fn marshal_raw(mn: &MetricName) -> Vec<u8> {
     let mut mn = mn.clone();
     mn.sort_tags();
     let mut dst = Vec::new();
+    marshal_metric_name_raw(&mut dst, mn.tenant, []);
     let mut push = |s: &[u8]| {
         dst.extend_from_slice(&(s.len() as u16).to_be_bytes());
         dst.extend_from_slice(s);
@@ -88,7 +103,12 @@ pub fn marshal_raw(mn: &MetricName) -> Vec<u8> {
 }
 
 pub fn metric_row(group: &str, tags: &[(&str, &str)], timestamp: i64, value: f64) -> MetricRow {
-    MetricRow { metric_name_raw: marshal_raw(&metric_name(group, tags)), timestamp, value }
+    tenant_metric_row(tenant(), group, tags, timestamp, value)
+}
+
+pub fn tenant_metric_row(tenant: Tenant, group: &str, tags: &[(&str, &str)], timestamp: i64, value: f64) -> MetricRow {
+    let mn = MetricName { tenant, ..metric_name(group, tags) };
+    MetricRow { metric_name_raw: marshal_raw(&mn), timestamp, value }
 }
 
 /// `testGenerateMetricRowsWithPrefix` from Go tests.
@@ -106,7 +126,11 @@ pub fn generate_metric_rows(rng: &mut Rand, rows: usize, prefix: &str, tr: TimeR
 pub type Filter<'a> = (&'a str, &'a str, bool, bool);
 
 pub fn tag_filters(filters: &[Filter<'_>]) -> Arc<TagFilters> {
-    let mut tfs = TagFilters::new();
+    tenant_tag_filters(tenant(), filters)
+}
+
+pub fn tenant_tag_filters(tenant: Tenant, filters: &[Filter<'_>]) -> Arc<TagFilters> {
+    let mut tfs = TagFilters::new(tenant);
     for &(key, value, is_negative, is_regexp) in filters {
         tfs.add(key.as_bytes(), value.as_bytes(), is_negative, is_regexp).unwrap();
     }
@@ -145,21 +169,24 @@ pub fn search_metric_groups(s: &Storage, re: &str, tr: TimeRange) -> Vec<String>
 }
 
 pub fn search_label_names(s: &Storage, tfss: &[Arc<TagFilters>], tr: TimeRange) -> Vec<String> {
-    sorted_strings(s.search_label_names(NO_DEADLINE, &no_trace(), tfss, tr, NO_LIMIT, NO_LIMIT).unwrap())
+    sorted_strings(s.search_label_names(NO_DEADLINE, &no_trace(), tenant(), tfss, tr, NO_LIMIT, NO_LIMIT).unwrap())
 }
 
 pub fn search_label_values(s: &Storage, name: &str, tfss: &[Arc<TagFilters>], tr: TimeRange) -> Vec<String> {
     let name = name.as_bytes();
-    sorted_strings(s.search_label_values(NO_DEADLINE, &no_trace(), name, tfss, tr, NO_LIMIT, NO_LIMIT).unwrap())
+    sorted_strings(
+        s.search_label_values(NO_DEADLINE, &no_trace(), tenant(), name, tfss, tr, NO_LIMIT, NO_LIMIT).unwrap(),
+    )
 }
 
 pub fn search_tag_value_suffixes(s: &Storage, prefix: &str, tr: TimeRange) -> Vec<String> {
-    let suffixes = s.search_tag_value_suffixes(NO_DEADLINE, &no_trace(), tr, b"", prefix.as_bytes(), b'.', NO_LIMIT);
+    let suffixes =
+        s.search_tag_value_suffixes(NO_DEADLINE, &no_trace(), tenant(), tr, b"", prefix.as_bytes(), b'.', NO_LIMIT);
     sorted_strings(suffixes.unwrap())
 }
 
 pub fn search_graphite_paths(s: &Storage, query: &str, tr: TimeRange) -> Vec<String> {
-    sorted_strings(s.search_graphite_paths(NO_DEADLINE, &no_trace(), tr, query.as_bytes(), NO_LIMIT).unwrap())
+    sorted_strings(s.search_graphite_paths(NO_DEADLINE, &no_trace(), tenant(), tr, query.as_bytes(), NO_LIMIT).unwrap())
 }
 
 /// Returns the number of names of all time series within the given time range.
@@ -245,6 +272,15 @@ pub fn create_empty_indexdb(path: &Path) {
 /// Each invocation of this function creates a new legacy index in `indexdb` directory of the storage.
 /// The function keeps only 2 most recent indexes there. It also deletes all persistent caches.
 pub fn convert_to_legacy(s: Arc<Storage>, disable_per_day_index: bool) -> Arc<Storage> {
+    convert_to_legacy_with_filters(s, disable_per_day_index, &name_filter(".*"))
+}
+
+/// The same for the series matching any of `tfss`, which may belong to different tenants.
+pub fn convert_to_legacy_with_filters(
+    s: Arc<Storage>,
+    disable_per_day_index: bool,
+    tfss: &[Arc<TagFilters>],
+) -> Arc<Storage> {
     // Stop storage, move legacy indexes to a temporary directory, delete all caches,
     // and re-open the storage only with indexes of partitions.
     let path = s.path().to_owned();
@@ -264,7 +300,7 @@ pub fn convert_to_legacy(s: Arc<Storage>, disable_per_day_index: bool) -> Arc<St
     let is_read_only = Arc::new(AtomicBool::new(false));
     let env = IndexDbEnv::new(disable_per_day_index, 0, is_read_only, Cache::new(1234), Cache::new(1234));
     let legacy = IndexDb::must_open(id, tr, &name, &tmp_path.join(&name), Arc::new(env), false);
-    copy_index_entries(&s, &legacy);
+    tfss.iter().for_each(|tfs| copy_index_entries(&s, &legacy, tfs));
     legacy.must_close();
 
     // Stop storage, delete indexes of partitions and caches, move the legacy directory to its original location.
@@ -278,7 +314,8 @@ pub fn convert_to_legacy(s: Arc<Storage>, disable_per_day_index: bool) -> Arc<St
     Storage::must_open(&path, opts)
 }
 
-fn copy_index_entries(s: &Storage, legacy: &IndexDb) {
+fn copy_index_entries(s: &Storage, legacy: &IndexDb, tfs: &Arc<TagFilters>) {
+    let tfss = [Arc::clone(tfs)];
     let mut seen_metric_ids = HashSet::new();
     let mut seen_dates = HashSet::new();
     for ptw in s.table().get_all_partitions() {
@@ -287,9 +324,12 @@ fn copy_index_entries(s: &Storage, legacy: &IndexDb) {
         for ts in (tr.min_timestamp..tr.max_timestamp).step_by(MSEC_PER_DAY as usize) {
             let date = (ts / MSEC_PER_DAY) as u64;
             let day = time_range(ts, ts + MSEC_PER_DAY - 1);
-            for tsid in idb.search_tsids(NO_DEADLINE, &no_trace(), &name_filter(".*"), day, NO_LIMIT).unwrap() {
+            for tsid in idb.search_tsids(NO_DEADLINE, &no_trace(), &tfss, day, NO_LIMIT).unwrap() {
                 let mut name = Vec::new();
-                assert!(idb.search_metric_name(&mut name, date, tsid.metric_id, false), "missing name for {tsid:?}");
+                assert!(
+                    idb.search_metric_name(&mut name, tsid.tenant, date, tsid.metric_id, false),
+                    "missing name for {tsid:?}"
+                );
                 // Only one of the indexes is enabled.
                 if seen_metric_ids.insert(tsid.metric_id) {
                     legacy.create_global_indexes(&tsid, &name);

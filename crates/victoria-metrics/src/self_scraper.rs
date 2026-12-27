@@ -10,6 +10,7 @@ use vm_runtime::{appmetrics, clock, errorf, flag, infof, panicf};
 use vm_storage::storage::MetricRow;
 use vm_storage::storage::metric_name::marshal_metric_name_raw;
 use vm_storage::storage::metricsmetadata;
+use vm_storage::tenant::Tenant;
 use vm_storage::timeserieslimits;
 
 flag!(SELF_SCRAPE_INTERVAL: Duration, "selfScrapeInterval", Duration::ZERO,
@@ -96,7 +97,7 @@ fn parse_page(page: &[u8], timestamp: i64, stale: bool) -> (Vec<MetricRow>, Vec<
             continue;
         }
         let mut metric_name_raw = Vec::new();
-        marshal_metric_name_raw(&mut metric_name_raw, labels.iter().copied());
+        marshal_metric_name_raw(&mut metric_name_raw, Tenant {}, labels.iter().copied());
         metric_rows.push(MetricRow { metric_name_raw, timestamp, value: if stale { STALE_NAN } else { r.value } });
     }
     let metadata = metadata

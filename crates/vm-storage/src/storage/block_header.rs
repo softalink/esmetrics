@@ -9,7 +9,7 @@ use super::block::{MAX_BLOCK_SIZE, MAX_ROWS_PER_BLOCK};
 use super::tsid::{MARSHALED_TSID_SIZE, Tsid};
 
 /// The size of a marshaled [`BlockHeader`].
-pub const MARSHALED_BLOCK_HEADER_SIZE: usize = 81;
+pub const MARSHALED_BLOCK_HEADER_SIZE: usize = MARSHALED_TSID_SIZE + 57;
 
 /// The header of a time series block. Each block contains rows for a single time series sorted by timestamp.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
@@ -90,21 +90,22 @@ impl BlockHeader {
 
     /// Appends marshaled `self` to `dst`.
     pub fn marshal(&self, dst: &mut Vec<u8>) {
-        let mut b = [0; MARSHALED_BLOCK_HEADER_SIZE];
-        b[..24].copy_from_slice(&self.tsid.to_bytes());
-        b[24..32].copy_from_slice(&zigzag(self.min_timestamp));
-        b[32..40].copy_from_slice(&zigzag(self.max_timestamp));
-        b[40..48].copy_from_slice(&zigzag(self.first_value));
-        b[48..56].copy_from_slice(&self.timestamps_block_offset.to_be_bytes());
-        b[56..64].copy_from_slice(&self.values_block_offset.to_be_bytes());
-        b[64..68].copy_from_slice(&self.timestamps_block_size.to_be_bytes());
-        b[68..72].copy_from_slice(&self.values_block_size.to_be_bytes());
-        b[72..76].copy_from_slice(&self.rows_count.to_be_bytes());
-        b[76..78].copy_from_slice(&(((self.scale << 1) ^ (self.scale >> 15)) as u16).to_be_bytes());
-        b[78] = self.timestamps_marshal_type.0;
-        b[79] = self.values_marshal_type.0;
-        b[80] = self.precision_bits;
-        dst.extend_from_slice(&b);
+        let mut header = [0; MARSHALED_BLOCK_HEADER_SIZE];
+        let (tsid, b) = header.split_at_mut(MARSHALED_TSID_SIZE);
+        tsid.copy_from_slice(&self.tsid.to_bytes());
+        b[..8].copy_from_slice(&zigzag(self.min_timestamp));
+        b[8..16].copy_from_slice(&zigzag(self.max_timestamp));
+        b[16..24].copy_from_slice(&zigzag(self.first_value));
+        b[24..32].copy_from_slice(&self.timestamps_block_offset.to_be_bytes());
+        b[32..40].copy_from_slice(&self.values_block_offset.to_be_bytes());
+        b[40..44].copy_from_slice(&self.timestamps_block_size.to_be_bytes());
+        b[44..48].copy_from_slice(&self.values_block_size.to_be_bytes());
+        b[48..52].copy_from_slice(&self.rows_count.to_be_bytes());
+        b[52..54].copy_from_slice(&(((self.scale << 1) ^ (self.scale >> 15)) as u16).to_be_bytes());
+        b[54] = self.timestamps_marshal_type.0;
+        b[55] = self.values_marshal_type.0;
+        b[56] = self.precision_bits;
+        dst.extend_from_slice(&header);
     }
 
     /// Unmarshals a header from `src` and returns it with the rest of `src`.

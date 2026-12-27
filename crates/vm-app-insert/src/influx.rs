@@ -12,6 +12,7 @@ use vm_protocol::prompb::Label;
 use vm_protocol::protoparser::influx::{Row, Rows, stream};
 use vm_runtime::flag;
 use vm_storage::storage::metric_name::marshal_metric_name_raw;
+use vm_storage::tenant::Tenant;
 use vm_storage::timeserieslimits;
 use vm_util::pool::Pool;
 
@@ -146,7 +147,11 @@ fn insert_into<'a>(
             continue;
         }
         ctx.name.clear();
-        marshal_metric_name_raw(&mut ctx.name, ctx.labels.iter().map(|l| (l.name.as_ref(), l.value.as_ref())));
+        marshal_metric_name_raw(
+            &mut ctx.name,
+            Tenant {},
+            ctx.labels.iter().map(|l| (l.name.as_ref(), l.value.as_ref())),
+        );
 
         scratch.groups.clear();
         for f in r.fields {

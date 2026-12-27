@@ -1011,7 +1011,6 @@ dependencies = [
  "vm-encoding",
  "vm-fs",
  "vm-runtime",
- "vm-storage",
  "vm-util",
  "xxhash-rust",
 ]
@@ -1081,6 +1080,27 @@ dependencies = [
 
 [[package]]
 name = "vm-storage"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "flate2",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "vm-cache",
+ "vm-encoding",
+ "vm-fs",
+ "vm-mergeset",
+ "vm-runtime",
+ "vm-testutil",
+ "vm-util",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "vm-storage-cluster"
 version = "0.1.0"
 dependencies = [
  "anyhow",

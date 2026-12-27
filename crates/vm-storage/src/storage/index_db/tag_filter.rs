@@ -99,7 +99,7 @@ impl IndexSearch<'_> {
             );
         };
         let mut date_prefix = Vec::with_capacity(tf.prefix.len() + 8);
-        marshal_common_prefix_for_date(&mut date_prefix, date);
+        marshal_common_prefix_for_date(&mut date_prefix, self.tenant, date);
         let prefix = [&date_prefix, tf_suffix].concat();
         let metric_ids = self.get_metric_ids_for_tag_filter(ctx, &qt, tf, &prefix, budget)?;
         if tf.is_negative || !tf.is_empty_match {
@@ -261,7 +261,7 @@ impl IndexSearch<'_> {
         // Extract all the metricIDs from (date, __name__=value)->metricIDs entries.
         let Buffers { ts, kb, metric_ids: ids, .. } = &mut *self.b;
         kb.clear();
-        marshal_common_prefix_for_date(kb, date);
+        marshal_common_prefix_for_date(kb, self.tenant, date);
         kb.push(TAG_SEPARATOR_CHAR);
         let mut metric_ids = Set::default();
         let mut pace_limiter = PaceLimiter::fast(ctx);
@@ -312,7 +312,7 @@ impl IndexSearch<'_> {
 
     fn set_loops_cache_key(&mut self, date: u64, tf: &TagFilter) {
         let kb = &mut self.b.kb;
-        set_key(kb, &[self.db.name.as_bytes(), &date.to_be_bytes()]);
+        set_key(kb, &[self.db.name.as_bytes(), &date.to_be_bytes(), &self.tenant.to_be_bytes()]);
         tf.marshal(kb);
     }
 }

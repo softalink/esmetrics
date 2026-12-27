@@ -13,13 +13,14 @@ use vm_promql::promql::rollup_result_cache;
 use vm_runtime::flagutil;
 use vm_runtime::querytracer::Tracer;
 use vm_storage::storage::metric_name::marshal_metric_name_raw;
+use vm_storage::tenant::Tenant;
 
 /// 2026-01-01T00:00:00Z
 const START: i64 = 1_767_225_600_000;
 
 fn add_series(name: &[u8], labels: &[(&[u8], &[u8])], samples: usize) {
     let mut buf = Vec::new();
-    marshal_metric_name_raw(&mut buf, labels.iter().copied());
+    marshal_metric_name_raw(&mut buf, Tenant {}, labels.iter().copied());
     let sample = |i: usize| Sample { metric_group: name, timestamp: START + i as i64 * 1000, value: i as f64 / 2.0 };
     let vms = vm_app_storage::storage();
     vms.rows_inserter().unwrap().add(&buf, &(0..samples).map(sample).collect::<Vec<_>>());

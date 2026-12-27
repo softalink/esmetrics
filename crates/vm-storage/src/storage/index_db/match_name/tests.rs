@@ -1,12 +1,13 @@
 use super::*;
 use crate::storage::metric_name::MetricName;
 use crate::storage::tag_filters::{TagFilters, convert_to_composite_tag_filterss};
+use crate::testutil::tenant;
 
 mod tables;
 
 /// Matches the same metric name as in Go.
 fn matches(tfs: &[TagFilter]) -> bool {
-    let mut mn = MetricName { metric_group: b"foobar_metric".to_vec(), ..MetricName::default() };
+    let mut mn = MetricName { tenant: tenant(), metric_group: b"foobar_metric".to_vec(), ..MetricName::default() };
     (0..5).for_each(|i| mn.add_tag(format!("key {i}"), format!("value {i}")));
     let mut metric_name = Vec::new();
     mn.marshal(&mut metric_name);
@@ -14,7 +15,7 @@ fn matches(tfs: &[TagFilter]) -> bool {
 }
 
 fn new_tag_filters(filters: &[(&str, &str, bool, bool)]) -> TagFilters {
-    let mut tfs = TagFilters::new();
+    let mut tfs = TagFilters::new(tenant());
     for &(key, value, is_negative, is_regexp) in filters {
         tfs.add(key.as_bytes(), value.as_bytes(), is_negative, is_regexp).unwrap();
     }
@@ -33,7 +34,7 @@ fn failed_filter_is_moved_to_start() {
     let tfs = new_tag_filters(&[("key 0", "value 0", false, false), ("key 1", "x", false, false)]).tfs;
     let mut tfs: Vec<_> = tfs.iter().map(Cow::Borrowed).collect();
     let mut metric_name = Vec::new();
-    let mut mn = MetricName::default();
+    let mut mn = MetricName { tenant: tenant(), ..MetricName::default() };
     mn.add_tag("key 0", "value 0");
     mn.marshal(&mut metric_name);
     assert!(!super::match_tag_filters(&metric_name, &mut tfs).unwrap());
@@ -51,7 +52,7 @@ fn composite_filters_are_removed() {
             assert!(refs.iter().any(|tf| tf.is_composite()));
             let mut tfs = remove_composite_tag_filters(&refs, &composite[0].common_prefix);
             assert!(tfs.iter().all(|tf| !tf.is_composite()));
-            let mut mn = MetricName { metric_group: name.into(), ..MetricName::default() };
+            let mut mn = MetricName { tenant: tenant(), metric_group: name.into(), ..MetricName::default() };
             mn.add_tag("key 1", value);
             for (tag_value, want) in [(value, true), ("other", false)] {
                 mn.set_tag(b"key 1", tag_value.as_bytes());

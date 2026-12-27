@@ -11,6 +11,7 @@ use super::filters::{Filters, Span};
 use crate::storage::index_key::NS_PREFIX_DELETED_METRIC_ID;
 use crate::storage::partition::{CancelCheck, PartitionIndex};
 use crate::storage::tag_filters::TagFilters;
+use crate::tenant::Tenant;
 
 impl IndexDb {
     /// Marks the series matching `tfss` as deleted and returns their ids.
@@ -80,7 +81,8 @@ impl IndexDb {
     }
 
     fn load_deleted_metric_ids(&self) -> Result<Set> {
-        let mut is = self.index_search();
+        // The entries of all the tenants have the same prefix, so any tenant can be used here.
+        let mut is = self.index_search(Tenant::default());
         let ts = &mut is.b.ts;
         let mut dmis = Set::default();
         ts.seek(&[NS_PREFIX_DELETED_METRIC_ID]);

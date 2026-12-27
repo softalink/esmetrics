@@ -14,9 +14,10 @@ use super::search::{Buffers, PaceLimiter, set_key};
 use super::{IndexDb, IndexSearch};
 use crate::storage::index_key::{NS_PREFIX_DATE_METRIC_ID_TO_TSID, NS_PREFIX_METRIC_ID_TO_TSID};
 use crate::storage::partition::CancelCheck;
-use crate::storage::tag_filters::TagFilters;
+use crate::storage::tag_filters::{TagFilters, tenant_of};
 use crate::storage::time::{TimeRange, date_to_string};
 use crate::storage::tsid::{Tsid, merge_sorted_tsids};
+use crate::tenant::Tenant;
 
 impl IndexDb {
     /// Searches ids of the series that correspond to filters within the given time range.
@@ -34,7 +35,8 @@ impl IndexDb {
             qt,
             format_args!("search TSIDs: filters={}, timeRange={tr}, maxMetrics={max_metrics}", Filters(tfss)),
         );
-        let Some(tr) = self.adjust_time_range(&qt, tr) else { return Ok(Vec::new()) };
+        let Some(tenant) = tenant_of(tfss) else { return Ok(Vec::new()) };
+        let Some(tr) = self.adjust_time_range(&qt, tenant, tr) else { return Ok(Vec::new()) };
         let limits = &[("maxMetrics", max_metrics)];
         let tsids = RangeSearch { ctx, what: "TSIDs", label_name: None, tfss, limits }
             .run(
@@ -42,7 +44,7 @@ impl IndexDb {
                 tr,
                 |qt, date| {
                     let metric_ids = self.search_metric_ids_by_date_and_filters(ctx, qt, date, tfss, max_metrics)?;
-                    self.search_tsids_by_metric_ids(ctx, qt, date, &metric_ids.unwrap_or_default())
+                    self.search_tsids_by_metric_ids(ctx, qt, tenant, date, &metric_ids.unwrap_or_default())
                 },
                 |qt, tsids_by_date| {
                     qt.printf(format_args!("merge {} TSID(s)", tsids_by_date.iter().map(Vec::len).sum::<usize>()));
@@ -70,7 +72,8 @@ impl IndexDb {
             qt,
             format_args!("search metric names: filters={}, timeRange={tr}, maxMetrics={max_metrics}", Filters(tfss)),
         );
-        let Some(tr) = self.adjust_time_range(&qt, tr) else { return Ok(Vec::new()) };
+        let Some(tenant) = tenant_of(tfss) else { return Ok(Vec::new()) };
+        let Some(tr) = self.adjust_time_range(&qt, tenant, tr) else { return Ok(Vec::new()) };
         let limits = &[("maxMetrics", max_metrics)];
         let metric_names = RangeSearch { ctx, what: "metric names", label_name: None, tfss, limits }
             .run(
@@ -78,7 +81,7 @@ impl IndexDb {
                 tr,
                 |qt, date| {
                     let metric_ids = self.search_metric_ids_by_date_and_filters(ctx, qt, date, tfss, max_metrics)?;
-                    self.search_metric_names_by_metric_ids(ctx, qt, date, &metric_ids.unwrap_or_default())
+                    self.search_metric_names_by_metric_ids(ctx, qt, tenant, date, &metric_ids.unwrap_or_default())
                 },
                 |qt, names_by_date| {
                     qt.printf(format_args!(
@@ -101,8 +104,8 @@ impl IndexDb {
     }
 
     /// Returns the part of `tr` covered by the index, if any.
-    pub(super) fn adjust_time_range(&self, qt: &Tracer, tr: TimeRange) -> Option<TimeRange> {
-        let adjusted = self.contains_time_range(tr);
+    pub(super) fn adjust_time_range(&self, qt: &Tracer, tenant: Tenant, tr: TimeRange) -> Option<TimeRange> {
+        let adjusted = self.contains_time_range(tenant, tr);
         if adjusted.is_none() {
             qt.printf(format_args!("indexDB doesn't contain data for the given time range: {tr}"));
         }
@@ -114,6 +117,7 @@ impl IndexDb {
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         date: u64,
         metric_ids: &Set,
     ) -> Result<Vec<Tsid>> {
@@ -121,7 +125,7 @@ impl IndexDb {
         let qt = Span::new(qt, format_args!("search TSIDs on {} by {n} metricIDs", date_to_string(date)));
         let mut tsids = Vec::with_capacity(n);
         let mut buf = Vec::new();
-        self.for_each_metric_id(ctx, metric_ids, &self.missing_tsids_for_metric_id, |is, metric_id| {
+        self.for_each_metric_id(ctx, tenant, metric_ids, &self.missing_tsids_for_metric_id, |is, metric_id| {
             // Try obtaining the id from MetricID->TSID cache. This is much faster
             // than scanning the mergeset if it contains a lot of metric ids.
             if let Some(tsid) = self.env.get_tsid_by_metric_id_from_cache(&mut buf, metric_id)? {
@@ -145,6 +149,7 @@ impl IndexDb {
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         date: u64,
         metric_ids: &Set,
     ) -> Result<Vec<Vec<u8>>> {
@@ -152,7 +157,7 @@ impl IndexDb {
         let qt = Span::new(qt, format_args!("search metric names on {} by {n} metricIDs", date_to_string(date)));
         let mut metric_names = Vec::with_capacity(n);
         let mut metric_name = Vec::new();
-        self.for_each_metric_id(ctx, metric_ids, &self.missing_metric_names_for_metric_id, |is, metric_id| {
+        self.for_each_metric_id(ctx, tenant, metric_ids, &self.missing_metric_names_for_metric_id, |is, metric_id| {
             metric_name.clear();
             let is_found = is.search_metric_name_with_cache(&mut metric_name, date, metric_id);
             if is_found {
@@ -172,12 +177,13 @@ impl IndexDb {
     fn for_each_metric_id(
         &self,
         ctx: CancelCheck<'_>,
+        tenant: Tenant,
         metric_ids: &Set,
         missing_counter: &AtomicU64,
         mut f: impl FnMut(&mut IndexSearch<'_>, u64) -> Result<bool>,
     ) -> Result<()> {
         let mut metric_ids_to_delete = Set::default();
-        let mut is = self.index_search();
+        let mut is = self.index_search(tenant);
         let mut pace_limiter = PaceLimiter::slow(ctx);
         let mut result = Ok(());
         metric_ids.for_each(|ids| {
@@ -204,19 +210,21 @@ impl IndexDb {
         Ok(())
     }
 
-    /// Returns the approximate number of unique series in the index, including the deleted series.
-    pub fn get_series_count(&self, ctx: CancelCheck<'_>) -> Result<u64> {
+    /// Returns the approximate number of unique series of `tenant` in the index, including the deleted series.
+    pub fn get_series_count(&self, ctx: CancelCheck<'_>, tenant: Tenant) -> Result<u64> {
         let count = || {
-            let mut is = self.index_search();
+            let mut is = self.index_search(tenant);
+            let tenant = &tenant.to_be_bytes();
             let mut total = 0;
             if !self.env.disable_per_day_index {
                 let (min_date, max_date) = self.tr.date_range();
                 for date in min_date..=max_date {
-                    total += is.count_items(ctx, &[&[NS_PREFIX_DATE_METRIC_ID_TO_TSID], &date.to_be_bytes()])?;
+                    total +=
+                        is.count_items(ctx, &[&[NS_PREFIX_DATE_METRIC_ID_TO_TSID], tenant, &date.to_be_bytes()])?;
                 }
             }
             // Read global index even if the per-day index is enabled for backward compatibility.
-            Ok(total + is.count_items(ctx, &[&[NS_PREFIX_METRIC_ID_TO_TSID]])?)
+            Ok(total + is.count_items(ctx, &[&[NS_PREFIX_METRIC_ID_TO_TSID], tenant])?)
         };
         count().map_err(|e| self.wrap_error("get series count", e))
     }
