@@ -82,10 +82,10 @@ mod tests {
         };
         let status = |n: u64| TsdbStatus {
             total_series: n,
-            total_label_value_pairs: 2 * n,
+            total_label_value_pairs: n.wrapping_mul(2),
             series_count_by_metric_name: vec![entry("a", n), entry("b", 5), entry("c", 1)],
             label_value_count_by_label_name: vec![entry("l", n)],
-            series_query_stats_by_metric_name: vec![stat(n, 10 * n)],
+            series_query_stats_by_metric_name: vec![stat(n, n.wrapping_mul(10))],
             ..TsdbStatus::default()
         };
         let got = merge_tsdb_statuses(vec![status(3), status(u64::MAX)], 2);

@@ -32,6 +32,20 @@ pub(super) fn split_block(block: &[u8]) -> Result<(BlockHeader, &[u8], &[u8])> {
     let (values, m) = unmarshal_bytes(&tail[n..]).ok_or_else(|| anyhow!("cannot unmarshal valuesData"))?;
     let tail_len = tail.len() - n - m;
     ensure!(tail_len == 0, "non-empty tail after unmarshaling MetricBlock: (len={tail_len})");
+    // Marshaling a block with a wrong header panics, which must not be caused by a broken node.
+    ensure!(
+        bh.timestamps_block_size as usize == timestamps.len(),
+        "invalid TimestampsBlockSize; got {}; expecting {}",
+        bh.timestamps_block_size,
+        timestamps.len()
+    );
+    ensure!(
+        bh.values_block_size as usize == values.len(),
+        "invalid ValuesBlockSize; got {}; expecting {}",
+        bh.values_block_size,
+        values.len()
+    );
+    ensure!(bh.rows_count > 0, "RowsCount must be greater than 0");
     Ok((bh, timestamps, values))
 }
 
