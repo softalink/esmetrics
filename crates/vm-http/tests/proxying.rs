@@ -156,9 +156,9 @@ fn server_keeps_announced_lengths_and_limits_reads() {
                     w.flush().unwrap_err();
                 }
                 "/slow" => {
-                    r.set_read_deadline(Some(Instant::now() + Duration::from_millis(50))).unwrap();
+                    let limit = r.limit_body_reads(Instant::now() + Duration::from_millis(50));
                     timed_out.store(r.body.read(&mut [0; 10]).is_err(), Ordering::SeqCst);
-                    r.set_read_deadline(None).unwrap();
+                    drop(limit);
                     w.error("too slow", 408);
                 }
                 "/compressed" => {

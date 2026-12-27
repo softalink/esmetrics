@@ -1,0 +1,182 @@
+//! What Go's `net/http` does for proxied requests: streaming, cancellation and load balancing over real connections.
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::{TcpListener, TcpStream};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::time::Instant;
+
+use vm_http::httpserver;
+
+use super::super::metrics::CLIENT_CANCELED_REQUESTS;
+use super::*;
+
+/// Serves a gateway with `config` on `ip`, which must be used by a single test.
+fn with_server(ip: &str, options: Options, config: &str, f: impl FnOnce(std::net::SocketAddr)) {
+    let gateway = gateway_with(options, config);
+    let addrs = [format!("{ip}:0")];
+    let handler = httpserver::handler(move |w, r| gateway.handle_with_internal_routes(w, r));
+    httpserver::serve(&addrs, handler, httpserver::ServeOptions::default());
+    f(httpserver::local_addr(&addrs[0]).unwrap());
+    httpserver::stop(&addrs).unwrap();
+}
+
+fn exchange(addr: std::net::SocketAddr, request: &str) -> String {
+    let mut conn = TcpStream::connect(addr).unwrap();
+    conn.write_all(request.as_bytes()).unwrap();
+    let mut out = String::new();
+    conn.read_to_string(&mut out).unwrap();
+    out
+}
+
+#[test]
+fn streams_large_bodies_in_both_directions() {
+    let backend = Backend::start(|r| BackendResponse::text(String::from_utf8(r.body.clone()).unwrap()));
+    let config = format!("unauthorized_user:\n  url_prefix: {}", backend.url());
+    with_server("127.0.1.1", options(), &config, |addr| {
+        let body = "0123456789".repeat(100_000);
+        let len = body.len();
+        let response = exchange(
+            addr,
+            &format!("POST /x HTTP/1.1\r\nHost: a\r\nConnection: close\r\nContent-Length: {len}\r\n\r\n{body}"),
+        );
+        assert!(response.contains(&format!("Content-Length: {len}\r\n")), "{}", &response[..300]);
+        assert!(response.ends_with(&body));
+        let response = exchange(
+            addr,
+            &format!(
+                "POST /x HTTP/1.1\r\nHost: a\r\nConnection: close\r\nTransfer-Encoding: chunked\r\n\r\n{len:x}\r\n{body}\r\n0\r\n\r\n"
+            ),
+        );
+        assert!(response.ends_with(&body));
+    });
+}
+
+/// Sends the start of a response, and returns once the proxy closes the connection.
+fn endless_backend() -> (String, std::thread::JoinHandle<()>) {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let url = format!("http://{}", listener.local_addr().unwrap());
+    let thread = std::thread::spawn(move || {
+        let mut conn = BufReader::new(listener.accept().unwrap().0);
+        let mut line = String::new();
+        while conn.read_line(&mut line).unwrap() > 2 {
+            line.clear();
+        }
+        conn.get_mut().write_all(b"HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n5\r\nfirst\r\n").unwrap();
+        // The end of the stream.
+        assert_eq!(conn.read(&mut [0]).unwrap_or(0), 0);
+    });
+    (url, thread)
+}
+
+#[test]
+fn cancels_backend_requests_of_gone_clients() {
+    let (url, backend) = endless_backend();
+    let config = format!("unauthorized_user:\n  url_prefix: {url}");
+    with_server("127.0.1.2", options(), &config, |addr| {
+        let canceled = CLIENT_CANCELED_REQUESTS.get();
+        let mut conn = TcpStream::connect(addr).unwrap();
+        conn.write_all(b"GET / HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
+        // The first part arrives although the response isn't finished.
+        let mut got = Vec::new();
+        while !got.ends_with(b"first\r\n") {
+            let mut buf = [0; 1024];
+            let n = conn.read(&mut buf).unwrap();
+            got.extend_from_slice(&buf[..n]);
+        }
+        drop(conn);
+        backend.join().unwrap();
+        let start = Instant::now();
+        while CLIENT_CANCELED_REQUESTS.get() == canceled && start.elapsed() < Duration::from_secs(10) {
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        assert!(CLIENT_CANCELED_REQUESTS.get() > canceled);
+    });
+}
+
+#[test]
+fn rejects_slow_clients_and_too_many_requests() {
+    let backend = Backend::start(|_| BackendResponse::status(200));
+    let (busy_url, busy_backend) = endless_backend();
+    let config = format!(
+        "
+unauthorized_user:
+  max_concurrent_requests: 1
+  url_map:
+  - src_paths: [/busy]
+    url_prefix: {busy_url}
+  url_prefix: {}
+",
+        backend.url()
+    );
+    let options = Options { max_queue_duration: Duration::from_millis(200), ..options() };
+    with_server("127.0.1.3", options, &config, |addr| {
+        // The client gets the response although it doesn't send the body.
+        let response = exchange(addr, "POST / HTTP/1.1\r\nHost: a\r\nContent-Length: 5\r\n\r\nab");
+        assert!(response.starts_with("HTTP/1.1 408 Request Timeout\r\n"), "{response}");
+        assert!(response.ends_with("reject request from the user unauthorized because the request body couldn't be read in -maxQueueDuration=200ms; read 2 bytes in 0s\n"), "{response}");
+
+        let mut busy = TcpStream::connect(addr).unwrap();
+        busy.write_all(b"GET /busy HTTP/1.1\r\nHost: a\r\n\r\n").unwrap();
+        busy.read_exact(&mut [0; 20]).unwrap();
+        let response = exchange(addr, "GET / HTTP/1.1\r\nHost: a\r\nConnection: close\r\n\r\n");
+        assert!(response.starts_with("HTTP/1.1 429 Too Many Requests\r\n"), "{response}");
+        assert!(response.contains("\r\nRetry-After: 10\r\n"), "{response}");
+        drop(busy);
+        busy_backend.join().unwrap();
+    });
+}
+
+#[test]
+fn takes_broken_backends_out_until_they_are_reachable() {
+    // Reserves a port nobody listens on.
+    let addr = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let requests = Arc::new(AtomicUsize::new(0));
+    let healthy = Backend::start({
+        let requests = Arc::clone(&requests);
+        move |_| {
+            requests.fetch_add(1, Ordering::SeqCst);
+            BackendResponse::text("healthy")
+        }
+    });
+    let gateway = gateway(&format!(
+        "
+unauthorized_user:
+  load_balancing_policy: first_available
+  url_prefix: ['http://{addr}', '{}']
+",
+        healthy.url()
+    ));
+    let get = || serve(&gateway, &mut Request::new("GET", "http://a/").unwrap());
+    for _ in 0..3 {
+        assert_eq!(get(), "statusCode=200\nhealthy");
+    }
+    let user = gateway.state().ac.unauthorized_user.clone().unwrap();
+    // Only the first request tried the broken backend.
+    assert_eq!((user.backend_requests.get(), user.backend_errors.get()), (4, 1));
+
+    // It is used again after a health check, which runs every -failTimeout=3s.
+    let _recovered = Backend::on(TcpListener::bind(addr).unwrap(), |_| BackendResponse::text("recovered"));
+    let start = Instant::now();
+    while get() != "statusCode=200\nrecovered" {
+        assert!(start.elapsed() < Duration::from_secs(30), "the backend didn't recover");
+        std::thread::sleep(Duration::from_millis(100));
+    }
+}
+
+/// The dump holds everything but credentials.
+#[test]
+fn masks_credentials_in_errors() {
+    let gateway = gateway(
+        "
+unauthorized_user:
+  dump_request_on_errors: true
+  url_map:
+  - src_paths: [/foo]
+    url_prefix: http://a
+",
+    );
+    let r = Request::new("GET", "http://u:hunter2@a/x?token=hunter2&b=c").unwrap();
+    let mut r = r.with_header("Authorization", "Bearer hunter2").with_header("Cookie", "hunter2").with_header("X", "y");
+    let response = serve(&gateway, &mut r);
+    assert!(!response.contains("hunter2"), "{response}");
+    assert!(response.contains("X: y") && response.contains("b=c"), "{response}");
+}

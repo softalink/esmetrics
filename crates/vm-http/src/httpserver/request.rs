@@ -1,4 +1,5 @@
 use std::io::{self, Read};
+use std::sync::Arc;
 use std::time::Instant;
 
 use anyhow::Result;
@@ -36,6 +37,21 @@ impl Read for Body {
             Body::Boxed(b) => b.read(buf),
             Body::Conn(c) => c.0.lock().read_body(buf),
         }
+    }
+}
+
+/// The limit set by [`Request::limit_body_reads`].
+#[must_use]
+pub struct ReadLimit(Option<SharedWire>);
+
+impl Drop for ReadLimit {
+    fn drop(&mut self) {
+        let Some(wire) = &self.0 else { return };
+        let mut wire = wire.lock();
+        wire.deadline = None;
+        // The deadline was applied before every read. If this fails, the connection is broken anyway.
+        let _ = wire.stream.set_read_timeout(None);
+        let _ = wire.stream.set_write_timeout(None);
     }
 }
 
@@ -228,18 +244,12 @@ impl Request {
         Canceler { client: self.fd, shutdown: self.shutdown.clone() }
     }
 
-    /// Makes reads of the body from the connection fail after `deadline`; `None` removes the limit.
-    /// The connection can't be reused after such a failure.
-    pub fn set_read_deadline(&self, deadline: Option<Instant>) -> io::Result<()> {
-        let Body::Conn(conn) = &self.body else { return Ok(()) };
-        let mut wire = conn.0.lock();
-        wire.deadline = deadline;
-        if deadline.is_none() {
-            // The deadline is applied before every read; this undoes the last time.
-            wire.stream.set_read_timeout(None)?;
-            wire.stream.set_write_timeout(None)?;
-        }
-        Ok(())
+    /// Makes reads of the body from the connection fail after `deadline`, until the result is dropped. The
+    /// connection can't be reused after such a failure. Don't write the response meanwhile.
+    pub fn limit_body_reads(&self, deadline: Instant) -> ReadLimit {
+        let Body::Conn(conn) = &self.body else { return ReadLimit(None) };
+        conn.0.lock().deadline = Some(deadline);
+        ReadLimit(Some(Arc::clone(&conn.0)))
     }
 
     /// A channel which gets disconnected when the server cancels the in-flight requests.

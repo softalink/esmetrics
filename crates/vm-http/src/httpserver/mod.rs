@@ -26,7 +26,7 @@ pub use errors::{
 pub use healthcheck::check_health;
 pub use path::{Path, parse_path, parse_path_and_headers};
 pub use prometheus::{UserReadableError, invalid_param_error, send_prometheus_error, write_prometheus_error_response};
-pub use request::{Body, ConnBody, Request};
+pub use request::{Body, ConnBody, ReadLimit, Request};
 pub use response::{ResponseWriter, status_text};
 pub use routes::{
     check_auth_flag, check_basic_auth, check_csrf, enable_cors, get_path_prefix, register_auth_key_protected_paths,

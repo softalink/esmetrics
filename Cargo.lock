@@ -1119,6 +1119,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmauth"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crossbeam-channel",
+ "hmac",
+ "parking_lot",
+ "rand",
+ "rustls",
+ "rustls-pemfile",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tikv-jemallocator",
+ "vm-auth-lib",
+ "vm-http",
+ "vm-runtime",
+ "vm-util",
+ "xxhash-rust",
+ "yaml-rust2",
+]
+
+[[package]]
 name = "wasi"
 version = "0.11.1+wasi-snapshot-preview1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
