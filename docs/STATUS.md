@@ -170,3 +170,8 @@
   (23) DONE: names in `parts.json` which aren't a single path component, such as absolute ones, are a fatal error now.
   (24) DONE: different OR groups of tag filters could have the same key in the in-memory cache of metric ids, if a tag name starts with a byte 0..2. The key has the
   number of filters per group now.
+- 2026-12-27: Wave 9c, `vmselect` of the cluster version (crates vmselect, vm-promql-cluster, vm-graphite-cluster), on top of vm-rpc and vmstorage. All Go tests of app/vmselect are ported, but
+  `test_manifest.py` only reads the single-node tree, so nothing checks this for the cluster tree yet. `-help` and the names of the metrics are equal to the official ones.
+  `tools/vmselect_compat.py`: 5188 responses equal, for several tenants, multitenant, unavailable nodes, replication, groups and two levels of vmselect. Go's apptests with the official vminsert:
+  57/58 with the official as well as with the Rust vmstorage; TestClusterTenantsToTenantsVmctlNativeProtocol fails with the official binaries, too.
+  Single-node checks: apptest 47/47, `-help` equal, `compare_responses.py` as before. The speed wasn't measured, neither of vmselect nor of the single-node server after the split into product files.
