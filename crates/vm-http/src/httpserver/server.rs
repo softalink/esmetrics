@@ -12,6 +12,7 @@ use crossbeam_channel::{Receiver, Sender};
 use parking_lot::{Condvar, Mutex};
 use vm_runtime::{clock, counter, errorf, fatalf, infof, logger, panicf, warnf};
 
+use super::framing::BodyFraming;
 use super::request::{Body, ConnBody, Request};
 use super::response::{MAX_DRAIN_BYTES, ResponseWriter, status_text};
 use super::routes::{builtin_routes_handler, handler_wrapper};
@@ -380,8 +381,7 @@ fn parse_request(buf: &[u8], headers: &mut Headers) -> Result<Option<Parsed>, Re
     let url = Url::parse_request_uri(target).map_err(|_| ReadError::Status(400))?;
     let mut out = std::mem::take(headers);
     let mut host = None;
-    let mut length: Option<u64> = None;
-    let mut chunked = false;
+    let mut body = BodyFraming::default();
     let mut expect = false;
     for h in req.headers.iter() {
         let bytes = h.value.trim_ascii();
@@ -393,18 +393,8 @@ fn parse_request(buf: &[u8], headers: &mut Headers) -> Result<Option<Parsed>, Re
             }
             continue;
         }
-        if h.name.eq_ignore_ascii_case("Content-Length") {
-            let n = value.bytes().all(|b| b.is_ascii_digit()).then(|| value.parse().ok()).flatten();
-            match n {
-                Some(n) if length.is_none_or(|l| l == n) => length = Some(n),
-                _ => return Err(bad),
-            }
-        } else if h.name.eq_ignore_ascii_case("Transfer-Encoding") {
-            if !value.eq_ignore_ascii_case("chunked") || chunked {
-                return Err(ReadError::Status(501));
-            }
-            chunked = true;
-        } else if h.name.eq_ignore_ascii_case("Expect") {
+        body.add_header(h.name, value).map_err(ReadError::Status)?;
+        if h.name.eq_ignore_ascii_case("Expect") {
             expect = value.eq_ignore_ascii_case("100-continue");
         }
         out.add_bytes(h.name, bytes);
@@ -419,12 +409,12 @@ fn parse_request(buf: &[u8], headers: &mut Headers) -> Result<Option<Parsed>, Re
     let mut request = Request::from_parts(method.to_owned(), url, target.to_owned(), out);
     request.host = host;
     request.http11 = http11;
-    let framing = if chunked && http11 {
+    let framing = if body.chunked && http11 {
         request.headers.remove("Content-Length");
         request.content_length = -1;
         Framing::ChunkSize
     } else {
-        let n = length.unwrap_or(0);
+        let n = body.length.unwrap_or(0);
         request.content_length = i64::try_from(n).unwrap_or(i64::MAX);
         if n == 0 { Framing::Done } else { Framing::Length(n) }
     };

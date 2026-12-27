@@ -100,3 +100,55 @@ fn short_and_unread_bodies() {
     assert!(response.starts_with("HTTP/1.1 204") && response.contains("Connection: close"), "{response}");
     server.must_stop();
 }
+
+/// Another reading of the framing than the one of a proxy in front would let requests be smuggled.
+#[test]
+fn ambiguous_framing_is_rejected() {
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let handler: HttpHandler = Arc::new(move |req| {
+        let mut body = String::new();
+        req.body.read_to_string(&mut body)?;
+        tx.lock().send(body)?;
+        Ok(())
+    });
+    let server = opentsdbhttp::must_start("127.0.0.1:0", false, handler);
+    let send = |head: &str, body: &str| {
+        let mut c = connect(&server);
+        c.write_all(format!("POST / {head}\r\n\r\n{body}").as_bytes()).unwrap();
+        c.shutdown(std::net::Shutdown::Write).unwrap();
+        let mut response = Vec::new();
+        // Closing with unread data may reset the connection.
+        let _ = c.read_to_end(&mut response);
+        String::from_utf8_lossy(&response).into_owned()
+    };
+    for headers in [
+        "Content-Length: 3\r\nContent-Length: 5",
+        "Content-Length: +3",
+        "Content-Length:",
+        "Content-Length: 3, 3",
+        "Content-Length : 3",
+        "Transfer-Encoding: gzip, chunked",
+        "Transfer-Encoding: identity\r\nContent-Length: 3",
+        "Transfer-Encoding:\r\nContent-Length: 3",
+        "Transfer-Encoding: chunked\r\nTransfer-Encoding: chunked",
+        "Transfer-Encoding: chunked\r\nTransfer-Encoding: identity",
+        "Transfer-Encoding : chunked\r\nContent-Length: 3",
+    ] {
+        let response = send(&format!("HTTP/1.1\r\n{headers}"), "3\r\nabc\r\n0\r\n\r\n");
+        assert_eq!(response, "", "{headers:?}");
+        assert!(rx.try_recv().is_err(), "{headers:?}");
+    }
+    // What Go accepts.
+    for (head, body) in [
+        ("HTTP/1.1\r\nContent-Length: 3\r\nContent-Length: 3", "abc"),
+        ("HTTP/1.1\r\nTransfer-Encoding: Chunked", "3\r\nabc\r\n0\r\n\r\n"),
+        ("HTTP/1.1\r\nContent-Length: 1\r\nTransfer-Encoding: chunked", "3\r\nabc\r\n0\r\n\r\n"),
+        ("HTTP/1.0\r\nTransfer-Encoding: gzip\r\nContent-Length: 3", "abc"),
+    ] {
+        let response = send(head, body);
+        assert!(response.starts_with("HTTP/1.1 204"), "{head:?}: {response}");
+        assert_eq!(rx.try_recv().as_deref(), Ok("abc"), "{head:?}");
+    }
+    server.must_stop();
+}
