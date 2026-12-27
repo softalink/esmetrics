@@ -56,22 +56,31 @@ pub fn check_chunk_end(end: &[u8]) -> io::Result<()> {
     if end == b"\r\n" { Ok(()) } else { Err(malformed("malformed chunked encoding")) }
 }
 
+/// Whether the lines of trailers may end with a bare LF.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum BareLf {
+    /// For requests: a proxy in front may see another end of the message.
+    Rejected,
+    /// For responses, as in Go.
+    Accepted,
+}
+
 /// The length of the trailers at the start of `buf` with the empty line which ends them; `None` if more data is
-/// needed. The checks are those of Go's `textproto.ReadMIMEHeader`, but every line must end with CRLF: Go
-/// accepts a bare LF, where a proxy in front may see another end of the message.
-pub fn trailers_len(buf: &[u8]) -> io::Result<Option<usize>> {
+/// needed. Apart from `bare_lf`, the checks are those of Go's `textproto.ReadMIMEHeader`.
+pub fn trailers_len(buf: &[u8], bare_lf: BareLf) -> io::Result<Option<usize>> {
     if buf.starts_with(b"\r\n") {
         return Ok(Some(2));
     }
     let head = &buf[..buf.len().min(MAX_CHUNK_LINE)];
-    let end = head.windows(4).position(|w| w == b"\r\n\r\n");
-    let lines = &head[..end.map_or(head.len(), |i| i + 2)];
-    if lines.iter().enumerate().any(|(i, &b)| b == b'\n' && (i == 0 || lines[i - 1] != b'\r')) {
+    // Go waits for this, too, before it looks at the lines.
+    let end = head.windows(4).position(|w| w == b"\r\n\r\n").map(|i| i + 4);
+    let block = &head[..end.unwrap_or(head.len())];
+    let is_bare_lf = |(i, &b): (usize, &u8)| b == b'\n' && (i == 0 || block[i - 1] != b'\r');
+    if bare_lf == BareLf::Rejected && block.iter().enumerate().any(is_bare_lf) {
         return Err(malformed("trailer line ends with bare LF"));
     }
     if end.is_some() {
-        check_trailers(lines)?;
-        return Ok(Some(lines.len() + 2));
+        return check_trailers(block).map(Some);
     }
     if buf.len() >= MAX_CHUNK_LINE {
         return Err(malformed("http: suspiciously long trailer after chunked body"));
@@ -79,12 +88,18 @@ pub fn trailers_len(buf: &[u8]) -> io::Result<Option<usize>> {
     Ok(None)
 }
 
-/// Checks the names and values in lines which end with CRLF.
-fn check_trailers(lines: &[u8]) -> io::Result<()> {
+/// Checks a block holding an empty line. Returns the length up to the first one; what follows isn't a trailer.
+fn check_trailers(block: &[u8]) -> io::Result<usize> {
     let bad = || malformed("malformed MIME header line");
-    for (i, line) in lines.split_inclusive(|&b| b == b'\n').enumerate() {
-        let line = line.strip_suffix(b"\r\n").ok_or_else(bad)?;
-        let value = if matches!(line.first(), Some(b' ' | b'\t')) {
+    let mut len = 0;
+    for (i, line) in block.split_inclusive(|&b| b == b'\n').enumerate() {
+        len += line.len();
+        let line = line.strip_suffix(b"\n").unwrap_or(line);
+        let line = line.strip_suffix(b"\r").unwrap_or(line);
+        if line.is_empty() {
+            break;
+        }
+        let value = if matches!(line[0], b' ' | b'\t') {
             // A continuation of the previous line.
             if i == 0 {
                 return Err(bad());
@@ -102,5 +117,5 @@ fn check_trailers(lines: &[u8]) -> io::Result<()> {
             return Err(bad());
         }
     }
-    Ok(())
+    Ok(len)
 }

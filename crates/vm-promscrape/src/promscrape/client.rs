@@ -377,19 +377,26 @@ fn proxy_credentials_go_only_to_the_proxy() {
     }
 }
 
-/// A plain HTTP target behind an HTTPS proxy redirects to HTTPS: each side has its own TLS settings.
+/// A plain HTTP target behind an HTTPS proxy redirects to HTTPS: each side has its own TLS settings. Only discovery
+/// uses the ones of the API server for a proxy without any, as in Go.
 #[test]
 fn tls_settings_of_proxy_and_destination_are_separate() {
     let tls = serve(true, |conn, _| respond(conn, "200 OK", "ok"));
     let location = format!("302 Found\r\nLocation: https://{tls}/");
     let plain = serve(false, move |conn, _| respond(conn, &location, ""));
     for use_discovery in [false, true] {
-        for (trusts_target, trusts_proxy) in [(true, true), (true, false), (false, true)] {
+        // Whether the self-signed certificates are trusted; `None` without a `proxy_tls_config`.
+        for (trusts_target, trusts_proxy) in
+            [(true, Some(true)), (true, Some(false)), (false, Some(true)), (true, None), (false, None)]
+        {
             let at_proxy = Heads::default();
             let proxy_address = proxy(true, None, record(&at_proxy));
             let proxy_url = Some(format!("https://{proxy_address}").parse().unwrap());
-            // The certificates are self-signed.
-            let (auth, proxy_auth) = (Some(auth_config(trusts_target, None)), Some(auth_config(trusts_proxy, None)));
+            let config = |trusts: Option<bool>| {
+                let tls_config = trusts.map(|t| TlsConfig { insecure_skip_verify: t, ..TlsConfig::default() });
+                Some(Arc::new(Options { tls_config, ..Options::default() }.new_config().unwrap()))
+            };
+            let (auth, proxy_auth) = (config(Some(trusts_target)), config(trusts_proxy));
             let result = if use_discovery {
                 let url = format!("http://{plain}");
                 let client =
@@ -407,7 +414,8 @@ fn tls_settings_of_proxy_and_destination_are_separate() {
                 };
                 Client::new(Arc::new(sw)).unwrap().read_data(&mut chunkedbuffer::get()).map(|_| ())
             };
-            let case = format!("discovery={use_discovery} target={trusts_target} proxy={trusts_proxy}: {result:?}");
+            let case = format!("discovery={use_discovery} target={trusts_target} proxy={trusts_proxy:?}: {result:?}");
+            let trusts_proxy = trusts_proxy.unwrap_or(use_discovery && trusts_target);
             assert_eq!(result.is_ok(), trusts_target && trusts_proxy, "{case}");
             // Without trust in the proxy nothing is sent; else the CONNECT for the redirect arrives, too.
             assert_eq!(at_proxy.lock().unwrap().len(), if trusts_proxy { 2 } else { 0 }, "{case}");

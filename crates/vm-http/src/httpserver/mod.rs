@@ -19,7 +19,7 @@ use std::sync::Arc;
 
 use vm_runtime::flagutil::ArrayBool;
 
-pub use crate::wire::{ChunkSizes, MAX_CHUNK_LINE, check_chunk_end, trailers_len};
+pub use crate::wire::{BareLf, ChunkSizes, MAX_CHUNK_LINE, check_chunk_end, trailers_len};
 pub(crate) use errors::html_escape;
 pub use errors::{
     ErrorWithStatusCode, errorf, get_quoted_remote_addr, get_request_uri, log_error, log_http_error, redirect,

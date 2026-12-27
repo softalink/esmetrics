@@ -20,7 +20,7 @@ use super::{Handler, ServeOptions, flags};
 use crate::headers::Headers;
 use crate::netutil::{self, BoxStream, TcpListener, UnixListener, shutdown_fd, shutdown_write};
 use crate::url::Url;
-use crate::wire::{Framing, SharedWire, Wire};
+use crate::wire::{BareLf, Framing, SharedWire, Wire};
 
 /// Stack size of a connection thread. Only the pages a handler has used count towards RSS.
 const STACK_SIZE: usize = 2 * 1024 * 1024;
@@ -223,7 +223,7 @@ fn serve_conn(state: &Arc<ServerState>, connect: Connect) {
         }
     };
     let fd = stream.raw_fd();
-    let conn: SharedWire = Arc::new(Mutex::new(Wire::new(stream)));
+    let conn: SharedWire = Arc::new(Mutex::new(Wire::new(stream, BareLf::Rejected)));
     let id = state.next_id.fetch_add(1, Ordering::Relaxed);
     state.conns.lock().insert(id, ConnEntry { fd, idle: true });
     // Dropped before `conn`, so shutdown never sees a closed descriptor.

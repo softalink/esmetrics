@@ -45,11 +45,11 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
   sends them to the destination: through SOCKS5 proxies, after redirects and in service discovery through tunnels, where the
   configured ones are missing in `CONNECT`. A `Proxy-Authorization` set with `headers` is meant for the destination and sent there, as in Go,
   except in a plain HTTP request through a proxy with credentials, which take its place.
-- **Other proxy settings:** the TLS settings of the proxy (`proxy_tls_config`) are used only for the connection to it, and those of the target
-  or of the discovery API only for them, also after redirects. In Go a plain HTTP target behind an HTTPS proxy is an exception, and
-  service discovery uses its `tls_config` for an HTTPS proxy as well. Requests to Kubernetes and for OAuth2 tokens do so here, too, as they have no
-  separate settings. `server_name` and a `Host` in `proxy_headers` don't replace the host of a plain HTTP request sent through the proxy, which Go does.
-- **Chunked bodies:** lines of trailers must end with CRLF, for all servers and in the responses to outgoing requests. Go accepts a bare LF.
+- **Other proxy settings:** the TLS settings of the proxy (`proxy_tls_config`) are used only for the connection to it, also after redirects. In Go
+  they are also used for the target if a plain HTTP target behind an HTTPS proxy redirects to HTTPS. Service discovery uses
+  `proxy_tls_config` for the proxy if it is set, and otherwise `tls_config`; Go always uses `tls_config` there. `server_name` and a `Host` in
+  `proxy_headers` don't replace the host of a plain HTTP request sent through the proxy, which Go does.
+- **Chunked requests:** lines of trailers must end with CRLF. Go accepts a bare LF. In responses it is accepted here, too.
 - **Client connections:** their number is limited to half of the open files limit (`ulimit -n`) and of the thread limits (`ulimit -u`,
   cgroup `pids.max`, `kernel.threads-max`, `kernel.pid_max`, a quarter of `vm.max_map_count`), over all the listeners.
   A `vmselect` connection counts as 4. The connections above the limit are closed at once, so the storage doesn't run out of

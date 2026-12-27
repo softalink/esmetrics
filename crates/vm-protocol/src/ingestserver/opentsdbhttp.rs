@@ -8,8 +8,8 @@ use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
 use vm_http::httpserver::{
-    BodyFraming, ChunkSizes, MAX_CHUNK_LINE, Request, ResponseWriter, check_basic_auth, check_chunk_end, errorf,
-    status_text, trailers_len,
+    BareLf, BodyFraming, ChunkSizes, MAX_CHUNK_LINE, Request, ResponseWriter, check_basic_auth, check_chunk_end,
+    errorf, status_text, trailers_len,
 };
 use vm_http::netutil::{Stream, TcpListener, shutdown_fd, shutdown_write};
 use vm_runtime::{clock, fatalf, infof};
@@ -170,7 +170,7 @@ impl<'r, S: Stream> Body<'r, S> {
         self.in_chunk = true;
         if self.remaining == 0 {
             let mut trailers = Vec::new();
-            while trailers_len(&trailers)?.is_none() {
+            while trailers_len(&trailers, BareLf::Rejected)?.is_none() {
                 trailers.extend(read_chunk_line(self.r)?);
             }
             self.done = true;

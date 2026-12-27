@@ -150,6 +150,8 @@ impl Client {
                 transport.proxy = Proxy::Url(url);
             }
             transport.proxy_auth.clone_from(&proxy_auth);
+            // As in Go, which has no other settings for the proxy here.
+            transport.share_tls_with_proxy = proxy_auth.as_ref().is_none_or(|ac| !ac.has_tls_config());
             transport.max_idle_conns_per_host = max_idle;
             transport.response_header_timeout = Some(read_timeout);
             transport.dial = Arc::clone(&dial);

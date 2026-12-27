@@ -43,6 +43,7 @@ fn cached<T: Clone + Send + 'static>(f: impl Fn() -> Result<T> + Send + Sync + '
 ///
 /// Two configs with the same [`Display`](std::fmt::Display) output are equal.
 pub struct Config {
+    has_tls_config: bool,
     tls_server_name: String,
     tls_insecure_skip_verify: bool,
     tls_min_version: u16,
@@ -94,6 +95,11 @@ pub(super) fn parse_headers(headers: &[String]) -> Result<Vec<(String, String)>>
 }
 
 impl Config {
+    /// Whether there is a `tls_config`, even an empty one.
+    pub fn has_tls_config(&self) -> bool {
+        self.has_tls_config
+    }
+
     /// The configured headers, without `Authorization`, as `Name: value\r\n` lines.
     pub fn headers_no_auth_string(&self) -> String {
         self.headers.iter().map(|(k, v)| format!("{k}: {v}\r\n")).collect()
@@ -434,6 +440,7 @@ impl Options {
 
         let get_cert: Option<GetClientCertificate> = tls.get_cert.map(|f| cached(move || f()));
         Ok(Config {
+            has_tls_config: self.tls_config.is_some(),
             tls_server_name: tls.server_name.clone(),
             tls_insecure_skip_verify: tls.insecure_skip_verify,
             tls_min_version: tls.min_version,

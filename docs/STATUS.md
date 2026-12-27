@@ -159,7 +159,7 @@
   Known over-masking: in a value holding `http://h/?u=http://h2:9090&mail=a@b`, everything between the nested `://` and the `@` is hidden, since a password may hold `&`.
   (21) DONE: `Proxy-Authorization` and `proxy_headers` were sent to the destination through CONNECT tunnels and SOCKS5 proxies. `Transport` adds them now
   (`proxy_auth`), only to what the proxy itself reads, see README. A `Proxy-Authorization` from `headers` still goes to the destination.
-  Proxy and destination have separate TLS settings, the request keeps the host of the destination, and a changed password in `proxy_url` restarts the scraper.
+  Proxy and destination have separate TLS settings (discovery uses `tls_config` for a proxy without a `proxy_tls_config`), the request keeps the host of the destination, and a changed password in `proxy_url` restarts the scraper.
   Documented in README: the APIs which ignore `extra_label` and `extra_filters[]`, and `-vmselectAddr` without authentication, both as in Go. Of the Graphite tags
   API only /tags and /tags/<tag_name> ignore the filters, and of the status pages all but /api/v1/status/tsdb.
   NOT REVIEWED: remote crashes, which abort the process.

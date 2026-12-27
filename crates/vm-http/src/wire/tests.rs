@@ -10,7 +10,7 @@ fn chunked(data: impl Into<Vec<u8>>) -> std::result::Result<Vec<u8>, String> {
     let writer = thread::spawn(move || {
         let _ = theirs.write_all(&data);
     });
-    let mut wire = Wire::new(Box::new(ours));
+    let mut wire = Wire::new(Box::new(ours), BareLf::Rejected);
     wire.framing = Framing::ChunkSize;
     let mut body = Vec::new();
     let mut buf = [0; 4096];
@@ -69,19 +69,24 @@ fn rejects_trailers_with_a_bare_lf() {
     let (ours, mut theirs) = UnixStream::pair().unwrap();
     theirs.write_all(b"0\r\nT: 1\n\n").unwrap();
     ours.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
-    let mut wire = Wire::new(Box::new(ours));
+    let mut wire = Wire::new(Box::new(ours), BareLf::Rejected);
     wire.framing = Framing::ChunkSize;
     assert_eq!(wire.read_body(&mut [0; 16]).unwrap_err().kind(), io::ErrorKind::InvalidData);
 }
 
-/// The trailers end at their first empty line. What follows is the next message. Only the case of an empty line with
-/// a bare LF, which Go accepts, was moved to `rejects_trailers_with_a_bare_lf`.
+/// The trailers end at their first empty line, in responses even a bare LF one, as in Go. What follows is
+/// the next message.
 #[test]
 fn leaves_what_follows_the_trailers() {
-    for (end, next) in [("\r\n", "GET / "), ("T: 1\r\n\r\n", "GET / ")] {
+    for (end, next, bare_lf) in [
+        ("\r\n", "GET / ", BareLf::Rejected),
+        ("T: 1\r\n\r\n", "GET / ", BareLf::Rejected),
+        ("T: 1\r\n\r\n", "HTTP/1.1 ", BareLf::Accepted),
+        ("T: 1\n\n", "HTTP/1.1 200 OK\r\n\r\n", BareLf::Accepted),
+    ] {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         theirs.write_all(format!("0\r\n{end}{next}").as_bytes()).unwrap();
-        let mut wire = Wire::new(Box::new(ours));
+        let mut wire = Wire::new(Box::new(ours), bare_lf);
         wire.framing = Framing::ChunkSize;
         assert_eq!(wire.read_body(&mut [0; 16]).unwrap(), 0, "{end:?}");
         assert_eq!(wire.buffered(), next.as_bytes(), "{end:?}");

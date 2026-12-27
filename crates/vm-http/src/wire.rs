@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use parking_lot::Mutex;
 
-pub use chunks::{ChunkSizes, MAX_CHUNK_LINE, check_chunk_end, trailers_len};
+pub use chunks::{BareLf, ChunkSizes, MAX_CHUNK_LINE, check_chunk_end, trailers_len};
 
 use crate::netutil::BoxStream;
 
@@ -42,6 +42,8 @@ pub(crate) struct Wire {
     /// When set, reads and writes fail after it.
     pub deadline: Option<Instant>,
     chunk_sizes: ChunkSizes,
+    /// In the trailers of the messages read.
+    bare_lf: BareLf,
 }
 
 /// Sends the TLS `close_notify`, without which a body ending with the connection looks cut off.
@@ -62,7 +64,8 @@ fn malformed(what: &str) -> io::Error {
 }
 
 impl Wire {
-    pub fn new(stream: BoxStream) -> Self {
+    /// `bare_lf` depends on whether requests or responses are read.
+    pub fn new(stream: BoxStream, bare_lf: BareLf) -> Self {
         Self {
             stream,
             buf: Vec::new(),
@@ -72,6 +75,7 @@ impl Wire {
             response_sent: false,
             deadline: None,
             chunk_sizes: ChunkSizes::default(),
+            bare_lf,
         }
     }
 
@@ -175,7 +179,7 @@ impl Wire {
     /// Checks and drops the trailers with the empty line which ends them.
     fn read_trailers(&mut self) -> io::Result<()> {
         let len = loop {
-            if let Some(len) = trailers_len(self.buffered())? {
+            if let Some(len) = trailers_len(self.buffered(), self.bare_lf)? {
                 break len;
             }
             if self.fill()? == 0 {

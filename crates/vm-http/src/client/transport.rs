@@ -15,7 +15,7 @@ use crate::promauth::Config;
 use crate::proxy::{http_connect, proxy_from_environment, socks5_handshake};
 use crate::tls::TlsConfig;
 use crate::url::Url;
-use crate::wire::{Framing, Wire};
+use crate::wire::{BareLf, Framing, Wire};
 
 const MAX_RESPONSE_HEADER_BYTES: usize = 10 << 20;
 const DIAL_TIMEOUT: Duration = Duration::from_secs(30);
@@ -54,6 +54,8 @@ pub struct Transport {
     /// headers, which only the proxy gets: in the `CONNECT` request, or in a plain HTTP request, which it
     /// forwards. Without them `tls` is used for the proxy, too.
     pub proxy_auth: Option<Arc<Config>>,
+    /// Use `tls` for the proxy instead of the TLS settings of `proxy_auth`.
+    pub share_tls_with_proxy: bool,
     pub disable_keep_alives: bool,
     pub max_idle_conns_per_host: usize,
     pub idle_conn_timeout: Duration,
@@ -70,6 +72,7 @@ impl Default for Transport {
             tls: Arc::default(),
             proxy: Proxy::default(),
             proxy_auth: None,
+            share_tls_with_proxy: false,
             disable_keep_alives: false,
             max_idle_conns_per_host: 2,
             idle_conn_timeout: Duration::from_secs(90),
@@ -87,6 +90,7 @@ impl Clone for Transport {
             tls: Arc::clone(&self.tls),
             proxy: self.proxy.clone(),
             proxy_auth: self.proxy_auth.clone(),
+            share_tls_with_proxy: self.share_tls_with_proxy,
             disable_keep_alives: self.disable_keep_alives,
             max_idle_conns_per_host: self.max_idle_conns_per_host,
             idle_conn_timeout: self.idle_conn_timeout,
@@ -156,7 +160,7 @@ impl Transport {
         if url.scheme == "https" {
             stream = Self::start_tls(&self.tls, stream, url.hostname(), deadline)?;
         }
-        let mut wire = Wire::new(stream);
+        let mut wire = Wire::new(stream, BareLf::Accepted);
         wire.deadline = deadline;
         Ok(wire)
     }
@@ -191,8 +195,10 @@ impl Transport {
     ) -> Result<BoxStream> {
         if matches!(proxy.scheme.as_str(), "https" | "tls+socks5") {
             let tls = match &self.proxy_auth {
-                Some(ac) => ac.get_tls_config().context("cannot initialize the TLS config of the proxy")?,
-                None => Arc::clone(&self.tls),
+                Some(ac) if !self.share_tls_with_proxy => {
+                    ac.get_tls_config().context("cannot initialize the TLS config of the proxy")?
+                }
+                _ => Arc::clone(&self.tls),
             };
             stream = Self::start_tls(&tls, stream, proxy.hostname(), deadline)?;
         }
