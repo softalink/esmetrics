@@ -1,4 +1,5 @@
 //! The HTTP/1.1 exchange with its connection pool.
+use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{self, Read};
 use std::sync::Arc;
@@ -10,6 +11,7 @@ use parking_lot::Mutex;
 use super::{Request, Response, RoundTripper};
 use crate::headers::Headers;
 use crate::netutil::{self, BoxStream, DialFunc, Stream};
+use crate::promauth::Config;
 use crate::proxy::{http_connect, proxy_from_environment, socks5_handshake};
 use crate::tls::TlsConfig;
 use crate::url::Url;
@@ -48,8 +50,9 @@ pub struct Transport {
     pub dial: DialFunc,
     pub tls: Arc<TlsConfig>,
     pub proxy: Proxy,
-    /// Extra headers of the `CONNECT` request to an HTTP proxy.
-    pub proxy_connect_headers: Headers,
+    /// The authorization and the headers for the HTTP proxy. Only the proxy gets them: in the
+    /// `CONNECT` request, or in a plain HTTP request, which it forwards.
+    pub proxy_auth: Option<Arc<Config>>,
     pub disable_keep_alives: bool,
     pub max_idle_conns_per_host: usize,
     pub idle_conn_timeout: Duration,
@@ -65,7 +68,7 @@ impl Default for Transport {
             dial: Arc::new(netutil::dial_maybe_srv),
             tls: Arc::default(),
             proxy: Proxy::default(),
-            proxy_connect_headers: Headers::new(),
+            proxy_auth: None,
             disable_keep_alives: false,
             max_idle_conns_per_host: 2,
             idle_conn_timeout: Duration::from_secs(90),
@@ -82,7 +85,7 @@ impl Clone for Transport {
             dial: Arc::clone(&self.dial),
             tls: Arc::clone(&self.tls),
             proxy: self.proxy.clone(),
-            proxy_connect_headers: self.proxy_connect_headers.clone(),
+            proxy_auth: self.proxy_auth.clone(),
             disable_keep_alives: self.disable_keep_alives,
             max_idle_conns_per_host: self.max_idle_conns_per_host,
             idle_conn_timeout: self.idle_conn_timeout,
@@ -199,11 +202,9 @@ impl Transport {
                 }
                 // Plain http requests are sent to the proxy as they are.
                 if url.scheme == "https" {
-                    let mut headers = self.proxy_connect_headers.clone();
-                    if let Some(auth) = proxy_authorization(proxy) {
-                        headers.set("Proxy-Authorization", &auth);
-                    }
-                    http_connect(&mut stream, target, &headers)
+                    let mut connect = Request::from_url("CONNECT", url.clone());
+                    self.set_proxy_headers(proxy, &mut connect)?;
+                    http_connect(&mut stream, target, &connect.headers)
                         .with_context(|| format!("cannot connect through proxy {:?}", proxy.redacted()))?;
                 }
             }
@@ -212,12 +213,28 @@ impl Transport {
         Ok(stream)
     }
 
+    /// Adds what is meant for `proxy` to a request which it reads. Credentials in its URL take priority.
+    fn set_proxy_headers(&self, proxy: &Url, request: &mut Request) -> Result<()> {
+        if let Some(ac) = &self.proxy_auth {
+            let auth = ac.get_auth_header().context("cannot obtain Proxy-Authorization headers")?;
+            if !auth.is_empty() {
+                request.headers.set("Proxy-Authorization", &auth);
+            }
+            ac.set_headers(request, false)?;
+        }
+        if let Some(auth) = proxy_authorization(proxy) {
+            request.headers.set("Proxy-Authorization", &auth);
+        }
+        Ok(())
+    }
+
     /// Writes the request head and body. `absolute` requests the full URL, for plain HTTP proxies.
-    fn write_request(&self, wire: &mut Wire, request: &Request, absolute: Option<&Url>, gzip: bool) -> io::Result<()> {
+    fn write_request(&self, wire: &mut Wire, request: &Request, absolute: bool, gzip: bool) -> io::Result<()> {
         let url = &request.url;
-        let target = match absolute {
-            Some(_) => format!("{}://{}{}", url.scheme, request.effective_host(), url.request_uri()),
-            None => url.request_uri(),
+        let target = if absolute {
+            format!("{}://{}{}", url.scheme, request.effective_host(), url.request_uri())
+        } else {
+            url.request_uri()
         };
         let mut head = format!("{} {target} HTTP/1.1\r\n", request.method);
         let mut push = |name: &str, value: &str| {
@@ -235,6 +252,8 @@ impl Transport {
         for (name, value) in h.iter() {
             if !["Host", "Content-Length", "Transfer-Encoding"].iter().any(|n| n.eq_ignore_ascii_case(name))
                 && !(name.eq_ignore_ascii_case("User-Agent") && value.is_empty())
+                // The destination must not see the credentials for a proxy.
+                && (absolute || !name.eq_ignore_ascii_case("Proxy-Authorization"))
             {
                 push(name, value);
             }
@@ -245,11 +264,6 @@ impl Transport {
             use base64::Engine;
             let creds = format!("{}:{}", user.username, user.password.as_deref().unwrap_or(""));
             push("Authorization", &format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(creds)));
-        }
-        if let Some(auth) = absolute.and_then(proxy_authorization)
-            && !h.contains("Proxy-Authorization")
-        {
-            push("Proxy-Authorization", &auth);
         }
         match &request.body {
             Some(body) => push("Content-Length", &body.len().to_string()),
@@ -485,7 +499,12 @@ impl RoundTripper for Transport {
         let proxy = self.proxy_for(url)?;
         let via = proxy.as_ref().map(ToString::to_string).unwrap_or_default();
         let key = format!("{}://{}|{via}", url.scheme, url.host);
-        let absolute = proxy.as_ref().filter(|p| url.scheme == "http" && !p.scheme.ends_with("socks5"));
+        let mut request = Cow::Borrowed(request);
+        let http_proxy = proxy.as_ref().filter(|p| url.scheme == "http" && !p.scheme.ends_with("socks5"));
+        if let Some(proxy) = http_proxy {
+            self.set_proxy_headers(proxy, request.to_mut())?;
+        }
+        let (request, absolute) = (request.as_ref(), http_proxy.is_some());
         let gzip = !self.disable_compression
             && request.method != "HEAD"
             && !request.headers.contains("Accept-Encoding")

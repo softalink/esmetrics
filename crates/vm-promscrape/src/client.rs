@@ -43,8 +43,6 @@ pub(crate) fn max_scrape_size_exceeded() -> &'static Counter {
 pub(crate) struct Client {
     client: HttpClient,
     config: Arc<ScrapeWork>,
-    /// Set for plain HTTP targets behind a proxy, which get the proxy headers on the request.
-    proxy_headers: bool,
 }
 
 fn unix_dial_func(path: String) -> DialFunc {
@@ -59,7 +57,6 @@ fn unix_dial_func(path: String) -> DialFunc {
 impl Client {
     pub(crate) fn new(sw: Arc<ScrapeWork>) -> Result<Client> {
         let mut auth = sw.auth_config.clone();
-        let mut proxy_headers = false;
         let mut transport = new_transport("vm_promscrape");
         let proxy = sw.proxy_url.as_ref().and_then(|p| Some((p, p.url.as_ref()?)));
         if !sw.unix_socket.is_empty() {
@@ -81,7 +78,7 @@ impl Client {
                     auth.clone_from(&sw.proxy_auth_config);
                 }
                 transport.proxy = Proxy::Url(url.clone());
-                proxy_headers = true;
+                transport.proxy_auth.clone_from(&sw.proxy_auth_config);
             } else {
                 // A CONNECT or SOCKS5 tunnel keeps the TLS settings of proxy and target apart.
                 let dial = proxy_url.new_dial_func(sw.proxy_auth_config.clone()).with_context(|| {
@@ -105,7 +102,7 @@ impl Client {
         // Like Go, a zero timeout expires at once; it doesn't mean "no timeout".
         client.timeout = Some(sw.scrape_timeout);
         client.follow_redirects = !sw.deny_redirects;
-        Ok(Client { client, config: sw, proxy_headers })
+        Ok(Client { client, config: sw })
     }
 
     fn request(&self) -> Result<Request> {
@@ -121,12 +118,6 @@ impl Client {
             ac.set_headers(&mut req, true).map_err(|e| {
                 let e = redact_text(&format!("{e:#}"));
                 anyhow!("failed to set request headers for {}: {e}", Quoted(&shown))
-            })?;
-        }
-        if let Some(proxy) = sw.proxy_url.as_ref().filter(|_| self.proxy_headers) {
-            proxy.set_headers(sw.proxy_auth_config.as_deref(), &mut req).map_err(|e| {
-                let e = redact_text(&format!("{e:#}"));
-                anyhow!("failed to set proxy request headers for {}: {e}", Quoted(&shown))
             })?;
         }
         if !(*DISABLE_COMPRESSION.get() || sw.disable_compression) {

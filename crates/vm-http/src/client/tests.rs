@@ -142,3 +142,17 @@ fn read_file_or_http_errors_report_the_length_of_the_body() {
     assert!(err.contains("403") && !err.contains("S3CRET_BODY"), "{err}");
     assert!(err.contains("response: 11 bytes"), "{err}");
 }
+
+/// A `Proxy-Authorization` header of the request itself is meant for a proxy, too.
+#[test]
+fn proxy_authorization_is_not_sent_to_the_destination() {
+    let (url, server) = serve(vec![ok("")]);
+    let mut transport = Transport::default();
+    transport.proxy = Proxy::None;
+    let mut request = Request::get(&url).unwrap();
+    request.headers.set("proxy-authorization", "Basic S3CRET");
+    request.headers.set("X-Other", "kept");
+    Client::new(Arc::new(transport)).send(request).unwrap();
+    let requests = server.join().unwrap();
+    assert!(!requests[0].1.contains("S3CRET") && requests[0].1.contains("X-Other: kept\r\n"), "{requests:?}");
+}
