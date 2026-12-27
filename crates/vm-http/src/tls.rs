@@ -390,6 +390,11 @@ where
         sock.set_write_timeout(None)
     }
 
+    fn has_buffered_data(&self) -> bool {
+        // rustls wants no more input while decrypted data waits to be read.
+        !self.0.conn.wants_read() || self.0.sock.has_buffered_data()
+    }
+
     fn close_notify(&mut self) {
         let rustls::StreamOwned { conn, sock } = &mut self.0;
         if !conn.is_handshaking() {

@@ -873,6 +873,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-auth-lib"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crossbeam-channel",
+ "rustls",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "vm-http",
+ "vm-runtime",
+ "vm-util",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "vm-backup"
 version = "0.1.0"
 dependencies = [
@@ -1160,6 +1177,32 @@ dependencies = [
  "vm-testutil",
  "vm-util",
  "xxhash-rust",
+]
+
+[[package]]
+name = "vmauth"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crossbeam-channel",
+ "hmac",
+ "metricsql",
+ "parking_lot",
+ "rand",
+ "rustls",
+ "rustls-pemfile",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tikv-jemallocator",
+ "vm-auth-lib",
+ "vm-fs",
+ "vm-http",
+ "vm-runtime",
+ "vm-util",
+ "xxhash-rust",
+ "yaml-rust2",
 ]
 
 [[package]]

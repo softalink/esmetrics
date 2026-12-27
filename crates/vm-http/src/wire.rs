@@ -10,6 +10,7 @@ use parking_lot::Mutex;
 
 pub use chunks::{BareLf, ChunkSizes, MAX_CHUNK_LINE, check_chunk_end, trailers_len};
 
+use crate::cancel::Canceler;
 use crate::netutil::BoxStream;
 
 const READ_CHUNK: usize = 4 * 1024;
@@ -44,6 +45,8 @@ pub(crate) struct Wire {
     chunk_sizes: ChunkSizes,
     /// In the trailers of the messages read.
     bare_lf: BareLf,
+    /// When set, reads stop once it is canceled.
+    pub cancel: Option<Canceler>,
 }
 
 /// Sends the TLS `close_notify`, without which a body ending with the connection looks cut off.
@@ -80,6 +83,7 @@ impl Wire {
             deadline: None,
             chunk_sizes: ChunkSizes::default(),
             bare_lf,
+            cancel: None,
         }
     }
 
@@ -102,6 +106,16 @@ impl Wire {
         }
     }
 
+    /// What precedes each read of the socket.
+    fn before_read(&self) -> io::Result<()> {
+        if let Some(cancel) = &self.cancel
+            && !self.stream.has_buffered_data()
+        {
+            cancel.wait(self.stream.raw_fd(), libc::POLLIN, self.deadline)?;
+        }
+        self.apply_deadline()
+    }
+
     pub fn buffered(&self) -> &[u8] {
         &self.buf[self.pos..]
     }
@@ -114,7 +128,7 @@ impl Wire {
         }
         let len = self.buf.len();
         self.buf.resize(len + READ_CHUNK, 0);
-        let result = self.apply_deadline().and_then(|()| self.stream.read(&mut self.buf[len..]));
+        let result = self.before_read().and_then(|()| self.stream.read(&mut self.buf[len..]));
         self.buf.truncate(len + result.as_ref().copied().unwrap_or(0));
         result.map_err(|e| self.name_timeout(e))
     }
@@ -131,7 +145,7 @@ impl Wire {
     fn read_raw(&mut self, out: &mut [u8]) -> io::Result<usize> {
         let buffered = self.buffered();
         if buffered.is_empty() {
-            self.apply_deadline()?;
+            self.before_read()?;
             return self.stream.read(out).map_err(|e| self.name_timeout(e));
         }
         let n = buffered.len().min(out.len());

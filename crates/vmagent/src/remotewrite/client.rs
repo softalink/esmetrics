@@ -135,8 +135,8 @@ impl Client {
         let (transport, remote_write_url) =
             httputil::new_load_balancer_transport(auth.new_round_tripper(transport), url);
         let timeout = SEND_TIMEOUT.get().get_optional_arg(idx);
-        let http =
-            client::Client { transport, timeout: (!timeout.is_zero()).then_some(timeout), follow_redirects: true };
+        let mut http = client::Client::new(transport);
+        http.timeout = (!timeout.is_zero()).then_some(timeout);
 
         let retry_max_interval = RETRY_MAX_INTERVAL.get();
         let retry_max_interval =

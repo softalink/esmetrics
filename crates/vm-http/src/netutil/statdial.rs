@@ -36,7 +36,8 @@ impl std::fmt::Display for DialError {
 
 impl std::error::Error for DialError {
     fn source(&self) -> Option<&(dyn std::error::Error + 'static)> {
-        Some(&self.source)
+        // The text above holds the direct cause already.
+        self.source.source()
     }
 }
 

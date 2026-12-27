@@ -11,7 +11,7 @@ use crate::wire::{Framing, SharedWire};
 /// A response up to this size is sent with `Content-Length` in one write.
 const BUFFER_SIZE: usize = 4 * 1024;
 /// Smaller responses aren't compressed.
-const GZIP_MIN_SIZE: usize = 1024;
+const GZIP_MIN_SIZE: u64 = 1024;
 /// Compressed or plain bytes are sent once a chunk is this large.
 const CHUNK_SIZE: usize = 16 * 1024;
 /// The compressors kept for reuse.
@@ -83,6 +83,8 @@ pub struct ResponseWriter {
     /// The status line and the headers have been sent.
     committed: bool,
     chunked: bool,
+    /// How much of the body is missing, if the handler has announced the length.
+    missing: Option<u64>,
     gzip: Option<Gzip>,
     accept_gzip: bool,
     head_only: bool,
@@ -108,6 +110,7 @@ impl ResponseWriter {
             pending: Vec::new(),
             committed: false,
             chunked: false,
+            missing: None,
             gzip: None,
             accept_gzip: false,
             head_only: false,
@@ -204,10 +207,23 @@ impl ResponseWriter {
         !(self.status == 204 || self.status == 304 || self.status < 200)
     }
 
-    /// Whether the response should be compressed, given at least `len` bytes of body.
-    fn wants_gzip(&self, len: usize) -> bool {
+    /// The `Content-Length` set by the handler.
+    fn announced_length(&self) -> Option<u64> {
+        let length = self.headers.get("Content-Length")?.trim();
+        length.bytes().all(|b| b.is_ascii_digit()).then(|| length.parse().ok()).flatten()
+    }
+
+    /// Whether the response should be compressed. `len` is the size of the body, if known.
+    fn wants_gzip(&self, len: Option<usize>) -> bool {
+        let announced = self.announced_length().filter(|&n| n > 0);
+        // Like Go's wrapper, assumes that a body of unknown length is large enough.
+        let is_large = match (announced, len) {
+            (Some(n), _) => n >= GZIP_MIN_SIZE,
+            (None, Some(n)) => n as u64 >= GZIP_MIN_SIZE,
+            (None, None) => true,
+        };
         self.accept_gzip
-            && len >= GZIP_MIN_SIZE
+            && is_large
             && self.body_allowed()
             && !self.headers.contains("Content-Encoding")
             && !self.headers.contains("Content-Range")
@@ -229,22 +245,29 @@ impl ResponseWriter {
     /// Appends the status line and the headers to `out`. `body` is used to detect the type.
     fn write_head(&mut self, out: &mut Vec<u8>, body: &[u8], content_length: Option<usize>) {
         use std::io::Write as _;
-        if self.body_allowed() && !body.is_empty() && !self.headers.contains("Content-Type") {
+        // `body` isn't what the type describes if the handler has encoded it.
+        let is_encoded = self.gzip.is_none() && !self.headers.value("Content-Encoding").is_empty();
+        if self.body_allowed() && !body.is_empty() && !is_encoded && !self.headers.contains("Content-Type") {
             self.headers.set("Content-Type", detect_content_type(body));
         }
         let version = if self.http11 { "1.1" } else { "1.0" };
-        let _ = write!(out, "HTTP/{version} {} {}\r\n", self.status, status_text(self.status));
-        for (name, value) in self.headers.iter() {
-            if ["Content-Length", "Transfer-Encoding", "Connection"].iter().any(|n| n.eq_ignore_ascii_case(name)) {
+        let _ = match status_text(self.status) {
+            "" => write!(out, "HTTP/{version} {} status code {}\r\n", self.status, self.status),
+            text => write!(out, "HTTP/{version} {} {text}\r\n", self.status),
+        };
+        let mut skipped = vec!["Content-Length", "Transfer-Encoding", "Connection"];
+        if self.status == 304 {
+            skipped.push("Content-Type");
+        }
+        for (name, value) in self.headers.iter_bytes() {
+            if skipped.iter().any(|n| n.eq_ignore_ascii_case(name)) {
                 continue;
             }
-            if value.bytes().any(|b| b == b'\r' || b == b'\n') {
-                // A line break would split the header.
-                let value = value.replace(['\r', '\n'], " ");
-                let _ = write!(out, "{name}: {value}\r\n");
-            } else {
-                let _ = write!(out, "{name}: {value}\r\n");
-            }
+            out.extend_from_slice(name.as_bytes());
+            out.extend_from_slice(b": ");
+            // A line break would split the header.
+            out.extend(value.iter().map(|&b| if b == b'\r' || b == b'\n' { b' ' } else { b }));
+            out.extend_from_slice(b"\r\n");
         }
         if !self.headers.contains("Date") {
             let _ = write!(out, "Date: {}\r\n", http_date(vm_runtime::clock::now_secs()));
@@ -252,8 +275,14 @@ impl ResponseWriter {
         if self.headers.has_token("Connection", "close") || self.abandons_body() {
             self.keep_alive = false;
         }
+        // The length set by the handler counts, unless the body is compressed or turned out to be longer.
+        let content_length = content_length.map(|n| n as u64);
+        let content_length = self.announced_length().filter(|_| self.gzip.is_none()).max(content_length);
         match content_length {
+            // The length of the body for `GET` isn't known.
+            Some(0) if self.head_only && self.announced_length().is_none() => {}
             Some(n) if self.body_allowed() => {
+                self.missing = (!self.head_only).then_some(n);
                 let _ = write!(out, "Content-Length: {n}\r\n");
             }
             Some(_) => {}
@@ -284,12 +313,24 @@ impl ResponseWriter {
         })
     }
 
+    /// Accounts for `len` sent bytes of a body whose length was announced.
+    fn count_sent(&mut self, len: usize) -> io::Result<()> {
+        let Some(missing) = &mut self.missing else { return Ok(()) };
+        *missing = missing.checked_sub(len as u64).ok_or_else(|| {
+            self.failed = Some(io::ErrorKind::InvalidData);
+            self.keep_alive = false;
+            io::Error::other("http: wrote more than the declared Content-Length")
+        })?;
+        Ok(())
+    }
+
     /// Sends `data` as a chunk, preceded by `head`.
     fn send_chunk(&mut self, mut head: Vec<u8>, data: &[u8]) -> io::Result<()> {
         if self.head_only || data.is_empty() {
             return if head.is_empty() { Ok(()) } else { self.send(&head) };
         }
         if !self.chunked {
+            self.count_sent(data.len())?;
             head.extend_from_slice(data);
             return self.send(&head);
         }
@@ -309,7 +350,8 @@ impl ResponseWriter {
     fn stream(&mut self, data: &[u8], sync: bool) -> io::Result<()> {
         let mut head = Vec::new();
         if !self.committed {
-            if self.wants_gzip(self.pending.len() + data.len()) {
+            let len = self.pending.len() + data.len();
+            if self.wants_gzip((!sync).then_some(len)) {
                 self.gzip = Some(Gzip::new());
                 self.headers.set("Content-Encoding", "gzip");
             }
@@ -346,7 +388,7 @@ impl ResponseWriter {
         if !self.committed {
             let mut body = std::mem::take(&mut self.pending);
             let mut head = Vec::new();
-            if self.wants_gzip(body.len()) {
+            if self.wants_gzip(Some(body.len())) {
                 // The type is detected from the plain body.
                 if !self.headers.contains("Content-Type") {
                     self.headers.set("Content-Type", detect_content_type(&body));
@@ -354,10 +396,15 @@ impl ResponseWriter {
                 let mut out = Vec::with_capacity(body.len() / 2);
                 Gzip::new().write(&body, &mut out, FlushCompress::Finish)?;
                 self.headers.set("Content-Encoding", "gzip");
+                self.headers.remove("Content-Length");
                 body = out;
             }
             // A HEAD response announces the length of the GET one.
             let length = body.len();
+            if !self.head_only && self.body_allowed() && self.announced_length().is_some_and(|n| n > length as u64) {
+                // Only the end of the connection tells the client that the body is cut off.
+                self.keep_alive = false;
+            }
             self.write_head(&mut head, &body, Some(length));
             if !self.head_only && self.body_allowed() {
                 head.extend(body);
@@ -374,6 +421,9 @@ impl ResponseWriter {
         }
         if self.chunked && !self.head_only {
             self.send(b"0\r\n\r\n")?;
+        }
+        if self.missing.is_some_and(|n| n > 0) {
+            self.keep_alive = false;
         }
         Ok(())
     }
@@ -418,6 +468,10 @@ impl Write for ResponseWriter {
         self.check()?;
         self.started = true;
         if matches!(self.sink, Sink::Recorder) {
+            return Ok(());
+        }
+        // Like Go's gzip wrapper, which waits for some data to decide on the compression.
+        if self.accept_gzip && !self.committed && self.pending.is_empty() {
             return Ok(());
         }
         self.stream(&[], true)
@@ -491,37 +545,66 @@ pub fn status_text(status: u16) -> &'static str {
     match status {
         100 => "Continue",
         101 => "Switching Protocols",
+        102 => "Processing",
+        103 => "Early Hints",
         200 => "OK",
         201 => "Created",
         202 => "Accepted",
+        203 => "Non-Authoritative Information",
         204 => "No Content",
+        205 => "Reset Content",
         206 => "Partial Content",
+        207 => "Multi-Status",
+        208 => "Already Reported",
+        226 => "IM Used",
+        300 => "Multiple Choices",
         301 => "Moved Permanently",
         302 => "Found",
         303 => "See Other",
         304 => "Not Modified",
+        305 => "Use Proxy",
         307 => "Temporary Redirect",
         308 => "Permanent Redirect",
         400 => "Bad Request",
         401 => "Unauthorized",
+        402 => "Payment Required",
         403 => "Forbidden",
         404 => "Not Found",
         405 => "Method Not Allowed",
         406 => "Not Acceptable",
+        407 => "Proxy Authentication Required",
         408 => "Request Timeout",
         409 => "Conflict",
+        410 => "Gone",
         411 => "Length Required",
+        412 => "Precondition Failed",
         413 => "Request Entity Too Large",
+        414 => "Request URI Too Long",
         415 => "Unsupported Media Type",
+        416 => "Requested Range Not Satisfiable",
+        417 => "Expectation Failed",
+        418 => "I'm a teapot",
+        421 => "Misdirected Request",
         422 => "Unprocessable Entity",
+        423 => "Locked",
+        424 => "Failed Dependency",
+        425 => "Too Early",
+        426 => "Upgrade Required",
+        428 => "Precondition Required",
         429 => "Too Many Requests",
         431 => "Request Header Fields Too Large",
+        451 => "Unavailable For Legal Reasons",
         500 => "Internal Server Error",
         501 => "Not Implemented",
         502 => "Bad Gateway",
         503 => "Service Unavailable",
         504 => "Gateway Timeout",
         505 => "HTTP Version Not Supported",
+        506 => "Variant Also Negotiates",
+        507 => "Insufficient Storage",
+        508 => "Loop Detected",
+        510 => "Not Extended",
+        511 => "Network Authentication Required",
         _ => "",
     }
 }

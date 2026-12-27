@@ -8,7 +8,9 @@ use std::time::{Duration, Instant};
 use anyhow::{Context, Result, anyhow, bail};
 use parking_lot::Mutex;
 
+use super::upload::{self, SendError, Sent};
 use super::{Request, Response, RoundTripper};
+use crate::cancel::Canceler;
 use crate::headers::Headers;
 use crate::netutil::{self, BoxStream, DialFunc, Stream};
 use crate::promauth::Config;
@@ -24,8 +26,13 @@ const TLS_HANDSHAKE_TIMEOUT: Duration = Duration::from_secs(10);
 
 /// Long enough to stand for no timeout.
 const NO_TIMEOUT: Duration = Duration::from_secs(365 * 24 * 3600);
-/// The idle connections of a transport, like Go's `MaxIdleConns`.
-const MAX_IDLE_CONNS: usize = 100;
+/// How long to look for the response of a server which stopped reading the request.
+const EARLY_RESPONSE_TIMEOUT: Duration = Duration::from_millis(50);
+
+fn is_timeout(err: &anyhow::Error) -> bool {
+    let kind = err.downcast_ref::<io::Error>().map(io::Error::kind);
+    matches!(kind, Some(io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut))
+}
 
 /// Which proxy a [`Transport`] uses.
 #[derive(Clone, Debug, Default)]
@@ -60,6 +67,8 @@ pub struct Transport {
     /// Use `tls` for the proxy instead of the TLS settings of `proxy_auth`.
     pub share_tls_with_proxy: bool,
     pub disable_keep_alives: bool,
+    /// The limit for all the hosts together.
+    pub max_idle_conns: usize,
     pub max_idle_conns_per_host: usize,
     pub idle_conn_timeout: Duration,
     /// Zero means no limit besides the deadline of the request.
@@ -79,6 +88,7 @@ impl Default for Transport {
             proxy_auth: None,
             share_tls_with_proxy: false,
             disable_keep_alives: false,
+            max_idle_conns: 100,
             max_idle_conns_per_host: 2,
             idle_conn_timeout: Duration::from_secs(90),
             tls_handshake_timeout: TLS_HANDSHAKE_TIMEOUT,
@@ -98,6 +108,7 @@ impl Clone for Transport {
             proxy_auth: self.proxy_auth.clone(),
             share_tls_with_proxy: self.share_tls_with_proxy,
             disable_keep_alives: self.disable_keep_alives,
+            max_idle_conns: self.max_idle_conns,
             max_idle_conns_per_host: self.max_idle_conns_per_host,
             idle_conn_timeout: self.idle_conn_timeout,
             tls_handshake_timeout: self.tls_handshake_timeout,
@@ -256,27 +267,27 @@ impl Transport {
     }
 
     /// Writes the request head and body. `absolute` requests the full URL, for plain HTTP proxies.
-    fn write_request(&self, wire: &mut Wire, request: &Request, absolute: bool, gzip: bool) -> io::Result<()> {
+    fn write_request(&self, wire: &mut Wire, request: &Request, absolute: bool, gzip: bool) -> Result<Sent, SendError> {
         let url = &request.url;
         let target = if absolute {
             format!("{}://{}{}", url.scheme, request.effective_host(), url.request_uri())
         } else {
             url.request_uri()
         };
-        let mut head = format!("{} {target} HTTP/1.1\r\n", request.method);
-        let mut push = |name: &str, value: &str| {
-            head.push_str(name);
-            head.push_str(": ");
+        let mut head = format!("{} {target} HTTP/1.1\r\n", request.method).into_bytes();
+        let mut push = |name: &str, value: &[u8]| {
+            head.extend_from_slice(name.as_bytes());
+            head.extend_from_slice(b": ");
             // Line breaks would split the header.
-            head.extend(value.chars().map(|c| if c == '\r' || c == '\n' { ' ' } else { c }));
-            head.push_str("\r\n");
+            head.extend(value.iter().map(|&b| if b == b'\r' || b == b'\n' { b' ' } else { b }));
+            head.extend_from_slice(b"\r\n");
         };
-        push("Host", request.effective_host());
+        push("Host", request.effective_host().as_bytes());
         let h = &request.headers;
         if !h.contains("User-Agent") {
-            push("User-Agent", "Go-http-client/1.1");
+            push("User-Agent", b"Go-http-client/1.1");
         }
-        for (name, value) in h.iter() {
+        for (name, value) in h.iter_bytes() {
             if !["Host", "Content-Length", "Transfer-Encoding"].iter().any(|n| n.eq_ignore_ascii_case(name))
                 && !(name.eq_ignore_ascii_case("User-Agent") && value.is_empty())
             {
@@ -288,32 +299,43 @@ impl Transport {
         {
             use base64::Engine;
             let creds = format!("{}:{}", user.username, user.password.as_deref().unwrap_or(""));
-            push("Authorization", &format!("Basic {}", base64::engine::general_purpose::STANDARD.encode(creds)));
+            let creds = base64::engine::general_purpose::STANDARD.encode(creds);
+            push("Authorization", format!("Basic {creds}").as_bytes());
         }
-        match &request.body {
-            Some(body) => push("Content-Length", &body.len().to_string()),
-            None if matches!(request.method.as_str(), "POST" | "PUT" | "PATCH") => push("Content-Length", "0"),
+        let length = match (&request.body_stream, &request.body) {
+            (Some(stream), _) => stream.content_length,
+            (None, Some(body)) => Some(body.len() as u64),
+            (None, None) => matches!(request.method.as_str(), "POST" | "PUT" | "PATCH").then_some(0),
+        };
+        match length {
+            Some(n) => push("Content-Length", n.to_string().as_bytes()),
+            None if request.body_stream.is_some() => push("Transfer-Encoding", b"chunked"),
             None => {}
         }
         if gzip {
-            push("Accept-Encoding", "gzip");
+            push("Accept-Encoding", b"gzip");
         }
         if self.disable_keep_alives {
-            push("Connection", "close");
+            push("Connection", b"close");
         }
-        head.push_str("\r\n");
-        let mut data = head.into_bytes();
+        head.extend_from_slice(b"\r\n");
+        if let Some(body) = &request.body_stream {
+            // A client which still sends its body can't be told from one which has hung up.
+            let shutdown = request.cancel.as_ref().and_then(|c| c.shutdown.clone());
+            return upload::send(wire, head, body, &Canceler { client: None, shutdown });
+        }
         match &request.body {
             Some(body) if body.len() <= 16 << 10 => {
-                data.extend_from_slice(body);
-                wire.write_all(&data)
+                head.extend_from_slice(body);
+                wire.write_all(&head)?;
             }
             Some(body) => {
-                wire.write_all(&data)?;
-                wire.write_all(body)
+                wire.write_all(&head)?;
+                wire.write_all(body)?;
             }
-            None => wire.write_all(&data),
+            None => wire.write_all(&head)?,
         }
+        Ok(Sent::All)
     }
 }
 
@@ -330,13 +352,20 @@ fn is_readable(wire: &Wire) -> bool {
     unsafe { libc::poll(&mut p, 1, 0) != 0 }
 }
 
-struct Head {
+pub(super) struct Head {
     status: u16,
     headers: Headers,
     http11: bool,
 }
 
-fn parse_head(buf: &[u8]) -> Result<Option<(Head, usize)>> {
+impl Head {
+    /// Whether the actual response follows this one.
+    pub(super) fn is_interim(&self) -> bool {
+        self.status < 200 && self.status != 101
+    }
+}
+
+pub(super) fn parse_head(buf: &[u8]) -> Result<Option<(Head, usize)>> {
     let mut slots = [httparse::EMPTY_HEADER; 128];
     let mut many;
     let mut response = httparse::Response::new(&mut slots);
@@ -355,7 +384,7 @@ fn parse_head(buf: &[u8]) -> Result<Option<(Head, usize)>> {
     };
     let mut headers = Headers::new();
     for h in response.headers.iter() {
-        headers.add(h.name, String::from_utf8_lossy(h.value).trim());
+        headers.add_bytes(h.name, h.value.trim_ascii());
     }
     let status = response.code.context("malformed HTTP status line")?;
     Ok(Some((Head { status, headers, http11: response.version == Some(1) }, len)))
@@ -381,7 +410,7 @@ fn read_head(wire: &mut Wire) -> Result<Head> {
                 return Err(too_large());
             }
             // Skip interim responses such as `100 Continue`.
-            if head.status < 200 && head.status != 101 {
+            if head.is_interim() {
                 interim += len;
                 scanned = 0;
                 continue;
@@ -448,6 +477,7 @@ struct Reuse {
     pool: Pool,
     key: String,
     max: usize,
+    max_total: usize,
     idle_timeout: Duration,
 }
 
@@ -460,11 +490,12 @@ struct Body {
 impl Body {
     fn release(&mut self) {
         if let Some(mut wire) = self.wire.take()
-            && let Some(Reuse { pool, key, max, idle_timeout }) = self.reuse.take()
+            && let Some(Reuse { pool, key, max, max_total, idle_timeout }) = self.reuse.take()
             && wire.framing == Framing::Done
             && wire.buffered().is_empty()
         {
             wire.deadline = None;
+            wire.cancel = None;
             wire.release_buffer();
             let mut pool = pool.lock();
             // Connections to hosts which aren't requested any more must not stay forever.
@@ -474,7 +505,7 @@ impl Body {
             });
             let total: usize = pool.values().map(Vec::len).sum();
             let conns = pool.entry(key).or_default();
-            if conns.len() < max && total < MAX_IDLE_CONNS {
+            if conns.len() < max && total < max_total {
                 conns.push(Idle { since: Instant::now(), wire: Arc::new(Mutex::new(Some(wire))) });
             }
         }
@@ -545,18 +576,35 @@ impl RoundTripper for Transport {
             // Without a deadline the socket must not keep the previous one.
             wire.stream.set_read_timeout(None)?;
             wire.stream.set_write_timeout(None)?;
-            let written = self.write_request(&mut wire, request, absolute, gzip);
-            let written_ok = written.is_ok();
+            let sent = self.write_request(&mut wire, request, absolute, gzip);
+            wire.cancel.clone_from(&request.cancel);
             let head_deadline = self.response_header_timeout.map(|t| Instant::now() + t);
             wire.deadline = match (request.deadline, head_deadline) {
                 (Some(a), Some(b)) => Some(a.min(b)),
                 (a, b) => a.or(b),
             };
-            let head = match written.map_err(anyhow::Error::from).and_then(|()| read_head(&mut wire)) {
+            let (head, all_sent) = match sent {
+                Ok(sent) => (read_head(&mut wire), sent == Sent::All),
+                Err(SendError::Body(e)) => return Err(e.into()),
+                Err(SendError::Connection(e)) => {
+                    // The server may have responded before it closed the connection.
+                    wire.deadline = Some(Instant::now() + EARLY_RESPONSE_TIMEOUT);
+                    (read_head(&mut wire).map_err(|_| e.into()), false)
+                }
+            };
+            let head = match head {
                 Ok(head) => head,
                 // A reused connection may have been closed by the server just now.
-                Err(_) if reused && (!written_ok || matches!(request.method.as_str(), "GET" | "HEAD" | "OPTIONS")) => {
+                Err(_)
+                    if reused
+                        && request.body_stream.is_none()
+                        && (!all_sent || matches!(request.method.as_str(), "GET" | "HEAD" | "OPTIONS"))
+                        && !request.cancel.as_ref().is_some_and(Canceler::is_canceled) =>
+                {
                     continue;
+                }
+                Err(e) if is_timeout(&e) && head_deadline.is_some_and(|d| d <= Instant::now()) => {
+                    bail!("net/http: timeout awaiting response headers");
                 }
                 Err(e) => return Err(e),
             };
@@ -566,6 +614,7 @@ impl RoundTripper for Transport {
             }
             wire.framing = framing_of(&request.method, &head)?;
             let close = self.disable_keep_alives
+                || !all_sent
                 || head.headers.has_token("Connection", "close")
                 || !head.http11 && !head.headers.has_token("Connection", "keep-alive")
                 || wire.framing == Framing::UntilClose;
@@ -578,6 +627,7 @@ impl RoundTripper for Transport {
                 pool: Arc::clone(&self.pool),
                 key: key.clone(),
                 max: self.max_idle_conns_per_host,
+                max_total: self.max_idle_conns,
                 idle_timeout: self.idle_conn_timeout,
             });
             let mut body = Body { wire: Some(wire), reuse };

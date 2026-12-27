@@ -91,3 +91,11 @@ These checks of ported Go tests have no Rust counterpart, as the API differs. Ev
 | `lib/storage` `TestIsSingleMetricNameFilter` | the nil filter `[]*TagFilters{nil}`; the nil and the empty slice are one case | a slice element can't be nil |
 | `lib/storage` `TestStorageOpenClose`, `TestStorageAddRows_MaxBackfillAge` | the value `-1` of `Retention` and `MaxBackfillAge`; zero, which Go treats the same, is used | `Duration` can't be negative |
 | `lib/promutil` `TestLabels` | `InternStrings`, the `GetLabels`/`PutLabels` pool, `Len()` of nil labels | a `Label` can't hold the `Arc` of an interned string, there is no pool of `Labels`, and a value can't be nil |
+
+The secrets rule changes three expected texts of ported tests. The rest of these responses is compared as in Go.
+
+| Go test | Text in Go | Text here |
+|---|---|---|
+| `app/vmauth` `TestRequestHandler`, missing route | `user foo missing route for "http://foo:secret@some-host.com/a/b"` | `foo:xxxxx@` |
+| `app/vmauth` `TestRequestHandler`, `deny_paths` | `user foo is denied access to "http://foo:secret@some-host.com/..."` | `foo:xxxxx@` |
+| `app/vmauth` `TestRequestHandler`, `-logInvalidAuthTokens` | `cannot authorize request with auth tokens ["http_auth:Basic Zm9v..."]` | `["http_auth:Basic xxxxx"]` |
