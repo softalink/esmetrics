@@ -1,7 +1,13 @@
 //! Compares the output of the binary with the one of Go, see `testdata/generate/cli_golden.py`.
 use std::collections::HashMap;
+use std::io::{BufRead, BufReader, Read, Write};
+use std::net::TcpListener;
 use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::channel;
+use std::sync::{Arc, Mutex};
+use std::time::Duration;
 
 use serde::Deserialize;
 
@@ -201,4 +207,155 @@ fn credentials_are_not_shown() {
         let shown = String::from_utf8_lossy(&shown);
         assert!(!shown.contains("CANARY"), "{case}: {shown}");
     }
+}
+
+/// Answers requests until the test binary exits. `respond` gets the head and returns the status, the headers and the body.
+fn serve(respond: impl Fn(&str) -> (u16, &'static str, String) + Send + Sync + 'static) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let addr = listener.local_addr().unwrap().to_string();
+    let respond = Arc::new(respond);
+    std::thread::spawn(move || {
+        for conn in listener.incoming() {
+            let (mut conn, respond) = (BufReader::new(conn.unwrap()), Arc::clone(&respond));
+            std::thread::spawn(move || {
+                loop {
+                    let mut head = String::new();
+                    while !head.ends_with("\r\n\r\n") {
+                        if !matches!(conn.read_line(&mut head), Ok(n) if n > 0) {
+                            return;
+                        }
+                    }
+                    let len = head
+                        .to_lowercase()
+                        .split_once("content-length: ")
+                        .map_or(0, |(_, rest)| rest.lines().next().unwrap().parse().unwrap());
+                    std::io::copy(&mut (&mut conn).take(len), &mut std::io::sink()).unwrap();
+                    let (status, headers, body) = respond(&head);
+                    let len = if status == 204 { String::new() } else { format!("Content-Length: {}\r\n", body.len()) };
+                    let response = format!("HTTP/1.1 {status} X\r\n{len}{headers}\r\n{body}");
+                    if conn.get_mut().write_all(response.as_bytes()).is_err() {
+                        return;
+                    }
+                }
+            });
+        }
+    });
+    addr
+}
+
+/// Servers may also echo requests in the fields of valid responses.
+#[test]
+fn credentials_echoed_in_json_are_not_shown() {
+    for field in ["", "error", "data", "results", "series", "result error"] {
+        let addr = serve(move |head| {
+            if head.starts_with("GET /health") {
+                return (200, "", String::new());
+            }
+            if head.starts_with("GET /ping") {
+                return (204, "", String::new());
+            }
+            let echo = serde_json::to_string(head).unwrap();
+            let body = match field {
+                "" => echo,
+                "series" => format!(
+                    r#"{{"results":[{{"series":[{{"columns":["fieldType","fieldKey"],"values":[[[{echo}],1]]}}]}}]}}"#
+                ),
+                "result error" => format!(r#"{{"results":[{{"error":{echo}}}]}}"#),
+                _ => format!(r#"{{"{field}":{echo}}}"#),
+            };
+            (200, "Content-Type: application/json\r\n", body)
+        });
+        let url = format!("http://{addr}");
+        let with_password = format!("http://u:CANARY@{addr}");
+        for case in [
+            format!(
+                "influx --influx-database=db --vm-addr={url} --influx-addr={url} --influx-user=u --influx-password=CANARY"
+            ),
+            format!("influx --influx-database=db --vm-addr={url} --influx-addr={with_password}"),
+            format!(
+                "opentsdb --otsdb-filters=a --otsdb-retentions=sum-1m-avg:1h:4h --vm-addr={url} --otsdb-addr={with_password}"
+            ),
+            format!(
+                "vm-native --vm-native-filter-time-start=2024-01-30T00:00:00Z --vm-native-src-bearer-token=CANARY --vm-native-src-addr={url} --vm-native-dst-addr={url}"
+            ),
+            format!(
+                "vm-native --vm-native-filter-time-start=2024-01-30T00:00:00Z --vm-intercluster --vm-native-src-user=u --vm-native-src-password=CANARY --vm-native-src-addr={url} --vm-native-dst-addr={url}"
+            ),
+        ] {
+            let dir = tempfile::tempdir().unwrap();
+            let args: Vec<String> = case.split_whitespace().map(str::to_owned).collect();
+            let (_, out, err) = vmctl(&args, dir.path());
+            let shown = out + &err;
+            // The latter is the one of basic auth.
+            assert!(!shown.contains("CANARY") && !shown.contains("dTpDQU5BUl"), "{field:?} {case}: {shown}");
+        }
+    }
+}
+
+/// Runs an import and interrupts it `signals` times during the request with the given path.
+fn interrupt(path: &'static str, signals: usize) -> (i32, String, usize) {
+    let (started_tx, started) = channel();
+    let (release, released) = channel::<()>();
+    let (started_tx, released) = (Mutex::new(started_tx), Mutex::new(released));
+    let imports = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&imports);
+    let addr = serve(move |head| {
+        if head.contains(path) {
+            let _ = started_tx.lock().unwrap().send(());
+            // It is disconnected once every request may finish.
+            let _ = released.lock().unwrap().recv();
+        }
+        if head.starts_with("POST") {
+            counter.fetch_add(1, Ordering::SeqCst);
+            return (204, "", String::new());
+        }
+        (200, "", String::new())
+    });
+    let block = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/tsdb/block");
+    let dir = tempfile::tempdir().unwrap();
+    let mut child = Command::new(env!("CARGO_BIN_EXE_vmctl"))
+        .args([
+            "prometheus",
+            "--disable-progress-bar",
+            &format!("--prom-snapshot={block}"),
+            &format!("--vm-addr=http://{addr}"),
+        ])
+        .arg(format!("--prom-tmp-dir-path={}", dir.path().display()))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    started.recv_timeout(Duration::from_secs(60)).unwrap();
+    let mut stdout = BufReader::new(child.stdout.take().unwrap());
+    for i in 0..signals {
+        // SAFETY: a plain syscall for a child which wasn't waited for.
+        assert_eq!(unsafe { libc::kill(child.id() as i32, libc::SIGINT) }, 0);
+        let mut line = String::new();
+        while i == 0 && !line.contains("- Execution cancelled") {
+            line.clear();
+            assert!(stdout.read_line(&mut line).unwrap() > 0);
+        }
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    drop(release);
+    let output = child.wait_with_output().unwrap();
+    let err = String::from_utf8(output.stderr).unwrap();
+    (output.status.code().unwrap_or(-1), err, imports.load(Ordering::SeqCst))
+}
+
+#[test]
+fn interrupts_are_handled_like_in_go() {
+    // The batches are still delivered, even if the user is impatient.
+    for signals in [1, 2] {
+        let (code, err, imports) = interrupt("/api/v1/import", signals);
+        assert_eq!(code, 0, "{err}");
+        assert!(imports > 0 && err.contains("Import finished!"), "{err}");
+    }
+    // Nothing is imported if the importer didn't exist yet.
+    let (code, err, imports) = interrupt("/health", 1);
+    assert_eq!((code, imports), (1, 0), "{err}");
+    let want = "cannot read block \"01MAWJFYP4W1WEYEN55EVBERRN\": block: 01MAWJFYP4W1WEYEN55EVBERRN: get postings offset \
+                entry: context canceled";
+    assert!(err.contains(want), "{err}");
 }

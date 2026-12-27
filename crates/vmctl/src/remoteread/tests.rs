@@ -158,6 +158,14 @@ fn corrupted_responses_are_errors() {
     for len in 1..STREAM_RESPONSE.len() {
         collect(|callback| super::process_stream_response(&STREAM_RESPONSE[..len], callback)).unwrap_err();
     }
+    // The connection was closed after the frame.
+    struct CutOff;
+    impl Read for CutOff {
+        fn read(&mut self, _: &mut [u8]) -> std::io::Result<usize> {
+            Err(std::io::ErrorKind::UnexpectedEof.into())
+        }
+    }
+    collect(|callback| super::process_stream_response(STREAM_RESPONSE.chain(CutOff), callback)).unwrap_err();
     let too_big = [0xff, 0xff, 0xff, 0xff, 0x0f, 0, 0, 0, 0];
     let err = collect(|callback| super::process_stream_response(&too_big[..], callback)).unwrap_err();
     assert!(err.to_string().starts_with("chunkedReader: message size exceeded the limit 50000000 bytes"), "{err}");

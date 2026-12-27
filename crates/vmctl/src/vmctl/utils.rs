@@ -103,8 +103,13 @@ pub struct Workers<T> {
 }
 
 impl<T: Send + 'static> Workers<T> {
-    pub fn start(n: usize, work: impl Fn(usize, T) -> Result<()> + Send + Sync + 'static) -> Result<Workers<T>> {
-        let (items, received) = bounded::<T>(0);
+    /// Up to `queue_size` items wait for the `n` workers.
+    pub fn start(
+        n: usize,
+        queue_size: usize,
+        work: impl Fn(usize, T) -> Result<()> + Send + Sync + 'static,
+    ) -> Result<Workers<T>> {
+        let (items, received) = bounded::<T>(queue_size);
         let (errors_tx, errors) = unbounded();
         let work = Arc::new(work);
         let threads = (0..n).map(|i| {
@@ -193,21 +198,24 @@ mod tests {
 
     #[test]
     fn workers_stop_on_errors() {
-        let workers = Workers::start(2, |_, n: i32| if n == 3 { Err(anyhow!("bad {n}")) } else { Ok(()) }).unwrap();
+        let workers = Workers::start(2, 0, |_, n: i32| if n == 3 { Err(anyhow!("bad {n}")) } else { Ok(()) }).unwrap();
         for n in 0..4 {
             assert!(workers.send(n, None, None).is_ok());
         }
         assert_eq!(workers.finish().unwrap_err().to_string(), "bad 3");
 
-        let workers = Workers::start(1, |_, n: i32| Err(anyhow!("bad {n}"))).unwrap();
+        let workers = Workers::start(1, 0, |_, n: i32| Err(anyhow!("bad {n}"))).unwrap();
         assert!(workers.send(1, None, None).is_ok());
         // The error may be noticed before the worker has ended.
         assert!(matches!(workers.send(2, None, None), Err(Stop::Worker(e)) if e.to_string() == "bad 1"));
 
         let ctx = Context::default();
         ctx.cancel();
-        let workers = Workers::start(0, |_, _: i32| Ok(())).unwrap();
+        let workers = Workers::start(0, 0, |_, _: i32| Ok(())).unwrap();
         assert!(matches!(workers.send(1, Some(&ctx), None), Err(Stop::Canceled | Stop::Worker(_))));
-        assert!(Workers::start(1, |_, _: i32| Ok(())).unwrap().finish().is_ok());
+        let workers = Workers::start(1, 1, |_, n: i32| Err(anyhow!("bad {n}"))).unwrap();
+        assert!(workers.send(1, None, None).is_ok());
+        assert_eq!(workers.finish().unwrap_err().to_string(), "bad 1");
+        assert!(Workers::start(1, 0, |_, _: i32| Ok(())).unwrap().finish().is_ok());
     }
 }

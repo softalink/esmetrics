@@ -57,7 +57,7 @@ impl RemoteReadProcessor {
 
     fn process_ranges(self, ctx: &Context, ranges: Vec<Range>, bar: barpool::Bar) -> Result<()> {
         let (dst, is_verbose, ctx) = (Arc::clone(&self.dst), self.is_verbose, ctx.clone());
-        let workers = Workers::start(self.concurrency.max(1) as usize, move |_, filter: Filter| {
+        let workers = Workers::start(self.concurrency.max(1) as usize, 0, move |_, filter: Filter| {
             self.process(&ctx, &filter).map_err(|e| {
                 ERRORS_TOTAL.inc();
                 e.context("request failed for")

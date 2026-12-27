@@ -44,7 +44,7 @@ impl InfluxProcessor {
 
         let (importer, is_verbose) = (Arc::clone(&self.importer), self.is_verbose);
         let concurrency = self.concurrency.max(1) as usize;
-        let workers = Workers::start(concurrency, move |_, s: Series| {
+        let workers = Workers::start(concurrency, 0, move |_, s: Series| {
             self.process(&s).map_err(|e| {
                 ERRORS_TOTAL.inc();
                 e.context(format!("request failed for {:?}.{:?}", s.measurement, s.field))

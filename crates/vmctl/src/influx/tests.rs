@@ -190,6 +190,10 @@ fn reads_chunks() {
     };
     assert_eq!(row(r#"["time"]"#, r#"["x"]"#), "response doesn't contain field \"f\"");
     assert_eq!(row(r#"["time"]"#, r#"["x",1]"#), "got 2 values for 1 columns of \"\"");
+    assert_eq!(
+        row(r#"["time","f"]"#, r#"["1970-01-01T00:00:02Z",1],["1970-01-01T00:00:03Z"]"#),
+        "got 2 timestamps for 1 values"
+    );
     assert_eq!(row(r#"["time","f"]"#, "[1,1]"), "unexpected value 1; expecting a string");
     let converted = row(r#"["time","f"]"#, r#"["1970-01-01T00:00:02Z",null]"#);
     assert_eq!(converted, "failed to convert value \"f\".0 to float64: unexpected value type <nil>");

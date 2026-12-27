@@ -143,7 +143,7 @@ impl ThanosProcessor {
         let workers = {
             let (client, importer) = (Arc::clone(&self.client), Arc::clone(&self.importer));
             let (total, bar) = (Arc::clone(&total), Arc::clone(bar));
-            Workers::start(self.concurrency.max(1) as usize, move |worker_id, b: BlockInfo| {
+            Workers::start(self.concurrency.max(1) as usize, 0, move |worker_id, b: BlockInfo| {
                 let id = b.block.meta().ulid.to_string();
                 let counts = process(&client, &importer, &b, aggr_type).map_err(|e| {
                     ERRORS_TOTAL.inc();

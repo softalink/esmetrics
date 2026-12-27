@@ -106,8 +106,10 @@ fn reduce_resolution(
     }
     let (mut target_spans, mut target_buckets): (Vec<Span>, Vec<f64>) = Default::default();
     let mut last = 0i32;
+    // Bigger shifts have the same result.
+    let shift = (schema - target_schema).min(31);
     for (index, &count) in bucket_indexes(spans).zip(buckets) {
-        let target = (index.wrapping_sub(1) >> (schema - target_schema)) + 1;
+        let target = (index.wrapping_sub(1) >> shift) + 1;
         match (target_spans.last_mut(), target_buckets.last_mut()) {
             (Some(_), Some(bucket)) if target == last => *bucket += count,
             (Some(span), _) if target == last + 1 => {

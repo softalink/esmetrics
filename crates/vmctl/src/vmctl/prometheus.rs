@@ -101,14 +101,18 @@ impl<R: Runner> PrometheusProcessor<R> {
             return Ok(());
         }
         let importer = Arc::clone(&self.importer);
-        self.process_blocks(blocks).context("migration failed")?;
+        self.process_blocks(ctx, blocks).context("migration failed")?;
         logf!("Import finished!");
         logf!("{}", importer.stats());
         Ok(())
     }
 
-    fn process(&self, block: &R::Block) -> Result<()> {
+    fn process(&self, ctx: &Context, block: &R::Block) -> Result<()> {
         self.client.with_block(block, &mut |block, filter| {
+            // Later on, the import is stopped by closing the importer.
+            ctx.check()
+                .context("get postings offset entry")
+                .with_context(|| format!("block: {}", block.meta().ulid))?;
             for series in filter.select(block)? {
                 self.importer.input(convert_series(&series?, block, "")?)?;
             }
@@ -116,15 +120,16 @@ impl<R: Runner> PrometheusProcessor<R> {
         })
     }
 
-    fn process_blocks(self, blocks: Vec<R::Block>) -> Result<()> {
+    fn process_blocks(self, ctx: &Context, blocks: Vec<R::Block>) -> Result<()> {
         BLOCKS_TOTAL.add(blocks.len() as u64);
         let bar = barpool::add_with_title("Processing blocks", blocks.len());
         let _running = barpool::start()?;
         self.importer.reset_stats();
         let (importer, is_verbose) = (Arc::clone(&self.importer), self.is_verbose);
+        let ctx = ctx.clone();
         // Go hangs without workers.
-        let workers = Workers::start(self.concurrency.max(1) as usize, move |_, block: R::Block| {
-            self.process(&block).map_err(|e| {
+        let workers = Workers::start(self.concurrency.max(1) as usize, 0, move |_, block: R::Block| {
+            self.process(&ctx, &block).map_err(|e| {
                 ERRORS_TOTAL.inc();
                 e.context(format!("cannot read block \"{}\"", R::block_id(&block)))
             })?;

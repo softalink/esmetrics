@@ -165,7 +165,9 @@ impl Client {
             bail!("bad return from OpenTSDB: {}", response.status);
         }
         let body = response.bytes().with_context(|| format!("could not retrieve {what} data from {shown:?}"))?;
-        serde_json::from_slice(&body).with_context(|| format!("failed to read response from {shown:?}"))
+        serde_json::from_slice(&body)
+            .map_err(|e| self.masker.mask_error(e.into()))
+            .with_context(|| format!("failed to read response from {shown:?}"))
     }
 
     /// Discovers the metrics for the given filter,

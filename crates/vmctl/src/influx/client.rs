@@ -23,7 +23,7 @@ pub struct HttpClient {
     url: Option<Url>,
     username: String,
     password: String,
-    masker: Masker,
+    pub masker: Masker,
 }
 
 /// A query to send to the server.
@@ -184,8 +184,9 @@ impl HttpClient {
         let response = self.send_query(q, false).context("query error")?;
         let status = response.status;
         let body: Response = crate::json::decode_first(response.body)
+            .map_err(|e| self.masker.mask_error(e))
             .map_err(|e| anyhow!("query error: unable to decode json: received status code {status} err: {e}"))?;
-        let results = body.into_results().context("response error")?;
+        let results = body.into_results().map_err(|e| self.masker.mask_error(e)).context("response error")?;
         if status != 200 {
             bail!("query error: received status code {status} from server");
         }
@@ -217,7 +218,7 @@ pub struct ChunkedReader {
     r: BufReader<TeeReader>,
     /// What was read since the last chunk, for the case that it isn't JSON.
     seen: Arc<Mutex<Vec<u8>>>,
-    masker: Masker,
+    pub masker: Masker,
 }
 
 impl ChunkedReader {

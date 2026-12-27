@@ -681,7 +681,7 @@ CRATE
 - `testdata/generate` has the programs which wrote the test data: `main.go` runs in the Go tree, `cli_golden.py` calls the official binary.
 
 CHANGES IN SHARED CRATES
-- vm-backup: `crc32c(data)`. vm-runtime: `procutil::wait_for_interrupt()`, which leaves SIGHUP alone.
+- vm-backup: `crc32c(data)`. vm-runtime: `procutil::wait_for_interrupt()`, which leaves SIGHUP alone and ignores further signals.
 
 TOOLS
 - tools/compare_vmctl.py <Go binary> <Rust binary> [filter]: runs both against fake servers, and compares output, exit codes, state files and requests.

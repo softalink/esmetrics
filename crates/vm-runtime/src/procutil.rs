@@ -80,12 +80,9 @@ pub fn wait_for_sigterm() -> i32 {
     signal
 }
 
-/// Waits for SIGTERM or SIGINT like [`wait_for_sigterm`], but SIGHUP still terminates the program.
+/// Waits for SIGTERM or SIGINT and returns it. Later ones are ignored, and SIGHUP still terminates the program.
 pub fn wait_for_interrupt() -> i32 {
-    let signal = notify(&[libc::SIGINT, libc::SIGTERM]).recv().unwrap_or(libc::SIGTERM);
-    set_handler(libc::SIGINT, libc::SIG_DFL);
-    set_handler(libc::SIGTERM, libc::SIG_DFL);
-    signal
+    notify(&[libc::SIGINT, libc::SIGTERM]).recv().unwrap_or(libc::SIGTERM)
 }
 
 /// Sends SIGHUP to the current process.

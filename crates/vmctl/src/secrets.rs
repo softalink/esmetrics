@@ -1,4 +1,5 @@
 //! Keeping our credentials out of texts which come from servers: they may echo our requests.
+use anyhow::{Error, anyhow};
 use base64::Engine as _;
 use base64::engine::general_purpose::STANDARD;
 use vm_http::url::Url;
@@ -44,6 +45,11 @@ impl Masker {
     pub fn mask(&self, text: &[u8]) -> String {
         let text = String::from_utf8_lossy(text).into_owned();
         self.0.iter().fold(text, |text, secret| text.replace(secret.as_str(), "xxxxx"))
+    }
+
+    /// For errors which quote responses.
+    pub fn mask_error(&self, err: Error) -> Error {
+        anyhow!(self.mask(format!("{err:#}").as_bytes()))
     }
 }
 

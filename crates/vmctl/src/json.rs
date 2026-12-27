@@ -10,7 +10,19 @@ pub fn null_to_default<'de, D: Deserializer<'de>, T: Default + Deserialize<'de>>
 }
 
 /// `json.NewDecoder(r).Decode`: decodes the first value and ignores the rest.
-pub fn decode_first<T: for<'de> Deserialize<'de>>(r: impl Read) -> Result<T> {
+pub fn decode_first<T: Default + for<'de> Deserialize<'de>>(r: impl Read) -> Result<T> {
     let mut d = serde_json::Deserializer::from_reader(std::io::BufReader::new(r));
-    T::deserialize(&mut d).map_err(|e| anyhow!(e))
+    null_to_default(&mut d).map_err(|e| anyhow!(e))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn null_leaves_the_default() {
+        assert_eq!(decode_first::<Vec<u8>>(&b"null"[..]).unwrap(), Vec::<u8>::new());
+        assert_eq!(decode_first::<Vec<u8>>(&b" [1] garbage"[..]).unwrap(), [1u8]);
+        decode_first::<Vec<u8>>(&b""[..]).unwrap_err();
+    }
 }

@@ -92,7 +92,8 @@ impl OtsdbProcessor {
         let workers = {
             let (client, importer, bar) = (Arc::clone(&self.client), Arc::clone(&self.importer), Arc::clone(&bar));
             let metric = metric.to_owned();
-            Workers::start(self.concurrency.max(1) as usize, move |_, q: QueryObj| {
+            let concurrency = self.concurrency.max(1) as usize;
+            Workers::start(concurrency, concurrency, move |_, q: QueryObj| {
                 process(&client, &importer, &q).map_err(|e| {
                     ERRORS_TOTAL.inc();
                     e.context(format!("couldn't retrieve series for {metric}"))

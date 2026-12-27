@@ -41,3 +41,22 @@ fn invalid_histograms() {
     let want = [bucket(f64::NEG_INFINITY, 1.0, 1.0), bucket(1.0, f64::INFINITY, 2.0)];
     assert_eq!(custom.buckets().unwrap(), want);
 }
+
+/// The expected buckets are the ones of `FloatHistogram.ReduceResolution` in Go.
+#[test]
+fn reduces_the_resolution_of_high_schemas() {
+    let span = |offset, length| Span { offset, length };
+    for schema in [39, 40, 41, 45, 52] {
+        let h = FloatHistogram {
+            schema,
+            positive_spans: vec![span(-1000, 2), span(2000, 1)],
+            positive_buckets: vec![1.0, 2.0, 4.0],
+            negative_spans: vec![span(2_147_483_000, 1)],
+            negative_buckets: vec![8.0],
+            ..FloatHistogram::default()
+        };
+        let h = h.with_supported_schema().unwrap();
+        assert_eq!((h.schema, h.positive_spans, h.positive_buckets), (8, vec![span(0, 2)], vec![3.0, 4.0]), "{schema}");
+        assert_eq!((h.negative_spans, h.negative_buckets), (vec![span(1, 1)], vec![8.0]), "{schema}");
+    }
+}

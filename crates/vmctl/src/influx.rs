@@ -115,11 +115,12 @@ impl Client {
     fn fields_by_measurement(&self) -> Result<HashMap<String, Vec<String>>> {
         let q = self.query("show field keys".to_owned(), 0);
         logf!("fetching fields: {q}");
+        let mask = |e| self.http.masker.mask_error(e);
         let values = self
             .http
             .query(&q)
             .and_then(|results| results.into_iter().next().ok_or_else(|| anyhow!("query returned 0 results")))
-            .and_then(parse_result)
+            .and_then(|r| parse_result(r).map_err(mask))
             .with_context(|| format!("error while executing query {:?}", q.command))?;
         let (mut total, mut skipped) = (0, 0);
         let mut result = HashMap::new();
@@ -127,10 +128,10 @@ impl Client {
             let column = |name: &str| values.get(name).map_or(&[][..], Vec::as_slice);
             let mut numeric = Vec::new();
             for (field, field_type) in column("fieldKey").iter().zip(column("fieldType")) {
-                if as_str(field_type)? == "string" {
+                if as_str(field_type).map_err(mask)? == "string" {
                     skipped += 1;
                 } else {
-                    numeric.push(as_str(field)?.to_owned());
+                    numeric.push(as_str(field).map_err(mask)?.to_owned());
                     total += 1;
                 }
             }
@@ -146,15 +147,18 @@ impl Client {
 
     /// Calls `f` for the values in all the chunks of the response.
     fn for_each_chunk(&self, q: &Query, mut f: impl FnMut(QueryValues) -> Result<()>) -> Result<()> {
+        let mask = |e| self.http.masker.mask_error(e);
         let mut chunks =
             self.http.query_as_chunk(q).with_context(|| format!("error while executing query {:?}", q.command))?;
         while let Some(response) = chunks.next_response()? {
-            let results =
-                response.into_results().with_context(|| format!("response error for query {:?}", q.command))?;
+            let results = response
+                .into_results()
+                .map_err(mask)
+                .with_context(|| format!("response error for query {:?}", q.command))?;
             let Some(first) = results.into_iter().next() else {
                 bail!("query {:?} returned 0 results", q.command);
             };
-            parse_result(first)?.into_iter().try_for_each(&mut f)?;
+            parse_result(first).and_then(|qvs| qvs.into_iter().try_for_each(&mut f)).map_err(mask)?;
         }
         Ok(())
     }
@@ -221,11 +225,13 @@ impl ChunkedResponse {
     /// Reads the timestamps and the values of the next chunk. Returns `None` after the last one.
     pub fn next(&mut self) -> Result<Option<(Vec<i64>, Vec<f64>)>> {
         let Some(response) = self.chunks.next_response()? else { return Ok(None) };
-        let mut results = response.into_results().with_context(|| format!("response error for {}", self.command))?;
+        let mask = |e| self.chunks.masker.mask_error(e);
+        let mut results =
+            response.into_results().map_err(mask).with_context(|| format!("response error for {}", self.command))?;
         if results.len() != 1 {
             bail!("unexpected number of results in response: {}", results.len());
         }
-        let Some(first) = parse_result(results.remove(0))?.into_iter().next() else {
+        let Some(first) = parse_result(results.remove(0)).map_err(mask)?.into_iter().next() else {
             return Ok(Some((Vec::new(), Vec::new())));
         };
         let column = |name: &str| {
@@ -234,10 +240,17 @@ impl ChunkedResponse {
         };
         let (times, values) = (column("time")?, column(&self.field)?);
         let values = values.iter().map(|v| {
-            to_float64(v).with_context(|| format!("failed to convert value {}.0 to float64", quote(&self.field)))
+            to_float64(v)
+                .map_err(mask)
+                .with_context(|| format!("failed to convert value {}.0 to float64", quote(&self.field)))
         });
         let values = values.collect::<Result<Vec<f64>>>()?;
-        let timestamps = times.iter().map(|t| parse_date(as_str(t)?)).collect::<Result<Vec<i64>>>()?;
+        let timestamps = times.iter().map(|t| as_str(t).and_then(parse_date).map_err(mask));
+        let timestamps = timestamps.collect::<Result<Vec<i64>>>()?;
+        if timestamps.len() != values.len() {
+            // Go panics or drops samples here.
+            bail!("got {} timestamps for {} values", timestamps.len(), values.len());
+        }
         Ok(Some((timestamps, values)))
     }
 }

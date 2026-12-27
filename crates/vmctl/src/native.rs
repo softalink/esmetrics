@@ -103,8 +103,7 @@ impl Client {
         let params = [("start", &*start.rfc3339()), ("end", &end.rfc3339()), ("match[]", &f.match_)];
         let result = Self::new_request(ctx, "GET", &url, &params).and_then(|request| {
             let response = self.send(request, 200).context("series request failed")?;
-            let names: Names = json::decode_first(response.body).context("cannot decode series response")?;
-            Ok(names.data)
+            self.decode_names(response).context("cannot decode series response")
         });
         if result.is_err() {
             EXPLORE_REQUEST_ERRORS_TOTAL.inc();
@@ -152,8 +151,12 @@ impl Client {
         let params: Vec<_> = params.into_iter().filter(|(_, value)| !value.is_empty()).collect();
         let request = Self::new_request(ctx, "GET", &format!("{}/{TENANTS_ADDR}", self.addr), &params)?;
         let response = self.send(request, 200).context("tenants request failed")?;
-        let tenants: Names = json::decode_first(response.body).context("cannot decode tenants response")?;
-        Ok(tenants.data)
+        self.decode_names(response).context("cannot decode tenants response")
+    }
+
+    fn decode_names(&self, response: Response) -> Result<Vec<String>> {
+        let names: Names = json::decode_first(response.body).map_err(|e| self.masker.mask_error(e))?;
+        Ok(names.data)
     }
 
     fn send(&self, mut request: Request, expected_status: u16) -> Result<Response> {

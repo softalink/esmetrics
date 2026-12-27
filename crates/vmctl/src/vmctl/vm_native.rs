@@ -258,7 +258,7 @@ impl VmNativeProcessor {
     ) -> Result<()> {
         let workers = {
             let (this, ctx, state, bar) = (Arc::clone(self), ctx.clone(), state.cloned(), Arc::clone(bar));
-            Workers::start(self.concurrency, move |_, r: NativeRequest| {
+            Workers::start(self.concurrency, 0, move |_, r: NativeRequest| {
                 this.process(&ctx, state.as_deref(), &r, &urls, &bar)
             })?
         };

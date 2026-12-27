@@ -2,7 +2,7 @@
 mod convert;
 mod proto;
 
-use std::io::{BufReader, ErrorKind, Read};
+use std::io::{BufRead, BufReader, Read};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -219,20 +219,20 @@ fn process_response(mut body: impl Read, callback: &mut StreamCallback<'_>) -> R
 }
 
 /// Reads a frame, which consists of its length, the checksum and the data. Returns `None` at the end.
-fn read_frame(r: &mut impl Read) -> Result<Option<Vec<u8>>> {
+fn read_frame(r: &mut impl BufRead) -> Result<Option<Vec<u8>>> {
     let mut size = 0u64;
     for i in 0.. {
-        let mut b = [0];
-        match r.read_exact(&mut b) {
-            Err(e) if e.kind() == ErrorKind::UnexpectedEof && i == 0 => return Ok(None),
-            Err(e) if e.kind() == ErrorKind::UnexpectedEof => bail!("unexpected EOF"),
-            result => result?,
-        }
-        if i == 9 && b[0] > 1 {
+        // `read_exact` can't tell the end from a response which was cut off.
+        let b = match r.bytes().next() {
+            None if i == 0 => return Ok(None),
+            None => bail!("unexpected EOF"),
+            Some(b) => b?,
+        };
+        if i == 9 && b > 1 {
             bail!("binary: varint overflows a 64-bit integer");
         }
-        size |= u64::from(b[0] & 0x7f) << (7 * i);
-        if b[0] < 0x80 {
+        size |= u64::from(b & 0x7f) << (7 * i);
+        if b < 0x80 {
             break;
         }
     }
