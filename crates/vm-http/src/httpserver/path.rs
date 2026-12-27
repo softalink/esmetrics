@@ -1,5 +1,5 @@
 //! `/{prefix}/{tenantID}/{suffix}` paths.
-use anyhow::{Result, bail};
+use anyhow::{Result, anyhow, bail};
 
 use crate::headers::Headers;
 
@@ -27,6 +27,16 @@ pub fn parse_path(path: &str) -> Result<Path> {
         bail!("cannot find {{authToken}} in {path:?}; expecting /{{prefix}}/{{authToken}}/{{suffix}} format");
     };
     Ok(Path { prefix: prefix.to_owned(), auth_token: auth_token.to_owned(), suffix: suffix.replace("//", "/") })
+}
+
+/// [`parse_path`] with the error texts of the cluster version.
+pub fn parse_tenant_path(path: &str) -> Result<Path> {
+    parse_path(path).map_err(|_| {
+        let missing = if split_segment(path).is_none() { "prefix" } else { "tenantID" };
+        anyhow!(
+            "cannot find {{{missing}}} in {path:?}; expecting /{{prefix}}/{{tenantID}}/{{suffix}} format; {URL_FORMAT}"
+        )
+    })
 }
 
 /// Like [`parse_path`], but the tenant may be omitted from the path and given by the
