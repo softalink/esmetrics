@@ -15,6 +15,7 @@ parking_lot.workspace = true
 regex.workspace = true
 serde.workspace = true
 serde_json = { workspace = true, features = ["raw_value"] }
+vm-encoding.workspace = true
 vm-gotemplate.workspace = true
 vm-graphite.workspace = true
 vm-http.workspace = true
@@ -23,6 +24,7 @@ vm-promscrape.workspace = true
 vm-protocol.workspace = true
 vm-runtime.workspace = true
 vm-util.workspace = true
+xxhash-rust.workspace = true
 yaml-rust2.workspace = true
 
 [dev-dependencies]

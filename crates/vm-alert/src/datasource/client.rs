@@ -1,5 +1,5 @@
 //! The HTTP client for the supported kinds of datasources.
-use std::io::{self, Read};
+use std::io::Read;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -7,7 +7,6 @@ use anyhow::{Context as _, Result, anyhow, bail};
 use vm_gotemplate::time::{Duration as GoDuration, Time};
 use vm_http::client::{Client as Http, Request, Response};
 use vm_http::httpserver::with_status_code;
-use vm_http::netutil::is_trivial_network_error;
 use vm_http::promauth::Config as AuthConfig;
 use vm_http::url::Values;
 use vm_runtime::gofmt::{Quoted, format_duration};
@@ -19,6 +18,7 @@ use super::client_prom::{parse_instant_response, parse_range_response};
 use super::client_vlogs::{parse_vlogs_instant_response, parse_vlogs_range_response};
 use super::flags::{QUERY_STEP, QUERY_TIMEOUT};
 use super::{Querier, QuerierBuilder, QuerierParams, QueryResult};
+use crate::vmalertutil::is_closed_connection;
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum DatasourceType {
@@ -89,15 +89,6 @@ pub(super) fn decode_first_json<T: serde::de::DeserializeOwned>(body: &mut dyn R
     body.read_to_end(&mut data)?;
     let mut values = serde_json::Deserializer::from_slice(&data).into_iter();
     values.next().unwrap_or_else(|| serde_json::from_str("")).map_err(|e| anyhow!("{}", json_error(&e)))
-}
-
-/// Whether something between the client and the datasource may have closed the connection.
-fn is_closed_connection(e: &anyhow::Error) -> bool {
-    let is_eof = e.chain().any(|c| {
-        let kind = c.downcast_ref::<io::Error>().map(io::Error::kind);
-        kind == Some(io::ErrorKind::UnexpectedEof) || c.to_string() == "unexpected EOF"
-    });
-    is_eof || is_trivial_network_error(&format_args!("{e:#}"))
 }
 
 impl Client {

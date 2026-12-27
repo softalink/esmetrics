@@ -1,10 +1,16 @@
 //! `app/vmalert/vmalertutil`.
 use std::collections::BTreeMap;
 
-use anyhow::{Result, anyhow};
+use anyhow::{Context as _, Result, anyhow};
+use vm_http::client::Transport;
 use vm_http::httpserver::get_path_prefix;
-use vm_http::promauth::{BasicAuthConfig, Config, HttpClientConfig, OAuth2Config, Secret};
+use vm_http::netutil::is_trivial_network_error;
+use vm_http::promauth::{self, BasicAuthConfig, Config, HttpClientConfig, OAuth2Config, Secret};
+use vm_runtime::flagutil::parse_json_map;
 use vm_runtime::gofmt::Quoted;
+use vm_runtime::redact;
+
+use crate::flags::FlagVar;
 
 const PREFIX: &str = "/vmalert/";
 
@@ -78,6 +84,123 @@ impl AuthConfigOptions {
     pub fn new_config(&self) -> Result<Config> {
         self.0.new_config(".")
     }
+}
+
+/// The flags which `-datasource`, `-remoteRead` and `-remoteWrite` have in common.
+pub(crate) struct ClientFlags {
+    /// The name in front of the dot.
+    pub prefix: &'static str,
+    pub basic_auth_username: &'static FlagVar<String>,
+    pub basic_auth_username_file: &'static FlagVar<String>,
+    pub basic_auth_password: &'static FlagVar<String>,
+    pub basic_auth_password_file: &'static FlagVar<String>,
+    pub bearer_token: &'static FlagVar<String>,
+    pub bearer_token_file: &'static FlagVar<String>,
+    pub headers: &'static FlagVar<String>,
+    pub oauth2_client_id: &'static FlagVar<String>,
+    pub oauth2_client_secret: &'static FlagVar<String>,
+    pub oauth2_client_secret_file: &'static FlagVar<String>,
+    pub oauth2_endpoint_params: &'static FlagVar<String>,
+    pub oauth2_token_url: &'static FlagVar<String>,
+    pub oauth2_scopes: &'static FlagVar<String>,
+    pub tls_cert_file: &'static FlagVar<String>,
+    pub tls_key_file: &'static FlagVar<String>,
+    pub tls_ca_file: &'static FlagVar<String>,
+    pub tls_server_name: &'static FlagVar<String>,
+    pub tls_insecure_skip_verify: &'static FlagVar<bool>,
+}
+
+/// The [`ClientFlags`] with the given prefix, whose flags are in scope.
+macro_rules! client_flags {
+    ($prefix:literal) => {
+        $crate::vmalertutil::ClientFlags {
+            prefix: $prefix,
+            basic_auth_username: &BASIC_AUTH_USERNAME,
+            basic_auth_username_file: &BASIC_AUTH_USERNAME_FILE,
+            basic_auth_password: &BASIC_AUTH_PASSWORD,
+            basic_auth_password_file: &BASIC_AUTH_PASSWORD_FILE,
+            bearer_token: &BEARER_TOKEN,
+            bearer_token_file: &BEARER_TOKEN_FILE,
+            headers: &HEADERS,
+            oauth2_client_id: &OAUTH2_CLIENT_ID,
+            oauth2_client_secret: &OAUTH2_CLIENT_SECRET,
+            oauth2_client_secret_file: &OAUTH2_CLIENT_SECRET_FILE,
+            oauth2_endpoint_params: &OAUTH2_ENDPOINT_PARAMS,
+            oauth2_token_url: &OAUTH2_TOKEN_URL,
+            oauth2_scopes: &OAUTH2_SCOPES,
+            tls_cert_file: &TLS_CERT_FILE,
+            tls_key_file: &TLS_KEY_FILE,
+            tls_ca_file: &TLS_CA_FILE,
+            tls_server_name: &TLS_SERVER_NAME,
+            tls_insecure_skip_verify: &TLS_INSECURE_SKIP_VERIFY,
+        }
+    };
+}
+
+pub(crate) use client_flags;
+
+impl ClientFlags {
+    /// A transport for the URL `addr` with the TLS settings.
+    pub fn new_transport(&self, addr: &str, metrics_prefix: &str) -> Result<Transport> {
+        promauth::new_tls_transport(
+            &self.tls_cert_file.get(),
+            &self.tls_key_file.get(),
+            &self.tls_ca_file.get(),
+            &self.tls_server_name.get(),
+            self.tls_insecure_skip_verify.get(),
+            metrics_prefix,
+        )
+        .with_context(|| format!("failed to create transport for -{}.url={}", self.prefix, Quoted(&redact::url(addr))))
+    }
+
+    pub fn auth_config(&self) -> Result<Config> {
+        // The params may hold credentials, so they aren't shown.
+        let endpoint_params = parse_json_map(&self.oauth2_endpoint_params.get())
+            .map_err(|_| anyhow!("cannot parse JSON for -{}.oauth2.endpointParams", self.prefix))?;
+        AuthConfigOptions::default()
+            .with_basic_auth(
+                &self.basic_auth_username.get(),
+                &self.basic_auth_username_file.get(),
+                &self.basic_auth_password.get(),
+                &self.basic_auth_password_file.get(),
+            )
+            .with_bearer(&self.bearer_token.get(), &self.bearer_token_file.get())
+            .with_oauth(
+                &self.oauth2_client_id.get(),
+                &self.oauth2_client_secret.get(),
+                &self.oauth2_client_secret_file.get(),
+                &self.oauth2_token_url.get(),
+                &self.oauth2_scopes.get(),
+                endpoint_params.unwrap_or_default(),
+            )
+            .with_headers(&self.headers.get())
+            .new_config()
+            .context("failed to configure auth")
+    }
+}
+
+/// Whether something between the client and the server may have closed the connection.
+pub(crate) fn is_closed_connection(e: &anyhow::Error) -> bool {
+    let is_eof = e.chain().any(|c| {
+        let kind = c.downcast_ref::<std::io::Error>().map(std::io::Error::kind);
+        kind == Some(std::io::ErrorKind::UnexpectedEof) || c.to_string() == "unexpected EOF"
+    });
+    is_eof || is_trivial_network_error(&format_args!("{e:#}"))
+}
+
+/// Go's `path.Join("/", ..)`.
+pub(crate) fn join_path(parts: &[&str]) -> String {
+    let mut names: Vec<&str> = Vec::new();
+    for name in parts.iter().flat_map(|p| p.split('/')) {
+        match name {
+            "" | "." => {}
+            ".." => {
+                names.pop();
+            }
+            _ => names.push(name),
+        }
+    }
+    format!("/{}", names.join("/"))
 }
 
 /// The prefix for links in the page at `path`: `/vmalert/` with the path prefix of the server, unless the path

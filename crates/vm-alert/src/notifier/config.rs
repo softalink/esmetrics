@@ -14,7 +14,7 @@ use vm_runtime::gofmt::Quoted;
 use yaml_rust2::Yaml;
 
 use super::alertmanager::ALERT_MANAGER_PATH;
-use crate::vmalertutil::checksum;
+use crate::vmalertutil::{checksum, join_path};
 
 const DEFAULT_TIMEOUT: Duration = Duration::from_secs(10);
 
@@ -215,21 +215,6 @@ fn add_missing_port(scheme: &str, target: &str) -> String {
     }
 }
 
-/// `path.Join("/", prefix, ALERT_MANAGER_PATH)`.
-fn alerts_path(prefix: &str) -> String {
-    let mut parts: Vec<&str> = Vec::new();
-    for part in prefix.split('/').chain(ALERT_MANAGER_PATH.split('/')) {
-        match part {
-            "" | "." => {}
-            ".." => {
-                parts.pop();
-            }
-            _ => parts.push(part),
-        }
-    }
-    format!("/{}", parts.join("/"))
-}
-
 /// The meta labels with the address of the target, whose scheme and path are optional.
 fn merge_labels(target: &str, meta_labels: &Labels, config: &Config) -> Labels<'static> {
     let (scheme, address) = match target.split_once("://") {
@@ -238,7 +223,7 @@ fn merge_labels(target: &str, meta_labels: &Labels, config: &Config) -> Labels<'
     };
     let (address, path) = match address.find('/') {
         Some(i) => (&address[..i], address[i..].to_owned()),
-        None => (address, alerts_path(&config.path_prefix)),
+        None => (address, join_path(&[&config.path_prefix, ALERT_MANAGER_PATH])),
     };
     let mut m = Labels::from_map(meta_labels.labels.iter().map(|l| (&l.name, &l.value)));
     m.set("__address__", address);

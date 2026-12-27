@@ -4,6 +4,8 @@ pub mod datasource;
 mod doublestar;
 pub mod flags;
 pub mod notifier;
+pub mod remoteread;
+pub mod remotewrite;
 pub mod templates;
 #[cfg(test)]
 mod testutil;
