@@ -662,3 +662,28 @@ TOOLS
 - tools/compare_responses.py --rust <binary> [--go <binary>] [--work DIR] [--skip-tsbs] [--keep]: takes about a minute. Pass the Go binary as --rust to check the masks.
 
 docs/API.md and docs/STATUS.md were not edited.
+
+## vm-rpc, vmstorage (cluster)
+PACKAGES
+- vm-rpc and vmstorage depend on vm-storage-cluster under the name `vm_storage` (`vm-storage = { package = "vm-storage-cluster", .. }`), so shared files compile unchanged. Never add vm-storage, vm-app-storage, vm-app-select or vm-app-insert to a cluster program: they link the other storage. Check with `cargo tree -e all -p <program>`.
+- vm-rpc: consts, protoparser::clusternative::stream, vminsertapi, vmselectapi. The latter are the files of vm-app-select/src/vmselectapi.
+- vmstorage compiles flags.rs, metrics.rs, open.rs, request_handler.rs, time_format.rs and vmstorage/ of vm-app-storage. Its own product_flags.rs, write.rs and routes.rs stand in for the single-node ones.
+- A file loaded through #[path] looks for its submodules next to itself, so shared modules with submodules must be `<name>/mod.rs`.
+
+VMINSERTAPI
+- Server::new(addr, connection_timeout, listener_name, Arc<dyn Api>)?, local_addr(), must_stop(). There is no TLS argument, since the open-source programs never pass one. Stop the unmarshal workers after must_stop() and before closing the storage: blocks are acknowledged before they are processed.
+- Api: write_rows(&[MetricRowRef]), write_metadata(&[Row]), is_read_only(). Return vm_storage::storage::ReadOnlyError for a read-only storage.
+- Client: send_rpc_request_to_conn(&bc, METRIC_ROWS_RPC_CALL.versioned_name, buf, level) and send_to_conn(&bc, buf) if bc.is_legacy. Look for ReadOnlyError and RpcNotSupportedError with err.is::<..>(). The rows are written with marshal_metric_row and Row::marshal_to.
+
+CHANGED
+- vm_storage: MetricRowRef borrows its name; Storage::add_row_refs. unmarshal_metric_rows and metricsmetadata::unmarshal_rows take src: &mut &[u8] and leave the rest there, also on error.
+- vm_app_storage::VMStorage: tag_value_suffixes and series_count take a Tenant, metric_names_usage_stats and metadata_records an Option<Tenant> (None = all the tenants). VMStorageWithTenantID::init_search returns TenantBlockIterator. start_vmselect_server moved from vm_app_select::vmselectapi to vm_app_select.
+- vm_http::handshake::Conn has separate set_read_deadline and set_write_deadline; &BufferedConn implements Read and Write; read_full, is_eof and Func are public. SocketConn can be read and written by two threads at once, as needed for the cancel marker of vmselect.
+
+NEW
+- vm_http::netutil::{ConnPool, TcpDialer, init_concurrent_dial_limit, parse_group_addr}. ConnPool::get and dial take a cancel check instead of a context. put() a connection only if it is healthy, else close() it.
+- vm_runtime::memory::Limiter. vm_http::tenantmetrics::CounterMap (the same file as in the branch of vmagent).
+
+TOOLS
+- tools/cluster_compat.py <dir of the official cluster binaries> <Rust vmstorage> compares the responses of the official vminsert and vmselect with both kinds of vmstorage.
+- Go's cluster apptests: VM_REF=<cluster tree> APPTEST_DIR=<copy> VMSTORAGE_PATH=.. VMINSERT_PATH=.. VMSELECT_PATH=.. VMSTORAGE_V1_132_0_PATH=.. VMSTORAGE_V1_157_0_PATH=.. tools/apptest.sh <vmsingle> '^Test(Cluster|Mixed|Legacy.*Cluster)'. TestClusterTenantsToTenantsVmctlNativeProtocol fails with the official vmstorage in the same way.
