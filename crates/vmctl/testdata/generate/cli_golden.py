@@ -25,6 +25,7 @@ def normalize(s):
     s = re.sub(r"Total time: .*", "Total time: <duration>", s)
     s = re.sub(r"at TS \d+", "at TS <now>", s)
     s = re.sub(r"^.*\t(build version|command-line flags).*\n", "", s, flags=re.M)
+    s = re.sub(r"vmctl version .*", "vmctl version <version>", s)
     s = re.sub(r"\n\nVERSION:\n.*", "", s)
     s = s.replace("\n   --version, -v  print the version", "").replace("--help, -h     show", "--help, -h  show")
     s = s.replace("connect: connection refused", "Connection refused (os error 111)")

@@ -1,5 +1,4 @@
 //! `app/vmctl/barpool`: the global pool of progress bars, which are rendered altogether.
-use std::io::{self, Read};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
@@ -49,22 +48,6 @@ impl Bar {
     /// Lets the bar count bytes from now on. Returns false if there is no bar.
     pub fn count_bytes(&self) -> bool {
         self.0.as_ref().inspect(|bar| bar.use_bytes()).is_some()
-    }
-}
-
-/// Counts the bytes read.
-pub struct ProxyReader<'a, R> {
-    pub reader: R,
-    pub bar: Option<&'a Bar>,
-}
-
-impl<R: Read> Read for ProxyReader<'_, R> {
-    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
-        let n = self.reader.read(buf)?;
-        if let Some(bar) = self.bar {
-            bar.add(n as i64);
-        }
-        Ok(n)
     }
 }
 

@@ -75,13 +75,14 @@ fn parse_headers(headers: &str) -> Result<Vec<(String, String)>> {
     if headers.is_empty() {
         return Ok(Vec::new());
     }
-    let parse = |h: &str| {
+    let parse = |(i, h): (usize, &str)| {
         // The header may be a secret, so unlike in Go it isn't shown.
-        let (name, value) =
-            h.split_once(':').ok_or_else(|| anyhow!("missing ':' in header; expecting \"key: value\" format"))?;
+        let (name, value) = h
+            .split_once(':')
+            .with_context(|| format!("missing ':' in header number {}; expecting \"key: value\" format", i + 1))?;
         Ok((name.trim().to_owned(), value.trim().to_owned()))
     };
-    headers.split("^^").map(parse).collect()
+    headers.split("^^").enumerate().map(parse).collect()
 }
 
 impl Client {

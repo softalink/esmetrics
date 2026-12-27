@@ -60,10 +60,6 @@ impl<W: Write> WriteLimiter<W> {
     pub fn new(writer: W, limiter: Arc<Limiter>) -> Self {
         WriteLimiter { writer, limiter }
     }
-
-    pub fn into_inner(self) -> W {
-        self.writer
-    }
 }
 
 impl<W: Write> Write for WriteLimiter<W> {
@@ -84,11 +80,12 @@ mod tests {
     #[test]
     fn throttles_after_the_budget_is_spent() {
         let start = clock::monotonic_nanos();
-        let mut w = WriteLimiter::new(Vec::new(), Arc::new(Limiter::new(10)));
+        let mut data = Vec::new();
+        let mut w = WriteLimiter::new(&mut data, Arc::new(Limiter::new(10)));
         w.write_all(&[0; 10]).unwrap();
         assert!(clock::monotonic_nanos() - start < SECOND);
         w.write_all(&[0; 1]).unwrap();
         assert!(clock::monotonic_nanos() - start >= SECOND);
-        assert_eq!(w.into_inner().len(), 11);
+        assert_eq!(data.len(), 11);
     }
 }

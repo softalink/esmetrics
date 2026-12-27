@@ -3,8 +3,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{Context, Result, anyhow, bail};
 use vm_protocol::promrelabel::{sanitize_label_name, sanitize_metric_name};
-
-use crate::cli::parse_go_duration;
+use vm_util::timeutil::parse_go_duration;
 
 use super::{Metric, Retention, RetentionMeta, TimeRange};
 

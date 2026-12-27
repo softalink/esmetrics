@@ -1,7 +1,5 @@
 use vm_http::client::Request;
 
-use super::*;
-
 #[test]
 fn new_auth_config() {
     let f = |username, password, bearer_token, headers, host_expected: &str, headers_expected: &[(&str, &str)]| {

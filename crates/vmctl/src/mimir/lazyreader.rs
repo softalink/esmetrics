@@ -49,11 +49,6 @@ impl LazyBlockReader {
         Ok(new)
     }
 
-    /// Releases all the resources.
-    pub fn close(&self) {
-        *self.opened.lock() = None;
-    }
-
     fn fetch(&self) -> Result<Opened> {
         let dir = tempfile::Builder::new().prefix(&self.id.to_string()).tempdir();
         let dir = dir.context("failed to create temp dir").context("failed to create temp dir")?;

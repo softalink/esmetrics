@@ -22,7 +22,7 @@
     "--version"
    ],
    "code": 0,
-   "out": "vmctl version vmctl-20261218-124525-tags-v1.159.0-0-g23dfa56644\n",
+   "out": "vmctl version <version>\n",
    "err": "<time> Total time: <duration>\n"
   },
   {
@@ -30,7 +30,7 @@
     "-v"
    ],
    "code": 0,
-   "out": "vmctl version vmctl-20261218-124525-tags-v1.159.0-0-g23dfa56644\n",
+   "out": "vmctl version <version>\n",
    "err": "<time> Total time: <duration>\n"
   },
   {
@@ -795,7 +795,7 @@
     "influx"
    ],
    "code": 0,
-   "out": "vmctl version vmctl-20261218-124525-tags-v1.159.0-0-g23dfa56644\n",
+   "out": "vmctl version <version>\n",
    "err": "<time> Total time: <duration>\n"
   },
   {

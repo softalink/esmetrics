@@ -14,7 +14,6 @@ counter!(RETRIES_TOTAL, "vmctl_backoff_retries_total");
 /// As in Go, nothing but the tests returns it: the error of the importer for such responses is a different one with
 /// the same text, so its requests are retried.
 #[derive(Debug)]
-#[cfg_attr(not(test), expect(dead_code, reason = "only tests return it"))]
 pub struct BadRequest;
 
 impl fmt::Display for BadRequest {

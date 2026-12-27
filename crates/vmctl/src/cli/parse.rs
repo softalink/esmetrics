@@ -1,9 +1,9 @@
 //! Parsing of flags like Go's `flag` package.
 use std::collections::HashMap;
-use std::time::Duration;
 
 use vm_runtime::flagutil::FlagValue;
 use vm_runtime::gofmt::quote;
+use vm_util::timeutil::parse_go_duration;
 
 use super::flag::{Flag, Kind};
 use crate::gotime::Time;
@@ -28,16 +28,6 @@ struct Entry {
 
 /// The values of all the flags of a command by their names.
 pub struct FlagSet(HashMap<String, Entry>);
-
-/// `time.ParseDuration`, in nanoseconds.
-pub fn parse_go_duration(s: &str) -> Result<i64, String> {
-    let (sign, abs) = match s.strip_prefix('-') {
-        Some(rest) if !rest.starts_with(['+', '-']) => (-1, rest),
-        _ => (1, s),
-    };
-    // The duration flags of the other programs are never negative.
-    Ok(sign * i64::try_from(Duration::parse(abs)?.as_nanos()).unwrap_or(i64::MAX))
-}
 
 fn split_items(s: &str) -> impl Iterator<Item = String> + '_ {
     s.split(',').map(|item| item.trim().to_owned())
@@ -80,7 +70,7 @@ impl Entry {
             Value::Int(_) => Value::Int(i64::parse(s)?),
             Value::Uint(_) => Value::Uint(u64::parse(s)?),
             Value::Float(_) => Value::Float(parse_float(s)?),
-            Value::Duration(_) => Value::Duration(parse_go_duration(s)?),
+            Value::Duration(_) => Value::Duration(parse_go_duration(s).map_err(|_| "parse error".to_owned())?),
             Value::Timestamp(_) => Value::Timestamp(Some(Time::parse_rfc3339(s).map_err(|e| e.to_string())?)),
         };
         self.is_set = true;

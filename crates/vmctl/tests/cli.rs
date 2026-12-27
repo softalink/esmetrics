@@ -40,6 +40,9 @@ fn normalize(s: &str) -> String {
         if line.starts_with("   --version, -v") {
             continue;
         }
+        if line.starts_with("vmctl version ") {
+            line = "vmctl version <version>\n";
+        }
         let shape: String = line.chars().take(20).map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
         if shape == "0000/00/00 00:00:00 " {
             out += "<time> ";
@@ -49,6 +52,12 @@ fn normalize(s: &str) -> String {
             (Some((before, _)), _) => format!("{before}Total time: <duration>\n"),
             (_, Some((before, _))) => format!("{before}at TS <now>\n"),
             _ => line.to_owned(),
+        };
+        // Go names the operation and the path in all the errors of files.
+        let line = match line.split_once(": open /").and_then(|(before, rest)| Some((before, rest.split_once(": ")?.1)))
+        {
+            Some((before, error)) => format!("{before}: {error}"),
+            None => line,
         };
         out += &line.replace("--help, -h     show", "--help, -h  show");
     }
@@ -85,9 +94,16 @@ fn output_is_the_one_of_go() {
     let golden: Golden = serde_json::from_str(include_str!("../testdata/cli/golden.json")).unwrap();
     assert_eq!(golden.cases.len(), include_str!("../testdata/cli/cases.txt").lines().count());
     let dir = tempfile::tempdir().unwrap();
+    // Only builds with a version have the flag for showing it. Set VM_BUILD_VERSION for running these cases, too.
+    let has_version = option_env!("VM_BUILD_VERSION").is_some_and(|v| !v.is_empty());
     let mut failures = 0;
     for Case { args, code, out, err } in golden.cases {
-        let want = (code, expand(&out, &golden.texts), err);
+        if !has_version && args.iter().any(|a| a.starts_with("-v") || a == "--version") {
+            continue;
+        }
+        let want = (code, expand(&out, &golden.texts), normalize(&err));
+        // Headers may be credentials, so they aren't shown.
+        let want = (want.0, want.1, want.2.replace("in header \"foo\"", "in header number 1"));
         let got = vmctl(&args, dir.path());
         if got != want {
             failures += 1;

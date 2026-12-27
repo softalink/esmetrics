@@ -9,7 +9,6 @@ use vm_runtime::buildinfo;
 pub use flag::{Flag, Kind};
 use help::HelpCommand;
 use parse::FlagSet;
-pub use parse::parse_go_duration;
 
 use crate::gotime::Time;
 use crate::stdlog::print_stdout;
