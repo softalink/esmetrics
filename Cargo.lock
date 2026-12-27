@@ -1126,6 +1126,7 @@ dependencies = [
  "base64",
  "crossbeam-channel",
  "hmac",
+ "metricsql",
  "parking_lot",
  "rand",
  "rustls",

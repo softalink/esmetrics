@@ -162,6 +162,25 @@ unauthorized_user:
     }
 }
 
+/// Clients can send any bytes, and a panic would abort the process.
+#[test]
+fn survives_malformed_credentials() {
+    let options = Options { log_invalid_auth_tokens: true, ..options() };
+    let gateway = gateway_with(options, "users: [{jwt: {skip_verify: true}, url_prefix: 'http://a'}]");
+    for value in
+        ["Basi\u{e9} x", "Bearer\u{e9}a.b.c", "Bearer \u{e9}.\u{e9}.\u{e9}", "Basic", "Token ", "\u{e9}", "Bearer .."]
+    {
+        let mut r = Request::new("GET", "http://a/x").unwrap().with_header("Authorization", value);
+        assert!(serve(&gateway, &mut r).starts_with("statusCode=401\n"), "{value}");
+    }
+    let mut r = Request::new("GET", "http://a/x").unwrap();
+    r.headers.add_bytes("Authorization", b"Basi\xff\xfe x");
+    assert_eq!(
+        serve(&gateway, &mut r),
+        "statusCode=401\ncannot authorize request with auth tokens [\"http_auth:xxxxx\"]\n"
+    );
+}
+
 /// The dump holds everything but credentials.
 #[test]
 fn masks_credentials_in_errors() {

@@ -91,10 +91,9 @@ pub(super) fn auth_tokens_from_request(r: &Request, header_names: &[String]) -> 
 pub(super) fn masked_tokens(tokens: &[String]) -> String {
     let mask = |token: &String| {
         // Only well-known schemes are shown, since anything else may be the secret itself.
-        let scheme = ["Basic", "Bearer"].into_iter().find(|s| {
-            let value = token.strip_prefix("http_auth:").unwrap_or(token);
-            value.get(..s.len() + 1).is_some_and(|p| p[..s.len()].eq_ignore_ascii_case(s) && p.ends_with(' '))
-        });
+        let value = token.strip_prefix("http_auth:").unwrap_or(token);
+        let scheme = value.split_once(' ').map(|(scheme, _)| scheme);
+        let scheme = ["Basic", "Bearer"].into_iter().find(|s| scheme.is_some_and(|got| got.eq_ignore_ascii_case(s)));
         let masked = scheme.map_or("http_auth:xxxxx".to_owned(), |s| format!("http_auth:{s} xxxxx"));
         Quoted(&masked).to_string()
     };

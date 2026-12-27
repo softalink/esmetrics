@@ -467,7 +467,10 @@ statusCode=502
 all the 2 backends for the user "some-user" are unavailable for proxying the request - check previous WARN logs to see the exact error for each failed backend"#,
     );
     // zero discovered backend IPs
-    set_resolver(Arc::new(FakeResolver { ips: BTreeMap::from([("some-addr", vec![])]), ..FakeResolver::default() }));
+    let original_resolver = set_resolver(Arc::new(FakeResolver {
+        ips: BTreeMap::from([("some-addr", vec![])]),
+        ..FakeResolver::default()
+    }));
     f(
         options(),
         r"
@@ -480,6 +483,8 @@ unauthorized_user:
 statusCode=502
 all the 0 backends for the user "unauthorized" are unavailable for proxying the request - check previous WARN logs to see the exact error for each failed backend"#,
     );
+    set_resolver(original_resolver);
+
     // retry_status_codes failure
     let retries = Arc::new(AtomicUsize::new(0));
     let counter = Arc::clone(&retries);

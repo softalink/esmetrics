@@ -59,6 +59,8 @@ pub fn main() {
         warnf!("cannot raise the limit on the number of open files: {}", e);
     }
 
+    // Go's vmauth links this cache too, so its metrics are exported.
+    metricsql::register_regexp_cache_metrics();
     let gateway = Arc::new(Gateway::new(Options::from_flags()));
     if *flags::DRY_RUN.get() {
         check_config(&gateway);
