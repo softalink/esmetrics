@@ -12,6 +12,7 @@ use vm_util::httperror::ErrorWithStatusCode;
 
 use super::rate_limiter::limiter;
 use super::sort_labels::sort_labels_if_needed;
+use super::tenant_labels::local_auth_token;
 use crate::vmstorage::VMStorage;
 
 /// The collected samples are written once their names take this much.
@@ -38,12 +39,6 @@ pub struct InsertCtx<'a> {
 
 fn unavailable(what: &str, err: ReadOnlyError) -> anyhow::Error {
     ErrorWithStatusCode { err: anyhow!(err).context(format!("cannot store {what}")), status_code: 503 }.into()
-}
-
-/// Returns 0 for invalid numbers.
-fn parse_uint32(s: &[u8]) -> u32 {
-    let digits = std::str::from_utf8(s).ok().filter(|s| s.bytes().all(|b| b.is_ascii_digit()));
-    digits.and_then(|s| s.parse().ok()).unwrap_or(0)
 }
 
 impl<'a> InsertCtx<'a> {
@@ -73,28 +68,7 @@ impl<'a> InsertCtx<'a> {
     ///
     /// These labels are removed then.
     pub fn local_auth_token(&mut self, at: Option<Token>) -> Token {
-        if let Some(at) = at {
-            return at;
-        }
-        let mut at = Token { account_id: 0, project_id: 0 };
-        self.labels.retain(|label| {
-            match label.name.as_ref() {
-                b"vm_account_id" => at.account_id = parse_uint32(&label.value),
-                b"vm_project_id" => at.project_id = parse_uint32(&label.value),
-                // These labels are kept for backwards compatibility.
-                b"VictoriaMetrics_AccountID" => {
-                    at.account_id = parse_uint32(&label.value);
-                    return true;
-                }
-                b"VictoriaMetrics_ProjectID" => {
-                    at.project_id = parse_uint32(&label.value);
-                    return true;
-                }
-                _ => return true,
-            }
-            false
-        });
-        at
+        local_auth_token(at, &mut self.labels)
     }
 
     /// Writes (timestamp, value) samples of the series with the current labels, which belongs to the tenant `at`.
@@ -155,28 +129,5 @@ impl<'a> InsertCtx<'a> {
             })
             .collect();
         self.vms.write_metadata(&rows).map_err(|e| unavailable("metrics metadata", e))
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn parses_ids() {
-        for (s, want) in [
-            ("0", 0),
-            ("12", 12),
-            ("0012", 12),
-            ("4294967295", u32::MAX),
-            ("4294967296", 0),
-            ("", 0),
-            ("+1", 0),
-            ("-1", 0),
-            ("1a", 0),
-        ] {
-            assert_eq!(parse_uint32(s.as_bytes()), want, "{s:?}");
-        }
-        assert_eq!(parse_uint32(&[0xff]), 0);
     }
 }

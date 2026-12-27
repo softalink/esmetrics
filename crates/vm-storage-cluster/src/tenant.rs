@@ -79,7 +79,7 @@ impl Tenant {
     }
 
     /// Splits a raw metric name into the tenant and the rest.
-    pub(crate) fn split_raw_name(src: &[u8]) -> Result<(Self, &[u8])> {
+    pub fn split_raw_name(src: &[u8]) -> Result<(Self, &[u8])> {
         for (name, src) in [("accountID", src), ("projectID", src.get(4..).unwrap_or_default())] {
             ensure!(
                 src.len() >= 4,
