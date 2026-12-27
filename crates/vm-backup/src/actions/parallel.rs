@@ -13,7 +13,7 @@ const PROGRESS_INTERVAL: Duration = Duration::from_secs(10);
 
 /// Calls `f` for all the `items` by `concurrency` workers. Stops at the first error and returns it.
 ///
-/// No more items are started once `ctx` is canceled. `progress` gets the elapsed time every 10 seconds and at the end.
+/// No more items are started once `ctx` is canceled, and the result is an error then. `progress` gets the elapsed time every 10 seconds and at the end.
 pub(super) fn run_parallel<T: Sync>(
     ctx: Option<&Context>,
     concurrency: usize,
@@ -29,10 +29,11 @@ pub(super) fn run_parallel<T: Sync>(
         first_error.lock().get_or_insert(e);
         is_stopped.store(true, Ordering::Release);
     };
+    let check = || ctx.map_or(Ok(()), Context::check);
     let work = || {
         while !is_stopped.load(Ordering::Acquire) {
             let Some(item) = items.get(next.fetch_add(1, Ordering::Relaxed)) else { return };
-            if let Err(e) = ctx.map_or(Ok(()), Context::check).and_then(|()| f(item)) {
+            if let Err(e) = check().and_then(|()| f(item)).and_then(|()| check()) {
                 fail(e);
             }
         }
@@ -126,6 +127,15 @@ mod tests {
             Ok(())
         };
         let result = run_parallel(Some(&ctx), 1, &[0, 1, 2], cancel, |_| {});
+        assert_eq!(result.unwrap_err().to_string(), "context canceled");
+
+        // Go fails too if the last items end after the cancel.
+        let ctx = Context::default();
+        let cancel = |_: &i32| {
+            ctx.cancel();
+            Ok(())
+        };
+        let result = run_parallel(Some(&ctx), 1, &[0], cancel, |_| {});
         assert_eq!(result.unwrap_err().to_string(), "context canceled");
     }
 }

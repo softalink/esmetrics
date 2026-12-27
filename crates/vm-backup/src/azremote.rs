@@ -83,9 +83,16 @@ impl Fs {
         self.api.url(path, "").redacted()
     }
 
-    /// Sends a request whose successful response has no interesting body.
-    fn call(&self, method: &str, url: Url, headers: &[(&str, &str)], body: Option<Vec<u8>>) -> Result<Response> {
-        let mut response = self.api.call(method, url, headers, body)?;
+    /// Sends a request whose response has the status `want` on success and no interesting body.
+    fn call(
+        &self,
+        want: u16,
+        method: &str,
+        url: Url,
+        headers: &[(&str, &str)],
+        body: Option<Vec<u8>>,
+    ) -> Result<Response> {
+        let mut response = self.api.call(&[want], method, url, headers, body)?;
         // Reading it lets the connection be reused.
         let _ = read_body(&mut response);
         Ok(response)
@@ -100,7 +107,7 @@ impl Fs {
                 query += &format!("&marker={}", query_escape(&marker));
             }
             query += &format!("&prefix={}&restype=container", query_escape(prefix));
-            let mut response = self.api.call("GET", self.api.url("", &query), &[], None)?;
+            let mut response = self.api.call(&[200], "GET", self.api.url("", &query), &[], None)?;
             let page = xml::parse(&read_body(&mut response)?)?;
             for blob in page.find(&["Blobs"]).into_iter().flat_map(|blobs| blobs.children_named("Blob")) {
                 f(blob)?;
@@ -139,7 +146,7 @@ impl Fs {
     /// Uploads `data` as the whole blob at `path`.
     fn put_blob(&self, path: &str, data: Vec<u8>) -> Result<()> {
         let headers = [("Content-Type", "application/octet-stream"), ("x-ms-blob-type", "BlockBlob")];
-        self.call("PUT", self.api.url(path, ""), &headers, Some(data)).map(drop)
+        self.call(201, "PUT", self.api.url(path, ""), &headers, Some(data)).map(drop)
     }
 
     /// Uploads the data from `r` and returns its size.
@@ -157,14 +164,14 @@ impl Fs {
             // All the ids of a blob must have the same length.
             let id = STANDARD.encode([&upload_id[..], &number.to_be_bytes()].concat());
             let url = self.api.url(path, &format!("blockid={}&comp=block", query_escape(&id)));
-            self.call("PUT", url, &[("Content-Type", "application/octet-stream")], Some(block))?;
+            self.call(201, "PUT", url, &[("Content-Type", "application/octet-stream")], Some(block))?;
             block_list += &format!("<Latest>{id}</Latest>");
             number += 1;
             block = read_chunk(r, BLOCK_SIZE)?;
         }
         block_list += "</BlockList>";
         let url = self.api.url(path, "comp=blocklist");
-        self.call("PUT", url, &[("Content-Type", "application/xml")], Some(block_list.into_bytes()))?;
+        self.call(201, "PUT", url, &[("Content-Type", "application/xml")], Some(block_list.into_bytes()))?;
         Ok(size)
     }
 
@@ -174,7 +181,7 @@ impl Fs {
         }
         let headers: Vec<_> = self.metadata.iter().map(|(k, v)| (format!("x-ms-meta-{k}"), v.as_str())).collect();
         let headers: Vec<_> = headers.iter().map(|(k, v)| (k.as_str(), *v)).collect();
-        self.call("PUT", self.api.url(path, "comp=metadata"), &headers, None)
+        self.call(200, "PUT", self.api.url(path, "comp=metadata"), &headers, None)
             .with_context(|| format!("cannot set metadata for {:?} at {self}", self.shown_url(path)))?;
         Ok(())
     }
@@ -189,7 +196,7 @@ impl Fs {
         if !etag.is_empty() {
             headers.push(("If-Match", etag));
         }
-        self.api.call("GET", self.api.url(path, ""), &headers, None)
+        self.api.call(&[200, 206], "GET", self.api.url(path, ""), &headers, None)
     }
 
     /// Copies the data of a blob to `w` and returns its size. An interrupted download is continued.
@@ -220,7 +227,7 @@ impl Fs {
         if *DELETE_ALL_OBJECT_VERSIONS.get() {
             return self.delete_object_with_generations(path);
         }
-        self.call("DELETE", self.api.url(path, ""), &[], None)
+        self.call(202, "DELETE", self.api.url(path, ""), &[], None)
             .with_context(|| format!("cannot delete {:?} at {self}", self.shown_url(path)))?;
         Ok(())
     }
@@ -237,7 +244,7 @@ impl Fs {
         })
         .with_context(|| format!("cannot list blobs at {path} (remote path {:?})", self.container))?;
         for (name, query) in versions {
-            self.call("DELETE", self.api.url(&name, &query), &[], None)
+            self.call(202, "DELETE", self.api.url(&name, &query), &[], None)
                 .with_context(|| format!("cannot delete {path:?} at {}", self.container))?;
         }
         Ok(())
@@ -246,7 +253,7 @@ impl Fs {
     /// Waits until the copy to the blob at `path` ends. Returns its status with the description.
     fn wait_for_copy(&self, p: &Part, path: &str) -> Result<(String, String)> {
         loop {
-            let response = self.call("HEAD", self.api.url(path, ""), &[], None).with_context(|| {
+            let response = self.call(200, "HEAD", self.api.url(path, ""), &[], None).with_context(|| {
                 format!("failed to check copy status, cannot get properties of {:?} at {self}", p.path)
             })?;
             // After the copy will be finished status will be changed to success/failed/aborted
@@ -303,7 +310,7 @@ impl RemoteFs for Fs {
         // In order to support copy of files larger than 256MB, we need to use the async copy
         // Ref: https://learn.microsoft.com/en-us/rest/api/storageservices/copy-blob-from-url
         let src_url = src.api.url(&src.path(p), "").to_string();
-        self.call("PUT", self.api.url(&path, ""), &[("x-ms-copy-source", &src_url)], None)
+        self.call(202, "PUT", self.api.url(&path, ""), &[("x-ms-copy-source", &src_url)], None)
             .with_context(|| format!("cannot start async copy {:?} from {src} to {self}", p.path))?;
         let (status, description) = self.wait_for_copy(p, &path)?;
         self.set_metadata(&path).with_context(|| format!("cannot set metadata for {:?} at {self}", p.path))?;
@@ -363,7 +370,7 @@ impl RemoteFs for Fs {
 
     fn has_file(&self, file_path: &str) -> Result<bool> {
         let path = join(&self.dir, file_path);
-        let Err(e) = self.call("HEAD", self.api.url(&path, ""), &[], None) else { return Ok(true) };
+        let Err(e) = self.call(200, "HEAD", self.api.url(&path, ""), &[], None) else { return Ok(true) };
         if e.downcast_ref::<ResponseError>().is_some_and(|e| e.code == "BlobNotFound") {
             return Ok(false);
         }

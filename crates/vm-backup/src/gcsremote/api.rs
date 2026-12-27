@@ -64,6 +64,7 @@ impl ApiError {
             "unexpected eof",
             "timed out",
             "tls handshake timeout",
+            "temporary failure in name resolution",
         ];
         retryable.iter().any(|s| text.contains(s))
     }
@@ -72,6 +73,12 @@ impl ApiError {
 /// Whether `e` says that the object or the bucket doesn't exist.
 pub(super) fn is_not_found(e: &anyhow::Error) -> bool {
     e.downcast_ref::<ApiError>().is_some_and(|e| e.status == 404)
+}
+
+/// Reads the description of an object or a list. As in the library for Go, there must be one.
+pub(super) fn read_json(response: &mut Response) -> Result<serde_json::Value> {
+    let body = read_body(response)?;
+    serde_json::from_slice(&body).map_err(|e| anyhow!("cannot parse the response of {} bytes: {e}", body.len()))
 }
 
 /// `gax.Backoff`: random pauses with an exponentially growing limit.
@@ -136,11 +143,7 @@ impl Api {
 
     /// [`call`](Self::call) with the response in JSON.
     pub fn call_json(&self, request: &Request) -> Result<serde_json::Value> {
-        let body = read_body(&mut self.call(request)?)?;
-        if body.is_empty() {
-            return Ok(serde_json::Value::Null);
-        }
-        serde_json::from_slice(&body).map_err(|e| anyhow!("cannot parse the response of {} bytes: {e}", body.len()))
+        read_json(&mut self.call(request)?)
     }
 
     fn call_with(
@@ -188,5 +191,22 @@ impl Api {
             Err(e) if e.is::<Canceled>() => Err(e),
             Err(e) => Ok(Err(ApiError { status: 0, text: format!("{e:#}") })),
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn retryable_failures_without_a_response() {
+        let f = |text: &str, want: bool| {
+            assert_eq!(ApiError { status: 0, text: text.to_owned() }.is_retryable(), want, "{text}");
+        };
+        f("dial tcp4: failed to lookup address information: Temporary failure in name resolution", true);
+        f("dial tcp4: failed to lookup address information: Name or service not known", false);
+        f("dial tcp4 127.0.0.1:1: Connection refused (os error 111)", true);
+        f("Get \"http://h/\": unexpected EOF", true);
+        f("invalid peer certificate: UnknownIssuer", false);
     }
 }

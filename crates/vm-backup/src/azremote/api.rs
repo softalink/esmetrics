@@ -18,6 +18,8 @@ const API_VERSION: &str = "2026-12-06";
 const MAX_RETRIES: u32 = 10;
 /// In units of the backoff, which has four seconds.
 const MAX_RETRY_DELAY: u32 = 30;
+/// The storage may ask for a longer pause, but then the request fails.
+const MAX_RETRY_AFTER: Duration = Duration::from_secs(120);
 /// The longest response shown in errors.
 const MAX_SHOWN_BODY: usize = 4096;
 const SEPARATOR: &str = "--------------------------------------------------------------------------------";
@@ -187,8 +189,16 @@ impl Api {
         url
     }
 
-    /// Sends a request with retries and returns the successful response, whose body isn't read yet.
-    pub fn call(&self, method: &str, url: Url, headers: &[(&str, &str)], body: Option<Vec<u8>>) -> Result<Response> {
+    /// Sends a request with retries and returns the response with one of the `want` statuses, whose body isn't read
+    /// yet. As in the SDK, any other status is an error, e.g. 200 with the login page of a proxy.
+    pub fn call(
+        &self,
+        want: &[u16],
+        method: &str,
+        url: Url,
+        headers: &[(&str, &str)],
+        body: Option<Vec<u8>>,
+    ) -> Result<Response> {
         let mut request = Request::from_url(method, url);
         for (name, value) in headers {
             request.headers.set(name, value);
@@ -197,16 +207,21 @@ impl Api {
         request.body = body.map(Into::into);
         let mut attempt = 1;
         loop {
-            let (e, delay) = match self.attempt(&request) {
-                Ok(response) if (200..300).contains(&response.status) => return Ok(response),
+            // The credentials have their own retries, so their errors are final.
+            let signed = self.authorize(&request)?;
+            let (e, delay) = match self.http.send(signed) {
+                Ok(response) if want.contains(&response.status) => return Ok(response),
                 Ok(mut response) => {
                     let body = read_body(&mut response).unwrap_or_default();
                     self.http.ctx.check()?;
                     let e = anyhow::Error::from(ResponseError::new(&request, &response, &body));
-                    if !matches!(response.status, 408 | 429 | 500 | 502 | 503 | 504) {
+                    let delay = retry_after(&response);
+                    if !matches!(response.status, 408 | 429 | 500 | 502 | 503 | 504)
+                        || delay.is_some_and(|d| d > MAX_RETRY_AFTER)
+                    {
                         return Err(e);
                     }
-                    (e, retry_after(&response))
+                    (e, delay)
                 }
                 Err(e) if e.is::<Canceled>() || !is_retryable_send_error(&e) => return Err(e),
                 Err(e) => (e, None),
@@ -219,7 +234,8 @@ impl Api {
         }
     }
 
-    fn attempt(&self, request: &Request) -> Result<Response> {
+    /// Returns `request` with the credentials.
+    fn authorize(&self, request: &Request) -> Result<Request> {
         let mut request = request.clone();
         match &self.auth {
             Auth::SharedKey(key) => key.sign(&mut request, clock::now_secs()),
@@ -230,7 +246,7 @@ impl Api {
             }
             Auth::None => {}
         }
-        self.http.send(request)
+        Ok(request)
     }
 }
 

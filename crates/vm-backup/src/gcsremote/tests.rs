@@ -261,3 +261,26 @@ fn continues_interrupted_downloads() {
     let err = format!("{:#}", new(url).download_part(&part("p", data.len()), &mut Vec::new()).unwrap_err());
     assert!(err.contains("storage: bad CRC on read: got "), "{err}");
 }
+
+#[test]
+fn rejects_responses_without_the_object() {
+    // E.g. the login page of a proxy must not count as a stored object.
+    for body in ["<html/>", ""] {
+        let server = Server::start(move |_| Answer::new(200, body));
+        let fs = new_fs(&server, "d", BTreeMap::new());
+        let results = [fs.create_file("f", b"x"), fs.has_file("f").map(drop), fs.list_parts().map(drop)];
+        for result in results {
+            let err = format!("{:#}", result.unwrap_err());
+            assert!(err.contains(&format!("cannot parse the response of {} bytes", body.len())), "{err}");
+        }
+    }
+    // The end of a resumable upload.
+    let address = std::sync::OnceLock::new();
+    let server = Server::start(move |r| {
+        let host = address.get_or_init(|| r.host.clone());
+        Answer::new(200, "<html/>").with_header("Location", format!("http://{host}/session"))
+    });
+    let big = vec![1; CHUNK_SIZE + 1];
+    let result = new_fs(&server, "d", BTreeMap::new()).upload_part(&part("p", big.len()), &mut &big[..]);
+    assert!(format!("{:#}", result.unwrap_err()).contains("cannot parse the response of 7 bytes"));
+}

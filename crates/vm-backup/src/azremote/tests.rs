@@ -279,3 +279,62 @@ fn hides_signatures(detail: &'static str) {
     let err = format!("{:#}", new_fs("http://127.0.0.1:1", "d", BTreeMap::new()).has_file("f").unwrap_err());
     assert!(err.contains("127.0.0.1:1") && !err.contains("SECRET"), "{err}");
 }
+
+#[test]
+fn token_errors_are_not_retried() {
+    let server = Server::start(|_| Answer::new(401, r#"{"error":"invalid_client"}"#));
+    let vars: Vars = [
+        ("AZURE_USE_DEFAULT_CREDENTIAL", "true"),
+        ("AZURE_STORAGE_ACCOUNT_NAME", "acc"),
+        ("AZURE_TOKEN_CREDENTIALS", "EnvironmentCredential"),
+        ("AZURE_AUTHORITY_HOST", &server.url),
+        ("AZURE_TENANT_ID", "t"),
+        ("AZURE_CLIENT_ID", "id"),
+        ("AZURE_CLIENT_SECRET", "TOPSECRET"),
+    ]
+    .iter()
+    .map(|(k, v)| (*k, (*v).to_owned()))
+    .collect();
+    let env = |name: &str| vars.get(name).cloned();
+    let mut fs = Fs::with_env(&Context::default(), "c", "d", BTreeMap::new(), &env).unwrap();
+    fs.api.backoff_unit = Duration::from_micros(10);
+    let err = format!("{:#}", fs.has_file("f").unwrap_err());
+    assert!(err.contains("failed to acquire a token") && !err.contains("TOPSECRET"), "{err}");
+    assert_eq!(server.take_requests().len(), 1);
+}
+
+#[test]
+fn too_long_retry_after_is_an_error() {
+    let server = Server::start(|_| error(503, "ServerBusy").with_header("Retry-After", "3600"));
+    let mut fs = new_fs(&server.url, "d", BTreeMap::new());
+    fs.api.backoff_unit = Duration::from_secs(4);
+    let ctx = fs.api.http.ctx.clone();
+    std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_secs(10));
+        ctx.cancel();
+    });
+    let err = format!("{:#}", fs.create_file("f", b"x").unwrap_err());
+    assert!(err.contains("RESPONSE 503"), "{err}");
+    assert_eq!(server.take_requests().len(), 1);
+}
+
+#[test]
+fn rejects_unexpected_success_statuses() {
+    // E.g. the login page of a proxy must not count as a stored blob.
+    let server = Server::start(|_| Answer::new(200, "<html/>"));
+    let fs = new_fs(&server.url, "d", BTreeMap::new());
+    let big = vec![1; BLOCK_SIZE + 1];
+    let results = [
+        fs.create_file("f", b"x"),
+        fs.upload_part(&part("p", 1), &mut &b"x"[..]),
+        fs.upload_part(&part("p", big.len()), &mut &big[..]),
+        fs.delete_part(&part("p", 1)),
+        fs.copy_part(&fs, &part("p", 1)),
+    ];
+    for result in results {
+        let err = format!("{:#}", result.unwrap_err());
+        assert!(err.contains("RESPONSE 200: 200 OK\nERROR CODE UNAVAILABLE"), "{err}");
+        assert_eq!(err.matches("RESPONSE").count(), 1);
+    }
+    assert_eq!(server.take_requests().len(), 5);
+}

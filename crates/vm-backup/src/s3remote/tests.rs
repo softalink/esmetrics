@@ -255,10 +255,7 @@ fn aborts_failed_multipart_uploads() {
     let fs = new_fs(&server, Options::default());
     let data = vec![1; 2 * UPLOAD_PART_SIZE];
     let err = format!("{:#}", fs.upload_part(&part("p", data.len()), &mut &data[..]).unwrap_err());
-    assert!(
-        err.contains("upload multipart failed, upload id: u%2B1, cause: operation error S3: UploadPart, "),
-        "{err}"
-    );
+    assert!(err.contains("upload multipart failed, upload id: u+1, cause: operation error S3: UploadPart, "), "{err}");
     let last = server.take_requests().pop().unwrap();
     assert_eq!((last.method.as_str(), last.query.get("uploadId")), ("DELETE", "u+1"));
 }
@@ -351,4 +348,51 @@ fn etag_is_md5_only_for_hex() {
         assert!(fs.etag_to_md5(etag).is_empty(), "{etag}");
     }
     assert!(fs.etag_to_md5(&"ü".repeat(16)).is_empty());
+}
+
+#[test]
+fn accepts_text_for_operations_without_data() {
+    // As the AWS SDK for Go does.
+    let server = Server::start(|_| Answer::new(200, "OK"));
+    let fs = new_fs(&server, Options::default());
+    fs.create_file("f", b"x").unwrap();
+    fs.delete_part(&part("p", 1)).unwrap();
+    assert_eq!(server.take_requests().len(), 2);
+    let err = fs.list_parts().unwrap_err().to_string();
+    assert_eq!(err, "missing the listing in the response of the storage");
+}
+
+#[test]
+fn names_errors_after_their_status() {
+    let f = |status: u16, want: &str| {
+        let server = Server::start(move |_| Answer::new(status, "plain error"));
+        let err = format!("{:#}", new_fs(&server, Options::default()).has_file("f").unwrap_err());
+        // These are the texts of the official vmbackup.
+        assert!(err.ends_with(&format!("StatusCode: {status}, RequestID: , HostID: , {want}")), "{err}");
+    };
+    f(403, "api error Forbidden: Forbidden");
+    f(404, "NotFound: Not Found");
+}
+
+#[test]
+fn does_not_retry_unparsable_responses() {
+    let server = Server::start(|_| Answer::new(200, "<html><br></html>"));
+    let fs = new_fs(&server, Options::default());
+    for result in [fs.list_parts().map(drop), fs.create_file("f", b"x"), fs.delete_part(&part("p", 1))] {
+        let err = format!("{:#}", result.unwrap_err());
+        assert!(err.contains("StatusCode: 200, RequestID: , HostID: , deserialization failed, XML"), "{err}");
+    }
+    assert_eq!(server.take_requests().len(), 3);
+}
+
+#[test]
+fn never_deletes_the_bucket() {
+    // A request without a key would address the bucket itself.
+    let server = Server::start(|_| {
+        Answer::new(200, "<ListVersionsResult><Version><VersionId>v</VersionId></Version></ListVersionsResult>")
+    });
+    let fs = new_fs(&server, Options::default());
+    let err = format!("{:#}", fs.delete_object_with_versions("d/p").unwrap_err());
+    assert!(err.contains("missing the key of a version"), "{err}");
+    assert!(server.take_requests().iter().all(|r| r.method == "GET"));
 }

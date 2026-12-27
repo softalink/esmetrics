@@ -43,7 +43,7 @@ impl Credentials {
 }
 
 /// Where credentials come from.
-#[derive(Debug, PartialEq)]
+#[derive(PartialEq)]
 enum Source {
     Static([String; 3]),
     WebIdentity { token_file: String, role_arn: String, session_name: String },

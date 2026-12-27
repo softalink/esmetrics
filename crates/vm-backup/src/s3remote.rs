@@ -272,16 +272,17 @@ impl Fs {
             op.headers.push(("X-Amz-Tagging".to_owned(), self.tags.clone()));
         }
         let (_, root) = self.api.call_xml(&op)?;
-        let upload_id = match root.text_at(&["UploadId"]) {
-            "" => bail!("missing UploadId in the response of CreateMultipartUpload"),
-            id => query_escape(id).replace('+', "%20"),
-        };
+        let shown_id = root.text_at(&["UploadId"]);
+        if shown_id.is_empty() {
+            bail!("missing UploadId in the response of CreateMultipartUpload");
+        }
+        let upload_id = query_escape(shown_id).replace('+', "%20");
         self.upload_parts(key, &upload_id, first, r).map_err(|e| {
             let mut op = Operation::new("AbortMultipartUpload", "DELETE", key);
             op.query = format!("uploadId={upload_id}&x-id=AbortMultipartUpload");
             // The error of the upload is more important.
             let _ = self.api.call_xml(&op);
-            anyhow!("upload multipart failed, upload id: {upload_id}, cause: {e:#}")
+            anyhow!("upload multipart failed, upload id: {shown_id}, cause: {e:#}")
         })
     }
 
@@ -353,7 +354,12 @@ impl Fs {
         let (_, root) =
             self.api.call_xml(&op).with_context(|| format!("cannot list versions for {path:?} at {self}"))?;
         for version in root.children_named("Version") {
-            self.delete_object(version.text_at(&["Key"]), version.text_at(&["VersionId"]))?;
+            let key = version.text_at(&["Key"]);
+            if key.is_empty() {
+                // The request would delete the bucket.
+                bail!("missing the key of a version in the listing for {path:?} at {self}");
+            }
+            self.delete_object(key, version.text_at(&["VersionId"]))?;
         }
         Ok(())
     }
@@ -403,6 +409,10 @@ impl OriginFs for Fs {
                 op.query = format!("continuation-token={}&{}", escape(&token), op.query);
             }
             let (_, page) = self.api.call_xml(&op).context("unexpected pagination error")?;
+            if page.name.is_empty() {
+                // It must not be taken for an empty backup.
+                bail!("missing the listing in the response of the storage");
+            }
             self.append_parts(&mut parts, &page)?;
             let next = page.text_at(&["NextContinuationToken"]);
             if page.text_at(&["IsTruncated"]) != "true" || next.is_empty() {

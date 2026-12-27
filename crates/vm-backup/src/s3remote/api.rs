@@ -6,6 +6,7 @@ use std::time::Duration;
 use anyhow::{Context as _, Result, anyhow, bail};
 use vm_http::awsapi::{hash_hex, sign_all_headers, xml};
 use vm_http::client::{Request, Response};
+use vm_http::httpserver::status_text;
 use vm_http::url::{Url, query_escape};
 use vm_runtime::clock;
 
@@ -49,6 +50,8 @@ pub(super) struct ApiError {
     pub status: u16,
     /// Empty if the request didn't get a response.
     pub code: String,
+    /// Another attempt can't fix it.
+    is_final: bool,
     message: String,
     request_id: String,
     host_id: String,
@@ -56,10 +59,11 @@ pub(super) struct ApiError {
 
 impl fmt::Display for ApiError {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
-        let Self { status, code, message, request_id, host_id } = self;
+        let Self { status, code, message, request_id, host_id, .. } = self;
         write!(f, "https response error StatusCode: {status}, RequestID: {request_id}, HostID: {host_id}, ")?;
         match code.as_str() {
-            "" => write!(f, "request send failed, {message}"),
+            "" if !self.is_final => write!(f, "request send failed, {message}"),
+            _ if self.is_final => f.write_str(message),
             c if MODELED_ERRORS.contains(&c) => write!(f, "{code}: {message}"),
             _ => write!(f, "api error {code}: {message}"),
         }
@@ -96,26 +100,28 @@ impl ApiError {
             )
     }
 
+    fn unparsable(response: &Response, e: &anyhow::Error) -> ApiError {
+        let message = format!("deserialization failed, {e}");
+        ApiError { is_final: true, message, ..ApiError::from_response(response, b"") }
+    }
+
     fn from_response(response: &Response, body: &[u8]) -> ApiError {
         let root = xml::parse(body).ok().filter(|root| root.name == "Error").unwrap_or_default();
-        let text = |name: &str, default: &str| match root.text_at(&[name]) {
-            "" => default.to_owned(),
-            s => s.to_owned(),
-        };
-        // Responses without a body are named after their status.
-        let status_text = match response.status {
-            301 => "MovedPermanently",
-            307 => "TemporaryRedirect",
-            400 => "BadRequest",
-            403 => "Forbidden",
-            404 => "NotFound",
-            412 => "PreconditionFailed",
-            _ => "UnknownError",
-        };
+        let text = |name: &str| root.text_at(&[name]).to_owned();
+        let (mut code, mut message) = (text("Code"), text("Message"));
+        if code.is_empty() && message.is_empty() {
+            // Responses without a description are named after their status.
+            message = status_text(response.status).to_owned();
+            code = message.replace(' ', "");
+        }
+        if code.is_empty() {
+            code = "UnknownError".to_owned();
+        }
         ApiError {
             status: response.status,
-            code: text("Code", status_text),
-            message: text("Message", ""),
+            code,
+            is_final: false,
+            message,
             request_id: response.headers.value("X-Amz-Request-Id").to_owned(),
             host_id: response.headers.value("X-Amz-Id-2").to_owned(),
         }
@@ -224,15 +230,16 @@ impl Api {
         self.call_with(op, Ok)
     }
 
-    /// [`call`](Self::call) for responses with XML, or without a body. Some operations report errors with the status
-    /// 200, so these are checked too.
+    /// [`call`](Self::call) for responses with XML. Some operations report errors with the status 200, so these are
+    /// checked too.
     pub fn call_xml(&self, op: &Operation<'_>) -> Result<(Response, xml::Element)> {
         self.call_with(op, |mut response| {
             let body = read_body(&mut response).map_err(|e| send_error(format!("cannot read the response: {e}")))?;
-            if body.is_empty() {
+            // The SDK takes text without any element for an empty response.
+            if !body.contains(&b'<') {
                 return Ok((response, xml::Element::default()));
             }
-            let root = xml::parse(&body).map_err(|e| send_error(format!("deserialization failed, {e}")))?;
+            let root = xml::parse(&body).map_err(|e| ApiError::unparsable(&response, &e))?;
             if root.name == "Error" {
                 // As in the SDK, this counts as an internal error, so it is retried.
                 return Err(ApiError { status: 500, ..ApiError::from_response(&response, &body) });
@@ -262,7 +269,7 @@ impl Api {
             if e.code == "ExpiredToken" {
                 self.credentials.invalidate();
             }
-            if !e.code.is_empty() && !e.is_retryable() {
+            if e.is_final || !e.code.is_empty() && !e.is_retryable() {
                 return Err(fail(&e.code, e.to_string()));
             }
             if attempt >= MAX_ATTEMPTS {

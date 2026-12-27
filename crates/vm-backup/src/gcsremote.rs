@@ -20,12 +20,12 @@ use crate::checksum::Crc32c;
 use crate::common::{DELETE_ALL_OBJECT_VERSIONS, OriginFs, Part, RemoteFs};
 use crate::filepath::join;
 use crate::fscommon::ignore_path;
-use crate::net::{CopyError, HttpClient, copy_with, read_body, read_chunk};
+use crate::net::{CopyError, HttpClient, copy_with, read_chunk};
 
 mod api;
 mod auth;
 
-use api::{Api, is_not_found};
+use api::{Api, is_not_found, read_json};
 use auth::Env;
 
 /// Bigger objects are uploaded in chunks of this size.
@@ -187,7 +187,7 @@ impl Fs {
         body.extend_from_slice(format!("\r\n--{boundary}--\r\n").as_bytes());
         let mut request = self.api.request("POST", &self.upload_url(object, "multipart"))?.with_body(body);
         request.headers.set("Content-Type", &format!("multipart/related; boundary={boundary}"));
-        self.api.call(&request)?;
+        self.api.call_json(&request)?;
         Ok(first.len() as u64)
     }
 
@@ -239,7 +239,7 @@ impl Fs {
             if let Some(crc) = crc {
                 request.headers.set("X-Goog-Hash", &format!("crc32c={}", crc.base64()));
             }
-            let response = self.api.call_chunk(&request, CHUNK_RETRY_DEADLINE).map_err(|e| {
+            let mut response = self.api.call_chunk(&request, CHUNK_RETRY_DEADLINE).map_err(|e| {
                 // The transport names the URL.
                 let text = format!("{e:#}").replace(&session.url.redacted(), "the upload url");
                 anyhow!(text.replace(&session.url.to_string(), "the upload url"))
@@ -247,6 +247,7 @@ impl Fs {
             let is_incomplete =
                 response.status == 308 || response.headers.value("X-Http-Status-Code-Override") == "308";
             if !is_incomplete {
+                read_json(&mut response)?;
                 return Ok(true);
             }
             // The storage may have taken only a part of the chunk.
@@ -463,12 +464,8 @@ impl RemoteFs for Fs {
     fn has_file(&self, file_path: &str) -> Result<bool> {
         let path = join(&self.dir, file_path);
         let url = format!("{}?alt=json&prettyPrint=false&projection=full", self.object_url(&path));
-        match self.api.call(&self.api.request("GET", &url)?) {
-            Ok(mut response) => {
-                // Reading it lets the connection be reused.
-                let _ = read_body(&mut response);
-                Ok(true)
-            }
+        match self.api.call_json(&self.api.request("GET", &url)?) {
+            Ok(_) => Ok(true),
             Err(e) if is_not_found(&e) => Ok(false),
             Err(e) => Err(e.context(format!(
                 "unexpected error when obtaining attributes for {file_path:?} at {self} (remote path {path:?})"

@@ -118,7 +118,7 @@ fn hmac(key: &[u8], data: &[u8]) -> Vec<u8> {
 }
 
 /// A way to get a token.
-#[derive(Clone, Debug, PartialEq)]
+#[derive(Clone, PartialEq)]
 enum Method {
     /// A client secret from the environment.
     Environment { url: String, client_id: String, secret: String },
