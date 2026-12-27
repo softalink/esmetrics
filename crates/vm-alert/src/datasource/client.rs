@@ -18,7 +18,7 @@ use super::client_prom::{parse_instant_response, parse_range_response};
 use super::client_vlogs::{parse_vlogs_instant_response, parse_vlogs_range_response};
 use super::flags::{QUERY_STEP, QUERY_TIMEOUT};
 use super::{Querier, QuerierBuilder, QuerierParams, QueryResult};
-use crate::vmalertutil::is_closed_connection;
+use crate::vmalertutil::{add_params, is_closed_connection};
 
 #[derive(Clone, Copy, Debug, Default, PartialEq)]
 pub(super) enum DatasourceType {
@@ -66,16 +66,6 @@ pub(super) fn step(d: Duration) -> String {
 
 pub(super) fn go_duration(d: Duration) -> GoDuration {
     GoDuration(i64::try_from(d.as_nanos()).unwrap_or(i64::MAX))
-}
-
-/// Adds the params to `q`, replacing those with the same names. A name may have several values.
-pub(super) fn add_params(q: &mut Values, params: &Values) {
-    for (k, _) in params.iter() {
-        q.del(k);
-    }
-    for (k, v) in params.iter() {
-        q.add(k, v);
-    }
 }
 
 /// The text of Go for truncated JSON.

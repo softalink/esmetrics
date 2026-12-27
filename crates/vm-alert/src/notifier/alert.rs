@@ -139,7 +139,7 @@ impl Alert {
     /// Executes the templates of the annotations.
     pub fn exec_template(
         &self,
-        query: QueryFn,
+        query: Option<QueryFn>,
         labels: &BTreeMap<String, String>,
         annotations: &BTreeMap<String, String>,
     ) -> Templated {
@@ -178,8 +178,8 @@ pub(crate) fn relabel(configs: &ParsedConfigs, labels: &[Label]) -> Vec<Label> {
 }
 
 /// Executes the templates of the annotations.
-pub fn exec_template(query: QueryFn, annotations: &BTreeMap<String, String>, data: AlertTplData) -> Templated {
-    match get_with_funcs(funcs_with_query(Some(query))) {
+pub fn exec_template(query: Option<QueryFn>, annotations: &BTreeMap<String, String>, data: AlertTplData) -> Templated {
+    match get_with_funcs(funcs_with_query(query)) {
         Ok(template) => template_annotations(annotations, data, &template, true),
         Err(e) => (BTreeMap::new(), Err(e.context("error cloning template"))),
     }

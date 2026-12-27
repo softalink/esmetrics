@@ -20,7 +20,7 @@ fn check(alert: Alert, annotations: &[(&str, &str)], want: &[(&str, &str)]) {
         };
         Ok(vec![metric("bar", "qux", 1.0), metric("garply", "fred", 2.0)])
     };
-    let (got, result) = alert.exec_template(Arc::new(query), &alert.labels, &annotations);
+    let (got, result) = alert.exec_template(Some(Arc::new(query)), &alert.labels, &annotations);
     result.unwrap();
     assert_eq!(got, strings(want));
 }

@@ -103,7 +103,7 @@ impl Group {
 }
 
 /// The groups of all the documents of a rule file, whose environment placeholders are replaced.
-pub(super) fn parse_config(data: &[u8]) -> Result<Vec<Group>> {
+pub(crate) fn parse_config(data: &[u8]) -> Result<Vec<Group>> {
     let data = envtemplate::replace_bytes(data);
     let mut groups = Vec::new();
     for document in parse_documents(&String::from_utf8_lossy(&data))? {

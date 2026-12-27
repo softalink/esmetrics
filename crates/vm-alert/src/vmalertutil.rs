@@ -6,6 +6,7 @@ use vm_http::client::Transport;
 use vm_http::httpserver::get_path_prefix;
 use vm_http::netutil::is_trivial_network_error;
 use vm_http::promauth::{self, BasicAuthConfig, Config, HttpClientConfig, OAuth2Config, Secret};
+use vm_http::url::Values;
 use vm_runtime::flagutil::parse_json_map;
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::redact;
@@ -186,6 +187,16 @@ pub(crate) fn is_closed_connection(e: &anyhow::Error) -> bool {
         kind == Some(std::io::ErrorKind::UnexpectedEof) || c.to_string() == "unexpected EOF"
     });
     is_eof || is_trivial_network_error(&format_args!("{e:#}"))
+}
+
+/// Adds the params to `q`, replacing those with the same names. A name may have several values.
+pub(crate) fn add_params(q: &mut Values, params: &Values) {
+    for (k, _) in params.iter() {
+        q.del(k);
+    }
+    for (k, v) in params.iter() {
+        q.add(k, v);
+    }
 }
 
 /// Go's `path.Join("/", ..)`.

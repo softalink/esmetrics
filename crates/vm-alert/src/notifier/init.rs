@@ -103,7 +103,7 @@ pub fn init_alert_url_generator(external_url: &Url, external_alert_source: &str,
     }
     swap_alert_url_generator(Some(Arc::new(move |alert: &Alert| {
         let query: QueryFn = Arc::new(|_| Err(anyhow!("`query` template isn't supported for alert source template")));
-        let (templated, result) = alert.exec_template(query, &alert.labels, &template);
+        let (templated, result) = alert.exec_template(Some(query), &alert.labels, &template);
         if let Err(e) = result {
             errorf!("cannot template alert source: {:#}", e);
         }

@@ -7,8 +7,9 @@ use serde::Deserialize;
 use vm_http::client::Request;
 use vm_http::url::Values;
 
-use super::client::{Client, add_params, decode_first_json};
+use super::client::{Client, decode_first_json};
 use super::{Label, Metric, QueryResult};
+use crate::vmalertutil::add_params;
 
 pub(super) const GRAPHITE_PATH: &str = "/render";
 pub(super) const GRAPHITE_PREFIX: &str = "/graphite";

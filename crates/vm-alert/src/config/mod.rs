@@ -21,6 +21,8 @@ use crate::vmalertutil::Fnv64;
 
 pub use fs::read_from_fs;
 pub use types::{Header, Type, supported_type};
+#[cfg(test)]
+pub(crate) use yaml::parse_config;
 
 flag_var!(DEFAULT_RULE_TYPE: String, "rule.defaultRuleType", "prometheus".to_owned(),
     r#"Default type for rule expressions, can be overridden via "type" parameter on the group level, see https://docs.victoriametrics.com/victoriametrics/vmalert/#groups. Supported values: "graphite", "prometheus" and "vlogs"."#);

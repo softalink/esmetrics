@@ -1,7 +1,6 @@
 use std::io::Write;
 
 use super::fs::Fs;
-use super::yaml::parse_config;
 use super::*;
 use crate::notifier::validate_templates;
 use crate::testutil::{TestServer, expect_error};
