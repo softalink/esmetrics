@@ -44,6 +44,7 @@ fn tsid_less() {
 /// Go generates random ids via `testing/quick`.
 pub(in crate::storage) fn random_tsid(rng: &mut Rand) -> Tsid {
     Tsid {
+        tenant: Default::default(),
         metric_group_id: (rng.int63() << 1 ^ rng.int63()) as u64,
         job_id: rng.int63() as u32,
         instance_id: rng.int63() as u32,

@@ -27,6 +27,7 @@ pub fn rows() -> [Vec<RawRow>; 4] {
     let mut add = |r: &mut Rand, metric_id: u64, i: i64, timestamp: i64, value: f64, precision_bits: u8| {
         let n = if i % 10 == 0 { r.next(4) } else { i as u64 / 700 % 4 };
         let tsid = Tsid {
+            tenant: Default::default(),
             metric_group_id: metric_id % 7,
             job_id: (metric_id % 3) as u32,
             instance_id: (metric_id % 5) as u32,
@@ -93,6 +94,7 @@ pub fn bench_rows() -> Vec<Vec<RawRow>> {
         let id64 = id as u64;
         rowss[n / BENCH_ROWS].push(RawRow {
             tsid: Tsid {
+                tenant: Default::default(),
                 metric_group_id: (id64 % 10 + 1).wrapping_mul(0x9E37_79B9_7F4A_7C15),
                 job_id: 0,
                 instance_id: ((id64 / 10 + 1).wrapping_mul(0x9E37_79B1)) as u32,

@@ -17,6 +17,7 @@ use crate::storage::partition::{CancelCheck, PartitionIndex};
 use crate::storage::quote::quote_bytes;
 use crate::storage::time::{GLOBAL_INDEX_DATE, date_to_string};
 use crate::storage::tsid::Tsid;
+use crate::tenant::Tenant;
 
 /// Checks whether the search is canceled once per a number of iterations.
 pub(super) struct PaceLimiter<'a> {
@@ -96,31 +97,38 @@ impl Drop for PooledBuffers {
 pub struct IndexSearch<'a> {
     pub(super) db: &'a IndexDb,
     pub(super) b: PooledBuffers,
+    /// The tenant for lookups by metric id.
+    tenant: Tenant,
 }
 
 impl IndexDb {
     pub fn index_search(&self) -> IndexSearch<'_> {
-        self.index_search_with(false)
+        self.index_search_for(Tenant::default())
+    }
+
+    /// Returns a search among the series of `tenant`.
+    pub fn index_search_for(&self, tenant: Tenant) -> IndexSearch<'_> {
+        self.index_search_with(tenant, false)
     }
 
     /// Set `sparse` for searches which read many blocks without reading them again soon.
-    fn index_search_with(&self, sparse: bool) -> IndexSearch<'_> {
+    fn index_search_with(&self, tenant: Tenant, sparse: bool) -> IndexSearch<'_> {
         let mut b = PooledBuffers(BUFFERS.get_or(Buffers::default));
         b.ts.init(&self.tb, sparse);
-        IndexSearch { db: self, b }
+        IndexSearch { db: self, b, tenant }
     }
 
     /// Continues the search suspended via [`IndexSearch::detach`], or starts a new one.
     pub(in crate::storage) fn resume_search(&self, b: Option<PooledBuffers>) -> IndexSearch<'_> {
         match b {
-            Some(b) => IndexSearch { db: self, b },
+            Some(b) => IndexSearch { db: self, b, tenant: Tenant::default() },
             None => self.index_search(),
         }
     }
 
     /// Appends the marshaled metric name for the given `date` and `metric_id` to `dst`. Returns false if it is missing.
     pub fn search_metric_name(&self, dst: &mut Vec<u8>, date: u64, metric_id: u64, no_cache: bool) -> bool {
-        self.index_search_with(no_cache).search_metric_name(dst, date, metric_id)
+        self.index_search_with(Tenant::default(), no_cache).search_metric_name(dst, date, metric_id)
     }
 }
 
@@ -237,14 +245,15 @@ impl IndexSearch<'_> {
         f: impl FnOnce(&[u8], &[u8]) -> R,
     ) -> Option<R> {
         let metric_id = metric_id.to_be_bytes();
+        let tenant = self.tenant.to_be_bytes();
         let mut is_found = false;
         if !self.db.env.disable_per_day_index {
-            set_key(&mut self.b.kb, &[&[date_ns_prefix], &date.to_be_bytes(), &metric_id]);
+            set_key(&mut self.b.kb, &[&[date_ns_prefix], &tenant, &date.to_be_bytes(), &metric_id]);
             is_found = self.first_item_tail("entry").is_some();
         }
         if !is_found {
             // Also search global index for backward compatibility.
-            set_key(&mut self.b.kb, &[&[global_ns_prefix], &metric_id]);
+            set_key(&mut self.b.kb, &[&[global_ns_prefix], &tenant, &metric_id]);
             self.first_item_tail("entry")?;
         }
         let Buffers { ts, kb, .. } = &*self.b;
@@ -259,20 +268,30 @@ impl IndexSearch<'_> {
         Ok(ts.next_item()? && ts.item().first() == Some(&NS_PREFIX_DATE_TO_METRIC_ID))
     }
 
-    /// Returns true if the metric id is registered in the per-day index for the given date.
-    pub fn has_date_metric_id(&mut self, date: u64, metric_id: u64) -> bool {
+    /// Returns true if the series is registered in the per-day index for the given date.
+    pub fn has_date_metric_id(&mut self, date: u64, tsid: &Tsid) -> bool {
+        let metric_id = tsid.metric_id;
         if self.db.date_metric_id_cache.has(date, metric_id) {
             return true;
         }
-        let is_found = self.has_date_metric_id_slow(date, metric_id);
+        let is_found = self.has_date_metric_id_slow(date, tsid);
         if is_found {
             self.db.date_metric_id_cache.set(date, metric_id);
         }
         is_found
     }
 
-    fn has_date_metric_id_slow(&mut self, date: u64, metric_id: u64) -> bool {
-        set_key(&mut self.b.kb, &[&[NS_PREFIX_DATE_TO_METRIC_ID], &date.to_be_bytes(), &metric_id.to_be_bytes()]);
+    fn has_date_metric_id_slow(&mut self, date: u64, tsid: &Tsid) -> bool {
+        let metric_id = tsid.metric_id;
+        set_key(
+            &mut self.b.kb,
+            &[
+                &[NS_PREFIX_DATE_TO_METRIC_ID],
+                &tsid.tenant.to_be_bytes(),
+                &date.to_be_bytes(),
+                &metric_id.to_be_bytes(),
+            ],
+        );
         let Some(tail) = self.first_item_tail("(date, metricID) entry") else { return false };
         if !tail.is_empty() {
             panicf!(
@@ -285,21 +304,21 @@ impl IndexSearch<'_> {
         true
     }
 
-    /// Returns true if the metric id is registered in the index, which is enabled: either per-day or global.
-    pub(in crate::storage) fn has_series(&mut self, date: u64, metric_id: u64) -> bool {
-        if self.db.env.disable_per_day_index {
-            self.has_metric_id(metric_id)
-        } else {
-            self.has_date_metric_id(date, metric_id)
-        }
+    /// Returns true if the series is registered in the index, which is enabled: either per-day or global.
+    pub(in crate::storage) fn has_series(&mut self, date: u64, tsid: &Tsid) -> bool {
+        if self.db.env.disable_per_day_index { self.has_metric_id(tsid) } else { self.has_date_metric_id(date, tsid) }
     }
 
-    /// Returns true if the metric id is registered in the global index.
-    pub fn has_metric_id(&mut self, metric_id: u64) -> bool {
+    /// Returns true if the series is registered in the global index.
+    pub fn has_metric_id(&mut self, tsid: &Tsid) -> bool {
+        let metric_id = tsid.metric_id;
         if self.db.metric_id_cache.has(metric_id) {
             return true;
         }
-        set_key(&mut self.b.kb, &[&[NS_PREFIX_METRIC_ID_TO_TSID], &metric_id.to_be_bytes()]);
+        set_key(
+            &mut self.b.kb,
+            &[&[NS_PREFIX_METRIC_ID_TO_TSID], &tsid.tenant.to_be_bytes(), &metric_id.to_be_bytes()],
+        );
         let is_found = self.first_item_tail("metricID").is_some();
         if is_found {
             self.db.metric_id_cache.set(metric_id);

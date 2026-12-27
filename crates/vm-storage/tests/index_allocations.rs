@@ -80,7 +80,7 @@ fn searches_do_not_allocate_per_row() {
         for (metric_name, tsid) in &series {
             assert_eq!(is.get_tsid_by_metric_name(metric_name, DATE), Some(*tsid));
             assert_eq!(is.search_tsid(DATE, tsid.metric_id), Some(*tsid));
-            assert!(is.has_date_metric_id(DATE, tsid.metric_id));
+            assert!(is.has_date_metric_id(DATE, tsid));
             name.clear();
             assert!(is.search_metric_name(&mut name, DATE, tsid.metric_id));
         }

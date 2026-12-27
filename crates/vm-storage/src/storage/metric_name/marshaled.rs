@@ -2,6 +2,7 @@
 use anyhow::{Result, ensure};
 
 use crate::storage::index_key::TAG_SEPARATOR_CHAR;
+use crate::tenant::Tenant;
 
 /// A view of the metric name marshaled by [`MetricName::marshal`](super::MetricName::marshal).
 ///
@@ -51,6 +52,7 @@ pub(in crate::storage) fn split_tag(src: &[u8]) -> Option<(MarshaledTag<'_>, &[u
 
 impl<'a> MarshaledMetricName<'a> {
     pub fn new(src: &'a [u8]) -> Result<Self> {
+        let (_, src) = Tenant::split_name(src)?;
         let separators = src.iter().filter(|&&ch| ch == TAG_SEPARATOR_CHAR).count();
         // The group and every key and value end with a separator.
         ensure!(src.last() == Some(&TAG_SEPARATOR_CHAR) && separators % 2 == 1, "unexpected end of the metric name");

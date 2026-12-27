@@ -14,7 +14,7 @@ fn marshal_raw(mn: &mut MetricName) -> Vec<u8> {
 }
 
 fn new_name(metric_group: &str, tags: &[(&str, &str)]) -> MetricName {
-    let mut mn = MetricName { metric_group: metric_group.into(), tags: Vec::new() };
+    let mut mn = MetricName { metric_group: metric_group.into(), ..MetricName::default() };
     tags.iter().for_each(|(key, value)| mn.add_tag(key, value));
     mn
 }

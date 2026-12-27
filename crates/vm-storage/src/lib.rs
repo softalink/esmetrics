@@ -4,6 +4,7 @@ mod parallel;
 mod periodic;
 pub mod snapshotutil;
 pub mod storage;
+pub mod tenant;
 pub mod timeserieslimits;
 
 #[cfg(test)]

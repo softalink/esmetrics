@@ -31,7 +31,13 @@ fn block_header_marshal_unmarshal() {
         };
         // The fields which are zero in the Go test have to survive too.
         let filled = BlockHeader {
-            tsid: Tsid { metric_group_id: u64::MAX - i as u64, job_id: u, instance_id: !u, metric_id: 7 },
+            tsid: Tsid {
+                tenant: Default::default(),
+                metric_group_id: u64::MAX - i as u64,
+                job_id: u,
+                instance_id: !u,
+                metric_id: 7,
+            },
             first_value: i64::MIN + i,
             ..bh
         };

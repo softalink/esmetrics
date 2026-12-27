@@ -70,7 +70,7 @@ impl Storage {
                 let h = tsid_cache::hash(labels);
                 let cached = self.tsid_cache.get(h, labels, metric_group, |series| series.tsid);
                 let cached = cached.filter(|tsid| !deleted_metric_ids.has(tsid.metric_id));
-                if cached.is_some_and(|tsid| is.has_series(date, tsid.metric_id)) {
+                if cached.is_some_and(|tsid| is.has_series(date, &tsid)) {
                     // Fast path - the series is already registered.
                     continue;
                 }

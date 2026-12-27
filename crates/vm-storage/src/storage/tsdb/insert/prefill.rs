@@ -56,9 +56,9 @@ impl Batch {
         if !next.tr.contains(timestamp) || series_share(tsid.metric_id) < next.min_share {
             return;
         }
-        let (date, metric_id) = (next.date, tsid.metric_id);
+        let date = next.date;
         // It checks the index which is enabled.
-        if next.pt.with_search(|is| is.has_series(date, metric_id)) || self.parse_name(name).is_none() {
+        if next.pt.with_search(|is| is.has_series(date, tsid)) || self.parse_name(name).is_none() {
             return;
         }
         if let Some(next) = &self.next_month {

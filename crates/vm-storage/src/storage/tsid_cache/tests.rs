@@ -3,7 +3,7 @@ use super::*;
 const MB: usize = 1024 * 1024;
 
 fn tsid(metric_id: u64) -> Tsid {
-    Tsid { metric_group_id: 1, job_id: 2, instance_id: 3, metric_id }
+    Tsid { tenant: Default::default(), metric_group_id: 1, job_id: 2, instance_id: 3, metric_id }
 }
 
 fn set(c: &TsidCache, labels: &str, group: &str, metric_id: u64) {

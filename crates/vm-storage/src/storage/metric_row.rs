@@ -4,6 +4,7 @@ use vm_encoding::encoding;
 
 use super::metric_name::{MetricName, marshal_metric_group_raw};
 use super::quote::quote_bytes;
+use crate::tenant::Tenant;
 
 /// A sample to insert into the storage.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -55,15 +56,15 @@ pub(super) fn user_readable_metric_name(metric_name_raw: &[u8]) -> String {
     }
 }
 
-/// Splits the raw metric name into labels and the metric group, if the group is stored after non-empty labels.
+/// Splits the raw metric name into labels with the tenant and the metric group, if the group is stored after non-empty labels.
 ///
 /// Otherwise the whole name is returned as labels. The original name can be restored with [`join_metric_name_raw`].
 pub(super) fn split_metric_name_raw(metric_name_raw: &[u8]) -> (&[u8], &[u8]) {
-    let mut src = metric_name_raw;
+    let mut src = metric_name_raw.get(Tenant::SIZE..).unwrap_or_default();
     while let Some((key, value, tail)) = split_raw_tag(src) {
         if tail.is_empty() {
             let labels = &metric_name_raw[..metric_name_raw.len() - src.len()];
-            if key.is_empty() && !value.is_empty() && !labels.is_empty() {
+            if key.is_empty() && !value.is_empty() && labels.len() > Tenant::SIZE {
                 return (labels, value);
             }
             break;

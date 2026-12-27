@@ -9,6 +9,7 @@ use vm_cache::workingsetcache;
 use vm_util::fasttime;
 
 use crate::storage::tsid::{MARSHALED_TSID_SIZE, Tsid};
+use crate::tenant::Tenant;
 
 /// The number of metric ids matching the filters of label names and label values requests, up to which
 /// the labels are obtained from the names of the found series instead of scanning the inverted index.
@@ -114,18 +115,22 @@ impl IndexDbEnv {
 /// The cache is stored to disk, so use the same layout as Go, which stores the memory of the struct.
 fn marshal_cached_tsid(tsid: &Tsid) -> [u8; MARSHALED_TSID_SIZE] {
     let mut b = [0; MARSHALED_TSID_SIZE];
-    b[..8].copy_from_slice(&tsid.metric_group_id.to_ne_bytes());
-    b[8..12].copy_from_slice(&tsid.job_id.to_ne_bytes());
-    b[12..16].copy_from_slice(&tsid.instance_id.to_ne_bytes());
-    b[16..].copy_from_slice(&tsid.metric_id.to_ne_bytes());
+    let (tenant, ids) = b.split_at_mut(Tenant::SIZE);
+    tenant.copy_from_slice(&tsid.tenant.to_ne_bytes());
+    ids[..8].copy_from_slice(&tsid.metric_group_id.to_ne_bytes());
+    ids[8..12].copy_from_slice(&tsid.job_id.to_ne_bytes());
+    ids[12..16].copy_from_slice(&tsid.instance_id.to_ne_bytes());
+    ids[16..].copy_from_slice(&tsid.metric_id.to_ne_bytes());
     b
 }
 
 fn unmarshal_cached_tsid(b: &[u8]) -> Option<Tsid> {
+    let (tenant, b) = b.split_first_chunk()?;
     let (metric_group_id, b) = b.split_first_chunk()?;
     let (job_id, b) = b.split_first_chunk()?;
     let (instance_id, b) = b.split_first_chunk()?;
     Some(Tsid {
+        tenant: Tenant::from_ne_bytes(*tenant),
         metric_group_id: u64::from_ne_bytes(*metric_group_id),
         job_id: u32::from_ne_bytes(*job_id),
         instance_id: u32::from_ne_bytes(*instance_id),
@@ -139,10 +144,10 @@ mod tests {
 
     #[test]
     fn cached_tsid_has_go_layout() {
-        let tsid = Tsid { metric_group_id: 1, job_id: 2, instance_id: 3, metric_id: 4 };
+        let tsid = Tsid { tenant: Default::default(), metric_group_id: 1, job_id: 2, instance_id: 3, metric_id: 4 };
         let b = marshal_cached_tsid(&tsid);
         #[cfg(target_endian = "little")]
-        assert_eq!(b, [1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0]);
+        assert_eq!(b[Tenant::SIZE..], [1, 0, 0, 0, 0, 0, 0, 0, 2, 0, 0, 0, 3, 0, 0, 0, 4, 0, 0, 0, 0, 0, 0, 0]);
         assert_eq!(unmarshal_cached_tsid(&b), Some(tsid));
         assert_eq!(unmarshal_cached_tsid(&b[1..]), None);
     }

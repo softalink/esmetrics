@@ -10,6 +10,7 @@ use vm_util::uint64set::Set;
 use crate::storage::index_key::{NS_PREFIX_DATE_TAG_TO_METRIC_IDS, NS_PREFIX_TAG_TO_METRIC_IDS};
 use crate::storage::metric_name::marshaled::{MarshaledTag, split_tag};
 use crate::storage::quote::quote_bytes;
+use crate::tenant::Tenant;
 
 /// Limits the number of metric ids in a tag->metricIDs row.
 ///
@@ -77,6 +78,9 @@ impl<'a> TagRow<'a> {
             "invalid prefix for tag->metricIDs row {}; got {got}; want {ns_prefix}",
             quote_bytes(row)
         );
+        let tail = tail
+            .get(Tenant::SIZE..)
+            .with_context(|| format!("cannot unmarshal the tenant of tag->metricIDs row {}", quote_bytes(row)))?;
         let date_len = if ns_prefix == NS_PREFIX_DATE_TAG_TO_METRIC_IDS { size_of::<u64>() } else { 0 };
         let tail = tail.get(date_len..).with_context(|| {
             format!(
