@@ -240,18 +240,22 @@ pub fn marshal_metric_name_raw<'a>(
     labels: impl IntoIterator<Item = (&'a [u8], &'a [u8])>,
 ) {
     dst.extend_from_slice(&tenant.to_be_bytes());
+    marshal_labels_raw(dst, labels);
+}
+
+fn marshal_labels_raw<'a>(dst: &mut Vec<u8>, labels: impl IntoIterator<Item = (&'a [u8], &'a [u8])>) {
     for (name, value) in labels {
-        marshal_metric_label_raw(dst, name, value);
+        if value.is_empty() {
+            continue;
+        }
+        marshal_bytes_fast(dst, if name == METRIC_GROUP_TAG_KEY { &[] } else { name });
+        marshal_bytes_fast(dst, value);
     }
 }
 
 /// Appends a label to the raw name. Labels with empty values are skipped.
 pub fn marshal_metric_label_raw(dst: &mut Vec<u8>, name: &[u8], value: &[u8]) {
-    if value.is_empty() {
-        return;
-    }
-    marshal_bytes_fast(dst, if name == METRIC_GROUP_TAG_KEY { &[] } else { name });
-    marshal_bytes_fast(dst, value);
+    marshal_labels_raw(dst, [(name, value)]);
 }
 
 /// Appends the metric group to the raw name with other labels.
