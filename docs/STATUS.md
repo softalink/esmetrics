@@ -151,3 +151,9 @@
 - 2026-12-27: DECISIONS OF THE USER. (1) Scope: the whole release, so also vmagent, vmalert, vmauth, vmctl, vmbackup/vmrestore and the cluster version
   (vminsert, vmselect, vmstorage). (2) Close the test gaps where possible: the 3 exclusions, the partial ports and the 10x time limits. (3) Run
   /security-review and fix its findings. The results above are for the single-node server only.
+- 2026-12-27: SECURITY REVIEW by reading, in the format of /security-review (no crashes, no denial of service). The changes since 06a0cfc, vm-app-select, vm-app-storage,
+  vm-graphite and vm-promql: nothing found. Entry points and scraping: two MEDIUM findings, which Go has too:
+  (20) OPEN: credentials in URLs inside of query values (`params: {target: [https://user:pass@host]}`, `__param_target`) are shown on /targets, /api/v1/targets, /config and
+  in logs. (21) OPEN: `Proxy-Authorization` and `proxy_headers` are sent to the destination through CONNECT tunnels and SOCKS5 proxies.
+  To document: Graphite metrics and tags APIs, /api/v1/series/count, /api/v1/metadata and the status pages ignore `extra_label` and `extra_filters[]`, as in Go;
+  `-vmselectAddr` has no authentication, as in Go. NOT REVIEWED: remote crashes, which abort the process.
