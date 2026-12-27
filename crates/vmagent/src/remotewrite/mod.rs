@@ -160,15 +160,26 @@ fn check_flags() {
     }
 }
 
+/// The text of `e` with `redacted_url` replaced. The latter lacks only the credentials, but
+/// `-remoteWrite.url` is a secret flag, and paths may hold keys too.
+fn error_with_sanitized_url(e: &anyhow::Error, redacted_url: &str, sanitized_url: &str) -> String {
+    format!("{e:#}").replace(&format!("{redacted_url:?}"), &Quoted(sanitized_url).to_string())
+}
+
+fn parse_remote_write_url(raw_url: &str, sanitized_url: &str) -> Result<Url, String> {
+    Url::parse(raw_url).map_err(|e| error_with_sanitized_url(&e, &redact::url(raw_url), sanitized_url))
+}
+
 fn new_rwctxs() -> Vec<RemoteWriteCtx> {
     if client::is_retry_max_time_set() {
         warnf!("-remoteWrite.retryMaxTime is deprecated; use -remoteWrite.retryMaxInterval instead");
     }
     let labels_global = relabel::labels_global();
     let new_rwctx = |(idx, raw_url): (usize, &String)| {
-        let url = Url::parse(raw_url)
-            .unwrap_or_else(|e| fatalf!("invalid -remoteWrite.url={}: {:#}", Quoted(&redact::url(raw_url)), e));
-        RemoteWriteCtx::new(idx, &url, &shown_remote_write_url(idx), &labels_global)
+        let sanitized_url = shown_remote_write_url(idx);
+        let url = parse_remote_write_url(raw_url, &sanitized_url)
+            .unwrap_or_else(|e| fatalf!("invalid -remoteWrite.url={}: {}", Quoted(&sanitized_url), e));
+        RemoteWriteCtx::new(idx, &url, &sanitized_url, &labels_global)
     };
     let rwctxs = REMOTE_WRITE_URLS.get().iter().enumerate().map(new_rwctx).collect();
     let tmp_data_path = TMP_DATA_PATH.get();
@@ -305,6 +316,14 @@ impl State {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn url_errors_hide_the_url() {
+        let f = |url: &str, want: &str| assert_eq!(parse_remote_write_url(url, "1:secret-url").unwrap_err(), want);
+        f("http://user:pass@h:foo/some-key?a=b", r#"parse "1:secret-url": invalid URL"#);
+        f(":foo//some-key", r#"parse "1:secret-url": missing protocol scheme"#);
+        assert!(parse_remote_write_url("http://h/some-key", "1:secret-url").is_ok());
+    }
 
     #[test]
     fn init_secret_flags() {

@@ -20,6 +20,7 @@ use vm_runtime::{clock, errorf, fatalf, flag, infof, logger, redact, throttled_e
 use vm_util::timeutil::BackoffTimer;
 
 use super::auth::{get_auth_config, get_aws_api_config};
+use super::error_with_sanitized_url;
 
 flag!(FORCE_PROM_PROTO: ArrayBool, "remoteWrite.forcePromProto", ArrayBool::default(),
     "Whether to force Prometheus remote write protocol for sending data to the corresponding -remoteWrite.url . See https://docs.victoriametrics.com/victoriametrics/vmagent/#victoriametrics-remote-write-protocol");
@@ -119,12 +120,11 @@ impl Client {
     /// Creates the client for the `-remoteWrite.url` at `idx`, which sends up to `concurrency`
     /// requests at the same time.
     pub fn new(idx: usize, url: &Url, sanitized_url: &str, concurrency: usize, stop: Receiver<()>) -> Self {
-        let shown_url = url.redacted();
         let auth = get_auth_config(idx).unwrap_or_else(|e| {
-            fatalf!("cannot initialize auth config for -remoteWrite.url={}: {:#}", Quoted(&shown_url), e)
+            fatalf!("cannot initialize auth config for -remoteWrite.url={}: {:#}", Quoted(sanitized_url), e)
         });
         let aws = get_aws_api_config(idx).unwrap_or_else(|e| {
-            fatalf!("cannot initialize AWS Config for -remoteWrite.url={}: {:#}", Quoted(&shown_url), e)
+            fatalf!("cannot initialize AWS Config for -remoteWrite.url={}: {:#}", Quoted(sanitized_url), e)
         });
 
         let mut transport = httputil::new_transport("vmagent_remotewrite");
@@ -189,6 +189,10 @@ impl Client {
         &self.use_vm_proto
     }
 
+    fn error_text(&self, e: &anyhow::Error) -> String {
+        error_with_sanitized_url(e, &self.remote_write_url.redacted(), &self.sanitized_url)
+    }
+
     fn do_request(&self, body: &Arc<[u8]>) -> Result<Response> {
         let e = match self.http.send(self.new_request(body)?) {
             Ok(response) => return Ok(response),
@@ -249,10 +253,10 @@ impl Client {
                     self.metrics.errors_count.inc();
                     throttled_warnf!(
                         logger::with_throttler("remoteWriteRetry", LOG_THROTTLE),
-                        "couldn't send a block with size {} bytes to {}: {:#}; re-sending the block in {}",
+                        "couldn't send a block with size {} bytes to {}: {}; re-sending the block in {}",
                         block.len(),
                         Quoted(&self.sanitized_url),
-                        e,
+                        self.error_text(&e),
                         format_duration(backoff.current_delay())
                     );
                     if !backoff.wait(&self.stop) {
@@ -472,6 +476,20 @@ mod tests {
         f("-5", Duration::ZERO);
         f(&i64::MAX.to_string(), Duration::from_secs(i64::MAX as u64));
         f("99999999999999999999", Duration::ZERO);
+    }
+
+    /// `-remoteWrite.url` is a secret flag, so not even its path may be shown.
+    #[test]
+    fn send_errors_hide_the_url() {
+        // Nobody listens on this port once the listener is dropped.
+        let addr = std::net::TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let url = Url::parse(&format!("http://some-user:pass@{addr}/some-key/write?foo=some-arg")).unwrap();
+        let (_stop, stopped) = crossbeam_channel::bounded(0);
+        let client = Client::new(0, &url, "1:secret-url", 1, stopped);
+        let e = client.do_request(&b"foo"[..].into()).unwrap_err();
+        let e = client.error_text(&e);
+        assert!(e.starts_with(r#"Post "1:secret-url": dial tcp4 127.0.0.1:"#), "{e}");
+        assert!(!e.contains("some-"), "{e}");
     }
 
     #[test]
