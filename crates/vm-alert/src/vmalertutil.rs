@@ -201,17 +201,19 @@ pub(crate) fn add_params(q: &mut Values, params: &Values) {
 
 /// Go's `path.Join("/", ..)`.
 pub(crate) fn join_path(parts: &[&str]) -> String {
+    let is_rooted = parts.iter().find(|p| !p.is_empty()).is_some_and(|p| p.starts_with('/'));
     let mut names: Vec<&str> = Vec::new();
     for name in parts.iter().flat_map(|p| p.split('/')) {
         match name {
             "" | "." => {}
-            ".." => {
+            ".." if names.last().is_some_and(|last| *last != "..") => {
                 names.pop();
             }
+            ".." if is_rooted => {}
             _ => names.push(name),
         }
     }
-    format!("/{}", names.join("/"))
+    format!("{}{}", if is_rooted { "/" } else { "" }, names.join("/"))
 }
 
 /// The prefix for links in the page at `path`: `/vmalert/` with the path prefix of the server, unless the path
@@ -221,7 +223,12 @@ pub fn prefix(path: &str) -> String {
     let path_prefix = path_prefix.trim_end_matches('/');
     // Go takes the prefix as a set of characters here.
     let path = path.trim_start_matches(|c| path_prefix.contains(c));
-    if path.starts_with(PREFIX) { path_prefix.to_owned() } else { format!("{path_prefix}{PREFIX}") }
+    match (path.starts_with(PREFIX), path_prefix) {
+        (true, _) => path_prefix.to_owned(),
+        // `url.JoinPath` returns a relative path here.
+        (false, "") => PREFIX.trim_start_matches('/').to_owned(),
+        (false, _) => format!("{path_prefix}{PREFIX}"),
+    }
 }
 
 /// `strconv.ParseFloat`.
@@ -256,4 +263,20 @@ impl Fnv64 {
             self.0 = (self.0 ^ u64::from(*b)).wrapping_mul(0x100_0000_01b3);
         }
     }
+}
+
+/// The escapes of quicktemplate.
+pub(crate) fn html_escape(s: &str) -> String {
+    let mut out = String::with_capacity(s.len());
+    for c in s.chars() {
+        match c {
+            '<' => out.push_str("&lt;"),
+            '>' => out.push_str("&gt;"),
+            '"' => out.push_str("&quot;"),
+            '\'' => out.push_str("&#39;"),
+            '&' => out.push_str("&amp;"),
+            _ => out.push(c),
+        }
+    }
+    out
 }

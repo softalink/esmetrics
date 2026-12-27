@@ -159,7 +159,7 @@ fn request_body(alerts: &[(&Alert, Vec<Label>)], generator: &AlertUrlGenerator) 
             |name: &str, t: vm_gotemplate::time::Time| format!("\"{name}\":{},", json_string(&t.format(RFC3339_NANO)));
         let ends_at = if alert.end.is_zero() { String::new() } else { time("endsAt", alert.end) };
         format!(
-            "{{{}\"generatorURL\": {},{ends_at}\"labels\": {},\"annotations\": {}}}",
+            "{{{}\"generatorURL\":{},{ends_at}\"labels\": {},\"annotations\": {}}}",
             time("startsAt", alert.start),
             json_string(&generator(alert)),
             json_object(labels.iter().map(|l| (&l.name, &l.value))),

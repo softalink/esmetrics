@@ -5,6 +5,7 @@ use std::sync::Arc;
 use anyhow::{Context as _, Result, anyhow, bail};
 use parking_lot::RwLock;
 use vm_gotemplate::time::{Duration, RFC3339, Time};
+use vm_http::httpserver::ErrorWithStatusCode;
 use vm_runtime::gofmt::{Quoted, quote};
 use vm_runtime::metrics::Set;
 use vm_runtime::{errorf, infof, warnf};
@@ -351,7 +352,7 @@ impl AlertingRule {
         let mut entry = StateEntry { time: Time::now(), at: ts, ..StateEntry::default() };
         let result = self.eval(ctx, ts, limit, remote_read, &mut entry);
         if let Err(e) = &result {
-            entry.err = Some(format!("{e:#}"));
+            entry.err.get_or_insert_with(|| format!("{e:#}"));
         }
         if entry.err.is_some() && !ctx.is_canceled() {
             self.metrics.inc_errors();
@@ -371,6 +372,11 @@ impl AlertingRule {
         let settings = self.settings();
         let result = settings.q.query(ctx, &settings.expr, ts);
         entry.duration = Time::now() - entry.time;
+        if let Err(e) = &result {
+            // Go keeps the error without the context here.
+            entry.err = Some(format!("{e:#}"));
+            entry.err_status = e.downcast_ref::<ErrorWithStatusCode>().map(|e| e.status_code);
+        }
         let (res, req) = result.with_context(|| format!("failed to execute query {}", Quoted(&settings.expr)))?;
         entry.samples = res.data.len();
         entry.series_fetched = res.series_fetched;

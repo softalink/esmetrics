@@ -230,12 +230,17 @@ impl ApiRule {
 
 impl StateEntry {
     fn to_json(&self) -> String {
+        // Go marshals the error value. Most of them have no exported fields.
+        let error = match (&self.err, self.err_status) {
+            (None, _) => "null".to_owned(),
+            (_, None) => "{}".to_owned(),
+            (_, Some(status)) => format!(r#"{{"Err":{{}},"StatusCode":{status}}}"#),
+        };
         Object::new()
             .time("time", self.time)
             .time("at", self.at)
             .raw("duration", self.duration.0)
-            // Go marshals the error value, which has no exported fields.
-            .raw("error", if self.err.is_some() { "{}" } else { "null" })
+            .raw("error", error)
             .raw("samples", self.samples)
             .raw("series_fetched", self.series_fetched.map_or_else(|| "null".to_owned(), |n| n.to_string()))
             .str("curl", &self.curl)

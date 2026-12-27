@@ -150,6 +150,8 @@ pub struct StateEntry {
     pub at: Time,
     pub duration: Duration,
     pub err: Option<String>,
+    /// The status code which `err` has in the API of Go.
+    pub err_status: Option<u16>,
     /// The number of the returned samples.
     pub samples: usize,
     /// The number of the series which were read. `None` if the datasource doesn't tell it.

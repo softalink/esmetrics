@@ -4,7 +4,7 @@ use std::collections::BTreeMap;
 use std::sync::OnceLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use parking_lot::Mutex;
+use parking_lot::{Mutex, RwLock};
 
 mod array;
 mod bytes;
@@ -152,11 +152,25 @@ macro_rules! flag {
     };
 }
 
+static EXCLUDED: RwLock<fn(&str) -> bool> = RwLock::new(|_| false);
+
+/// Hides the flags for which `is_excluded` returns true, as if they weren't declared. They keep their defaults.
+///
+/// A program which links a crate has all of its flags, while Go has only those of the packages it uses. Must be called
+/// before the flags are parsed.
+pub fn exclude_flags(is_excluded: fn(&str) -> bool) {
+    *EXCLUDED.write() = is_excluded;
+}
+
 /// All the declared flags, sorted by name.
 pub fn all_flags() -> BTreeMap<&'static str, &'static dyn AnyFlag> {
+    let is_excluded = *EXCLUDED.read();
     let mut flags = BTreeMap::new();
     for r in inventory::iter::<Registration> {
         let name = r.0.name();
+        if is_excluded(name) {
+            continue;
+        }
         assert!(flags.insert(name, r.0).is_none(), "flag redefined: {name}");
     }
     flags

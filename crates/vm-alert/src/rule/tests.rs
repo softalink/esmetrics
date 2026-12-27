@@ -1,4 +1,5 @@
 mod alerting_labels_test;
+mod alerting_range_test;
 mod alerting_tables_test;
 mod alerting_test;
 mod group_restore_test;
