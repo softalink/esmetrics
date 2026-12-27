@@ -6,7 +6,7 @@ use super::*;
 mod chars;
 
 /// The maximum height of a parse tree.
-const MAX_HEIGHT: u32 = 1000;
+pub(super) const MAX_HEIGHT: u32 = 1000;
 /// The maximum size of a compiled regexp in instructions.
 const MAX_SIZE: i64 = (128 << 20) / (5 * 8);
 /// The maximum number of runes in all the nodes of a tree.
@@ -16,8 +16,10 @@ pub(super) struct Parser<'a> {
     flags: u16,
     stack: Vec<Regexp>,
     num_cap: u32,
-    whole_regexp: &'a str,
+    pub(super) whole_regexp: &'a str,
     num_runes: usize,
+    /// The number of nested calls of `factor`.
+    pub(super) factor_depth: u32,
 }
 
 /// Single char literal, class, `.` and `(?s:.)`.
@@ -500,7 +502,7 @@ pub fn parse(s: &str, fl: u16) -> Result<Regexp, Error> {
         re.rune = s.chars().map(u32::from).collect();
         return Ok(re);
     }
-    let mut p = Parser { flags: fl, stack: Vec::new(), num_cap: 0, whole_regexp: s, num_runes: 0 };
+    let mut p = Parser { flags: fl, stack: Vec::new(), num_cap: 0, whole_regexp: s, num_runes: 0, factor_depth: 0 };
     p.run()?;
     match (p.stack.pop(), p.stack.is_empty()) {
         (Some(re), true) => Ok(re),
