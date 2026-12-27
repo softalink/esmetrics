@@ -126,7 +126,8 @@ pub fn main() {
     let result = app.run(&args);
     pushmetrics::stop_and_push();
     if let Err(e) = result {
-        logf!("{e:#}");
+        // Some errors end with a newline, which Go keeps.
+        logf!("{e:#}\n");
         std::process::exit(1);
     }
     logf!("Total time: {}", format_duration(since(start)));
