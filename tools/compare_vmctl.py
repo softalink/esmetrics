@@ -5,7 +5,7 @@
 
 The blocks come from Go's apptest directory below $VM_REF. The filter selects cases by substring.
 """
-import collections, gzip, http.server, json, os, re, subprocess, sys, tempfile, threading, urllib.parse
+import collections, gzip, http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, urllib.parse
 
 REF = os.path.expanduser(os.environ.get("VM_REF", "~/esmetrics-ref/VictoriaMetrics"))
 APPTEST = f"{REF}/apptest/tests/testdata"
@@ -122,6 +122,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
                 # The SDKs send different headers and parameters.
                 server.requests.append((self.command, path, self.headers.get("Range", ""), b""))
             return s3(self, path, params)
+        if path == "/push":
+            with server.lock:
+                server.pushed = dict(line.rsplit(" ", 1) for line in data.decode().splitlines())
+                server.requests.append((self.command, self.path, str(headers), b""))
+            return self.respond(204)
         is_import = path.endswith("/api/v1/import")
         with server.lock:
             server.count[path] += 1
@@ -170,6 +175,7 @@ def normalize(s):
     s = re.sub(r"^\S+Z\t(\w+)\t\S+\t", r"\1 ", s, flags=re.M)
     s = re.sub(r"info (build version|command-line flags).*\n", "", s)
     s = re.sub(r"\b[\d.]+(ns|µs|ms|s)\b", "<duration>", s)
+    s = re.sub(r"finished in [\d.]+ seconds", "finished in <n> seconds", s)
     s = re.sub(r"(samples/s|bytes/s): .*;", r"\1: <n>;", s)
     s = re.sub(r"total bytes: .*;", "total bytes: <n>;", s)
     # The totals so far depend on which block is done first.
@@ -189,15 +195,27 @@ def normalize(s):
     return s.replace("inappropriate ioctl for device", "Inappropriate ioctl for device (os error 25)")
 
 
-def run(binary, args, env):
+def pushed_metrics(metrics):
+    """The names of the metrics of vmctl, with the values which depend neither on the timing nor on the HTTP client."""
+    varying = re.compile("duration|seconds|bytes|requests_total|idle|_conns?_|_conns|_dials_")
+    return sorted({re.sub(',?vmrange="[^"]*"', "", name) if varying.search(name) else f"{name} {value}"
+                   for name, value in metrics.items() if name.startswith("vmctl_")})
+
+
+def run(binary, args, tz):
+    """The arguments may start with environment variables."""
+    variables = dict(a.split("=", 1) for a in args if re.match(r"[A-Z_]+=", a))
+    args = [a for a in args if not re.match(r"[A-Z_]+=", a)]
     server = Server(("127.0.0.1", PORT), Handler)
     server.lock, server.count = threading.Lock(), collections.Counter()
+    server.pushed = {}
     server.lines, server.requests = collections.Counter(), []
     threading.Thread(target=server.serve_forever, daemon=True).start()
     try:
         with tempfile.TemporaryDirectory() as cwd:
             p = subprocess.run([binary, *args], cwd=cwd, stdin=subprocess.DEVNULL, capture_output=True, text=True,
-                               start_new_session=True, timeout=60, env={"PATH": "/usr/bin", "TZ": env, "TMPDIR": cwd})
+                               start_new_session=True, timeout=60, 
+                               env={"PATH": "/usr/bin", "TZ": tz, "TMPDIR": cwd, **variables})
             files = {f: open(os.path.join(cwd, f)).read().splitlines() for f in sorted(os.listdir(cwd))
                      if f.endswith(".state")}
             junk = [f for f in os.listdir(cwd) if not f.endswith(".state") and "sandbox" not in f]
@@ -208,8 +226,8 @@ def run(binary, args, env):
                                    for m, u, h, d in server.requests)
     states = {f: [lines[0], *sorted(lines[1:])] for f, lines in files.items()}
     # The order of concurrent messages may change.
-    return {"code": p.returncode, "out": normalize(p.stdout), "err": sorted(normalize(p.stderr).splitlines()),
-            "lines": server.lines, "requests": requests, "states": states, "files left": junk}
+    return {"code": p.returncode, "out": normalize(p.stdout.replace(cwd, "<tmp>")), "err": sorted(normalize(p.stderr).splitlines()),
+            "lines": server.lines, "requests": requests, "states": states, "pushed": pushed_metrics(server.pushed), "files left": junk}
 
 
 PORT = 18480
@@ -231,6 +249,14 @@ OTSDB = ["opentsdb", *VM, f"--otsdb-addr=http://127.0.0.1:{PORT}/", "--otsdb-fil
 READ = ["remote-read", *VM, "--remote-read-filter-time-start=2024-01-30T00:00:00Z", "--remote-read-step-interval=day",
         "--remote-read-filter-time-end=2024-02-02T03:04:05+03:00"]
 READ_SRC = f"--remote-read-src-addr=http://127.0.0.1:{PORT}"
+# A tenant whose block has tombstones.
+BUCKET = tempfile.TemporaryDirectory()
+BLOCK_ID = "01MAWJFYP4W1WEYEN55EVBERRN"
+shutil.copytree(f"{BLOCKS}/{BLOCK_ID}", f"{BUCKET.name}/tenant/{BLOCK_ID}")
+with gzip.open(f"{BUCKET.name}/tenant/bucket-index.json.gz", "wt") as f:
+    json.dump({"version": 1, "blocks": [{"block_id": BLOCK_ID, "min_time": 1699999200018, "max_time": 1700001990981,
+                                         "segments_format": "1b6d", "segments_num": 1, "uploaded_at": 1}]}, f)
+PUSH = [f"--pushmetrics.url=http://127.0.0.1:{PORT}/push", "--pushmetrics.extraLabel=job=\"x\"", "--pushmetrics.interval=1h"]
 CASES = {
     "prometheus": PROM,
     "prometheus apptest": ["prometheus", *VM, f"--prom-snapshot={SNAPSHOT}"],
@@ -256,6 +282,8 @@ CASES = {
     "thanos missing": ["thanos", *VM, "--thanos-snapshot=/nonexistent"],
     "mimir": [*MIMIR, f"--mimir-path=fs://{APPTEST}/mimir-tsdb", "--mimir-tenant-id=anonymous"],
     "mimir no index": [*MIMIR, f"--mimir-path=fs://{APPTEST}/mimir-tsdb"],
+    "mimir tombstones": ["mimir", *VM, "--mimir-filter-time-start=2023-11-01T00:00:00Z", "--mimir-tenant-id=tenant",
+                         "--mimir-filter-time-end=2023-12-01T00:00:00Z", f"--mimir-path=fs://{BUCKET.name}"],
     "mimir s3": [*MIMIR, *S3, "--mimir-tenant-id=anonymous"],
     "mimir s3 no index": [*MIMIR, *S3, "--mimir-tenant-id=other"],
     "mimir relative": [*MIMIR, "--mimir-path=fs://a"],
@@ -282,6 +310,26 @@ CASES = {
                      "--vm-native-filter-match=single"],
     "native rejected": [*NATIVE, DST, "--vm-extra-label=x=bad", "--vm-concurrency=1", "--vm-native-backoff-retries=2",
                         "--vm-native-filter-match=single"],
+    "env vm": ["VM_USERNAME=eu", "VM_PASSWORD=ep", *PROM],
+    "env vm and flag": ["VM_USERNAME=eu", "VM_PASSWORD=ep", *PROM, "--vm-user=u"],
+    "env vm empty": ["VM_USERNAME=", "VM_PASSWORD=ep", *PROM],
+    "env vm and empty flag": ["VM_USERNAME=eu", "VM_PASSWORD=ep", *PROM, "--vm-user="],
+    "env influx": ["INFLUX_USERNAME=eu", "INFLUX_PASSWORD=ep", *INFLUX, "--influx-database=db"],
+    "env remote-read": ["REMOTE_READ_USERNAME=eu", "REMOTE_READ_PASSWORD=ep", *READ, READ_SRC],
+    "env native": ["VM_NATIVE_SRC_USERNAME=a", "VM_NATIVE_SRC_PASSWORD=b", "VM_NATIVE_DST_USERNAME=c",
+                   "VM_NATIVE_DST_PASSWORD=d", *NATIVE, DST],
+    **{f"env help {mode}": ["VM_USERNAME=eu", "VM_PASSWORD=ep", "INFLUX_USERNAME=eu", "INFLUX_PASSWORD=ep",
+                            "REMOTE_READ_USERNAME=eu", "REMOTE_READ_PASSWORD=ep", "VM_NATIVE_SRC_USERNAME=eu",
+                            "VM_NATIVE_SRC_PASSWORD=ep", "VM_NATIVE_DST_USERNAME=eu", "VM_NATIVE_DST_PASSWORD=ep", mode, "--help"]
+       for mode in ("prometheus", "influx", "remote-read", "vm-native")},
+    "push prometheus": [*PROM, *PUSH],
+    "push rejected": [*PROM, *PUSH, "--vm-extra-label=x=bad", "--vm-backoff-retries=2", "--vm-concurrency=1"],
+    "push thanos": [*THANOS, *PUSH],
+    "push mimir": [*MIMIR, *PUSH, f"--mimir-path=fs://{APPTEST}/mimir-tsdb", "--mimir-tenant-id=anonymous"],
+    "push influx": [*INFLUX, *PUSH, "--influx-database=db"],
+    "push opentsdb": [*OTSDB, *PUSH],
+    "push remote-read": [*READ, *PUSH, READ_SRC],
+    "push native": [*NATIVE, *PUSH, DST],
     "native match": [*NATIVE, DST, '--vm-native-filter-match={a="b" or c!~"d\\\\."}', "--disable-progress-bar"],
 }
 

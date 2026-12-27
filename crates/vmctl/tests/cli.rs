@@ -148,3 +148,57 @@ fn verify_block_reports_corrupted_blocks() {
         assert!(err.contains(&want), "offset {offset}: {err}");
     }
 }
+
+/// Unlike the other tests, this one looks at the unchanged output, as Go shows some of these secrets.
+#[test]
+fn credentials_are_not_shown() {
+    let block = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/tsdb/block");
+    let time = "2024-01-30T00:00:00Z";
+    let prometheus = format!("prometheus --prom-snapshot={block} --vm-backoff-retries=1");
+    let read = format!(
+        "remote-read --remote-read-filter-time-start={time} --remote-read-filter-time-end={time} \
+         --remote-read-step-interval=day"
+    );
+    let influx = "influx --influx-database=db";
+    let opentsdb = "opentsdb --otsdb-filters=a --otsdb-retentions=sum-1m-avg:1h:4h";
+    let native = format!("vm-native --vm-native-filter-time-start={time} --vm-native-backoff-retries=1");
+    let mut cases = Vec::new();
+    // A refused connection, an invalid port, a missing scheme and an invalid URL.
+    for addr in ["http://u:CANARY@127.0.0.1:1", "http://u:CANARY@h:99999999", "u:CANARY@h", "http://u:CANARY@h/%zz"] {
+        cases.extend([
+            format!("{prometheus} --vm-addr={addr}"),
+            format!("{influx} --influx-addr={addr}"),
+            format!("{opentsdb} --otsdb-addr={addr}"),
+            format!("{read} --remote-read-src-addr={addr}"),
+            format!("{native} --vm-native-src-addr={addr} --vm-native-dst-addr={addr}"),
+            format!("{native} --vm-native-src-addr={addr} --vm-native-dst-addr={addr} --vm-intercluster"),
+        ]);
+    }
+    cases.extend([
+        format!("{prometheus} --vm-addr=http://127.0.0.1:1 --vm-user=u --vm-password=CANARY"),
+        format!("{prometheus} --vm-addr=http://127.0.0.1:1 --vm-bearer-token=CANARY"),
+        format!("{prometheus} --vm-headers=CANARY"),
+        format!("{read} --remote-read-src-addr=http://127.0.0.1:1 --remote-read-headers=CANARY"),
+        format!("{native} --vm-native-src-addr=http://127.0.0.1:1 --vm-native-dst-addr=http://127.0.0.1:1 --vm-native-src-headers=CANARY"),
+    ]);
+    for case in cases {
+        let dir = tempfile::tempdir().unwrap();
+        let args: Vec<String> = case.split_whitespace().map(str::to_owned).collect();
+        let output = Command::new(env!("CARGO_BIN_EXE_vmctl"))
+            .args(args)
+            .args(["--disable-progress-bar", "--verbose"])
+            .current_dir(dir.path())
+            .stdin(Stdio::null())
+            .output()
+            .unwrap();
+        let mut shown = [output.stdout, output.stderr].concat();
+        assert_eq!(output.status.code(), Some(1), "{case}: {}", String::from_utf8_lossy(&shown));
+        for entry in std::fs::read_dir(dir.path()).unwrap() {
+            let entry = entry.unwrap();
+            shown.extend(entry.file_name().as_encoded_bytes());
+            shown.extend(std::fs::read(entry.path()).unwrap_or_default());
+        }
+        let shown = String::from_utf8_lossy(&shown);
+        assert!(!shown.contains("CANARY"), "{case}: {shown}");
+    }
+}

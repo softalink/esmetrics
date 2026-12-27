@@ -65,8 +65,8 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
   with bytes which aren't UTF-8 reach the backend with U+FFFD in their place. With `-requestBufferSize=0` and `-maxRequestBodySizeToRetry=0`,
   requests with a body are never sent to a second backend.
 - **vmctl:** chunks which cannot be decoded, invalid regexps, retentions which divide by zero and the end of the input at a prompt stop the import with an
-  error. Go panics or skips the data silently. Passwords in addresses are masked in the output and in migration state files, and invalid headers aren't
-  shown. The points of an OpenTSDB series are sorted by time. Flags don't accept hexadecimal floats.
+  error. Go panics or skips the data silently. Passwords in addresses are masked in the output and in migration state files, whose names then differ from
+  Go's, so a migration started with Go isn't resumed. Invalid headers aren't shown. The points of an OpenTSDB series are sorted by time. Flags don't accept hexadecimal floats.
 - **Binary:** it is linked dynamically with glibc (2.34 or newer), while the official binary is static.
 - **Time zones:** `-loggerTimezone` needs the zoneinfo of the system (`/usr/share/zoneinfo`), which Go embeds in its binary.
 - **Switching back to Go:** the TSID cache is persisted in another format under Go's name, so Go logs an error about

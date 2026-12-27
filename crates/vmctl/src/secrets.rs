@@ -4,6 +4,9 @@ use base64::engine::general_purpose::STANDARD;
 use vm_http::url::Url;
 use vm_runtime::redact;
 
+/// The values of headers which aren't known to be credentials are hidden from this length on.
+const MIN_SECRET_LEN: usize = 8;
+
 /// Replaces the credentials of a client in the texts of the server it talks to.
 #[derive(Clone, Default)]
 pub struct Masker(Vec<String>);
@@ -26,8 +29,10 @@ impl Masker {
         }
         secrets.push(bearer_token.to_owned());
         for (name, value) in headers.split("^^").filter_map(|h| h.split_once(':')) {
-            if redact::is_secret_header(name.trim()) {
-                secrets.push(value.trim().to_owned());
+            let value = value.trim();
+            // Any header may be a credential, but replacing short values like tenants would garble the texts.
+            if redact::is_secret_header(name.trim()) || value.len() >= MIN_SECRET_LEN {
+                secrets.push(value.to_owned());
             }
         }
         secrets.retain(|s| !s.is_empty());
@@ -51,6 +56,8 @@ mod tests {
         let m = Masker::new("http://u:urlpass@host", "user", "s3cret", "tok123", "X-Api-Key: k42^^X-Org: 7");
         let echoed = format!("{} s3cret urlpass Bearer tok123 k42 org 7", STANDARD.encode("user:s3cret"));
         assert_eq!(m.mask(echoed.as_bytes()), "xxxxx xxxxx xxxxx Bearer xxxxx xxxxx org 7");
+        let m = Masker::new("", "", "", "", "X-Custom: long value^^X-Scope-OrgID: 7");
+        assert_eq!(m.mask(b"X-Custom: long value, X-Scope-OrgID: 7"), "X-Custom: xxxxx, X-Scope-OrgID: 7");
         assert_eq!(Masker::default().mask(b"abc"), "abc");
     }
 }
