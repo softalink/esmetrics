@@ -138,9 +138,12 @@
   peak RSS 1133 -> 890 MB, peak anon 1110 -> 547 MB, storage settled 436 -> 362 MB, merged 377 -> 313 MB, ingest 1.96 -> 11.5 M/s. The ranges of these
   don't overlap. Mean latency is lower for 10 of 11 query types (0.42x-0.75x).
   - Exception: single-groupby-1-1-1 had a mean of 0.75 ms (Go, 0.67..0.80) and 0.82 ms (Rust, 0.43..1.12). It is the first batch after the load and takes
-    0.2-0.3 s, so a few slow queries decide the mean; the median query was faster in all Rust runs. Over all 3-day runs the median of the means is 0.81 ms
-    (Go, 6 runs) and 0.50 ms (Rust, 7 runs; 3 of them were at or above Go's level). Repeated 8 times per side after a load of 1 day: Go 0.42..0.51 ms,
-    Rust 0.31..0.33 ms. So it isn't worse beyond noise. The cause of the slow starts after the 3-day load wasn't found.
+    0.2-0.3 s, so a few slow queries decide the mean; the median query was faster in all Rust runs. Repeated 8 more times with the final
+    build and the 3-day load; with the rule set before, the median of all 11 runs of this build is 0.75 ms (0.43..1.12), against 0.81 ms (0.67..0.94) for
+    6 Go runs. So this query type is level with Go, not faster. After a load of 1 day Rust is faster (0.31..0.33 ms, Go 0.42..0.51 ms, 8 runs each).
+    The cause of the slow starts after the 3-day load wasn't found.
+  - Not explained: the robustness audit saw one crash loss of 18.5 s with Rust under heavy load on a busy host (Go max 13.1 s there). All
+    trials of `crash_loss.py` stayed within the 14 s which the flush timers allow.
   - Checks at d38a414: fmt, clippy, 1530 tests passed, 0 failed, 0 ignored; 975/978 Go tests ported, 3 excluded; apptest 47/47;
     `compare_responses.py` equal except for the order of series in 1 response; Go reads the Rust data dir (1036800000 samples, equal exports);
     crash loss max 11.5 s (Go) and 10.7 s (Rust), no holes.
