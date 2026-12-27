@@ -157,3 +157,52 @@ fn ambiguous_framing_is_rejected() {
     }
     server.must_stop();
 }
+
+#[test]
+fn chunks_are_parsed_strictly() {
+    let (tx, rx) = mpsc::channel();
+    let tx = Mutex::new(tx);
+    let handler: HttpHandler = Arc::new(move |req| {
+        let mut body = String::new();
+        let res = req.body.read_to_string(&mut body);
+        tx.lock().send(res.map(|_| body).map_err(|e| e.kind()))?;
+        Ok(())
+    });
+    let server = opentsdbhttp::must_start("127.0.0.1:0", false, handler);
+    let send = |body: &str| {
+        let mut c = connect(&server);
+        let head = "POST / HTTP/1.1\r\nTransfer-Encoding: chunked\r\n\r\n";
+        c.write_all(format!("{head}{body}").as_bytes()).unwrap();
+        c.shutdown(std::net::Shutdown::Write).unwrap();
+        rx.recv_timeout(Duration::from_secs(5)).unwrap()
+    };
+    let long_extension = format!("3;{}\r\nabc\r\n0\r\n\r\n", "x".repeat(5000));
+    for body in [
+        "+3\r\nabc\r\n0\r\n\r\n",
+        "-3\r\nabc\r\n0\r\n\r\n",
+        "0x3\r\nabc\r\n0\r\n\r\n",
+        " 3\r\nabc\r\n0\r\n\r\n",
+        "3 ;x\r\nabc\r\n0\r\n\r\n",
+        "\r\nabc\r\n0\r\n\r\n",
+        ";x\r\nabc\r\n0\r\n\r\n",
+        "00000000000000003\r\nabc\r\n0\r\n\r\n",
+        "3\nabc\r\n0\r\n\r\n",
+        "3\r\r\nabc\r\n0\r\n\r\n",
+        "3\r\nabc\n0\r\n\r\n",
+        "3\r\nabc0\r\n\r\n",
+        "3\r\nabcde\r\n0\r\n\r\n",
+        long_extension.as_str(),
+    ] {
+        assert_eq!(send(body), Err(std::io::ErrorKind::InvalidData), "{body:?}");
+    }
+    for body in [
+        "3\r\nabc\r\n0\r\n\r\n",
+        "0003 \t\r\nabc\r\n0\r\n\r\n",
+        "3;a=\"b\";c\r\nabc\r\n0;d\r\nTrailer: 1\r\n\r\n",
+        "1\r\na\r\n2\r\nbc\r\n00\r\n\r\n",
+    ] {
+        assert_eq!(send(body).as_deref(), Ok("abc"), "{body:?}");
+    }
+    assert_eq!(send(&format!("A\r\n{0}\r\na\r\n{0}\r\n0\r\n\r\n", "0123456789")).unwrap().len(), 20);
+    server.must_stop();
+}

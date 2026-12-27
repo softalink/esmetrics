@@ -7,7 +7,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
-use vm_http::httpserver::{BodyFraming, Request, ResponseWriter, check_basic_auth, errorf, status_text};
+use vm_http::httpserver::{
+    BodyFraming, ChunkSizes, MAX_CHUNK_LINE, Request, ResponseWriter, check_basic_auth, check_chunk_end, errorf,
+    status_text,
+};
 use vm_http::netutil::{Stream, TcpListener, shutdown_fd, shutdown_write};
 use vm_runtime::{clock, fatalf, infof};
 
@@ -53,6 +56,17 @@ fn read_line(r: &mut impl BufRead) -> io::Result<String> {
         return Err(invalid("unexpected CR"));
     }
     Ok(line)
+}
+
+/// Reads a chunk size line with its line break.
+fn read_chunk_line(r: &mut impl BufRead) -> io::Result<Vec<u8>> {
+    let mut line = Vec::new();
+    r.take(MAX_CHUNK_LINE as u64 + 2).read_until(b'\n', &mut line)?;
+    match line.last() {
+        Some(b'\n') => Ok(line),
+        _ if line.len() > MAX_CHUNK_LINE => Err(invalid("too long chunk size line")),
+        _ => Err(io::ErrorKind::UnexpectedEof.into()),
+    }
 }
 
 struct Head {
@@ -127,6 +141,7 @@ struct Body<'r, S> {
     /// The unread bytes of the current chunk, or of the whole body if it isn't chunked.
     remaining: u64,
     chunked: bool,
+    chunk_sizes: ChunkSizes,
     /// Whether the CRLF after a chunk is still to be read.
     in_chunk: bool,
     done: bool,
@@ -141,16 +156,17 @@ impl<'r, S: Stream> Body<'r, S> {
         let remaining = if chunked { 0 } else { length.unwrap_or(0) };
         let done = !chunked && remaining == 0;
         let send_continue = head.expect_continue;
-        Self { r, remaining, chunked, in_chunk: false, done, failed: false, send_continue }
+        let chunk_sizes = ChunkSizes::default();
+        Self { r, remaining, chunked, chunk_sizes, in_chunk: false, done, failed: false, send_continue }
     }
 
     fn next_chunk(&mut self) -> io::Result<()> {
         if self.in_chunk {
-            read_line(self.r)?;
+            let mut end = [0; 2];
+            self.r.read_exact(&mut end)?;
+            check_chunk_end(&end)?;
         }
-        let size = read_line(self.r)?;
-        let size = size.split(';').next().unwrap_or_default().trim();
-        self.remaining = u64::from_str_radix(size, 16).map_err(|_| invalid("bad chunk size"))?;
+        self.remaining = self.chunk_sizes.parse(&read_chunk_line(self.r)?)?;
         self.in_chunk = true;
         if self.remaining == 0 {
             while !read_line(self.r)?.is_empty() {}
