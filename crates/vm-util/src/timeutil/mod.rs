@@ -21,9 +21,45 @@ pub fn add_jitter_to_duration(d: Duration) -> Duration {
     d + Duration::from_nanos((p * dv.as_nanos() as f64) as u64)
 }
 
+const MSECS_PER_DAY: i64 = 24 * 3600 * 1000;
+
+/// Returns the start of the day of the timestamp in milliseconds.
+pub fn start_of_day(ts: i64) -> i64 {
+    ts - ts % MSECS_PER_DAY
+}
+
+/// Returns the last millisecond of the day of the timestamp in milliseconds.
+pub fn end_of_day(ts: i64) -> i64 {
+    start_of_day(ts).saturating_add(MSECS_PER_DAY - 1)
+}
+
 #[cfg(test)]
 mod tests {
     use std::time::Duration;
+
+    /// 2021-01-01T00:00:00Z
+    const DAY: i64 = 1_609_459_200_000;
+    const LAST_MSEC: i64 = (23 * 3600 + 59 * 60 + 59) * 1000 + 999;
+
+    #[test]
+    fn start_of_day() {
+        let f = |original: i64, expected: i64| assert_eq!(super::start_of_day(original), expected);
+        // 01:01:01
+        f(DAY + 3_661_000, DAY);
+        // 23:59:59.999
+        f(DAY + LAST_MSEC, DAY);
+    }
+
+    #[test]
+    fn end_of_day() {
+        let f = |original: i64, expected: i64| assert_eq!(super::end_of_day(original), expected);
+        // 01:01:01
+        f(DAY + 3_661_000, DAY + LAST_MSEC);
+        // 23:59:59.999
+        f(DAY + LAST_MSEC, DAY + LAST_MSEC);
+        // Go overflows here.
+        f(i64::MAX, i64::MAX);
+    }
 
     #[test]
     fn add_jitter_to_duration() {

@@ -45,7 +45,8 @@ impl Context {
         Self { deadline: clock::monotonic_nanos().saturating_add(left), cancel: Arc::default() }
     }
 
-    fn time_left(&self) -> i64 {
+    /// The nanoseconds until the deadline, which are negative after it.
+    pub fn time_left(&self) -> i64 {
         self.deadline.saturating_sub(clock::monotonic_nanos())
     }
 
