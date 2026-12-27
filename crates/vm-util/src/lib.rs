@@ -1,10 +1,12 @@
 //! Allocation-light helpers ported from the small Go `lib/*` packages.
 pub mod atomicutil;
+pub mod backupnames;
 pub mod bloomfilter;
 pub mod bufferedwriter;
 pub mod bytesutil;
 pub mod chunkedbuffer;
 pub mod fasttime;
+pub mod formatutil;
 #[cfg(test)]
 mod go_rand;
 pub mod httperror;
@@ -13,6 +15,7 @@ pub mod leveledbytebufferpool;
 pub mod pool;
 pub mod regexutil;
 pub mod slicesutil;
+pub mod snapshotutil;
 pub mod stringsutil;
 pub mod timerpool;
 pub mod timeutil;

@@ -73,7 +73,9 @@ impl IndexDb {
         dst.extend_from_slice(&date.to_be_bytes());
         dst.extend_from_slice(&tenant.to_be_bytes());
         for tfs in tfss {
-            dst.push(0); // separator between tfs groups.
+            // Every filter marks its own end, so the number of filters tells where the group ends.
+            // Go puts a zero byte before a group, which may also start an escape sequence of a tag key.
+            dst.extend_from_slice(&(tfs.tfs.len() as u64).to_be_bytes());
             tfs.tfs.iter().for_each(|tf| tf.marshal(&mut dst));
         }
         dst

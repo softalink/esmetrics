@@ -1,4 +1,5 @@
 //! The OAuth2 client credentials grant, with the behaviour of `golang.org/x/oauth2`.
+use std::borrow::Cow;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
@@ -206,7 +207,10 @@ impl OAuth2TokenSource {
 
     /// The secrets of a token request, in the forms an endpoint may send them back.
     fn secrets_sent(&self, client_secret: &str) -> Vec<String> {
-        let params = self.config.endpoint_params.iter().filter(|(k, _)| redact::is_secret_name(k.as_bytes()));
+        let params = self.config.endpoint_params.iter().filter(|(k, v)| {
+            let has_credentials = |v| matches!(redact::query_value(v, &redact::is_secret_name, ""), Cow::Owned(_));
+            redact::is_secret_name(k.as_bytes()) || has_credentials(v)
+        });
         let headers = self.token_url_headers.iter().filter(|(k, _)| redact::is_secret_header(k));
         let basic = format!("{}:{}", query_escape(&self.config.client_id), query_escape(client_secret));
         let values = params.map(|(_, v)| v.as_str()).chain(headers.map(|(_, v)| v.as_str()));

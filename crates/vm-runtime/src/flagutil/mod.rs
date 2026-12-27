@@ -152,11 +152,25 @@ macro_rules! flag {
     };
 }
 
+static REMOVED_FLAGS: Mutex<&[&str]> = Mutex::new(&[]);
+
+/// Removes the flags with these names from the program, which keep their defaults.
+///
+/// The crates are bigger than the Go packages, so a program may link flags of code it doesn't use. Must be called
+/// before parsing the flags.
+pub fn remove_flags(names: &'static [&'static str]) {
+    *REMOVED_FLAGS.lock() = names;
+}
+
 /// All the declared flags, sorted by name.
 pub fn all_flags() -> BTreeMap<&'static str, &'static dyn AnyFlag> {
+    let removed = *REMOVED_FLAGS.lock();
     let mut flags = BTreeMap::new();
     for r in inventory::iter::<Registration> {
         let name = r.0.name();
+        if removed.contains(&name) {
+            continue;
+        }
         assert!(flags.insert(name, r.0).is_none(), "flag redefined: {name}");
     }
     flags

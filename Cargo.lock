@@ -304,6 +304,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "md-5"
+version = "0.10.6"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "d89e7ee0cfbedfc4da3340218492196241d89eefb6dab27de5df917a6d2e78cf"
+dependencies = [
+ "cfg-if",
+ "digest",
+]
+
+[[package]]
 name = "memchr"
 version = "2.8.4"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -863,6 +873,30 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-backup"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crossbeam-channel",
+ "hmac",
+ "libc",
+ "md-5",
+ "parking_lot",
+ "rand",
+ "rustls",
+ "rustls-pemfile",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "tempfile",
+ "vm-fs",
+ "vm-http",
+ "vm-runtime",
+ "vm-util",
+]
+
+[[package]]
 name = "vm-cache"
 version = "0.1.0"
 dependencies = [
@@ -1119,6 +1153,28 @@ dependencies = [
  "regex-syntax",
  "vm-runtime",
  "xxhash-rust",
+]
+
+[[package]]
+name = "vmbackup"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "vm-backup",
+ "vm-http",
+ "vm-runtime",
+ "vm-util",
+]
+
+[[package]]
+name = "vmrestore"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "vm-backup",
+ "vm-http",
+ "vm-runtime",
+ "vm-util",
 ]
 
 [[package]]

@@ -428,3 +428,25 @@ fn index_is_flushed_before_rows_are_stored() {
     }
     pt.must_close();
 }
+
+/// `Path::join` with an absolute name replaces the base, and `..` leaves it.
+#[test]
+fn part_names_with_a_path_are_rejected() {
+    let dir = tempfile::tempdir().unwrap();
+    let small = dir.path().join("small/2025_03");
+    let outside = dir.path().join("outside");
+    for path in [&small, &dir.path().join("big/2025_03"), &outside] {
+        std::fs::create_dir_all(path).unwrap();
+    }
+    for name in [outside.to_str().unwrap(), "../../outside", "", ".", "..", "./a", "a/", "a/b"] {
+        for key in ["Small", "Big"] {
+            let json = serde_json::to_vec(&std::collections::HashMap::from([(key, [name])])).unwrap();
+            std::fs::write(small.join(PARTS_FILENAME), json).unwrap();
+            let open =
+                || open(&dir, ["small/2025_03", "big/2025_03", "indexdb/2025_03"], &new_test_env(0)).must_close();
+            let err = std::panic::catch_unwind(std::panic::AssertUnwindSafe(open)).expect_err(name);
+            let err = err.downcast_ref::<String>().unwrap();
+            assert!(err.contains("FATAL") && err.contains("invalid part name"), "{key} {name:?}: {err}");
+        }
+    }
+}

@@ -153,7 +153,20 @@
   /security-review and fix its findings. The results above are for the single-node server only.
 - 2026-12-27: SECURITY REVIEW by reading, in the format of /security-review (no crashes, no denial of service). The changes since 06a0cfc, vm-app-select, vm-app-storage,
   vm-graphite and vm-promql: nothing found. Entry points and scraping: two MEDIUM findings, which Go has too:
-  (20) OPEN: credentials in URLs inside of query values (`params: {target: [https://user:pass@host]}`, `__param_target`) are shown on /targets, /api/v1/targets, /config and
-  in logs. (21) OPEN: `Proxy-Authorization` and `proxy_headers` are sent to the destination through CONNECT tunnels and SOCKS5 proxies.
-  To document: Graphite metrics and tags APIs, /api/v1/series/count, /api/v1/metadata and the status pages ignore `extra_label` and `extra_filters[]`, as in Go;
-  `-vmselectAddr` has no authentication, as in Go. NOT REVIEWED: remote crashes, which abort the process.
+  (20) DONE: credentials in URLs inside of query values (`params: {target: [https://user:pass@host]}`, `__param_target`) were shown on /targets, /api/v1/targets, /config and
+  in logs. `vm_runtime::redact::query_value` masks them, also percent-encoded and nested. Values encoded more than 6 levels deep are hidden as a whole.
+  `user:pass@host` without a scheme stays visible in a query value, since it can't be told from `image:tag@digest` and the like.
+  Known over-masking: in a value holding `http://h/?u=http://h2:9090&mail=a@b`, everything between the nested `://` and the `@` is hidden, since a password may hold `&`.
+  (21) DONE: `Proxy-Authorization` and `proxy_headers` were sent to the destination through CONNECT tunnels and SOCKS5 proxies. `Transport` adds them now
+  (`proxy_auth`), only to what the proxy itself reads, see README. A `Proxy-Authorization` from `headers` still goes to the destination.
+  Proxy and destination have separate TLS settings (discovery uses `tls_config` for a proxy without a `proxy_tls_config`), the request keeps the host of the destination, and a changed password in `proxy_url` restarts the scraper.
+  Documented in README: the APIs which ignore `extra_label` and `extra_filters[]`, and `-vmselectAddr` without authentication, both as in Go. Of the Graphite tags
+  API only /tags and /tags/<tag_name> ignore the filters, and of the status pages all but /api/v1/status/tsdb.
+  NOT REVIEWED: remote crashes, which abort the process.
+  Found by the last reviewer:
+  (22) DONE: the OpenTSDB HTTP server took the last of several `Content-Length` headers and ignored unknown `Transfer-Encoding` values. It shares the strict rules of
+  `vm_http` now (`BodyFraming`), and closes the connection. As in Go, `Transfer-Encoding` is ignored for HTTP/1.0. Unlike in Go, folded headers are rejected, as by
+  `vm_http`. Chunks are parsed with the strict checks of `vm_http` too (`ChunkSizes`, `trailers_len`).
+  (23) DONE: names in `parts.json` which aren't a single path component, such as absolute ones, are a fatal error now.
+  (24) DONE: different OR groups of tag filters could have the same key in the in-memory cache of metric ids, if a tag name starts with a byte 0..2. The key has the
+  number of filters per group now.

@@ -142,3 +142,15 @@ fn accepts_a_pinned_self_signed_ca_certificate() {
     let err = get(client(wrong_name), https_server("selfsigned")).unwrap_err();
     assert!(err.contains("not valid for name"), "{err}");
 }
+
+/// As Go does. Only the servers are stricter.
+#[test]
+fn accepts_trailers_with_a_bare_lf_in_responses() {
+    for trailers in ["T: 1\r\n\r\n", "T: 1\n\r\n\r\n", "T: 1\nU: 2\r\n\r\n", "T: 1\n\n\r\n\r\n"] {
+        let url = server(move |mut conn| {
+            let head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\n\r\n";
+            let _ = conn.write_all(format!("{head}5\r\nhello\r\n0\r\n{trailers}").as_bytes());
+        });
+        assert_eq!(get(client(TlsConfig::default()), url).unwrap(), (200, b"hello".to_vec()), "{trailers:?}");
+    }
+}

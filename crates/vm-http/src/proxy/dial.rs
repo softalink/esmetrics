@@ -14,7 +14,7 @@ const MAX_CONNECT_RESPONSE: usize = 16 << 10;
 /// Establishes a tunnel to `dst_addr` through the HTTP proxy at the other end of `conn`.
 pub(crate) fn http_connect(conn: &mut (impl Read + Write), dst_addr: &str, headers: &Headers) -> Result<()> {
     let mut request = format!("CONNECT {dst_addr} HTTP/1.1\r\nHost: {dst_addr}\r\n");
-    for (name, value) in headers.iter() {
+    for (name, value) in headers.iter().filter(|(name, _)| !name.eq_ignore_ascii_case("Host")) {
         request.push_str(&format!("{name}: {}\r\n", value.replace(['\r', '\n'], " ")));
     }
     request.push_str("\r\n");

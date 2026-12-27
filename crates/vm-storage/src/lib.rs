@@ -1,11 +1,10 @@
 //! Port of `lib/storage` and its subpackages.
-pub mod backupnames;
 mod parallel;
 mod periodic;
-pub mod snapshotutil;
 pub mod storage;
 pub mod tenant;
 pub mod timeserieslimits;
+pub use vm_util::{backupnames, snapshotutil};
 
 #[cfg(test)]
 extern crate self as vm_storage;

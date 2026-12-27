@@ -142,3 +142,67 @@ fn read_file_or_http_errors_report_the_length_of_the_body() {
     assert!(err.contains("403") && !err.contains("S3CRET_BODY"), "{err}");
     assert!(err.contains("response: 11 bytes"), "{err}");
 }
+
+/// A `Proxy-Authorization` header of the request itself is meant for the destination, unless the proxy which reads the
+/// request needs the header for its own credentials.
+#[test]
+fn proxy_authorization_of_the_request() {
+    for (proxy_user, want) in [(None, "USER"), (Some(""), "USER"), (Some("u:p@"), "Basic dTpw")] {
+        let (url, server) = serve(vec![ok("")]);
+        let mut transport = Transport::default();
+        transport.proxy = match proxy_user {
+            None => Proxy::None,
+            Some(user) => Proxy::Url(Url::parse(&url.replace("http://", &format!("http://{user}"))).unwrap()),
+        };
+        let mut request = Request::get(&url).unwrap();
+        request.headers.set("Proxy-Authorization", "USER");
+        Client::new(Arc::new(transport)).send(request).unwrap();
+        let requests = server.join().unwrap();
+        let got: Vec<&str> = requests[0].1.lines().filter_map(|l| l.strip_prefix("Proxy-Authorization: ")).collect();
+        assert_eq!(got, [want], "{proxy_user:?}");
+    }
+}
+
+/// It is dropped like `Authorization` when a redirect leads to another domain.
+#[test]
+fn redirects_drop_proxy_authorization_of_the_request() {
+    for (host, is_kept) in [("127.0.0.1", true), ("localhost", false)] {
+        let (target, target_server) = serve(vec![ok("")]);
+        let target = target.replace("127.0.0.1", host);
+        let (url, server) = serve(vec![format!("HTTP/1.1 302 X\r\nLocation: {target}/\r\nContent-Length: 0\r\n\r\n")]);
+        let mut transport = Transport::default();
+        transport.proxy = Proxy::None;
+        let mut request = Request::get(&url).unwrap();
+        request.headers.set("Authorization", "USER1");
+        request.headers.set("Proxy-Authorization", "USER2");
+        Client::new(Arc::new(transport)).send(request).unwrap();
+        assert!(server.join().unwrap()[0].1.contains("Proxy-Authorization: USER2\r\n"));
+        let redirected = target_server.join().unwrap();
+        for header in ["\r\nAuthorization: USER1\r\n", "Proxy-Authorization: USER2\r\n"] {
+            assert_eq!(redirected[0].1.contains(header), is_kept, "{host}: {redirected:?}");
+        }
+    }
+}
+
+/// The TLS server name and a `Host` header of the proxy settings are about the proxy. The request names the destination.
+#[test]
+fn proxy_settings_keep_the_host_of_the_destination() {
+    use crate::promauth::{Options, TlsConfig};
+
+    for host in ["", "explicit.invalid"] {
+        let (url, server) = serve(vec![ok("")]);
+        let tls_config = Some(TlsConfig { server_name: "proxy.invalid".to_owned(), ..TlsConfig::default() });
+        let headers = vec!["Host: proxy2.invalid".to_owned(), "X-Token: T".to_owned()];
+        let mut transport = Transport::default();
+        transport.proxy = Proxy::Url(Url::parse(&url).unwrap());
+        transport.proxy_auth =
+            Some(Arc::new(Options { tls_config, headers, ..Options::default() }.new_config().unwrap()));
+        let mut request = Request::get("http://target.invalid/x").unwrap();
+        request.host = host.to_owned();
+        Client::new(Arc::new(transport)).send(request).unwrap();
+        let head = &server.join().unwrap()[0].1;
+        let want = if host.is_empty() { "target.invalid" } else { host };
+        assert!(head.starts_with(&format!("GET http://{want}/x HTTP/1.1\r\nHost: {want}\r\n")), "{head}");
+        assert!(!head.contains("proxy") && head.contains("X-Token: T\r\n"), "{head}");
+    }
+}

@@ -29,6 +29,33 @@ fn request_uri_masks_auth_key_for_every_method() {
     assert_clean(&get_request_uri(&mut r));
 }
 
+#[test]
+fn request_uri_masks_credentials_of_urls_in_values() {
+    let masked = "/x?a=1&target=https%3A%2F%2Fxxxxx%40h%2F%3Ftoken%3Dsecret";
+    for value in ["https%3A%2F%2Fu%3Ahunter2%40h%2F%3Ftoken%3Dhunter2", "https://u:hunter2%40h/%3Ftoken=hunter2"] {
+        let mut r = ServerRequest::new("GET", &format!("/x?a=1&target={value}")).unwrap();
+        assert_eq!(get_request_uri(&mut r), masked);
+        let mut r = ServerRequest::new("POST", "/x").unwrap();
+        r.headers.set("Content-Type", "application/x-www-form-urlencoded");
+        let mut r = r.with_body(format!("a=1&target={value}"));
+        assert_eq!(get_request_uri(&mut r), masked);
+    }
+    // `p` is a password only as a parameter of the request itself.
+    let kept = "/x?target=http%3a%2f%2fh%2F%3Fp%3D1&mail=a@b";
+    assert_eq!(get_request_uri(&mut ServerRequest::new("GET", kept).unwrap()), kept);
+}
+
+#[test]
+fn endpoint_params_mask_credentials_of_urls() {
+    let config = client_config(
+        "oauth2: {client_id: id, endpoint_params: {a: 'http://u:hunter2@h', b: 'http%3A%2F%2Fu%3Ahunter2%40h', c: x@y}}",
+    );
+    let marshaled = marshal(&config, &ProxyClientConfig::default());
+    assert_clean(&marshaled);
+    assert!(marshaled.contains("http://xxxxx@h") && marshaled.contains("x@y"), "{marshaled}");
+    assert_clean(&format!("{config:?}"));
+}
+
 fn marshal(config: &HttpClientConfig, proxy: &ProxyClientConfig) -> String {
     let mut h = Hash::new();
     config.to_yaml(&mut h);
@@ -189,7 +216,11 @@ fn oauth2_token_errors_do_not_echo_the_response() {
     use std::io::{Read, Write};
 
     // An endpoint which reflects the request, as a body or as the error description.
-    for content in ["text/html", "application/json"] {
+    for (content, params) in [
+        ("text/html", "refresh_token: hunter2x"),
+        ("application/json", "refresh_token: hunter2x"),
+        ("application/json", "resource: 'http://u:hunter2y@h'"),
+    ] {
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let address = listener.local_addr().unwrap();
         std::thread::spawn(move || {
@@ -219,8 +250,8 @@ fn oauth2_token_errors_do_not_echo_the_response() {
             }
         });
         let config = client_config(&format!(
-            "oauth2:\n  client_id: a\n  client_secret: hunter2\n  token_url: http://{address}/\n  \
-             endpoint_params: {{refresh_token: hunter2x}}"
+            "oauth2:\n  client_id: a\n  client_secret: s3cret\n  token_url: http://{address}/\n  \
+             endpoint_params: {{{params}}}"
         ));
         let err = config.new_config("").unwrap().get_auth_header().unwrap_err();
         let text = format!("{err:#}");

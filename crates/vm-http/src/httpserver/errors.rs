@@ -81,10 +81,16 @@ pub fn get_request_uri(r: &mut Request) -> String {
         if !args.is_empty() {
             args.push('&');
         }
-        let v = if is_secret_param(k) { &b"secret"[..] } else { v };
         args.push_str(&query_escape_bytes(k));
         args.push('=');
-        args.push_str(&query_escape_bytes(v));
+        if is_secret_param(k) {
+            args.push_str("secret");
+            continue;
+        }
+        match redact::query_value(&String::from_utf8_lossy(v), &redact::is_secret_name, "secret") {
+            Cow::Owned(masked) => args.push_str(&query_escape_bytes(masked.as_bytes())),
+            Cow::Borrowed(_) => args.push_str(&query_escape_bytes(v)),
+        }
     }
     if args.is_empty() {
         return uri;

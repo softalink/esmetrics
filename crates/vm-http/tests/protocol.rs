@@ -95,7 +95,14 @@ fn announces_the_close_if_the_rest_of_a_body_is_bad() {
 
 #[test]
 fn rejects_malformed_chunks() {
-    for body in [" 2 \r\nhi\r\n0\r\n\r\n", "2\nhi\r\n0\r\n\r\n", "2\r\nhi\n0\r\n\r\n", "2\r\nhi\r\n0\r\nbad\r\n\r\n"] {
+    for body in [
+        " 2 \r\nhi\r\n0\r\n\r\n",
+        "2\nhi\r\n0\r\n\r\n",
+        "2\r\nhi\n0\r\n\r\n",
+        "2\r\nhi\r\n0\r\nbad\r\n\r\n",
+        // Stricter than Go.
+        "2\r\nhi\r\n0\r\nT: 1\n\r\n\r\n",
+    ] {
         let request = format!("POST /echo HTTP/1.1\r\nHost: x\r\nTransfer-Encoding: chunked\r\n\r\n{body}");
         let response = exchange(request.as_bytes());
         assert!(response.starts_with(b"HTTP/1.1 400 "), "{body:?}: {}", String::from_utf8_lossy(&response));

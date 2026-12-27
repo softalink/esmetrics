@@ -72,7 +72,13 @@ fn must_read_part_names(parts_file: &Path, src_dir: &Path) -> Vec<String> {
         let data = std::fs::read(parts_file).unwrap_or_else(|e| panicf!("FATAL: cannot read {parts_file:?}: {e}"));
         let names: Option<Vec<String>> =
             serde_json::from_slice(&data).unwrap_or_else(|e| panicf!("FATAL: cannot parse {parts_file:?}: {e}"));
-        return names.unwrap_or_default();
+        let names = names.unwrap_or_default();
+        if let Some(name) = names.iter().find(|name| !fs::is_entry_name(name)) {
+            panicf!(
+                "FATAL: invalid part name {name:?} in {parts_file:?}; ensure {parts_file:?} contents is not corrupted"
+            );
+        }
+        return names;
     }
     // The table was created by a version prior to v1.90.0, so all the directories are parts.
     let entries = fs::must_read_dir(src_dir);

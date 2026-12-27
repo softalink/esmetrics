@@ -1,18 +1,18 @@
 //! An HTTP/1.1 connection: its read buffer and the framing of the current message body.
 //! Used by the server, where the request body and the response writer share it, and by the client.
+mod chunks;
+
 use std::io::{self, Read, Write};
 use std::sync::Arc;
 use std::time::Instant;
 
 use parking_lot::Mutex;
 
+pub use chunks::{BareLf, ChunkSizes, MAX_CHUNK_LINE, check_chunk_end, trailers_len};
+
 use crate::netutil::BoxStream;
 
 const READ_CHUNK: usize = 4 * 1024;
-/// The size of Go's read buffer, which bounds a chunk size line and the trailers.
-const MAX_CHUNK_LINE: usize = 4 * 1024;
-/// How much chunk framing beyond its allowance a body may have, as in Go.
-const MAX_CHUNK_EXCESS: u64 = 16 * 1024;
 
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(crate) enum Framing {
@@ -41,8 +41,9 @@ pub(crate) struct Wire {
     pub response_sent: bool,
     /// When set, reads and writes fail after it.
     pub deadline: Option<Instant>,
-    /// The chunk framing bytes not justified by the data they carry.
-    chunk_excess: u64,
+    chunk_sizes: ChunkSizes,
+    /// In the trailers of the messages read.
+    bare_lf: BareLf,
 }
 
 /// Sends the TLS `close_notify`, without which a body ending with the connection looks cut off.
@@ -63,7 +64,8 @@ fn malformed(what: &str) -> io::Error {
 }
 
 impl Wire {
-    pub fn new(stream: BoxStream) -> Self {
+    /// `bare_lf` depends on whether requests or responses are read.
+    pub fn new(stream: BoxStream, bare_lf: BareLf) -> Self {
         Self {
             stream,
             buf: Vec::new(),
@@ -72,7 +74,8 @@ impl Wire {
             expect_continue: false,
             response_sent: false,
             deadline: None,
-            chunk_excess: 0,
+            chunk_sizes: ChunkSizes::default(),
+            bare_lf,
         }
     }
 
@@ -135,17 +138,11 @@ impl Wire {
         Ok(())
     }
 
-    /// Reads a line of the chunked encoding, which must end with CRLF, without the line break.
+    /// Reads a line of the chunked encoding, with the line break.
     fn read_line(&mut self) -> io::Result<Vec<u8>> {
         loop {
             if let Some(i) = self.buffered().iter().position(|&b| b == b'\n') {
-                let line = &self.buffered()[..i];
-                let line = match line.iter().position(|&b| b == b'\r') {
-                    None => return Err(malformed("chunked line ends with bare LF")),
-                    Some(cr) if cr + 1 != i => return Err(malformed("invalid CR in chunked line")),
-                    Some(cr) if cr >= MAX_CHUNK_LINE => return Err(malformed("header line too long")),
-                    Some(cr) => line[..cr].to_vec(),
-                };
+                let line = self.buffered()[..=i].to_vec();
                 self.pos += i + 1;
                 return Ok(line);
             }
@@ -161,41 +158,17 @@ impl Wire {
     /// The CRLF after the data of a chunk.
     fn end_chunk(&mut self) -> io::Result<()> {
         self.fill_to(2)?;
-        if !self.buffered().starts_with(b"\r\n") {
-            return Err(malformed("malformed chunked encoding"));
-        }
+        check_chunk_end(&self.buffered()[..2])?;
         self.pos += 2;
         Ok(())
     }
 
     fn next_chunk(&mut self) -> io::Result<()> {
         let line = self.read_line()?;
-        let overhead = line.len() as u64 + 2;
-        let mut size = line.as_slice();
-        while let [head @ .., b' ' | b'\t'] = size {
-            size = head;
-        }
-        let size = size.split(|&b| b == b';').next().unwrap_or_default();
-        if size.is_empty() {
-            return Err(malformed("empty hex number for chunk length"));
-        }
-        if !size.iter().all(u8::is_ascii_hexdigit) {
-            return Err(malformed("invalid byte in chunk length"));
-        }
-        let size = std::str::from_utf8(size)
-            .ok()
-            .filter(|s| s.len() <= 16)
-            .and_then(|s| u64::from_str_radix(s, 16).ok())
-            .ok_or_else(|| malformed("http chunk length too large"))?;
-        // A chunk may have 16 bytes of framing plus twice its data.
-        let allowed = size.saturating_mul(2).saturating_add(16);
-        self.chunk_excess = (self.chunk_excess + overhead).saturating_sub(allowed);
-        if self.chunk_excess > MAX_CHUNK_EXCESS {
-            return Err(malformed("chunked encoding contains too much non-data"));
-        }
+        let size = self.chunk_sizes.parse(&line)?;
         if size == 0 {
             self.read_trailers()?;
-            self.chunk_excess = 0;
+            self.chunk_sizes = ChunkSizes::default();
             self.framing = Framing::Done;
         } else {
             self.framing = Framing::ChunkData(size);
@@ -205,24 +178,14 @@ impl Wire {
 
     /// Checks and drops the trailers with the empty line which ends them.
     fn read_trailers(&mut self) -> io::Result<()> {
-        self.fill_to(2)?;
-        if self.buffered().starts_with(b"\r\n") {
-            self.pos += 2;
-            return Ok(());
-        }
         let len = loop {
-            let head = &self.buffered()[..self.buffered().len().min(MAX_CHUNK_LINE)];
-            if let Some(i) = head.windows(4).position(|w| w == b"\r\n\r\n") {
-                break i + 4;
-            }
-            if self.buffered().len() >= MAX_CHUNK_LINE {
-                return Err(malformed("http: suspiciously long trailer after chunked body"));
+            if let Some(len) = trailers_len(self.buffered(), self.bare_lf)? {
+                break len;
             }
             if self.fill()? == 0 {
                 return Err(unexpected_eof());
             }
         };
-        let len = check_trailers(&self.buffered()[..len])?;
         self.pos += len;
         Ok(())
     }
@@ -287,39 +250,6 @@ impl Wire {
         self.stream.write_all(data)?;
         self.stream.flush()
     }
-}
-
-/// The checks of Go's `textproto.ReadMIMEHeader` on a block holding an empty line. Returns the
-/// length up to the first one, which may end with a bare LF; what follows isn't a trailer.
-fn check_trailers(block: &[u8]) -> io::Result<usize> {
-    let bad = || malformed("malformed MIME header line");
-    let mut len = 0;
-    for (i, line) in block.split_inclusive(|&b| b == b'\n').enumerate() {
-        len += line.len();
-        let line = line.strip_suffix(b"\n").unwrap_or(line);
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
-        if line.is_empty() {
-            break;
-        }
-        let value = if matches!(line[0], b' ' | b'\t') {
-            // A continuation of the previous line.
-            if i == 0 {
-                return Err(bad());
-            }
-            line
-        } else {
-            let colon = line.iter().position(|&b| b == b':').ok_or_else(bad)?;
-            let name = |b: &u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~ ".contains(b);
-            if colon == 0 || !line[..colon].iter().all(name) {
-                return Err(bad());
-            }
-            &line[colon + 1..]
-        };
-        if value.iter().any(|&b| b != b'\t' && (b < b' ' || b == 0x7f)) {
-            return Err(bad());
-        }
-    }
-    Ok(len)
 }
 
 #[cfg(test)]

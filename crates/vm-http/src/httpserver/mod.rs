@@ -4,6 +4,7 @@
 //! [`Request`] whose body is read from the socket as the handler consumes it.
 mod errors;
 mod flags;
+mod framing;
 mod healthcheck;
 mod multipart;
 mod path;
@@ -18,11 +19,13 @@ use std::sync::Arc;
 
 use vm_runtime::flagutil::ArrayBool;
 
+pub use crate::wire::{BareLf, ChunkSizes, MAX_CHUNK_LINE, check_chunk_end, trailers_len};
 pub(crate) use errors::html_escape;
 pub use errors::{
     ErrorWithStatusCode, errorf, get_quoted_remote_addr, get_request_uri, log_error, log_http_error, redirect,
     send_error, with_status_code, write_api_help,
 };
+pub use framing::BodyFraming;
 pub use healthcheck::check_health;
 pub use path::{Path, parse_path, parse_path_and_headers};
 pub use prometheus::{UserReadableError, invalid_param_error, send_prometheus_error, write_prometheus_error_response};

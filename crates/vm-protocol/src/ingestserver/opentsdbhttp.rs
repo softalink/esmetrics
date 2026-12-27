@@ -7,7 +7,10 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
-use vm_http::httpserver::{Request, ResponseWriter, check_basic_auth, errorf, status_text};
+use vm_http::httpserver::{
+    BareLf, BodyFraming, ChunkSizes, MAX_CHUNK_LINE, Request, ResponseWriter, check_basic_auth, check_chunk_end,
+    errorf, status_text, trailers_len,
+};
 use vm_http::netutil::{Stream, TcpListener, shutdown_fd, shutdown_write};
 use vm_runtime::{clock, fatalf, infof};
 
@@ -45,8 +48,25 @@ fn read_line(r: &mut impl BufRead) -> io::Result<String> {
     if !line.ends_with('\n') {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
-    line.truncate(line.trim_end_matches(['\r', '\n']).len());
+    line.pop();
+    if line.ends_with('\r') {
+        line.pop();
+    }
+    if line.contains('\r') {
+        return Err(invalid("unexpected CR"));
+    }
     Ok(line)
+}
+
+/// Reads a line of the chunked encoding with its line break.
+fn read_chunk_line(r: &mut impl BufRead) -> io::Result<Vec<u8>> {
+    let mut line = Vec::new();
+    r.take(MAX_CHUNK_LINE as u64 + 2).read_until(b'\n', &mut line)?;
+    match line.last() {
+        Some(b'\n') => Ok(line),
+        _ if line.len() > MAX_CHUNK_LINE => Err(invalid("too long line in a chunked body")),
+        _ => Err(io::ErrorKind::UnexpectedEof.into()),
+    }
 }
 
 struct Head {
@@ -56,8 +76,7 @@ struct Head {
     forwarded_for: String,
     content_encoding: String,
     keep_alive: bool,
-    chunked: bool,
-    length: u64,
+    framing: BodyFraming,
     /// The client waits for `100 Continue` before it sends the body.
     expect_continue: bool,
 }
@@ -76,8 +95,7 @@ fn read_head(r: &mut impl BufRead) -> io::Result<Head> {
         forwarded_for: String::new(),
         content_encoding: String::new(),
         keep_alive: version == "HTTP/1.1",
-        chunked: false,
-        length: 0,
+        framing: BodyFraming::default(),
         expect_continue: false,
     };
     let mut header_bytes = 0;
@@ -85,7 +103,8 @@ fn read_head(r: &mut impl BufRead) -> io::Result<Head> {
         let line = read_line(r)?;
         if line.is_empty() {
             // Only HTTP/1.1 has it, and it means nothing without a body.
-            head.expect_continue &= version == "HTTP/1.1" && (head.chunked || head.length > 0);
+            head.expect_continue &=
+                version == "HTTP/1.1" && (head.framing.chunked || head.framing.length.is_some_and(|n| n > 0));
             return Ok(head);
         }
         header_bytes += line.len() as u64;
@@ -93,13 +112,20 @@ fn read_head(r: &mut impl BufRead) -> io::Result<Head> {
             return Err(invalid("too big request headers"));
         }
         let (name, value) = line.split_once(':').ok_or_else(|| invalid("malformed header"))?;
-        let value = value.trim();
+        // Another server may take `Content-Length :` for the header without the space.
+        if name.is_empty() || name.contains(|c: char| c.is_whitespace()) {
+            return Err(invalid("malformed header name"));
+        }
+        // Other white space is a part of the value, as in Go.
+        let value = value.trim_matches([' ', '\t']);
+        // HTTP/1.0 has no `Transfer-Encoding`, so Go ignores it there.
+        if version != "HTTP/1.0" || !name.eq_ignore_ascii_case("transfer-encoding") {
+            head.framing.add_header(name, value).map_err(|_| invalid("bad request framing"))?;
+        }
         match name.to_ascii_lowercase().as_str() {
-            "content-length" => head.length = value.parse().map_err(|_| invalid("bad Content-Length"))?,
             "authorization" => head.authorization = value.to_owned(),
             "x-forwarded-for" => head.forwarded_for = value.to_owned(),
             "content-encoding" => head.content_encoding = value.to_owned(),
-            "transfer-encoding" => head.chunked = value.eq_ignore_ascii_case("chunked"),
             "connection" => head.keep_alive = !value.eq_ignore_ascii_case("close"),
             "expect" => {
                 head.expect_continue = value.split(',').any(|v| v.trim().eq_ignore_ascii_case("100-continue"));
@@ -115,6 +141,7 @@ struct Body<'r, S> {
     /// The unread bytes of the current chunk, or of the whole body if it isn't chunked.
     remaining: u64,
     chunked: bool,
+    chunk_sizes: ChunkSizes,
     /// Whether the CRLF after a chunk is still to be read.
     in_chunk: bool,
     done: bool,
@@ -125,22 +152,27 @@ struct Body<'r, S> {
 
 impl<'r, S: Stream> Body<'r, S> {
     fn new(r: &'r mut BufReader<S>, head: &Head) -> Self {
-        let remaining = if head.chunked { 0 } else { head.length };
-        let done = !head.chunked && remaining == 0;
+        let BodyFraming { length, chunked } = head.framing;
+        let remaining = if chunked { 0 } else { length.unwrap_or(0) };
+        let done = !chunked && remaining == 0;
         let send_continue = head.expect_continue;
-        Self { r, remaining, chunked: head.chunked, in_chunk: false, done, failed: false, send_continue }
+        let chunk_sizes = ChunkSizes::default();
+        Self { r, remaining, chunked, chunk_sizes, in_chunk: false, done, failed: false, send_continue }
     }
 
     fn next_chunk(&mut self) -> io::Result<()> {
         if self.in_chunk {
-            read_line(self.r)?;
+            let mut end = [0; 2];
+            self.r.read_exact(&mut end)?;
+            check_chunk_end(&end)?;
         }
-        let size = read_line(self.r)?;
-        let size = size.split(';').next().unwrap_or_default().trim();
-        self.remaining = u64::from_str_radix(size, 16).map_err(|_| invalid("bad chunk size"))?;
+        self.remaining = self.chunk_sizes.parse(&read_chunk_line(self.r)?)?;
         self.in_chunk = true;
         if self.remaining == 0 {
-            while !read_line(self.r)?.is_empty() {}
+            let mut trailers = Vec::new();
+            while trailers_len(&trailers, BareLf::Rejected)?.is_none() {
+                trailers.extend(read_chunk_line(self.r)?);
+            }
             self.done = true;
         }
         Ok(())
