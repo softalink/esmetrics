@@ -1191,7 +1191,6 @@ dependencies = [
  "crossbeam-channel",
  "metricsql",
  "parking_lot",
- "tempfile",
  "tikv-jemallocator",
  "vm-encoding",
  "vm-http",

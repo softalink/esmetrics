@@ -24,5 +24,4 @@ vm-util = { workspace = true }
 xxhash-rust = { workspace = true }
 
 [dev-dependencies]
-tempfile = { workspace = true }
 vm-encoding = { workspace = true }
