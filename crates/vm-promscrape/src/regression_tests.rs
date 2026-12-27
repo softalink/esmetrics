@@ -356,3 +356,27 @@ fn key_of_a_target_changes_with_the_proxy_url() {
         assert_ne!(first, key(other), "{other}");
     }
 }
+
+#[test]
+fn encoded_urls_are_masked_in_address_labels() {
+    for name in ["instance", "__address__", "__metrics_path__"] {
+        for value in
+            ["http%3A%2F%2Fu%3ASK1%40h", "http://h/x%3Fu=http%3A%2F%2Fu%3ASK2%40h", "h/?u=http://h/%3Ftoken=SK3"]
+        {
+            let shown = crate::redact::redact_label_value(name, value);
+            assert!(!shown.contains("SK"), "{name}: {shown}");
+            let rules = format!("- target_label: {name}\n  replacement: '{value}'\n");
+            let shown = crate::yamlconv::mask_relabel_text(rules);
+            assert!(!shown.contains("SK"), "{shown}");
+        }
+        for value in ["h:9100", "/a%40b", "http://h/x%3Fu=a%40b"] {
+            assert_eq!(crate::redact::redact_label_value(name, value), value);
+        }
+    }
+    let config = "scrape_configs:\n- job_name: j\n  metrics_path: '/x%3Fu=http%3A%2F%2Fu%3ASK4%40h'\n  \
+                  static_configs: [{targets: ['http%3A%2F%2Fu%3ASK5%40h']}]\n";
+    let mut c = Config::default();
+    c.unmarshal(config.as_bytes(), true).unwrap();
+    let shown = c.marshal();
+    assert!(!shown.contains("SK"), "{shown}");
+}

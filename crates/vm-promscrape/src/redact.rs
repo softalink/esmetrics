@@ -48,6 +48,11 @@ pub(crate) fn is_secret_name(name: &str) -> bool {
 
 /// Masks the userinfo of a URL or of a `user:pass@host` address and the secret query arguments.
 pub(crate) fn redact_url(s: &str) -> Cow<'_, str> {
+    // Any part of it may be percent-encoded.
+    redact_nested(redact_outer_url(s))
+}
+
+fn redact_outer_url(s: &str) -> Cow<'_, str> {
     if !s.contains(['@', '?']) {
         return Cow::Borrowed(s);
     }
@@ -110,7 +115,7 @@ fn redact_urls(value: &str) -> Cow<'_, str> {
 pub(crate) fn redact_param_value(value: &str) -> Cow<'_, str> {
     let is_url = value.split_once("://").is_some_and(|(scheme, _)| scheme.bytes().all(|b| b.is_ascii_alphanumeric()));
     // This keeps the encoding of the URL as it is.
-    redact_nested(if is_url { redact_url(value) } else { Cow::Borrowed(value) })
+    if is_url { redact_url(value) } else { redact_urls(value) }
 }
 
 fn redact_nested(shown: Cow<'_, str>) -> Cow<'_, str> {
@@ -157,10 +162,10 @@ pub(crate) fn redact_label_value<'a>(name: &str, value: &'a str) -> Cow<'a, str>
         return Cow::Borrowed(MASK);
     }
     // Elsewhere an `@` is more likely part of an e-mail address or the like.
-    if matches!(name, "__address__" | "__metrics_path__" | "instance") {
+    if matches!(name, "__address__" | "__metrics_path__" | "instance") || value.contains("://") {
         return redact_url(value);
     }
-    redact_nested(if value.contains("://") { redact_url(value) } else { Cow::Borrowed(value) })
+    redact_urls(value)
 }
 
 /// An address without its userinfo, for the `instance` label, which gets stored.
