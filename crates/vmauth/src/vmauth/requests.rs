@@ -1,8 +1,9 @@
 //! Helpers for headers and log messages of requests.
+use std::borrow::Cow;
 use std::time::Duration;
 
 use vm_http::headers::{Headers, canonical_header_key};
-use vm_http::httpserver::{Request, get_quoted_remote_addr, get_request_uri, is_secret_param};
+use vm_http::httpserver::{Request, get_quoted_remote_addr, get_request_uri, is_secret_param, mask_request_uri};
 use vm_http::netutil::split_host_port;
 use vm_http::url::Url;
 use vm_runtime::gofmt::Quoted;
@@ -107,6 +108,18 @@ fn is_secret_header(name: &str, auth_headers: &[String]) -> bool {
     redact::is_secret_header(name) || auth_headers.iter().any(|h| h.eq_ignore_ascii_case(name))
 }
 
+/// The value of a header as logs and errors show it.
+fn shown_header<'a>(name: &str, value: &'a str, auth_headers: &[String]) -> Cow<'a, str> {
+    if is_secret_header(name, auth_headers) {
+        "xxxxx".into()
+    } else if name.eq_ignore_ascii_case("Referer") {
+        // The URL of another request, whose parameters may be secret.
+        mask_request_uri(value).into()
+    } else {
+        value.into()
+    }
+}
+
 /// Describes a request for `dump_request_on_errors`. Go shows the credentials too.
 pub(super) fn debug_info(u: &Url, r: &Request, auth_headers: &[String]) -> String {
     let args = u.query().encode();
@@ -115,10 +128,7 @@ pub(super) fn debug_info(u: &Url, r: &Request, auth_headers: &[String]) -> Strin
     headers.sort_by(|a, b| a.0.cmp(&b.0));
     let headers: String = headers
         .into_iter()
-        .map(|(name, value)| {
-            let value = if is_secret_header(&name, auth_headers) { "xxxxx" } else { value };
-            format!("{name}: {value}\r\n")
-        })
+        .map(|(name, value)| format!("{name}: {}\r\n", shown_header(&name, value, auth_headers)))
         .collect();
     format!(" (host: {}; path: {}; args: {}; headers:{headers})", Quoted(&r.host), Quoted(&u.path), Quoted(&args))
 }
@@ -128,9 +138,8 @@ fn logged_headers(h: &Headers, names: &[String], auth_headers: &[String]) -> Str
     let mut out = String::new();
     for name in names {
         for value in h.values(name) {
-            let value = if is_secret_header(name, auth_headers) { "xxxxx" } else { value.trim() };
             // The name comes from the config, and quoting the value escapes everything unsafe.
-            out += &format!(" headers.{name}={}", Quoted(value));
+            out += &format!(" headers.{name}={}", Quoted(&shown_header(name, value.trim(), auth_headers)));
         }
     }
     out
@@ -160,7 +169,7 @@ impl UserInfo {
             status,
             remote_addr,
             Quoted(r.header("User-Agent")),
-            Quoted(&redact::url(r.header("Referer"))),
+            Quoted(&shown_header("Referer", r.header("Referer"), auth_headers)),
             duration.as_millis(),
             Quoted(user_name),
             headers

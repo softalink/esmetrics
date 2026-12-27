@@ -155,8 +155,10 @@ impl Transport {
         let conns = pool.get_mut(key)?;
         while let Some(idle) = conns.pop() {
             let Some(wire) = idle.wire.lock().take() else { continue };
-            // Anything readable on an idle connection means that the server closed it.
-            if idle.since.elapsed() < self.idle_conn_timeout && !is_readable(&wire) {
+            // Anything readable on an idle connection means that the server closed it, or that it sent more than
+            // its response, which must not be taken for the next one. This may be decrypted already.
+            let is_clean = !is_readable(&wire) && !wire.stream.has_buffered_data();
+            if idle.since.elapsed() < self.idle_conn_timeout && is_clean {
                 return Some(wire);
             }
         }
@@ -613,8 +615,12 @@ impl RoundTripper for Transport {
                 wire.stream.set_read_timeout(None)?;
             }
             wire.framing = framing_of(&request.method, &head)?;
+            // It takes precedence over the length, as in Go.
+            let is_chunked = head.http11 && head.headers.contains("Transfer-Encoding");
             let close = self.disable_keep_alives
                 || !all_sent
+                // Only 101 gets here, after which the server may speak another protocol.
+                || head.status < 200
                 || head.headers.has_token("Connection", "close")
                 || !head.http11 && !head.headers.has_token("Connection", "keep-alive")
                 || wire.framing == Framing::UntilClose;
@@ -635,6 +641,9 @@ impl RoundTripper for Transport {
                 body.release();
             }
             let mut headers = head.headers;
+            if is_chunked {
+                headers.remove("Content-Length");
+            }
             let compressed = gzip && headers.value("Content-Encoding").eq_ignore_ascii_case("gzip");
             let response = if compressed && content_length != Some(0) {
                 headers.remove("Content-Encoding");

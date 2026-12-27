@@ -9,7 +9,7 @@ mod tcplistener;
 pub mod tls;
 mod unixlistener;
 
-pub use connslots::report_conn_without_thread;
+pub use connslots::{register_rejected_conns_metrics, report_conn_without_thread};
 pub use proxyprotocol::{ProxyProtocolConn, read_proxy_proto};
 pub use statconn::{ConnMetrics, StatStream};
 pub use statdial::{DialError, DialFunc, dial_maybe_srv, dial_tcp, is_unix_socket_dial_error, new_stat_dial_func};

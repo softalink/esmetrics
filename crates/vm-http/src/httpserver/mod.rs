@@ -24,7 +24,7 @@ pub use crate::wire::{BareLf, ChunkSizes, MAX_CHUNK_LINE, check_chunk_end, trail
 pub(crate) use errors::html_escape;
 pub use errors::{
     ErrorWithStatusCode, error_logger, errorf, get_quoted_remote_addr, get_request_uri, is_secret_param, log_error,
-    log_http_error, redacted_url, redirect, send_error, with_status_code, write_api_help,
+    log_http_error, mask_request_uri, redacted_url, redirect, send_error, with_status_code, write_api_help,
 };
 pub use framing::BodyFraming;
 pub use healthcheck::check_health;

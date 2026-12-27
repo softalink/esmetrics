@@ -59,7 +59,7 @@ pub fn is_secret_param(name: &[u8]) -> bool {
 }
 
 /// `uri` with URL credentials and the secrets of its query hidden.
-fn mask_request_uri(uri: &str) -> String {
+pub fn mask_request_uri(uri: &str) -> String {
     // A request for a proxy has an absolute URI, which may carry userinfo.
     let uri = if uri.starts_with('/') { Cow::Borrowed(uri) } else { redact::url(uri) };
     match uri.split_once('?') {

@@ -171,3 +171,64 @@ fn accepts_trailers_with_a_bare_lf_in_responses() {
         assert_eq!(get(client(TlsConfig::default()), url).unwrap(), (200, b"hello".to_vec()), "{trailers:?}");
     }
 }
+
+/// Answers the first request of each connection with the next one of `responses`, each in one write. The connections
+/// stay open.
+fn server_of(responses: Vec<&'static [u8]>, tls: Option<&str>) -> String {
+    let config = tls.map(|name| {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/tls");
+        get_server_tls_config(&format!("{dir}/{name}.pem"), &format!("{dir}/{name}.key"), "", &[]).unwrap()
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let scheme = if tls.is_some() { "https" } else { "http" };
+    let url = format!("{scheme}://{}/", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        let mut open: Vec<Box<dyn Read>> = Vec::new();
+        for response in responses {
+            let (mut conn, _) = listener.accept().unwrap();
+            if let Some(config) = &config {
+                let mut tls = rustls::StreamOwned::new(rustls::ServerConnection::new(config.clone()).unwrap(), conn);
+                let _ = tls.read(&mut [0; 4096]).unwrap();
+                tls.write_all(response).unwrap();
+                open.push(Box::new(tls));
+            } else {
+                let _ = conn.read(&mut [0; 4096]).unwrap();
+                conn.write_all(response).unwrap();
+                open.push(Box::new(conn));
+            }
+        }
+        thread::sleep(Duration::from_secs(10));
+    });
+    url
+}
+
+/// Whatever follows a response must not become the response to the next request, which may come from another
+/// client of a proxy.
+#[test]
+fn drops_connections_with_unexpected_data() {
+    // The body is longer than the read buffer, so the rest stays in the TLS layer.
+    let mut first = b"HTTP/1.1 200 OK\r\nContent-Length: 8000\r\n\r\n".to_vec();
+    first.resize(first.len() + 8000, b'a');
+    first.extend_from_slice(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nevil");
+    let first: &'static [u8] = first.leak();
+    let switching = b"HTTP/1.1 101 Switching Protocols\r\n\r\n";
+    let good = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ngood";
+    for (first, tls) in [(first, Some("selfsigned")), (first, None), (&switching[..], None)] {
+        let client = client(trusting("selfsigned"));
+        let url = server_of(vec![first, good], tls);
+        let _ = client.get(&url).unwrap().bytes().unwrap();
+        assert_eq!(client.get(&url).unwrap().bytes().unwrap(), b"good", "TLS: {tls:?}");
+    }
+}
+
+/// As in Go, `Transfer-Encoding` wins, so that a proxy doesn't announce the wrong length.
+#[test]
+fn chunked_responses_have_no_content_length() {
+    let url = server(|mut conn| {
+        let head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 2\r\n\r\n";
+        let _ = conn.write_all(format!("{head}5\r\nhello\r\n0\r\n\r\n").as_bytes());
+    });
+    let response = client(TlsConfig::default()).get(&url).unwrap();
+    assert_eq!(response.headers.get("Content-Length"), None);
+    assert_eq!(response.bytes().unwrap(), b"hello");
+}

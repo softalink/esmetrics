@@ -241,7 +241,7 @@ fn masks_custom_auth_headers() {
     let config = "
 unauthorized_user:
   dump_request_on_errors: true
-  access_log: {headers: [x-login]}
+  access_log: {headers: [x-login, referer]}
   url_map:
   - src_paths: [/foo]
     url_prefix: http://a
@@ -249,8 +249,10 @@ unauthorized_user:
     let gateway = gateway_with(options, config);
     let log = CapturedLog::start();
     let r = Request::new("GET", "http://a/x?p=s3cr3t").unwrap();
-    let response = serve(&gateway, &mut r.with_header("X-Login", "Bearer s3cr3t"));
+    let r = r.with_header("X-Login", "Bearer s3cr3t").with_header("Referer", "http://a/query?u=foo&p=s3cr3t");
+    let response = serve(&gateway, &mut { r });
     let log = log.text();
+    assert!(log.contains("referer=\"http://a/query?u=foo&p=secret\""), "{log}");
     assert!(response.contains("X-Login: xxxxx"), "{response}");
     assert!(!response.contains("s3cr3t"), "{response}");
     assert!(log.contains("headers.x-login=\"xxxxx\"") && !log.contains("s3cr3t"), "{log}");
