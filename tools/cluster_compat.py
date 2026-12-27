@@ -5,6 +5,8 @@
 
 The same requests go through the official vminsert and vmselect to both kinds of vmstorage, and the responses must be equal.
 Independently of that, the data of every tenant is compared with what was sent for it. All the servers listen on 127.0.0.1.
+
+Don't run it in the last hour before midnight UTC: vmstorage creates the index entries of the next day then, which series/count counts, too.
 """
 import json, os, re, signal, socket, struct, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 

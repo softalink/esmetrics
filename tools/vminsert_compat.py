@@ -7,7 +7,7 @@ The same requests go through both kinds of vminsert to three vmstorage nodes. Th
 single node must be equal, so both must choose the same nodes for every series. The clusters run one after the other on the same
 ports, since the nodes are chosen by their addresses. All the servers listen on 127.0.0.1.
 """
-import json, os, re, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import concurrent.futures, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from compare_payloads import T, f_bytes, f_double, f_varint, ingestion, line_protocols, snappy
@@ -303,6 +303,53 @@ def unavailable_nodes(name, binary, *flags):
         return out
 
 
+def read_only_recovery(name, binary):
+    """A node which leaves the read-only mode gets data again. This is checked every 30 seconds."""
+    text = f"http://127.0.0.1:{PORT['insert']}/insert/1:2/prometheus/api/v1/import/prometheus"
+    flag = 'vm_rpc_vmstorage_is_read_only{name="vminsert", addr="127.0.0.1:%d", rpc_call="metric_rows"}' % PORT["ins0"]
+    body = lambda metric: "\n".join(f'{metric}{{i="{i}"}} {i} {T}' for i in range(3000)).encode()
+    with Cluster(name, node_flags={0: ["-storage.minFreeDiskSpaceBytes=1000TB"]}) as c:
+        c.start_nodes()
+        c.start_vminsert(binary)
+        http("POST", text, body("a"))
+        c.settle()
+        states = [c.metrics("insert")[flag]]
+        c.stop("vmstorage0")
+        c.node_flags = {}
+        c.start_node(0)
+        # The first check finds the broken connection.
+        for _ in range(100):
+            if c.metrics("insert")[flag] == 0:
+                break
+            time.sleep(1)
+        states.append(c.metrics("insert")[flag])
+        # The answer to the check mustn't be an error for vmstorage.
+        time.sleep(1)
+        errors = {k: v for k, v in c.metrics("http0").items() if re.search("(parse|read|process)_errors.*clusternative|vminsert_conn_errors", k)}
+        http("POST", text, body("b"))
+        c.settle()
+        log = open(f"{c.dir}/vmstorage0.log").read()
+        return {"states": states, "errors": errors, "logged errors": len(re.findall("\terror\t", log)), "contents": c.contents()}
+
+
+def blocked(name, binary, *flags, up=()):
+    """The ingestion waits for the nodes which are down."""
+    text = f"http://127.0.0.1:{PORT['insert']}/insert/1/prometheus/api/v1/import/prometheus"
+    body = "\n".join(f'a{{i="{i}"}} {i} {T}' for i in range(3000)).encode()
+    with Cluster(name) as c:
+        c.start_nodes(up)
+        c.start_vminsert(binary, *flags)
+        with concurrent.futures.ThreadPoolExecutor(1) as pool:
+            response = pool.submit(http, "POST", text, body)
+            time.sleep(3)
+            was_blocked = not response.done()
+            c.start_nodes([i for i in range(NODES) if i not in up])
+            status = response.result(30)[0]
+        c.settle()
+        contents = c.contents()
+        return {"blocked": was_blocked, "status": status, "rows": sum(len(n["series"]) for n in contents), "contents": contents if flags else []}
+
+
 def restart_node(name, binary, *flags):
     """Nothing may get lost when nodes and vminsert are stopped gracefully during the ingestion."""
     url = f"http://127.0.0.1:{PORT['insert']}/insert/3/prometheus/api/v1/import/prometheus"
@@ -390,6 +437,9 @@ SCENARIOS = {
     "relabeling": relabeling,
     "unavailable": unavailable_nodes,
     "unavailable, no rerouting": lambda name, b: unavailable_nodes(name, b, "-disableRerouting"),
+    "read-only recovery": read_only_recovery,
+    "blocked, no rerouting on unavailable": lambda name, b: blocked(name, b, "-disableReroutingOnUnavailable", up=(0, 1)),
+    "blocked, all the nodes are down": blocked,
     "restart": restart_node,
     "native import": native_import,
     "multilevel top": lambda name, b: multilevel(name, b, GO),
@@ -409,7 +459,8 @@ for scenario, run in SCENARIOS.items():
     compare("", go, rust, diffs)
     nodes = [len(n["series"]) for n in go.get("contents", [])]
     print(f"{scenario}: {len(diffs)} differences; series per node: {nodes}, responses: {len(go.get('responses', []))}, metrics: {len(go.get('metrics', []))}")
-    print("\n".join(diffs[:40]), flush=True)
+    print("".join(f"{d}\n" for d in diffs[:40]), end="", flush=True)
+    print({k: v for k, v in rust.items() if k not in ("responses", "metrics", "bottom metrics", "contents")}, flush=True)
     all_diffs += len(diffs)
 if not all_diffs:
     shutil.rmtree(WORK)
