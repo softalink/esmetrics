@@ -251,8 +251,11 @@ unauthorized_user:
     let r = Request::new("GET", "http://a/x?p=s3cr3t").unwrap();
     let r = r.with_header("X-Login", "Bearer s3cr3t").with_header("Referer", "http://a/query?u=foo&p=s3cr3t");
     let response = serve(&gateway, &mut { r });
+    let r = Request::new("GET", "http://a/x").unwrap();
+    serve(&gateway, &mut r.with_header("Referer", "//foo:s3cr3t@a/query"));
     let log = log.text();
     assert!(log.contains("referer=\"http://a/query?u=foo&p=secret\""), "{log}");
+    assert!(log.contains("referer=\"//xxxxx@a/query\""), "{log}");
     assert!(response.contains("X-Login: xxxxx"), "{response}");
     assert!(!response.contains("s3cr3t"), "{response}");
     assert!(log.contains("headers.x-login=\"xxxxx\"") && !log.contains("s3cr3t"), "{log}");

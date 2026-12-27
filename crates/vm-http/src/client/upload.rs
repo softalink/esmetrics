@@ -1,6 +1,6 @@
 //! Sending request bodies which are read while they are sent.
 use std::io::{self, Read, Write};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use super::BodyStream;
 use super::transport::parse_head;
@@ -8,6 +8,10 @@ use crate::cancel::Canceler;
 use crate::wire::Wire;
 
 const CHUNK_SIZE: usize = 16 * 1024;
+/// How long to wait for a response when the socket is readable.
+const POLL_TIMEOUT: Duration = Duration::from_millis(1);
+/// A server which sent this much of a head has responded, even if the head goes on.
+const MAX_POLLED_HEAD: usize = 64 * 1024;
 
 /// Why a request wasn't sent.
 pub(super) enum SendError {
@@ -32,23 +36,37 @@ pub(super) enum Sent {
 
 /// Whether the server has sent the head of its response, or has closed the connection.
 fn has_response(wire: &mut Wire) -> io::Result<bool> {
-    // A readable TLS connection may hold nothing but session tickets.
-    wire.stream.set_read_timeout(Some(Duration::from_millis(1)))?;
-    let result = wire.fill();
+    let deadline = wire.deadline;
+    let result = poll_response(wire);
+    wire.deadline = deadline;
+    // Without a deadline the socket must not keep the short one.
     wire.stream.set_read_timeout(None)?;
-    match result {
-        Ok(0) => return Ok(true),
-        Ok(_) => {}
-        Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => return Ok(false),
-        Err(e) => return Err(e),
-    }
+    wire.stream.set_write_timeout(None)?;
+    result
+}
+
+fn poll_response(wire: &mut Wire) -> io::Result<bool> {
     loop {
-        match parse_head(wire.buffered()) {
-            // The response comes after interim ones such as `100 Continue`.
-            Ok(Some((head, len))) if head.is_interim() => wire.pos += len,
-            Ok(None) => return Ok(false),
-            // The caller reports a malformed head.
-            Ok(Some(_)) | Err(_) => return Ok(true),
+        // A readable TLS connection may hold nothing but session tickets.
+        wire.deadline = Some(Instant::now() + POLL_TIMEOUT);
+        match wire.fill() {
+            Ok(0) => return Ok(true),
+            Ok(_) => {}
+            Err(e) if matches!(e.kind(), io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut) => return Ok(false),
+            Err(e) => return Err(e),
+        }
+        loop {
+            match parse_head(wire.buffered()) {
+                // The response comes after interim ones such as `100 Continue`.
+                Ok(Some((head, len))) if head.is_interim() => wire.pos += len,
+                Ok(None) if wire.buffered().len() < MAX_POLLED_HEAD => break,
+                // The caller reads the rest, and reports a malformed head.
+                Ok(_) | Err(_) => return Ok(true),
+            }
+        }
+        // The socket doesn't tell about data which the TLS layer holds already.
+        if !wire.stream.has_buffered_data() {
+            return Ok(false);
         }
     }
 }

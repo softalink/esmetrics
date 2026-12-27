@@ -50,9 +50,11 @@ pub fn heap_profile(wait: &dyn Fn()) -> Result<Vec<u8>> {
     let mut file = unsafe { File::from_raw_fd(fd) };
     let path = CString::new(format!("/proc/self/fd/{}", file.as_raw_fd()))?;
     dump(&path).context("cannot write the heap profile")?;
-    let mut text = String::new();
+    let mut text = Vec::new();
     file.rewind()?;
-    file.read_to_string(&mut text)?;
+    file.read_to_end(&mut text)?;
+    // Paths of mapped files may hold any bytes.
+    let text = String::from_utf8_lossy(&text);
     let exe = std::fs::read_link("/proc/self/exe").unwrap_or_default();
     let profile = parse(&text, &exe.to_string_lossy())?;
     // Without the names the profile is still usable together with the binary.

@@ -89,6 +89,7 @@ def main():
 
     add("VictoriaMetrics v1.159.0 (Apache-2.0)", [read(f"{REF}/LICENSE")])
     add("metricsql (Apache-2.0)", [read(f"{EXT}/metricsql/LICENSE")])
+    add("VictoriaLogs (Apache-2.0)", [read(f"{REF}/vendor/github.com/VictoriaMetrics/VictoriaLogs/LICENSE")])
     add("metrics (MIT)", [read(f"{EXT}/metrics/LICENSE")])
     add("fastcache (MIT)", [read(f"{EXT}/fastcache/LICENSE")])
     for name in ("fastjson", "histogram", "quicktemplate"):

@@ -113,8 +113,11 @@ fn shown_header<'a>(name: &str, value: &'a str, auth_headers: &[String]) -> Cow<
     if is_secret_header(name, auth_headers) {
         "xxxxx".into()
     } else if name.eq_ignore_ascii_case("Referer") {
-        // The URL of another request, whose parameters may be secret.
-        mask_request_uri(value).into()
+        // The URL of another request, whose parameters may be secret. It may lack the scheme.
+        value
+            .strip_prefix("//")
+            .map_or_else(|| mask_request_uri(value), |v| format!("//{}", mask_request_uri(v)))
+            .into()
     } else {
         value.into()
     }

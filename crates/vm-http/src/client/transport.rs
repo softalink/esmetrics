@@ -646,8 +646,9 @@ impl Transport {
             let head = match head {
                 Ok(head) => head,
                 // A reused connection may have been closed by the server just now.
-                Err(_)
+                Err(ref e)
                     if reused
+                        && !is_timeout(e)
                         && request.body_stream.is_none()
                         && !is_canceled(request)
                         && (!all_sent || matches!(request.method.as_str(), "GET" | "HEAD" | "OPTIONS"))

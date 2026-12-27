@@ -12,6 +12,7 @@ Parts of the code are translated from the following works. Their license texts a
 those of the web interface's dependencies, Bootstrap and the Rust crates linked into the programs:
 
 - metricsql (https://github.com/VictoriaMetrics/metricsql), Apache License 2.0
+- the LogsQL parser of VictoriaLogs (https://github.com/VictoriaMetrics/VictoriaLogs), Apache License 2.0
 - metrics (https://github.com/VictoriaMetrics/metrics), MIT License
 - fastcache (https://github.com/VictoriaMetrics/fastcache), MIT License
 - fastjson, histogram and quicktemplate (https://github.com/valyala), MIT License
