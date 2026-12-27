@@ -82,7 +82,7 @@ pub fn main() {
     pushmetrics::stop_and_push();
 
     let start = clock::monotonic_nanos();
-    infof!("gracefully shutting down http server for metrics at {:?}", listen_addrs);
+    infof!("gracefully shutting down http server for metrics at \"[{}]\"", listen_addrs[0]);
     if let Err(e) = httpserver::stop(&listen_addrs) {
         fatalf!("cannot stop http server for metrics: {:#}", e);
     }
