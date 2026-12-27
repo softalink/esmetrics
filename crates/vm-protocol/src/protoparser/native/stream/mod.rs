@@ -54,13 +54,18 @@ inventory::submit! {
 
 const MAX_FRAME_SIZE: usize = 1024 * 1024;
 
+/// Go's `io.ErrUnexpectedEOF` and `io.EOF`, for their texts.
+fn eof_error(text: &'static str) -> io::Error {
+    io::Error::new(io::ErrorKind::UnexpectedEof, text)
+}
+
 /// Reads exactly `buf.len()` bytes; `Ok(false)` at the end of the stream before the first byte.
 fn read_full(r: &mut impl Read, buf: &mut [u8]) -> io::Result<bool> {
     let mut n = 0;
     while n < buf.len() {
         match r.read(&mut buf[n..]) {
             Ok(0) if n == 0 => return Ok(false),
-            Ok(0) => return Err(io::ErrorKind::UnexpectedEof.into()),
+            Ok(0) => return Err(eof_error("unexpected EOF")),
             Ok(m) => n += m,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
             Err(e) => return Err(e),
@@ -69,13 +74,18 @@ fn read_full(r: &mut impl Read, buf: &mut [u8]) -> io::Result<bool> {
     Ok(true)
 }
 
+/// Like [`read_full`], but the end of the stream before the first byte is an error too, as for `io.ReadFull`.
+fn read_exact(r: &mut impl Read, buf: &mut [u8]) -> io::Result<()> {
+    if read_full(r, buf)? { Ok(()) } else { Err(eof_error("EOF")) }
+}
+
 fn read_frame(r: &mut impl Read, size: usize, what: &str) -> Result<Vec<u8>> {
     if size > MAX_FRAME_SIZE {
         PARSE_ERRORS.inc();
         bail!("too big {what} size; got {size}; shouldn't exceed {MAX_FRAME_SIZE}");
     }
     let mut buf = vec![0; size];
-    r.read_exact(&mut buf).map_err(|e| {
+    read_exact(r, &mut buf).map_err(|e| {
         METRICS.read_errors.inc();
         anyhow!(e).context(format!("cannot read {what} with size {size} bytes"))
     })?;
@@ -106,7 +116,7 @@ where
     let mut br = BufReader::with_capacity(64 * 1024, reader);
 
     let mut header = [0; 16];
-    br.read_exact(&mut header).map_err(|e| {
+    read_exact(&mut br, &mut header).map_err(|e| {
         METRICS.read_errors.inc();
         anyhow!(e).context("cannot read time range")
     })?;

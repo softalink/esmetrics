@@ -21,10 +21,17 @@ fn labels() {
     assert_eq!(x.get("non-existing-label"), b"");
     assert_eq!(x.len(), 2);
     x.sort();
+    // Go's SortStable: `sort` is stable.
+    x.sort();
     let want = "instance: foo\njob: bar\n";
     assert_eq!(x.to_yaml(), want);
+    // Go's GetLabels and PutLabels: there is no pool of `Labels`, they are plain owned values.
     let x1 = Labels::from_yaml(x.to_yaml().as_bytes()).unwrap();
     assert_eq!(x1.to_yaml(), want);
+    // Go's InternStrings: `Label` can't hold an interned string, so only the marshaling which follows it remains.
+    assert_eq!(x1.to_yaml(), want);
+    drop(x1);
+    // Go's Len() of nil labels: a `Labels` value can't be nil.
     let x2 = x.clone();
     assert_eq!(x2.to_yaml(), want);
     assert_eq!(x2.to_string(), r#"{instance="foo",job="bar"}"#);

@@ -10,6 +10,9 @@ fn rows_unmarshal_failure() {
         let mut rows = Rows::default();
         rows.unmarshal_opentsdbhttp(&v);
         assert!(rows.is_empty(), "unexpected rows for {s:?}");
+        // Try again
+        rows.unmarshal_opentsdbhttp(&v);
+        assert!(rows.is_empty(), "unexpected rows for {s:?}");
     };
     f("{g");
     f("1");
@@ -54,6 +57,8 @@ fn rows_unmarshal_success() {
         assert_eq!(owned_rows(&rows), want, "{s:?}");
         rows.unmarshal_opentsdbhttp(&v);
         assert_eq!(owned_rows(&rows), want, "{s:?}");
+        rows.clear();
+        assert!(rows.is_empty(), "non-empty rows after reset");
     };
     f(
         r#"{"metric": "foobar", "timestamp": 789, "value": -123.456, "tags": {"a":"b"}}"#,

@@ -49,28 +49,56 @@ fn take<'a>(src: &mut &'a [u8], n: usize) -> Result<&'a [u8]> {
     Ok(head)
 }
 
-/// Reads the next field of the message at `src`.
+/// Reads the next field of the message at `src`. The error texts are those of easyproto's `FieldContext.NextField`;
+/// the functions building them are kept out of line, which keeps this one fast.
 #[inline(always)]
 pub(crate) fn next_field<'a>(src: &mut &'a [u8]) -> Result<Field<'a>> {
-    let tag = read_varint(src)?;
+    let start = src.len();
+    let tag = read_varint(src).map_err(|_| tag_error())?;
     let num = tag >> 3;
     if num > u64::from(u32::MAX) {
-        bail!("field number {num} is out of range");
+        bail!("fieldNum={num} is bigger than uint32max={}", u32::MAX);
     }
     let value = match tag & 7 {
-        0 => Value::Varint(read_varint(src)?),
-        1 => Value::Fixed64(u64::from_le_bytes(take(src, 8)?.try_into()?)),
+        0 => Value::Varint(read_varint(src).map_err(|_| value_error("varint after field tag", num))?),
+        1 => Value::Fixed64(u64::from_le_bytes(take(src, 8).map_err(|_| value_error("i64", num))?.try_into()?)),
         2 => {
-            let n = read_varint(src)?;
-            Value::Len(take(src, usize::try_from(n)?)?)
+            let tag_end = src.len();
+            let n = read_varint(src).map_err(|_| value_error("message length", num))?;
+            if n > src.len() as u64 {
+                return Err(short_error(num, start - tag_end == 1 && tag_end - src.len() == 1, src.len(), n));
+            }
+            Value::Len(take(src, n as usize)?)
         }
         5 => {
-            take(src, 4)?;
+            take(src, 4).map_err(|_| value_error("i32", num))?;
             Value::Fixed32
         }
-        wt => bail!("unsupported wireType={wt}"),
+        wt => bail!("unknown wireType={wt}"),
     };
     Ok(Field { num: num as u32, value })
+}
+
+#[cold]
+#[inline(never)]
+fn tag_error() -> anyhow::Error {
+    anyhow::anyhow!("cannot unmarshal field tag from uvarint")
+}
+
+#[cold]
+#[inline(never)]
+fn value_error(what: &str, num: u64) -> anyhow::Error {
+    anyhow::anyhow!("cannot read {what} for field #{num}")
+}
+
+/// easyproto has its own text for a one-byte tag followed by a one-byte length (`short_header`).
+#[cold]
+#[inline(never)]
+fn short_error(num: u64, short_header: bool, len: usize, n: u64) -> anyhow::Error {
+    if short_header {
+        return anyhow::anyhow!("cannot read field from {len} bytes; need at least {n} bytes");
+    }
+    anyhow::anyhow!("cannot read data for field #{num} from {len} bytes; need at least {n} bytes")
 }
 
 fn zigzag(v: u64) -> i64 {
@@ -201,4 +229,24 @@ pub(crate) fn write_bytes(dst: &mut Vec<u8>, num: u32, data: &[u8]) {
     write_varint(dst, u64::from(num << 3 | 2));
     write_varint(dst, data.len() as u64);
     dst.extend_from_slice(data);
+}
+
+#[cfg(test)]
+mod tests {
+    use super::next_field;
+
+    /// The expected texts are the errors of `easyproto.FieldContext.NextField` for the same inputs.
+    #[test]
+    fn error_texts() {
+        let f = |mut src: &[u8], want: &str| assert_eq!(next_field(&mut src).unwrap_err().to_string(), want);
+        f(&[0x80], "cannot unmarshal field tag from uvarint");
+        f(&[0x0b], "unknown wireType=3");
+        f(&[0x08], "cannot read varint after field tag for field #1");
+        f(&[0x09, 1], "cannot read i64 for field #1");
+        f(&[0x0d, 1], "cannot read i32 for field #1");
+        f(&[0x0a], "cannot read message length for field #1");
+        f(&[0x0a, 5, 1], "cannot read field from 1 bytes; need at least 5 bytes");
+        f(&[0x0a, 0x80, 0x01], "cannot read data for field #1 from 0 bytes; need at least 128 bytes");
+        f(&[0x82, 0x01, 5], "cannot read data for field #16 from 0 bytes; need at least 5 bytes");
+    }
 }

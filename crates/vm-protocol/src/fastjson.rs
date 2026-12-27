@@ -9,6 +9,8 @@ use crate::arena::recycle_vec;
 use crate::{fastfloat, quote_bytes};
 
 const MAX_DEPTH: usize = 300;
+/// The number of bytes quoted from each end of a longer unparsed tail.
+const TAIL_END_LEN: usize = 40;
 
 /// The members of an object.
 pub(crate) type Members<'a> = Vec<(Cow<'a, [u8]>, Value<'a>)>;
@@ -182,8 +184,13 @@ struct Parser<'a, 'c> {
 }
 
 impl<'a> Parser<'a, '_> {
+    /// The rest of the input as quoted in errors, which is fastjson's `startEndString`.
     fn tail(&self) -> String {
-        quote_bytes(&self.s[..self.s.len().min(100)])
+        let s = self.s;
+        if s.len() <= 2 * TAIL_END_LEN {
+            return quote_bytes(s);
+        }
+        quote_bytes(&[&s[..TAIL_END_LEN], b"...", &s[s.len() - TAIL_END_LEN..]].concat())
     }
 
     fn skip_ws(&mut self) {
@@ -220,15 +227,23 @@ impl<'a> Parser<'a, '_> {
                     bail!("too big depth for the nested JSON; it exceeds {MAX_DEPTH}");
                 }
                 self.s = &self.s[1..];
-                let v = if c == b'{' { self.object() } else { self.array() };
+                let v = if c == b'{' {
+                    self.object().map_err(|e| anyhow!("cannot parse object: {e}"))
+                } else {
+                    self.array().map_err(|e| anyhow!("cannot parse array: {e}"))
+                };
                 self.depth -= 1;
                 v
             }
-            b'"' => Ok(Value::String(self.string()?)),
+            b'"' => Ok(Value::String(self.string().map_err(|e| anyhow!("cannot parse string: {e}"))?)),
             b't' if self.literal(b"true") => Ok(Value::Bool(true)),
             b'f' if self.literal(b"false") => Ok(Value::Bool(false)),
             b'n' if self.literal(b"null") => Ok(Value::Null),
-            _ => self.number(),
+            b't' | b'f' => bail!("unexpected value found: {}", quote_bytes(self.s)),
+            b'n' if !self.s.get(..3).is_some_and(|s| s.eq_ignore_ascii_case(b"nan")) => {
+                bail!("unexpected value found: {}", quote_bytes(self.s))
+            }
+            _ => self.number().map_err(|e| anyhow!("cannot parse number: {e}")),
         }
     }
 
@@ -237,20 +252,27 @@ impl<'a> Parser<'a, '_> {
         if self.eat(b'}') {
             return Ok(Value::Object(m));
         }
+        if self.s.is_empty() {
+            bail!("missing '}}'");
+        }
         loop {
             self.skip_ws();
             if self.s.first() != Some(&b'"') {
-                bail!("cannot find opening '\"' for object key");
+                // The two quotes are in the text of fastjson.
+                bail!("cannot find opening '\"\" for object key");
             }
-            let key = self.string()?;
+            let key = self.string().map_err(|e| anyhow!("cannot parse object key: {e}"))?;
             if !self.eat(b':') {
                 bail!("missing ':' after object key");
             }
-            m.push((key, self.value()?));
+            m.push((key, self.value().map_err(|e| anyhow!("cannot parse object value: {e}"))?));
             if self.eat(b'}') {
                 return Ok(Value::Object(m));
             }
             if !self.eat(b',') {
+                if self.s.is_empty() {
+                    bail!("unexpected end of object");
+                }
                 bail!("missing ',' after object value");
             }
         }
@@ -261,12 +283,18 @@ impl<'a> Parser<'a, '_> {
         if self.eat(b']') {
             return Ok(Value::Array(a));
         }
+        if self.s.is_empty() {
+            bail!("missing ']'");
+        }
         loop {
-            a.push(self.value()?);
+            a.push(self.value().map_err(|e| anyhow!("cannot parse array value: {e}"))?);
             if self.eat(b']') {
                 return Ok(Value::Array(a));
             }
             if !self.eat(b',') {
+                if self.s.is_empty() {
+                    bail!("unexpected end of array");
+                }
                 bail!("missing ',' after array value");
             }
         }
@@ -285,6 +313,9 @@ impl<'a> Parser<'a, '_> {
                 if rest.len() >= 3 && (rest[..3].eq_ignore_ascii_case(b"inf") || rest[..3].eq_ignore_ascii_case(b"nan"))
                 {
                     n = i + 3;
+                } else {
+                    // A sign alone doesn't start a number.
+                    n = 0;
                 }
             }
             break;
@@ -301,7 +332,7 @@ impl<'a> Parser<'a, '_> {
         self.s = &self.s[1..];
         let s = self.s;
         let Some(n) = s.iter().position(|&c| c == b'"' || c == b'\\') else {
-            bail!("missing closing '\"'");
+            return Err(self.unterminated_string());
         };
         if s[n] == b'"' {
             self.s = &s[n + 1..];
@@ -311,14 +342,14 @@ impl<'a> Parser<'a, '_> {
         self.s = &s[n..];
         loop {
             let Some((&c, rest)) = self.s.split_first() else {
-                bail!("missing closing '\"'");
+                return Err(self.unterminated_string());
             };
             self.s = rest;
             match c {
                 b'"' => return Ok(Cow::Owned(out)),
                 b'\\' => {
                     let Some((&e, rest)) = self.s.split_first() else {
-                        bail!("missing closing '\"'");
+                        return Err(self.unterminated_string());
                     };
                     self.s = rest;
                     match e {
@@ -336,6 +367,12 @@ impl<'a> Parser<'a, '_> {
                 c => out.push(c),
             }
         }
+    }
+
+    /// fastjson leaves no unparsed tail after a string without the closing quote.
+    fn unterminated_string(&mut self) -> anyhow::Error {
+        self.s = b"";
+        anyhow!("missing closing '\"'")
     }
 
     /// Decodes a `\uXXXX` escape as fastjson does, keeping the ones it can't decode.
@@ -366,5 +403,59 @@ impl<'a> Parser<'a, '_> {
         }
         let c = char::from_u32(x).unwrap_or('\u{FFFD}');
         out.extend_from_slice(c.encode_utf8(&mut [0; 4]).as_bytes());
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::Value;
+
+    /// The expected texts are the output of `fastjson.Parser.Parse` for the same inputs.
+    #[test]
+    fn error_texts() {
+        let f = |s: &str, want: &str| assert_eq!(Value::parse(s.as_bytes()).unwrap_err().to_string(), want, "{s:?}");
+        f("", r#"cannot parse JSON: cannot parse empty string; unparsed tail: """#);
+        f(
+            "{garbage",
+            r#"cannot parse JSON: cannot parse object: cannot find opening '"" for object key; unparsed tail: "garbage""#,
+        );
+        f("{", r#"cannot parse JSON: cannot parse object: missing '}'; unparsed tail: """#);
+        f("[", r#"cannot parse JSON: cannot parse array: missing ']'; unparsed tail: """#);
+        f("[1", r#"cannot parse JSON: cannot parse array: unexpected end of array; unparsed tail: """#);
+        f("[1 2]", r#"cannot parse JSON: cannot parse array: missing ',' after array value; unparsed tail: "2]""#);
+        f(
+            "[1,",
+            r#"cannot parse JSON: cannot parse array: cannot parse array value: cannot parse empty string; unparsed tail: """#,
+        );
+        f(r#"{"a" 1}"#, r#"cannot parse JSON: cannot parse object: missing ':' after object key; unparsed tail: "1}""#);
+        f(r#"{"a":1"#, r#"cannot parse JSON: cannot parse object: unexpected end of object; unparsed tail: """#);
+        f(
+            r#"{"a":1;"#,
+            r#"cannot parse JSON: cannot parse object: missing ',' after object value; unparsed tail: ";""#,
+        );
+        f(
+            r#"{"a"#,
+            r#"cannot parse JSON: cannot parse object: cannot parse object key: missing closing '"'; unparsed tail: """#,
+        );
+        f(r#""a"#, r#"cannot parse JSON: cannot parse string: missing closing '"'; unparsed tail: """#);
+        f(
+            r#"{"a":tru}"#,
+            r#"cannot parse JSON: cannot parse object: cannot parse object value: unexpected value found: "tru}"; unparsed tail: "tru}""#,
+        );
+        f("nul", r#"cannot parse JSON: unexpected value found: "nul"; unparsed tail: "nul""#);
+        f("-x", r#"cannot parse JSON: cannot parse number: unexpected char: "-"; unparsed tail: "-x""#);
+        f("1 2", r#"unexpected tail: "2""#);
+        f(
+            "[-]",
+            r#"cannot parse JSON: cannot parse array: cannot parse array value: cannot parse number: unexpected char: "-"; unparsed tail: "-]""#,
+        );
+        let long = format!("{{{}{}", "a".repeat(50), "b".repeat(50));
+        let tail = format!("{}...{}", "a".repeat(40), "b".repeat(40));
+        f(
+            &long,
+            &format!(
+                r#"cannot parse JSON: cannot parse object: cannot find opening '"" for object key; unparsed tail: "{tail}""#
+            ),
+        );
     }
 }

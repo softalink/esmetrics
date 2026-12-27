@@ -26,7 +26,7 @@ mod filter;
 mod gce;
 mod hetzner;
 mod http;
-mod kubernetes;
+pub(crate) mod kubernetes;
 mod kuma;
 mod lazy;
 #[cfg(test)]

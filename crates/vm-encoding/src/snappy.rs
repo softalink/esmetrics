@@ -1,5 +1,8 @@
 //! `lib/encoding/snappy`: the Snappy block format.
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, anyhow, bail};
+
+/// The text of `snappy.ErrCorrupt` of Go, which is its error for every malformed block.
+const CORRUPT_INPUT: &str = "snappy: corrupt input";
 
 /// Decodes the snappy block `src` into `dst`, replacing its contents.
 ///
@@ -8,9 +11,9 @@ pub fn decode(dst: &mut Vec<u8>, src: &[u8], max_data_size_bytes: usize) -> Resu
     dst.clear();
     if src.is_empty() {
         // `snap` treats empty input as an empty block, while Go reports corrupted input.
-        bail!("cannot read snappy header: snappy: corrupt input");
+        bail!("cannot read snappy header: {CORRUPT_INPUT}");
     }
-    let len = snap::raw::decompress_len(src).context("cannot read snappy header")?;
+    let len = snap::raw::decompress_len(src).map_err(|_| anyhow!("cannot read snappy header: {CORRUPT_INPUT}"))?;
     if max_data_size_bytes > 0 && len > max_data_size_bytes {
         bail!("too big data size {len} exceeding {max_data_size_bytes} bytes");
     }
@@ -22,9 +25,9 @@ pub fn decode(dst: &mut Vec<u8>, src: &[u8], max_data_size_bytes: usize) -> Resu
             dst.truncate(n);
             Ok(())
         }
-        Err(err) => {
+        Err(_) => {
             dst.clear();
-            Err(err.into())
+            Err(anyhow!(CORRUPT_INPUT))
         }
     }
 }

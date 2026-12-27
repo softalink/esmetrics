@@ -122,4 +122,13 @@
     the order of series in 1 response differ.
   - The official Go binary reads the Rust data dir of the 3-day run: 1036800000 samples, and equal exports of 4 hosts.
   - Crash loss, 40 trials of kill -9 per side: mean 8.84 s (Go) and 8.89 s (Rust), max 11.5 and 12.8 s, no holes.
+    The longer tail isn't weaker durability. Both use the same flush timers (2 s and 5 s), whose worst case is about 14 s; the test always starts
+    at the same phase of these timers. The builds before and after the audit fixes have the same tail (12.8 s). With a pause of 2.5 s after the first
+    write, 15 trials per side: median 13.5 s (Go) and 9.8 s (Rust), max 13.8 s for both.
   - OPEN: the full security review wasn't completed. Only single fixes were reviewed. Don't expose the server to untrusted clients before that.
+- 2026-12-27: Low findings of the final audit closed (branch fix-low): lost parts of ported tests restored, the rest listed under "Partial ports" in DESIGN.md;
+  the six error texts for malformed input are Go's now; `useHTTP2Client` keeps the proxy; results of `bench/run.py` record flags, hash and CPU, and
+  `compare.py` checks them. OPEN, all low: one thread runs all periodic storage tasks, so removing a large expired partition delays the check of
+  free disk space; no zstd responses; `-loggerTimezone` needs the zoneinfo of the system; the text of refused connections and the exit code for a bad
+  `-loggerLevel` differ; JSON nesting depth doesn't count scalars; an overflowing 10-byte varint is accepted; the memory of the force merge
+  isn't measured by the benchmark, for both sides.

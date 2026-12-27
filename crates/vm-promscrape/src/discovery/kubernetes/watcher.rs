@@ -21,7 +21,7 @@ use super::node::Node;
 use super::pod::Pod;
 use super::service::Service;
 use super::types::{Object, ObjectsByKey};
-use super::{API_SERVER_TIMEOUT, Selector, USE_HTTP2_CLIENT};
+use super::{API_SERVER_TIMEOUT, Selector};
 use crate::discovery::ScrapeWorkFunc;
 use crate::discoveryutil::{Context, Sockets, dial_func};
 use crate::redact::{redact_text, redact_url};
@@ -379,9 +379,7 @@ impl GroupWatcher {
         let prefix = "vm_promscrape_discovery_kubernetes";
         let mut transport = new_transport(prefix);
         transport.dial = new_stat_dial_func(prefix, dial_func(None, Arc::clone(&sockets)));
-        if let Some(url) = &self.proxy_url
-            && !*USE_HTTP2_CLIENT.get()
-        {
+        if let Some(url) = &self.proxy_url {
             transport.proxy = Proxy::Url(url.clone());
         }
         transport.max_idle_conns_per_host = 100;

@@ -8,9 +8,19 @@ struct Row {
     timestamps: Vec<i64>,
 }
 
-fn unmarshal_rows(s: &[u8]) -> Vec<Row> {
+/// Parses `s` twice into the same [`Rows`] and returns the rows of both passes, then checks that a reset empties them.
+fn unmarshal_rows(s: &[u8]) -> [Vec<Row>; 2] {
     let mut rows = Rows::default();
     rows.unmarshal(s);
+    let first = copy_rows(&rows);
+    // Try unmarshaling again
+    rows.unmarshal(s);
+    let second = copy_rows(&rows);
+    assert!(rows.recycle().is_empty(), "non-empty rows after reset");
+    [first, second]
+}
+
+fn copy_rows(rows: &Rows) -> Vec<Row> {
     let own = |b: &[u8]| b.to_vec().into();
     rows.iter()
         .map(|r| Row {
@@ -24,7 +34,7 @@ fn unmarshal_rows(s: &[u8]) -> Vec<Row> {
 #[test]
 fn rows_unmarshal_failure() {
     let f = |s: &str| {
-        assert!(unmarshal_rows(s.as_bytes()).is_empty(), "{s:?}");
+        assert!(unmarshal_rows(s.as_bytes()).iter().all(Vec::is_empty), "{s:?}");
     };
     f("");
     f(r#"
@@ -68,7 +78,9 @@ fn rows_unmarshal_failure() {
 #[test]
 fn rows_unmarshal_success() {
     let f = |s: &str, want: &[OwnedRow]| {
-        assert_eq!(owned(&unmarshal_rows(s.as_bytes())), want, "{s:?}");
+        for got in unmarshal_rows(s.as_bytes()) {
+            assert_eq!(owned(&got), want, "{s:?}");
+        }
     };
     f("", &[]);
     f(

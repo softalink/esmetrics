@@ -22,7 +22,7 @@ pub fn parse(
         };
         let mut req = req.map_err(|e| {
             UNMARSHAL_ERRORS.inc();
-            e.context(format!("cannot unmarshal DataDog POST request with size {} bytes", data.len()))
+            e.context(format!("cannot unmarshal DataDog {content_type} request with size {} bytes", data.len()))
         })?;
         let mut rows = 0;
         for s in &mut req.series {

@@ -208,8 +208,9 @@ fn storage_add_rows_max_backfill_age() {
         // at the same nanosecond again.
         clock.sleep_without_storage(Duration::from_nanos(1));
     };
-    // By default the limit must be the same as the retention. Go also checks negative values,
-    // which cannot be expressed in Rust.
+    // By default the limit must be the same as the retention.
+    check(Duration::ZERO, year);
+    // Go restarts with -1 here. A `Duration` can't be negative; zero means the same, as Go treats both as unset.
     check(Duration::ZERO, year);
     // The limit bigger than the retention must be the same as the retention.
     check(year + msec, year);

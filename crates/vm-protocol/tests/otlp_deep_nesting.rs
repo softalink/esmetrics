@@ -89,5 +89,5 @@ fn deeply_nested_kvlist_with_broken_leaf() {
     // A string cut short: the error must be reported without overflowing either.
     let err = on_small_stack(request(&nested(&[1 << 3 | 2, 5], 20_000))).unwrap_err();
     assert!(err.contains("cannot decode KeyValueList: cannot decode KeyValue"), "{}", &err[..200]);
-    assert!(err.ends_with("cannot read 5 bytes from 0 bytes"), "{}", &err[err.len() - 200..]);
+    assert!(err.ends_with("cannot read field from 0 bytes; need at least 5 bytes"), "{}", &err[err.len() - 200..]);
 }

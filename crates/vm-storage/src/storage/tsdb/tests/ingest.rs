@@ -6,7 +6,13 @@ use crate::storage::{MetricRow, partition::PartitionMetrics};
 fn storage_open_close() {
     let dir = tempfile::tempdir().unwrap();
     for _ in 0..10 {
-        let opts = OpenOptions { max_hourly_series: 100_000, max_daily_series: 1_000_000, ..OpenOptions::default() };
+        // Go's retention is -1. A `Duration` can't be negative; zero means the same, the maximum retention.
+        let opts = OpenOptions {
+            retention: Duration::ZERO,
+            max_hourly_series: 100_000,
+            max_daily_series: 1_000_000,
+            ..OpenOptions::default()
+        };
         Storage::must_open(dir.path(), opts).must_close();
     }
 }

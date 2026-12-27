@@ -20,7 +20,23 @@ def rows(r):
     return out
 
 
-sides = [[rows(json.load(open(f"{WORK}/result-{n}.json"))) for n in names.split(",")] for names in sys.argv[1:3]]
+def problems(results):
+    """Why the results can't be compared. Older results lack `flags`."""
+    for r in results:
+        if r.get("flags"):
+            yield f"{r['name']}: extra server flags {r['flags']}"
+        for key in ("settled", "merge_settled"):
+            if r.get(key) is False:
+                yield f"{r['name']}: unsettled run ({key} is false)"
+    counts = {r["name"]: r["rows_in_storage"] for r in results}
+    if len(set(counts.values())) > 1:
+        yield f"different row counts: {counts}"
+
+
+results = [[json.load(open(f"{WORK}/result-{n}.json")) for n in names.split(",")] for names in sys.argv[1:3]]
+if found := list(problems([r for side in results for r in side])):
+    sys.exit("cannot compare:\n" + "\n".join(found))
+sides = [[rows(r) for r in side] for side in results]
 for key in sides[0][0]:
     go, rust = ([r[key] for r in s if key in r] for s in sides)
     g, r = st.median(go), st.median(rust)

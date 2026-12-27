@@ -11,10 +11,20 @@ struct Row {
     timestamp: i64,
 }
 
-fn unmarshal_rows(s: &[u8], options: &Options) -> Vec<Row> {
-    let mut scratch = Vec::new();
+/// Parses `s` twice into the same [`Rows`] and returns the rows of both passes, then checks that a reset empties them.
+fn unmarshal_rows(s: &[u8], options: &Options) -> [Vec<Row>; 2] {
+    let (mut scratch, mut scratch_again) = (Vec::new(), Vec::new());
     let mut rows = Rows::default();
     rows.unmarshal(s, &mut scratch, options);
+    let first = copy_rows(&rows);
+    // Try unmarshaling again
+    rows.unmarshal(s, &mut scratch_again, options);
+    let second = copy_rows(&rows);
+    assert!(rows.recycle().is_empty(), "non-empty rows after reset");
+    [first, second]
+}
+
+fn copy_rows(rows: &Rows) -> Vec<Row> {
     let own = |b: &[u8]| b.to_vec().into();
     rows.iter()
         .map(|r| {
@@ -27,7 +37,7 @@ fn unmarshal_rows(s: &[u8], options: &Options) -> Vec<Row> {
 #[test]
 fn rows_unmarshal_failure() {
     let f = |o: &Options, s: &str| {
-        assert!(unmarshal_rows(s.as_bytes(), o).is_empty(), "{s:?}");
+        assert!(unmarshal_rows(s.as_bytes(), o).iter().all(Vec::is_empty), "{s:?}");
     };
     let mut o = Options::default();
     o.add_groups_value = "1".into();
@@ -192,7 +202,9 @@ fn rows_unmarshal_failure() {
 #[test]
 fn rows_unmarshal_success() {
     let f = |o: &Options, s: &str, want: &[Row]| {
-        assert_eq!(sorted(unmarshal_rows(s.as_bytes(), o)), sorted(want.to_vec()), "{s}");
+        for got in unmarshal_rows(s.as_bytes(), o) {
+            assert_eq!(sorted(got), sorted(want.to_vec()), "{s}");
+        }
     };
     let mut o = Options::default();
     o.add_groups_value = "1".into();
@@ -417,10 +429,11 @@ fn rows_unmarshal_merge_duplicate_tags() {
         let s = format!(
             r#"{{"host":{{"host":"h1","name":"n1"}},"item_tags":[{item_tags}],"itemid":1,"name":"in1","clock":1712417868,"ns":425677241,"value":1,"type":0}}"#
         );
-        let rows = unmarshal_rows(s.as_bytes(), &options);
-        assert_eq!(rows.len(), 1);
-        let tag = rows[0].tags.iter().find(|t| *t.key == *tag_key.as_bytes()).expect("missing tag");
-        assert_eq!(*tag.value, *want.as_bytes(), "{tag_key}");
+        for rows in unmarshal_rows(s.as_bytes(), &options) {
+            assert_eq!(rows.len(), 1);
+            let tag = rows[0].tags.iter().find(|t| *t.key == *tag_key.as_bytes()).expect("missing tag");
+            assert_eq!(*tag.value, *want.as_bytes(), "{tag_key}");
+        }
     };
     // The repeated tag name immediately follows its first occurrence.
     f(r#"{"tag":"tn1","value":"tv1"},{"tag":"tn1","value":"tv2"}"#, "tag_tn1", "tv1__tv2");

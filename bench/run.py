@@ -1,6 +1,6 @@
 #!/usr/bin/env python3
 """Run one TSBS cycle against one VictoriaMetrics-compatible binary. See README.md."""
-import argparse, json, os, re, shutil, signal, subprocess, threading, time, urllib.request
+import argparse, hashlib, json, os, re, shutil, signal, subprocess, threading, time, urllib.request
 
 QUERY_TYPES = ["single-groupby-1-1-1", "single-groupby-1-1-12", "single-groupby-1-8-1",
                "single-groupby-5-1-1", "single-groupby-5-1-12", "single-groupby-5-8-1",
@@ -14,6 +14,17 @@ def cpu_seconds(pid):
     with open(f"/proc/{pid}/stat") as f:
         fields = f.read().rsplit(")", 1)[1].split()
     return (int(fields[11]) + int(fields[12])) / TICKS
+
+
+def sha256(path):
+    with open(path, "rb") as f:
+        return hashlib.sha256(f.read()).hexdigest()
+
+
+def cpu_model():
+    with open("/proc/cpuinfo") as f:
+        m = re.search(r"^model name\s*:\s*(.+)$", f.read(), re.M)
+    return m[1] if m else None
 
 
 def status_kb(pid):
@@ -113,7 +124,8 @@ def run(a):
     data = os.path.join(a.work, f"data-{a.name}")
     shutil.rmtree(data, ignore_errors=True)
     log = open(os.path.join(a.work, f"server-{a.name}.log"), "w")
-    res = {"name": a.name, "binary": a.binary, "dataset": a.dataset, "loadavg_start": os.getloadavg()}
+    res = {"name": a.name, "binary": a.binary, "binary_sha256": sha256(a.binary), "flags": a.flag,
+           "cpu_model": cpu_model(), "dataset": a.dataset, "loadavg_start": os.getloadavg()}
     proc, base = start(a.binary, data, a.port, a.flag, log)
     mem = MemSampler(proc.pid)
     mem.start()

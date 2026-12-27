@@ -21,7 +21,7 @@ use vm_http::netutil::join_host_port;
 use vm_http::promauth::{Config as AuthConfig, HttpClientConfig, Options, TlsConfig, yaml};
 use vm_http::proxy::ProxyUrl;
 use vm_protocol::promutil::Labels;
-use vm_runtime::flag;
+use vm_runtime::{flag, warnf};
 use yaml_rust2::Yaml;
 use yaml_rust2::yaml::Hash;
 
@@ -43,6 +43,13 @@ flag!(pub(crate) ATTACH_NAMESPACE_METADATA_ALL: bool, "promscrape.kubernetes.att
     "Whether to set attach_metadata.namespace=true for all the kubernetes_sd_configs at -promscrape.config . It is possible to set attach_metadata.namespace=false individually per each kubernetes_sd_configs . See https://docs.victoriametrics.com/victoriametrics/sd_configs/#kubernetes_sd_configs");
 flag!(pub(crate) USE_HTTP2_CLIENT: bool, "promscrape.kubernetes.useHTTP2Client", false,
     "Whether to use HTTP/2 client for connection to Kubernetes API server. This may reduce amount of concurrent connections to API server when watching for a big number of Kubernetes objects.");
+
+/// Logs the flags which have no effect here.
+pub(crate) fn warn_unsupported_flags() {
+    if *USE_HTTP2_CLIENT.get() {
+        warnf!("-promscrape.kubernetes.useHTTP2Client is set, but HTTP/2 isn't supported; HTTP/1.1 is used");
+    }
+}
 
 const SERVICE_ACCOUNT: &str = "/var/run/secrets/kubernetes.io/serviceaccount";
 

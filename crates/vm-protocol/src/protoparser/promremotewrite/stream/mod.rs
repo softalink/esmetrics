@@ -3,7 +3,8 @@ use std::io::Read;
 use std::sync::{Arc, LazyLock};
 
 use anyhow::{Context, Result, anyhow, bail};
-use vm_encoding::{snappy, zstd};
+use vm_encoding::encoding::decompress_zstd_limited;
+use vm_encoding::snappy;
 use vm_runtime::flag;
 use vm_runtime::flagutil::Bytes;
 use vm_runtime::metrics::{Counter, get_or_create_counter};
@@ -58,7 +59,7 @@ fn parse_request_body(
     // Either encoding is accepted, trying the expected one first.
     let zstd = |dst: &mut Vec<u8>| {
         dst.clear();
-        zstd::decompress_limited(dst, data, limit)
+        decompress_zstd_limited(dst, data, limit)
     };
     let snappy = |dst: &mut Vec<u8>| snappy::decode(dst, data, limit);
     if is_vm_remote_write {

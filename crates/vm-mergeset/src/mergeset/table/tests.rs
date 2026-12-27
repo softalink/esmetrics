@@ -158,10 +158,13 @@ fn table_create_snapshot_at() {
     // Create multiple snapshots.
     let (snapshot1, snapshot2) = (dir.path("test-snapshot1"), dir.path("test-snapshot2"));
     tb.create_snapshot_at(&snapshot1, || Ok(())).unwrap();
-    tb.legacy_create_snapshot_at(&snapshot2, || Ok(())).unwrap();
+    tb.create_snapshot_at(&snapshot2, || Ok(())).unwrap();
+    // Not in the Go test: the variant which logs, used for a legacy IndexDB.
+    let legacy_snapshot = dir.path("test-legacy-snapshot");
+    tb.legacy_create_snapshot_at(&legacy_snapshot, || Ok(())).unwrap();
 
     // Verify snapshots contain all the data.
-    let tables = [tb, open_table(&snapshot1, None), open_table(&snapshot2, None)];
+    let tables = [tb, open_table(&snapshot1, None), open_table(&snapshot2, None), open_table(&legacy_snapshot, None)];
     let mut searches = tables.each_ref().map(|tb| TableSearch::new(tb, false));
     for i in 0..ITEMS_COUNT {
         let key = key(i);

@@ -53,7 +53,8 @@ settled / 130 MB merged. `values.bin` is 82-94% of storage; `double-groupby-*` i
 - **Storage:** Go's zstd level 5 gives 2.81 bits/sample on the varint deltas; the entropy floor is 2.15. Literal-only
   frames (`ZSTD_compressSequences` with one match-less sequence, Huffman literals forced) give 2.30, compress at
   1.2 ns/sample instead of 16.4 and decompress at 0.55 instead of 1.85. Both Go decoders read them. Repetitive data
-  still needs real matches, so the encoder must choose per block and never produce more bytes than Go's level would.
+  still needs real matches, so the encoder chooses per block. The choice is an estimate of whether matching pays off, so a block
+  can be slightly bigger than Go's level would make it.
   Unmerged small blocks and `timestamps.bin` (17 MB settled, 1 MB merged) are the other lever.
 - **Load CPU:** GC and write barriers ~20%, raw-row sort ~10%, per-field TSID cache lookup on ~200-byte keys 14%.
   Influx rows share tags across fields: hash the tags once per row. Avoid comparison-sorting whole rows.
@@ -80,3 +81,13 @@ observable behaviour (index contents, counters, limits, log messages, per-day in
    timestamps blocks that are not adjacent), check the offset validation in Go's `blockStreamReader`.
 6. **Query path.** `search` -> packed blocks -> unpack -> rollup without boxing. Reuse per-worker buffers, share the decoded
    timestamps when consecutive blocks point to the same timestamps block, and bound the number of unpacked series in memory.
+
+## Partial ports
+These checks of ported Go tests have no Rust counterpart, as the API differs. Everything else of these tests is ported.
+
+| Go test | Left out | Reason |
+|---|---|---|
+| `lib/storage` `TestAppendPartsToMerge` | appending to a non-empty slice, in all 18 cases | `parts_to_merge` returns a new list |
+| `lib/storage` `TestIsSingleMetricNameFilter` | the nil filter `[]*TagFilters{nil}`; the nil and the empty slice are one case | a slice element can't be nil |
+| `lib/storage` `TestStorageOpenClose`, `TestStorageAddRows_MaxBackfillAge` | the value `-1` of `Retention` and `MaxBackfillAge`; zero, which Go treats the same, is used | `Duration` can't be negative |
+| `lib/promutil` `TestLabels` | `InternStrings`, the `GetLabels`/`PutLabels` pool, `Len()` of nil labels | a `Label` can't hold the `Arc` of an interned string, there is no pool of `Labels`, and a value can't be nil |

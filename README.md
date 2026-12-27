@@ -31,7 +31,8 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
 - **TLS:** the minimum version is TLS 1.2, for the server as well as for outgoing connections. `TLS10` and `TLS11` are accepted
   as the minimum version, but TLS 1.2 is used, and a warning is logged. The ECDHE CBC cipher suites aren't available;
   `-tlsCipherSuites` ignores them with a warning.
-- **HTTP/2:** outgoing connections use HTTP/1.1 only; `-promscrape.kubernetes.useHTTP2Client` doesn't enable HTTP/2.
+- **HTTP/2:** outgoing connections use HTTP/1.1 only; `-promscrape.kubernetes.useHTTP2Client` doesn't enable HTTP/2, it only
+  logs a warning. The `proxy_url` of the config is used with and without it.
 - **Response compression:** gzip only. Go also sends zstd to clients which don't accept gzip.
 - **Profiling:** `/debug/pprof/` has only `cmdline`; the other profiles return 404. Use `perf` instead: the release build
   contains line tables.
@@ -51,6 +52,9 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
   (`(?ii)a`) and surrogates (`\x{D800}`). Label filters accept them. Go also accepts some repeated strings of more than 3 MB in total,
   which are rejected here with "expression too large".
 - **Binary:** it is linked dynamically with glibc (2.34 or newer), while the official binary is static.
+- **Time zones:** `-loggerTimezone` needs the zoneinfo of the system (`/usr/share/zoneinfo`), which Go embeds in its binary.
+- **Switching back to Go:** the TSID cache is persisted in another format under Go's name, so Go logs an error about
+  `cache/metricName_tsid` when it opens a data directory written here. It is harmless: Go starts with an empty TSID cache.
 
 ## Performance
 

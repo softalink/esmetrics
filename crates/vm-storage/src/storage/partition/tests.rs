@@ -6,6 +6,8 @@ use super::merger::get_max_out_bytes;
 use super::select::parts_to_merge;
 use super::*;
 use crate::go_rand::Rand;
+use crate::storage::index_db::IndexDb;
+use crate::storage::index_db::tests::new_test_env as new_test_index_env;
 use crate::storage::inmemory_part::InmemoryPart;
 use crate::storage::inmemory_part::tests::metric_id;
 use crate::storage::partition_search::PartitionSearch;
@@ -198,7 +200,8 @@ fn must_create_partition() {
         assert!(!path.exists(), "the directory must not exist: {path:?}");
     }
     let env = new_test_env(0);
-    let got = create_test_partition(&dir, TIMESTAMP, Arc::clone(&env));
+    let opener = IndexDb::opener(&Arc::new(new_test_index_env(false)));
+    let got = Partition::must_create(TIMESTAMP, &small, &big, &indexdb, Arc::clone(&env), opener);
     for (got, parent) in
         [(got.small_parts_path(), small), (got.big_parts_path(), big), (got.index_db_parts_path(), indexdb)]
     {
@@ -217,12 +220,19 @@ fn open(dir: &TempDir, paths: [&str; 3], env: &Arc<PartitionEnv>) -> Arc<TestPar
     TestPartition::must_open(&paths[0], &paths[1], &paths[2], Arc::clone(env), open_test_index)
 }
 
+/// Like [`open`], with the index used in production, as the Go tests of opening a partition do.
+fn open_with_index_db(dir: &TempDir, paths: [&str; 3], env: &Arc<PartitionEnv>) -> Arc<Partition<IndexDb>> {
+    let paths = paths.map(|path| dir.path().join(path));
+    let opener = IndexDb::opener(&Arc::new(new_test_index_env(false)));
+    Partition::must_open(&paths[0], &paths[1], &paths[2], Arc::clone(env), opener)
+}
+
 #[test]
 fn must_open_partition() {
     let dir = tempfile::tempdir().unwrap();
     let env = new_test_env(0);
     let paths = ["small/2025_03", "big/2025_03", "indexdb/2025_03"];
-    let got = open(&dir, paths, &env);
+    let got = open_with_index_db(&dir, paths, &env);
     for (got, want) in [got.small_parts_path(), got.big_parts_path(), got.index_db_parts_path()].into_iter().zip(paths)
     {
         assert_eq!(got, dir.path().join(want));
@@ -237,14 +247,18 @@ fn must_open_partition() {
 #[should_panic(expected = "cannot obtain partition time range from smallPartsPath")]
 fn must_open_partition_invalid_partition_name() {
     let dir = tempfile::tempdir().unwrap();
-    open(&dir, ["small/2025_03_invalid", "big/2025_03_invalid", "indexdb/2025_03_invalid"], &new_test_env(0));
+    open_with_index_db(
+        &dir,
+        ["small/2025_03_invalid", "big/2025_03_invalid", "indexdb/2025_03_invalid"],
+        &new_test_env(0),
+    );
 }
 
 #[test]
 #[should_panic(expected = "doesn't match smallPartsPath")]
 fn must_open_partition_small_and_big_parts_paths_are_not_the_same() {
     let dir = tempfile::tempdir().unwrap();
-    open(&dir, ["small/2025_03", "big/2025_04", "indexDB/2025_04"], &new_test_env(0));
+    open_with_index_db(&dir, ["small/2025_03", "big/2025_04", "indexDB/2025_04"], &new_test_env(0));
 }
 
 fn test_rows(series: u64, rows_per_series: i64) -> Vec<RawRow> {

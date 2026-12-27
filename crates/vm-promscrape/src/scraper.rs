@@ -53,6 +53,7 @@ pub fn write_config_data(w: &mut impl Write) -> std::io::Result<()> {
 pub fn init(push_data: PushDataFn) {
     cluster::must_init_cluster_member_id();
     cluster::init_cluster_shard_by_labels();
+    discovery::kubernetes::warn_unsupported_flags();
     let (stop, stopped) = bounded(0);
     let stopping = Arc::new(AtomicBool::new(false));
     let flag = Arc::clone(&stopping);
