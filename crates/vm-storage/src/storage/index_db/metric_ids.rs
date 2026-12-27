@@ -18,6 +18,7 @@ use super::{IndexDb, IndexSearch};
 use crate::storage::partition::{CancelCheck, PartitionIndex};
 use crate::storage::tag_filters::{TagFilter, TagFilters, convert_to_composite_tag_filterss, tenant_of};
 use crate::storage::time::{GLOBAL_INDEX_TIME_RANGE, MSEC_PER_DAY, TimeRange, date_to_string};
+use crate::tenant::Tenant;
 
 /// The estimated number of index scan loops a single match of a metric name takes.
 const LOOPS_COUNT_PER_METRIC_NAME_MATCH: i64 = 150;
@@ -52,7 +53,9 @@ impl IndexDb {
     /// Returns true if metric ids for the given filters are cached.
     #[cfg(test)]
     pub(in crate::storage) fn has_cached_metric_ids(&self, tfss: &[Arc<TagFilters>], date: u64) -> bool {
-        self.tag_filters_to_metric_ids_cache.get_entry(self.marshal_tag_filters_key(tfss, date)).is_some()
+        self.tag_filters_to_metric_ids_cache
+            .get_entry(self.marshal_tag_filters_key(tfss[0].tenant, tfss, date))
+            .is_some()
     }
 
     fn put_metric_ids_to_tag_filters_cache(&self, qt: &Tracer, metric_ids: Arc<Set>, key: &[u8]) {
@@ -62,15 +65,13 @@ impl IndexDb {
         qt.printf(format_args!("stored {n} metricIDs in tagFiltersToMetricIDs cache"));
     }
 
-    fn marshal_tag_filters_key(&self, tfss: &[Arc<TagFilters>], date: u64) -> Vec<u8> {
+    fn marshal_tag_filters_key(&self, tenant: Tenant, tfss: &[Arc<TagFilters>], date: u64) -> Vec<u8> {
         // Prefix the key with the number of cache resets, so metricIDs found
         // before a reset aren't returned to searches started after it.
         let mut dst = Vec::with_capacity(128);
         dst.extend_from_slice(&self.tag_filters_to_metric_ids_cache.resets().to_be_bytes());
         dst.extend_from_slice(&date.to_be_bytes());
-        if let Some(tenant) = tenant_of(tfss) {
-            dst.extend_from_slice(&tenant.to_be_bytes());
-        }
+        dst.extend_from_slice(&tenant.to_be_bytes());
         for tfs in tfss {
             dst.push(0); // separator between tfs groups.
             tfs.tfs.iter().for_each(|tf| tf.marshal(&mut dst));
@@ -143,12 +144,10 @@ impl IndexDb {
                 date_to_string(date)
             ),
         );
-        if tfss.is_empty() {
-            return Ok(None);
-        }
+        let Some(tenant) = tenant_of(tfss)? else { return Ok(None) };
 
         // The key must be created before the search, see marshal_tag_filters_key().
-        let key = self.marshal_tag_filters_key(tfss, date);
+        let key = self.marshal_tag_filters_key(tenant, tfss, date);
         if let Some(metric_ids) = self.get_metric_ids_from_tag_filters_cache(&qt, &key) {
             // Fast path - metricIDs found in the cache
             if metric_ids.len() > max_metrics {
@@ -176,7 +175,7 @@ impl IndexDb {
         tfss: &[Arc<TagFilters>],
         max_metrics: usize,
     ) -> Result<Set> {
-        let Some(tenant) = tenant_of(tfss) else { return Ok(Set::default()) };
+        let Some(tenant) = tenant_of(tfss)? else { return Ok(Set::default()) };
         let mut composite_tfss = Vec::new();
         let mut tfss = tfss;
         if date as i64 * MSEC_PER_DAY >= self.env.min_timestamp_for_composite_index {

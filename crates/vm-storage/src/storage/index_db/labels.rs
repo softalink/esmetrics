@@ -20,7 +20,7 @@ use crate::storage::index_key::{
 use crate::storage::metric_name::{METRIC_GROUP_TAG_KEY, MarshaledMetricName};
 use crate::storage::partition::{CancelCheck, PartitionIndex};
 use crate::storage::quote::quote_bytes;
-use crate::storage::tag_filters::{TagFilter, TagFilters, get_common_metric_name_for_tag_filterss};
+use crate::storage::tag_filters::{TagFilter, TagFilters, check_tenant, get_common_metric_name_for_tag_filterss};
 use crate::storage::time::TimeRange;
 use crate::tenant::Tenant;
 
@@ -65,6 +65,7 @@ impl IndexDb {
                 Filters(tfss)
             ),
         );
+        check_tenant(tenant, tfss)?;
         let Some(tr) = self.adjust_time_range(&qt, tenant, tr) else { return Ok(StringSet::new()) };
         let limits = &[("maxLabelNames", max_label_names), ("maxMetrics", max_metrics)];
         let lns = RangeSearch { ctx, what: "label names", label_name: None, tfss, limits }
@@ -139,6 +140,7 @@ impl IndexDb {
                 Filters(tfss)
             ),
         );
+        check_tenant(tenant, tfss)?;
         let Some(tr) = self.adjust_time_range(&qt, tenant, tr) else { return Ok(StringSet::new()) };
         let lvs = self
             .search_label_values_internal(ctx, &qt, tenant, label_name, tfss, tr, max_label_values, max_metrics)

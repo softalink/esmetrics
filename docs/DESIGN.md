@@ -92,6 +92,7 @@ observable behaviour (index contents, counters, limits, log messages, per-day in
   tenants are in `vm-storage-cluster/src/cluster_tests`. `HAS_TENANTS` marks the checks which Go has only in its cluster version.
 - `tools/tenant_format/run.sh` compares the encodings with Go, `tools/tenant_format/exchange.py` passes data dirs between the official
   binaries and the port.
+- Arguments with different tenants, such as filters of another tenant, are errors of the storage. Go uses the first tenant.
 - As in Go, `search_tenants` skips a legacy index if the tenant 0:0 has no series there since the start of the time range.
 
 ## Partial ports

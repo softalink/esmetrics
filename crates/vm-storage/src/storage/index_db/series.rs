@@ -35,7 +35,7 @@ impl IndexDb {
             qt,
             format_args!("search TSIDs: filters={}, timeRange={tr}, maxMetrics={max_metrics}", Filters(tfss)),
         );
-        let Some(tenant) = tenant_of(tfss) else { return Ok(Vec::new()) };
+        let Some(tenant) = tenant_of(tfss)? else { return Ok(Vec::new()) };
         let Some(tr) = self.adjust_time_range(&qt, tenant, tr) else { return Ok(Vec::new()) };
         let limits = &[("maxMetrics", max_metrics)];
         let tsids = RangeSearch { ctx, what: "TSIDs", label_name: None, tfss, limits }
@@ -72,7 +72,7 @@ impl IndexDb {
             qt,
             format_args!("search metric names: filters={}, timeRange={tr}, maxMetrics={max_metrics}", Filters(tfss)),
         );
-        let Some(tenant) = tenant_of(tfss) else { return Ok(Vec::new()) };
+        let Some(tenant) = tenant_of(tfss)? else { return Ok(Vec::new()) };
         let Some(tr) = self.adjust_time_range(&qt, tenant, tr) else { return Ok(Vec::new()) };
         let limits = &[("maxMetrics", max_metrics)];
         let metric_names = RangeSearch { ctx, what: "metric names", label_name: None, tfss, limits }

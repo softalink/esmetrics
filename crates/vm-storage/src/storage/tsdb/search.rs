@@ -19,7 +19,7 @@ use crate::storage::metricsmetadata;
 use crate::storage::partition::CancelCheck;
 use crate::storage::quote::quote_bytes;
 use crate::storage::table::PartitionRef;
-use crate::storage::tag_filters::TagFilters;
+use crate::storage::tag_filters::{TagFilters, check_tenant, tenant_of};
 use crate::storage::time::{MIN_UNIX_MILLI, MSEC_PER_DAY, TimeRange, date_to_string};
 use crate::storage::tsid::{Tsid, merge_sorted_tsids};
 use crate::tenant::Tenant;
@@ -150,6 +150,7 @@ impl Storage {
             qt,
             format_args!("search TSIDs: filters={}, timeRange={tr}, maxMetrics={max_metrics}", Filters(tfss)),
         );
+        tenant_of(tfss)?;
         self.check_time_range(tr)?;
         let mut tsidss =
             self.search_index_dbs(&qt, tr, |qt, idb, tr| idb.search_tsids(ctx, qt, tfss, tr, max_metrics))?;
@@ -175,6 +176,7 @@ impl Storage {
             qt,
             format_args!("search metric names: filters={}, timeRange={tr}, maxMetrics: {max_metrics}", Filters(tfss)),
         );
+        tenant_of(tfss)?;
         self.check_time_range(tr)?;
         let names =
             self.search_index_dbs(&qt, tr, |qt, idb, tr| idb.search_metric_names(ctx, qt, tfss, tr, max_metrics))?;
@@ -195,7 +197,7 @@ impl Storage {
         max_metrics: usize,
     ) -> Result<usize> {
         let qt = Span::new(qt, format_args!("delete series: filters={}, maxMetrics={max_metrics}", Filters(tfss)));
-        if tfss.is_empty() {
+        if tenant_of(tfss)?.is_none() {
             return Ok(0);
         }
 
@@ -235,6 +237,7 @@ impl Storage {
                 Filters(tfss)
             ),
         );
+        check_tenant(tenant, tfss)?;
         let names = self.search_strings(&qt, tr, max_label_names, |qt, idb, tr| {
             idb.search_label_names(ctx, qt, tenant, tfss, tr, max_label_names, max_metrics)
         })?;
@@ -263,6 +266,7 @@ impl Storage {
                 Filters(tfss)
             ),
         );
+        check_tenant(tenant, tfss)?;
         let values = self.search_strings(&qt, tr, max_label_values, |qt, idb, tr| {
             idb.search_label_values(ctx, qt, tenant, label_name, tfss, tr, max_label_values, max_metrics)
         })?;
@@ -355,6 +359,7 @@ impl Storage {
                 quote_bytes(focus_label)
             ),
         );
+        check_tenant(tenant, tfss)?;
         let Some(ptw) = self.tb.get_partition((date as i64).wrapping_mul(MSEC_PER_DAY)) else {
             // Neither the index of the partition nor legacy indexes have the status for that date.
             qt.printf(format_args!("{} is outside the database retention period", date_to_string(date)));

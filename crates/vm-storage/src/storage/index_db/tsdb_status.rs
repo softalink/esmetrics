@@ -15,7 +15,7 @@ use crate::storage::metric_name::METRIC_GROUP_TAG_KEY;
 use crate::storage::metricnamestats::StatRecord;
 use crate::storage::partition::{CancelCheck, PartitionIndex};
 use crate::storage::quote::quote_bytes;
-use crate::storage::tag_filters::TagFilters;
+use crate::storage::tag_filters::{TagFilters, check_tenant};
 use crate::storage::time::date_to_string;
 use crate::tenant::Tenant;
 use vm_util::uint64set::Set;
@@ -138,6 +138,7 @@ impl IndexDb {
                 quote_bytes(focus_label)
             ),
         );
+        check_tenant(tenant, tfss)?;
         let Some(date) = self.contains_date(tenant, date) else {
             qt.printf(format_args!("indexDB doesn't contain data for the given date: {}", date_to_string(date)));
             return Ok(TsdbStatus::default());

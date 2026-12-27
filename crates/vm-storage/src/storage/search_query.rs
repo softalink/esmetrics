@@ -108,7 +108,7 @@ fn unmarshal_uint32<'a>(src: &'a [u8], name: &str) -> Result<(u32, &'a [u8])> {
 impl SearchQuery {
     /// Creates new search query for the given args. Zero `max_metrics` means [`DEFAULT_MAX_METRICS`].
     ///
-    /// As in Go, the tenant is stored only in `tenant_tokens`.
+    /// Go stores the tenant only in `tenant_tokens` and leaves the ids at 0:0. Here they are always the same.
     pub fn new(
         tenant: Tenant,
         start: i64,
@@ -116,14 +116,17 @@ impl SearchQuery {
         tag_filterss: Vec<Vec<SearchTagFilter>>,
         max_metrics: usize,
     ) -> Self {
+        let (account_id, project_id) = tenant.ids();
         Self {
             // This is needed for https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5553
             min_timestamp: start.max(0),
             max_timestamp: end,
             tag_filterss,
             max_metrics: if max_metrics == 0 { DEFAULT_MAX_METRICS } else { max_metrics },
+            account_id,
+            project_id,
             tenant_tokens: vec![tenant.token()],
-            ..Self::default()
+            is_multi_tenant: false,
         }
     }
 
@@ -320,7 +323,8 @@ mod tests {
         assert_eq!((sq.min_timestamp, sq.max_metrics), (0, if HAS_TENANTS { 0 } else { 2_000_000_000 }));
         let filters = r#"filters=[{__name__="foo",a!~"b\""} {c!="d"}]"#;
         let tr = "timeRange=[1970-01-01T00:00:00Z..1970-01-01T00:00:01Z]";
-        assert_eq!(sq.to_string(), format!("accountID=0, projectID=0, {filters}, {tr}"));
+        let (account_id, project_id) = tenant().ids();
+        assert_eq!(sq.to_string(), format!("accountID={account_id}, projectID={project_id}, {filters}, {tr}"));
         sq.is_multi_tenant = true;
         sq.tenant_tokens = vec![TenantToken { account_id: 1, project_id: 2 }, TenantToken::default()];
         assert_eq!(

@@ -1,7 +1,7 @@
 //! Filters on tags, which are used for searching series in the inverted index.
 use std::sync::Arc;
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use vm_runtime::panicf;
 use vm_util::stringsutil::limit_string_len;
 
@@ -107,9 +107,23 @@ impl TagFilters {
     }
 }
 
-/// Returns the tenant of the alternative sets of filters, which all belong to the same tenant.
-pub(super) fn tenant_of(tfss: &[Arc<TagFilters>]) -> Option<Tenant> {
-    tfss.first().map(|tfs| tfs.tenant)
+/// Returns an error if any of `tfss` belongs to another tenant.
+pub(super) fn check_tenant(tenant: Tenant, tfss: &[Arc<TagFilters>]) -> Result<()> {
+    match tfss.iter().find(|tfs| tfs.tenant != tenant) {
+        Some(tfs) => {
+            let (a, b) = (tenant.to_string(), tfs.tenant.to_string());
+            let [a, b] = [&a, &b].map(|s| s.trim_end_matches(", "));
+            bail!("BUG: tag filters belong to different tenants: {a} and {b}")
+        }
+        None => Ok(()),
+    }
+}
+
+/// Returns the tenant of the alternative sets of filters, or an error if they belong to different tenants.
+pub(super) fn tenant_of(tfss: &[Arc<TagFilters>]) -> Result<Option<Tenant>> {
+    let Some(tfs) = tfss.first() else { return Ok(None) };
+    check_tenant(tfs.tenant, tfss)?;
+    Ok(Some(tfs.tenant))
 }
 
 /// `regexp.QuoteMeta`
