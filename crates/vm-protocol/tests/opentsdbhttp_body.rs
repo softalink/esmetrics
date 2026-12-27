@@ -137,6 +137,8 @@ fn ambiguous_framing_is_rejected() {
         "Transfer-Encoding: \u{b}chunked\r\nContent-Length: 3",
         "Transfer-Encoding: \u{a0}chunked\r\nContent-Length: 3",
         "Content-Length: \u{b}3",
+        "Transfer-Encoding: chunked\r\r\nContent-Length: 3",
+        "Content-Length: 3\r\n\r",
     ] {
         let response = send(&format!("HTTP/1.1\r\n{headers}"), "3\r\nabc\r\n0\r\n\r\n");
         assert_eq!(response, "", "{headers:?}");

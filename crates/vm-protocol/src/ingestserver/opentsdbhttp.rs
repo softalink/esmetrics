@@ -45,7 +45,13 @@ fn read_line(r: &mut impl BufRead) -> io::Result<String> {
     if !line.ends_with('\n') {
         return Err(io::ErrorKind::UnexpectedEof.into());
     }
-    line.truncate(line.trim_end_matches(['\r', '\n']).len());
+    line.pop();
+    if line.ends_with('\r') {
+        line.pop();
+    }
+    if line.contains('\r') {
+        return Err(invalid("unexpected CR"));
+    }
     Ok(line)
 }
 
