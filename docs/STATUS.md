@@ -170,3 +170,26 @@
   (23) DONE: names in `parts.json` which aren't a single path component, such as absolute ones, are a fatal error now.
   (24) DONE: different OR groups of tag filters could have the same key in the in-memory cache of metric ids, if a tag name starts with a byte 0..2. The key has the
   number of filters per group now.
+- 2026-12-27: Waves 8a (vmauth), 8b (vmagent), 8c (vmalert, vmalert-tool) and 8d (vmbackup, vmrestore) MERGED with the security fixes (branch integrate-tools). Found while merging:
+  - vmauth could give the answer to one client to another one: data which a TLS backend sent after a response was taken for the next response. Such
+    connections, and those after a 101 response, aren't reused now. `Content-Length` is dropped from chunked responses, as in Go.
+  - `Referer` in the access log and the dumps of vmauth, and URLs in the `params` of vmalert's groups, are masked like other URLs.
+  - One function hides flags of linked code (`flagutil::exclude_flags`), and one hides metrics (`metrics::exclude_metrics`). `tools/compare_help.py` checks
+    the release build and `-help` of all the programs.
+  - DECISION confirmed: the secrets rule wins over the three expected texts of `TestRequestHandler`, see DESIGN.md.
+  - HEAP PROFILES: `/debug/pprof/heap` works in all the programs, see README. jemalloc can enable profiling only at startup, so it is on
+    but inactive until the first request. Measured with TSBS cpu-only, 4000 hosts, 1 day, alternating runs on a busy agent-2.home; medians (min..max):
+
+    | Build | Runs | Load CPU, s | Query CPU, s | Peak RSS, MB | Peak anon, MB |
+    |---|---|---|---|---|---|
+    | without profiling | 14 | 117.3 (112.2..123.6) | 28.0 (27.2..35.5) | 426 (399..455) | 358 (345..392) |
+    | enabled, inactive (as built now) | 14 | 114.9 (108.6..122.3) | 27.7 (26.7..35.3) | 420 (401..470) | 355 (343..368) |
+    | enabled, active | 4 | 112.9 (109.3..116.7) | 28.4 (27.7..35.7) | 434 (411..450) | 357 (348..368) |
+
+    The ingestion rates overlap too (7.65, 7.82 and 7.42 M/s). The differences are below the noise. The 3-day benchmark wasn't repeated.
+  - OPEN: `Request::cancel`, `Request::context` and the `Context` of vm-backup are three ways to cancel requests. Control characters in JWT claims other
+    than line breaks reach the headers for the backend, where Go answers 502. vmbackup and vmrestore lack the five `vm_cache_*` metrics of Go's regexp cache.
+    `docs/tests/go_tests.tsv` and `tools/test_manifest.py` don't cover the new programs yet. The cloud storages weren't tested with real accounts.
+  - Checks: fmt, clippy, `cargo test --workspace --release` (1958 passed, 0 failed, 0 ignored), apptest `TestSingle*` 47/47 with all the Rust programs, and
+    `TestClusterBackupRestore` and `TestClusterVMAgentForwardMetricsMetadata` with the official cluster binaries. `compare_responses.py`: equal except for the
+    order of series in 1 response. `compare_vmagent.py`: 1230 checks equal, 0 differ. `compare_help.py`: all equal.
