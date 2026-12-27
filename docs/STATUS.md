@@ -147,3 +147,6 @@
   - Checks at d38a414: fmt, clippy, 1530 tests passed, 0 failed, 0 ignored; 975/978 Go tests ported, 3 excluded; apptest 47/47;
     `compare_responses.py` equal except for the order of series in 1 response; Go reads the Rust data dir (1036800000 samples, equal exports);
     crash loss max 11.5 s (Go) and 10.7 s (Rust), no holes.
+- 2026-12-27: DECISIONS OF THE USER. (1) Scope: the whole release, so also vmagent, vmalert, vmauth, vmctl, vmbackup/vmrestore and the cluster version
+  (vminsert, vmselect, vmstorage). (2) Close the test gaps where possible: the 3 exclusions, the partial ports and the 10x time limits. (3) Run
+  /security-review and fix its findings. The results above are for the single-node server only.
