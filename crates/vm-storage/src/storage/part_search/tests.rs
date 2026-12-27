@@ -1,4 +1,5 @@
 use std::sync::Arc;
+use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use vm_encoding::decimal;
@@ -115,13 +116,21 @@ fn check_part_search(name: &str, p: &PartRef, tsids: &Arc<Vec<Tsid>>, tr: TimeRa
     });
 }
 
-/// Runs `f` in 5 threads and checks the results.
+/// Runs `f` in 5 threads and checks the results. As in Go, the time limit starts again for every result.
 pub(in crate::storage) fn run_concurrently(name: &str, go_timeout: Duration, f: impl Fn() -> Result<()> + Sync) {
-    with_go_timeout(go_timeout, || {
-        std::thread::scope(|s| {
-            let threads: Vec<_> = (0..5).map(|_| s.spawn(&f)).collect();
-            threads.into_iter().for_each(|t| t.join().unwrap().unwrap_or_else(|e| panic!("{name}: {e:#}")));
-        });
+    const THREADS: usize = 5;
+    let (tx, rx) = channel();
+    std::thread::scope(|s| {
+        for _ in 0..THREADS {
+            let (tx, f) = (tx.clone(), &f);
+            s.spawn(move || tx.send(f()).unwrap());
+        }
+        // Then a panic of a thread ends the wait for its result.
+        drop(tx);
+        for _ in 0..THREADS {
+            let result = with_go_timeout(go_timeout, || rx.recv()).expect("a thread has panicked");
+            result.unwrap_or_else(|e| panic!("{name}: {e:#}"));
+        }
     });
 }
 

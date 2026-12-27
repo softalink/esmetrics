@@ -170,3 +170,12 @@
   (23) DONE: names in `parts.json` which aren't a single path component, such as absolute ones, are a fatal error now.
   (24) DONE: different OR groups of tag filters could have the same key in the in-memory cache of metric ids, if a tag name starts with a byte 0..2. The key has the
   number of filters per group now.
+- 2026-12-27: Test gaps closed (branch of wave 6):
+  - No exclusions remain, 978/978 Go tests of the finished scope are ported. The two tests of builds without cgo pass with Go's numbers unchanged, so
+    the reason for excluding them was wrong. `TestPutBigWriteRequestContext` tests the pool of request bodies instead, see "Partial ports" in DESIGN.md.
+  - Tests with time limits use Go's values, without the factor of 10. The 1 s limit of concurrent searches starts again for every result, as in Go.
+  - `tools/test_manifest.py` covers both source trees and the rest of the release: 269 tests of the tools and their libraries and 386 cluster
+    tests are `todo`; 561 cluster tests have the same source and test the same code as in the single tree. Of the 386, 101 differ
+    from the single tree, 22 exist only in the cluster tree, and 263 are equal but test code that differs.
+  - `tools/apptest.sh` also runs `TestLegacy*Single*` and takes other binaries of the tools. With `vm-rust-a8889a1`: 51/51 pass, and 10 more runs
+    of the 4 legacy tests passed. The port needed no fix. The Go release passes the same 4 tests.
