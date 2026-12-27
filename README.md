@@ -40,6 +40,10 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
   empty, and **the official alert `TooHighGoroutineSchedulingLatency` never fires**. Alert on CPU usage or CPU pressure of
   the process instead.
 - **Secrets:** they are masked in logs, errors and the shown configs, also where Go prints them.
+- **Proxy credentials:** `Proxy-Authorization` and `proxy_headers` are sent only to the proxy: in the `CONNECT` request for a tunnel, or
+  in a plain HTTP request which an HTTP(S) proxy forwards. In some cases Go also sends them to the destination: through SOCKS5
+  proxies, after redirects and in service discovery through tunnels, where the configured ones are missing in `CONNECT`. A `Proxy-Authorization` set with `headers`
+  isn't sent to a destination either.
 - **Client connections:** their number is limited to half of the open files limit (`ulimit -n`) and of the thread limits (`ulimit -u`,
   cgroup `pids.max`, `kernel.threads-max`, `kernel.pid_max`, a quarter of `vm.max_map_count`), over all the listeners.
   A `vmselect` connection counts as 4. The connections above the limit are closed at once, so the storage doesn't run out of
@@ -73,6 +77,14 @@ The results depend on the workload. With other data, load CPU is about 0.55-0.7x
 ## Security
 
 There was no complete security review yet. Don't expose the server to untrusted clients.
+
+Two properties are the same as in Go, but easy to miss:
+
+- `extra_label` and `extra_filters[]`, which a proxy in front may add to enforce filters, are ignored by `/metrics/find`, `/metrics/expand`,
+  `/metrics/index.json`, `/tags`, `/tags/<tag_name>`, `/api/v1/series/count`, `/api/v1/metadata`, `/api/v1/status/active_queries`,
+  `/api/v1/status/top_queries` and `/api/v1/status/metric_names_stats`. They show data or queries of all the tenants separated this way, so the
+  proxy must block them.
+- `-vmselectAddr` has no authentication: whoever can connect to it can read all the data. Restrict the access to it.
 
 ## Development
 
