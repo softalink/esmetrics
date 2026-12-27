@@ -9,6 +9,10 @@ use crate::storage::TenantToken;
 /// The limit on the number of series used by queries without a limit.
 pub(crate) const DEFAULT_MAX_METRICS: usize = 2_000_000_000;
 
+/// The text of `ReadOnlyError`.
+pub(crate) const READ_ONLY_ERROR: &str =
+    "the storage is in read-only mode; check -storage.minFreeDiskSpaceBytes command-line flag value";
+
 /// The only tenant.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Tenant {}

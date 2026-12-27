@@ -107,3 +107,10 @@ fn protocol_migration() {
         ts.must_stop();
     }
 }
+
+#[test]
+fn error_messages_of_the_protocol() {
+    // Nodes of other versions recognize the errors by these texts.
+    assert_eq!(ReadOnlyError.to_string(), "storage node is read-only mode");
+    assert_eq!(RpcNotSupportedError.to_string(), "rpcName is not supported by server");
+}

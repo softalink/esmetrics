@@ -10,6 +10,9 @@ use crate::storage::TenantToken;
 /// The limit on the number of series used by queries without a limit. Zero means the limit of vmstorage.
 pub(crate) const DEFAULT_MAX_METRICS: usize = 0;
 
+/// The text of `ReadOnlyError`. `vminsert` recognizes a node in read-only mode by it, so it is a part of the protocol.
+pub(crate) const READ_ONLY_ERROR: &str = "storage node is read-only mode";
+
 /// The fields are ordered as in Go, since series are sorted by tenants first.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, PartialOrd, Ord, Hash)]
 pub struct Tenant {
