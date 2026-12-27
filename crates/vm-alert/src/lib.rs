@@ -50,3 +50,30 @@ const DISCOVERY_FLAGS: [&str; 5] = [
 pub fn is_foreign_flag(name: &str) -> bool {
     FOREIGN_FLAGS.iter().any(|prefix| name.starts_with(prefix)) && !DISCOVERY_FLAGS.contains(&name)
 }
+
+/// The start of the names of metrics which linked crates register, though vmalert doesn't have them.
+const FOREIGN_METRICS: [&str; 18] = [
+    "vm_concurrent_insert_",
+    "vm_ingestserver_",
+    "vm_memory_intensive_queries_total",
+    "vm_promscrape_discovery_consulagent_",
+    "vm_promscrape_discovery_kubernetes_",
+    "vm_promscrape_discovery_linode_",
+    "vm_promscrape_discovery_nomad_",
+    "vm_promscrape_max_scrape_size_exceeded_errors_total",
+    "vm_promscrape_scrape",
+    "vm_promscrape_stale_samples_created_total",
+    "vm_protoparser_blocks_read_total",
+    "vm_protoparser_parse_errors_total",
+    "vm_protoparser_process_errors_total",
+    "vm_protoparser_read_calls_total",
+    "vm_protoparser_read_errors_total",
+    "vm_protoparser_unmarshal_errors_total",
+    "vm_rejected_conns_total",
+    "vm_too_big_rollup_results_total",
+];
+
+/// Whether the metric belongs to a linked crate, but isn't one of vmalert.
+pub fn is_foreign_metric(name: &str) -> bool {
+    FOREIGN_METRICS.iter().any(|prefix| name.starts_with(prefix))
+}

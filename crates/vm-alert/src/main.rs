@@ -1,5 +1,5 @@
 //! The binary `vmalert`.
-use vm_runtime::{buildinfo, flagutil, procutil};
+use vm_runtime::{buildinfo, flagutil, metrics, procutil};
 
 /// The version reported unless `VM_BUILD_VERSION` is set at build time. It names the VictoriaMetrics release
 /// this port follows.
@@ -10,5 +10,6 @@ fn main() {
     let _ = procutil::raise_open_files_limit();
     buildinfo::set_version(option_env!("VM_BUILD_VERSION").unwrap_or(DEFAULT_VERSION));
     flagutil::exclude_flags(vm_alert::is_foreign_flag);
+    metrics::exclude_metrics(vm_alert::is_foreign_metric);
     vm_alert::vmalert::run();
 }

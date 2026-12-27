@@ -2,20 +2,21 @@ use std::time::Instant;
 
 use tempfile::NamedTempFile;
 
-use super::super::reload::{config_reload, is_config_successful, last_config_error};
+use super::super::reload::{is_config_successful, last_config_error};
 use super::*;
 use crate::remotewrite::{Client, Config};
 
 #[test]
-fn get_external_url_test() {
+fn get_external_url() {
+    let get = super::super::get_external_url;
     let _lock = lock_globals();
-    assert!(get_external_url("victoriametrics.com/path").is_err());
+    assert!(get("victoriametrics.com/path").is_err());
 
     let url = "https://victoriametrics.com/path";
-    assert_eq!(get_external_url(url).unwrap().to_string(), url);
+    assert_eq!(get(url).unwrap().to_string(), url);
 
     let hostname = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap();
-    assert_eq!(get_external_url("").unwrap().to_string(), format!("http://{}:8880", hostname.trim()));
+    assert_eq!(get("").unwrap().to_string(), format!("http://{}:8880", hostname.trim()));
 }
 
 const RULES1: &str = r"
@@ -50,7 +51,7 @@ fn wait_for(what: &str, f: impl Fn() -> bool) {
 }
 
 #[test]
-fn config_reload_test() {
+fn config_reload() {
     let _lock = lock_globals();
     let file = NamedTempFile::new().unwrap();
     let write = |content: &str| std::fs::write(file.path(), content).unwrap();
@@ -68,7 +69,7 @@ fn config_reload_test() {
     let sighup = procutil::new_sighup_chan();
     let has_groups = |n: usize| m.groups().len() == n && is_config_successful() && last_config_error().is_none();
     std::thread::scope(|s| {
-        s.spawn(|| config_reload(&ctx, &m, Vec::new(), &Url::default(), &sighup));
+        s.spawn(|| super::super::reload::config_reload(&ctx, &m, Vec::new(), &Url::default(), &sighup));
 
         wait_for("exactly 1 group is loaded", || has_groups(1));
 

@@ -4,7 +4,6 @@ use vm_http::client::Request;
 use vm_http::httpserver::with_status_code;
 
 use super::super::flags::*;
-use super::super::replay::replay;
 use super::*;
 use crate::datasource::{Querier, QuerierParams, QueryResult};
 use crate::remotewrite::TimeSeries;
@@ -71,7 +70,7 @@ impl Replay {
         let _to = REPLAY_TO.change(format!("2021-01-01T{}.000Z", self.to));
         let _concurrency = RULE_EVALUATION_CONCURRENCY.change(self.rule_concurrency);
         let _max_datapoints = REPLAY_MAX_DATAPOINTS.change(self.max_datapoints);
-        let (total, _) = replay(&groups, &FakeReplayQuerier(registry), &FakeRwClient).unwrap();
+        let (total, _) = super::super::replay::replay(&groups, &FakeReplayQuerier(registry), &FakeRwClient).unwrap();
         assert_eq!(total, want);
     }
 }
@@ -81,7 +80,7 @@ const SECOND: &str = "12:01:00+12:02:00";
 const THIRD: &str = "12:02:00+12:02:30";
 
 #[test]
-fn replay_test() {
+fn replay() {
     let _lock = lock_globals();
     let default = || Replay { to: "12:02:30", max_datapoints: 1, rule_concurrency: 1, rules_delay_ms: 1 };
     let single = |rule: RuleConfig| group("", vec![rule]);
@@ -182,6 +181,6 @@ fn replay_test() {
     let _to = REPLAY_TO.change("2021-01-01T12:02:30Z".to_owned());
     let _max_datapoints = REPLAY_MAX_DATAPOINTS.change(1);
     let _delay = REPLAY_RULES_DELAY.change(std::time::Duration::ZERO);
-    let err = replay(&groups(), &FakeReplayQuerier(registry), &FakeRwClient).unwrap_err();
+    let err = super::super::replay::replay(&groups(), &FakeReplayQuerier(registry), &FakeRwClient).unwrap_err();
     assert!(format!("{err:#}").starts_with("rule \"bar\": "), "{err:#}");
 }

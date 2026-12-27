@@ -112,7 +112,7 @@ fn run_replay() -> Result<()> {
     let mut params = Values::default();
     params.set("nocache", "1");
     let querier = datasource::init(params).context("failed to init datasource")?;
-    let (total, dropped) = replay::replay(&groups, &*querier, &rw).context("replay failed")?;
+    let (total, dropped) = replay::replay(&groups, &*querier, &rw)?;
     if dropped > 0 {
         bail!("failed to push all generated samples to remote write url, dropped {dropped} samples out of {total}");
     }

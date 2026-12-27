@@ -1,7 +1,7 @@
 use vm_encoding::decimal::STALE_NAN;
 use vm_gotemplate::time::Time;
 
-use super::file::parse_start_timestamp;
+use super::file;
 use super::input::{SequenceValue, Series, parse_input_series, parse_input_value};
 use super::*;
 
@@ -95,8 +95,8 @@ fn parse_input_series_fail() {
 }
 
 #[test]
-fn parse_start_timestamp_success() {
-    let f = |s: &str, want: Time| assert_eq!(parse_start_timestamp(s).unwrap(), want, "{s:?}");
+fn parse_start_timestamp() {
+    let f = |s: &str, want: Time| assert_eq!(file::parse_start_timestamp(s).unwrap(), want, "{s:?}");
 
     f("1700000000", Time::unix(1_700_000_000, 0));
     f("1700000000.5", Time::unix(1_700_000_000, 500_000_000));
@@ -106,7 +106,7 @@ fn parse_start_timestamp_success() {
 
 #[test]
 fn parse_start_timestamp_failure() {
-    let f = |s: &str| assert!(parse_start_timestamp(s).is_err(), "{s:?}");
+    let f = |s: &str| assert!(file::parse_start_timestamp(s).is_err(), "{s:?}");
 
     f("");
     f("yesterday");
