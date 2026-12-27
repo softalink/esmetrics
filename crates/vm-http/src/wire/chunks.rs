@@ -55,3 +55,52 @@ impl ChunkSizes {
 pub fn check_chunk_end(end: &[u8]) -> io::Result<()> {
     if end == b"\r\n" { Ok(()) } else { Err(malformed("malformed chunked encoding")) }
 }
+
+/// The length of the trailers at the start of `buf` with the empty line which ends them; `None` if more data is
+/// needed. The checks are those of Go's `textproto.ReadMIMEHeader`, but every line must end with CRLF: Go
+/// accepts a bare LF, where a proxy in front may see another end of the message.
+pub fn trailers_len(buf: &[u8]) -> io::Result<Option<usize>> {
+    if buf.starts_with(b"\r\n") {
+        return Ok(Some(2));
+    }
+    let head = &buf[..buf.len().min(MAX_CHUNK_LINE)];
+    let end = head.windows(4).position(|w| w == b"\r\n\r\n");
+    let lines = &head[..end.map_or(head.len(), |i| i + 2)];
+    if lines.iter().enumerate().any(|(i, &b)| b == b'\n' && (i == 0 || lines[i - 1] != b'\r')) {
+        return Err(malformed("trailer line ends with bare LF"));
+    }
+    if end.is_some() {
+        check_trailers(lines)?;
+        return Ok(Some(lines.len() + 2));
+    }
+    if buf.len() >= MAX_CHUNK_LINE {
+        return Err(malformed("http: suspiciously long trailer after chunked body"));
+    }
+    Ok(None)
+}
+
+/// Checks the names and values in lines which end with CRLF.
+fn check_trailers(lines: &[u8]) -> io::Result<()> {
+    let bad = || malformed("malformed MIME header line");
+    for (i, line) in lines.split_inclusive(|&b| b == b'\n').enumerate() {
+        let line = line.strip_suffix(b"\r\n").ok_or_else(bad)?;
+        let value = if matches!(line.first(), Some(b' ' | b'\t')) {
+            // A continuation of the previous line.
+            if i == 0 {
+                return Err(bad());
+            }
+            line
+        } else {
+            let colon = line.iter().position(|&b| b == b':').ok_or_else(bad)?;
+            let name = |b: &u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~ ".contains(b);
+            if colon == 0 || !line[..colon].iter().all(name) {
+                return Err(bad());
+            }
+            &line[colon + 1..]
+        };
+        if value.iter().any(|&b| b != b'\t' && (b < b' ' || b == 0x7f)) {
+            return Err(bad());
+        }
+    }
+    Ok(())
+}

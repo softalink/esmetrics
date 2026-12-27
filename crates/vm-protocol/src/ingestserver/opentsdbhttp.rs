@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 use parking_lot::{Condvar, Mutex};
 use vm_http::httpserver::{
     BodyFraming, ChunkSizes, MAX_CHUNK_LINE, Request, ResponseWriter, check_basic_auth, check_chunk_end, errorf,
-    status_text,
+    status_text, trailers_len,
 };
 use vm_http::netutil::{Stream, TcpListener, shutdown_fd, shutdown_write};
 use vm_runtime::{clock, fatalf, infof};
@@ -58,13 +58,13 @@ fn read_line(r: &mut impl BufRead) -> io::Result<String> {
     Ok(line)
 }
 
-/// Reads a chunk size line with its line break.
+/// Reads a line of the chunked encoding with its line break.
 fn read_chunk_line(r: &mut impl BufRead) -> io::Result<Vec<u8>> {
     let mut line = Vec::new();
     r.take(MAX_CHUNK_LINE as u64 + 2).read_until(b'\n', &mut line)?;
     match line.last() {
         Some(b'\n') => Ok(line),
-        _ if line.len() > MAX_CHUNK_LINE => Err(invalid("too long chunk size line")),
+        _ if line.len() > MAX_CHUNK_LINE => Err(invalid("too long line in a chunked body")),
         _ => Err(io::ErrorKind::UnexpectedEof.into()),
     }
 }
@@ -169,7 +169,10 @@ impl<'r, S: Stream> Body<'r, S> {
         self.remaining = self.chunk_sizes.parse(&read_chunk_line(self.r)?)?;
         self.in_chunk = true;
         if self.remaining == 0 {
-            while !read_line(self.r)?.is_empty() {}
+            let mut trailers = Vec::new();
+            while trailers_len(&trailers)?.is_none() {
+                trailers.extend(read_chunk_line(self.r)?);
+            }
             self.done = true;
         }
         Ok(())

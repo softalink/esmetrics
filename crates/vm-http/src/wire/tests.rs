@@ -56,11 +56,29 @@ fn rejects_what_go_rejects() {
     }
 }
 
-/// The trailers end at their first empty line, even a bare LF one, as in Go. What follows is
-/// the next message.
+/// Stricter than Go, which ends the trailers at an empty line with a bare LF: a proxy in front may see other
+/// ends of the message.
+#[test]
+fn rejects_trailers_with_a_bare_lf() {
+    for bad in
+        ["T: 1\n\n", "T: 1\r\n\nGET / HTTP/1.1\r\n\r\n", "T: 1\n\r\n\r\n", "T: 1\nU: 2\r\n\r\n", "\nT: 1\r\n\r\n"]
+    {
+        assert!(chunked(format!("2\r\nhi\r\n0\r\n{bad}")).is_err(), "{bad:?}");
+    }
+    // Without waiting for more data.
+    let (ours, mut theirs) = UnixStream::pair().unwrap();
+    theirs.write_all(b"0\r\nT: 1\n\n").unwrap();
+    ours.set_read_timeout(Some(std::time::Duration::from_secs(5))).unwrap();
+    let mut wire = Wire::new(Box::new(ours));
+    wire.framing = Framing::ChunkSize;
+    assert_eq!(wire.read_body(&mut [0; 16]).unwrap_err().kind(), io::ErrorKind::InvalidData);
+}
+
+/// The trailers end at their first empty line. What follows is the next message. Only the case of an empty line with
+/// a bare LF, which Go accepts, was moved to `rejects_trailers_with_a_bare_lf`.
 #[test]
 fn leaves_what_follows_the_trailers() {
-    for (end, next) in [("\r\n", "GET / "), ("T: 1\r\n\r\n", "GET / "), ("T: 1\n\n", "GET /\r\n\r\n")] {
+    for (end, next) in [("\r\n", "GET / "), ("T: 1\r\n\r\n", "GET / ")] {
         let (ours, mut theirs) = UnixStream::pair().unwrap();
         theirs.write_all(format!("0\r\n{end}{next}").as_bytes()).unwrap();
         let mut wire = Wire::new(Box::new(ours));

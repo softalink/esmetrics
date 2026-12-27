@@ -177,6 +177,7 @@ fn chunks_are_parsed_strictly() {
         rx.recv_timeout(Duration::from_secs(5)).unwrap()
     };
     let long_extension = format!("3;{}\r\nabc\r\n0\r\n\r\n", "x".repeat(5000));
+    let long_trailers = format!("3\r\nabc\r\n0\r\n{}\r\n", "T: 0123456789\r\n".repeat(1000));
     for body in [
         "+3\r\nabc\r\n0\r\n\r\n",
         "-3\r\nabc\r\n0\r\n\r\n",
@@ -192,6 +193,14 @@ fn chunks_are_parsed_strictly() {
         "3\r\nabc0\r\n\r\n",
         "3\r\nabcde\r\n0\r\n\r\n",
         long_extension.as_str(),
+        "3\r\nabc\r\n0\r\nT: 1\n\r\n",
+        "3\r\nabc\r\n0\r\nT: 1\r\n\n",
+        "3\r\nabc\r\n0\r\n\n",
+        "3\r\nabc\r\n0\r\nbad\r\n\r\n",
+        "3\r\nabc\r\n0\r\n: v\r\n\r\n",
+        "3\r\nabc\r\n0\r\n v\r\n\r\n",
+        "3\r\nabc\r\n0\r\nb\x01d: v\r\n\r\n",
+        long_trailers.as_str(),
     ] {
         assert_eq!(send(body), Err(std::io::ErrorKind::InvalidData), "{body:?}");
     }

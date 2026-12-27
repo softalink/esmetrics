@@ -8,7 +8,7 @@ use std::time::Instant;
 
 use parking_lot::Mutex;
 
-pub use chunks::{ChunkSizes, MAX_CHUNK_LINE, check_chunk_end};
+pub use chunks::{ChunkSizes, MAX_CHUNK_LINE, check_chunk_end, trailers_len};
 
 use crate::netutil::BoxStream;
 
@@ -174,24 +174,14 @@ impl Wire {
 
     /// Checks and drops the trailers with the empty line which ends them.
     fn read_trailers(&mut self) -> io::Result<()> {
-        self.fill_to(2)?;
-        if self.buffered().starts_with(b"\r\n") {
-            self.pos += 2;
-            return Ok(());
-        }
         let len = loop {
-            let head = &self.buffered()[..self.buffered().len().min(MAX_CHUNK_LINE)];
-            if let Some(i) = head.windows(4).position(|w| w == b"\r\n\r\n") {
-                break i + 4;
-            }
-            if self.buffered().len() >= MAX_CHUNK_LINE {
-                return Err(malformed("http: suspiciously long trailer after chunked body"));
+            if let Some(len) = trailers_len(self.buffered())? {
+                break len;
             }
             if self.fill()? == 0 {
                 return Err(unexpected_eof());
             }
         };
-        let len = check_trailers(&self.buffered()[..len])?;
         self.pos += len;
         Ok(())
     }
@@ -256,39 +246,6 @@ impl Wire {
         self.stream.write_all(data)?;
         self.stream.flush()
     }
-}
-
-/// The checks of Go's `textproto.ReadMIMEHeader` on a block holding an empty line. Returns the
-/// length up to the first one, which may end with a bare LF; what follows isn't a trailer.
-fn check_trailers(block: &[u8]) -> io::Result<usize> {
-    let bad = || malformed("malformed MIME header line");
-    let mut len = 0;
-    for (i, line) in block.split_inclusive(|&b| b == b'\n').enumerate() {
-        len += line.len();
-        let line = line.strip_suffix(b"\n").unwrap_or(line);
-        let line = line.strip_suffix(b"\r").unwrap_or(line);
-        if line.is_empty() {
-            break;
-        }
-        let value = if matches!(line[0], b' ' | b'\t') {
-            // A continuation of the previous line.
-            if i == 0 {
-                return Err(bad());
-            }
-            line
-        } else {
-            let colon = line.iter().position(|&b| b == b':').ok_or_else(bad)?;
-            let name = |b: &u8| b.is_ascii_alphanumeric() || b"!#$%&'*+-.^_`|~ ".contains(b);
-            if colon == 0 || !line[..colon].iter().all(name) {
-                return Err(bad());
-            }
-            &line[colon + 1..]
-        };
-        if value.iter().any(|&b| b != b'\t' && (b < b' ' || b == 0x7f)) {
-            return Err(bad());
-        }
-    }
-    Ok(len)
 }
 
 #[cfg(test)]
