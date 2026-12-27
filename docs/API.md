@@ -708,5 +708,5 @@ NETSTORAGE
 - clusternative::new_vmselect_server(addr, nodes) serves other vmselect nodes. Partial responses are always denied there, as the protocol can't mark them.
 
 TOOLS
-- tools/vmselect_compat.py <dir of the official cluster binaries> <Rust vmselect> [new work dir] compares about 5200 responses of the official and the Rust vmselect..
+- tools/vmselect_compat.py <dir of the official cluster binaries> <Rust vmselect> [new work dir] compares about 5300 responses of the official and the Rust vmselect..
 - crates/vmselect/tests/node.rs runs the binary with a fake vmstorage which sends broken responses. VMSELECT_PATH=<release binary> checks that nothing aborts there.

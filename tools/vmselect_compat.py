@@ -7,7 +7,8 @@ Both kinds of vmselect are connected to the same storage nodes and get the same 
 with unavailable nodes, with replication, with groups of nodes, and with two levels of vmselect in all the combinations.
 All the servers listen on 127.0.0.1 and are stopped by PID.
 """
-import json, os, re, signal, socket, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import http.server, json, os, re, signal, socket, subprocess, sys, tempfile, threading, time
+import urllib.error, urllib.parse, urllib.request
 
 BIN, RUST = map(os.path.abspath, sys.argv[1:3])
 WORK = sys.argv[3] if len(sys.argv) > 3 else tempfile.mkdtemp(prefix="vmselect-compat-")
@@ -27,7 +28,7 @@ class NoRedirect(urllib.request.HTTPRedirectHandler):
 OPENER = urllib.request.build_opener(NoRedirect)
 
 
-def http(method, url, data=None, headers={}):
+def request(method, url, data=None, headers={}):
     """Returns the status, the interesting headers and the body."""
     r = urllib.request.Request(url, data=data, method=method, headers=headers)
     try:
@@ -57,7 +58,7 @@ class App:
         procs.append(self.proc)
         for _ in range(300):
             try:
-                if http("GET", self.url + "/health")[0] == 200:
+                if request("GET", self.url + "/health")[0] == 200:
                     return
             except OSError:
                 time.sleep(0.1)
@@ -68,7 +69,7 @@ class App:
         assert self.proc.wait(60) == 0, f"{self.name} failed with {self.proc.returncode}"
 
     def get(self, path, method="GET", data=None, headers={}):
-        return http(method, self.url + path, data, headers)
+        return request(method, self.url + path, data, headers)
 
 
 class Storage(App):
@@ -144,6 +145,7 @@ API = [
     q("export", _match="cpu_system", format="promapi", start=S), q("export"),
     q("export/csv", _match="cpu_system", format="host,__value__,__timestamp__:unix_ms", start=S), q("export/csv", _match="cpu_system"),
     q("export/csv", _match="cpu_system", format="host,__value__", reduce_mem_usage=1), q("export/native", _match="cpu_system", start=S),
+    q("status/metric_names_stats", limit=1000), q("status/metric_names_stats", match_pattern="cpu"), q("status/metric_names_stats", limit="x"),
     q("status/buildinfo"), q("rules"), q("alerts"), q("notifiers"), q("query_exemplars"), q("status/active_queries"), q("unknown"),
 ]
 OTHER = [
@@ -198,6 +200,9 @@ def normalize(path, resp):
             for part in (data, data.get("result") if isinstance(data, dict) else None):
                 if isinstance(part, list):
                     part.sort(key=lambda x: json.dumps(x, sort_keys=True))
+        # The number of requests differs, so the order does, too.
+        if "/metric_names_stats" in path and "records" in v:
+            v["records"].sort(key=lambda r: r["metricName"])
         return status, headers, v
     return status, headers, text
 
@@ -244,6 +249,65 @@ def metric_names(app):
     names -= {f'vm_rejected_conns_total{{reason="{r}"}}' for r in ("cannot_start_thread", "too_many_conns")}
     ignored = ("go_", "process_", "vm_app_version", "flag{", "vm_log_messages_total")
     return {n for n in names if "vmrange=" not in n and not n.startswith(ignored)}
+
+
+class FakeVmalert(http.server.BaseHTTPRequestHandler):
+    """Tells what it got."""
+
+    def do_GET(self):
+        body = json.dumps({"path": self.path, "headers": {k: self.headers.get(k) for k in ("X-A", "Authorization")}}).encode()
+        self.send_response(203)
+        self.send_header("Content-Length", str(len(body)))
+        self.send_header("Content-Type", "application/json")
+        self.end_headers()
+        self.wfile.write(body)
+
+    do_POST = do_GET
+
+    def log_message(self, *args):
+        pass
+
+
+def compare_vmalert(nodes):
+    server = http.server.ThreadingHTTPServer(("127.0.0.1", 0), FakeVmalert)
+    threading.Thread(target=server.serve_forever, daemon=True).start()
+    go, rust = pair("vmalert", nodes, f"-vmalert.proxyURL=http://127.0.0.1:{server.server_address[1]}/base")
+    paths = ["prometheus/api/v1/rules?a=b", "prometheus/rules", "prometheus/api/v1/alerts", "prometheus/api/v1/notifiers", "prometheus/vmalert",
+             "prometheus/vmalert/", "prometheus/vmalert/api/v1/rule?x=1", "vmalert/x", "prometheus/alerts", "api/v1/rules"]
+    compare("vmalert", go, rust, [(f"/select/{t}/{p}", {"X-A": "b"}) for t in ("1:2", "multitenant") for p in paths])
+    server.shutdown()
+
+
+def compare_top_queries(nodes):
+    """The durations differ, so only the queries with their tenants and counts are compared."""
+    apps = pair("top", nodes, "-search.queryStats.minQueryDuration=0s", "-search.queryStats.minQueryMemoryUsage=0")
+    for app in apps:
+        for i, tenant in enumerate([*TENANTS, "multitenant"]):
+            for _ in range(i + 1):
+                for query in (f"q{i}", "cpu_system"):
+                    path = f"/select/{tenant}/prometheus/api/v1/query?" + urllib.parse.urlencode({"query": query, "time": E})
+                    assert app.get(path)[0] == 200
+
+    def top(app, prefix):
+        status, headers, body = app.get(prefix + "/api/v1/status/top_queries?topN=100&maxLifetime=1h")
+        lists = {k: v for k, v in json.loads(body).items() if isinstance(v, list)}
+        for name, items in lists.items():
+            for item in items:
+                for k in ("avgDurationSeconds", "sumDurationSeconds", "avgMemoryBytes"):
+                    assert item.pop(k, 0) >= 0
+                # Go shows the tenant of an older query for the multi-tenant ones.
+                if item.get("multiTenant"):
+                    item["accountID"] = item["projectID"] = 0
+            lists[name] = sorted(json.dumps(item, sort_keys=True) for item in items)
+        return status, headers, lists
+
+    global compared
+    for prefix in ["", *(f"/select/{t}/prometheus" for t in [*TENANTS, "5", "multitenant"])]:
+        go, rust = (top(app, prefix) for app in apps)
+        compared += 1
+        if go != rust:
+            diffs.append(f"top queries {prefix}\n{difference(go, rust)}")
+    assert len(top(apps[1], "/select/1:0/prometheus")[2]["topByCount"]) == 2
 
 
 def compare_levels(nodes):
@@ -295,6 +359,8 @@ def main():
     diffs.extend(f"metrics: only Go: {n}" for n in sorted(names_go - names_rust))
     diffs.extend(f"metrics: only Rust: {n}" for n in sorted(names_rust - names_go))
     compare_levels(nodes)
+    compare_vmalert(nodes)
+    compare_top_queries(nodes)
 
     # Every sample is on both nodes, and the queries work with any of them.
     r1, r2 = Storage("r1"), Storage("r2")
@@ -305,7 +371,7 @@ def main():
     skip = pair("skip", replicated, "-replicationFactor=2", dedup, "-search.skipSlowReplicas")
     groups = pair("groups", [f"a/{r1.select}", f"b/{r2.select}"], "-globalReplicationFactor=2", dedup)
     # The number of copies depends on which nodes answer first.
-    stable = [p for p in API if not re.match(r"series/count|status/tsdb", p)]
+    stable = [p for p in API if not re.match(r"series/count|status/tsdb|status/metric", p)]
     # Blocks which aren't deduplicated may come from the slow replica before it's skipped.
     deduplicated = [p for p in stable if not re.match(r"export/native|.*reduce_mem_usage", p)]
     compare("replicated", *rep, requests(["1:0", "multitenant"]))
