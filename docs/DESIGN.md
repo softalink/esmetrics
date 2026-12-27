@@ -95,6 +95,8 @@ observable behaviour (index contents, counters, limits, log messages, per-day in
 - Arguments with different tenants, such as filters of another tenant, are errors of the storage. Go uses the first tenant.
 - `search_tenants` finds all the tenants of legacy indexes. Go skips such an index if the tenant 0:0 has no series there since the start of
   the time range, so other tenants are missing from its list. The port also seeks once per tenant rather than once per day.
+- `get_stats_for_tenant` of the metric name stats returns the records of the tenant, but its totals (`total_records`, `current_size_bytes`,
+  `max_size_bytes`) are over all the tenants, as in Go.
 
 ## Partial ports
 These checks of ported Go tests have no Rust counterpart, as the API differs. Everything else of these tests is ported.
