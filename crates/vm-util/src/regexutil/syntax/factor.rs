@@ -3,56 +3,114 @@
 use super::parse::{MAX_HEIGHT, Parser, clean_alt, is_char_class, merge_char_class};
 use super::{ERR_NESTING_DEPTH, Error, Op, Regexp, err, flags};
 
+/// Items of an alternation.
+struct Group {
+    /// The common prefix, which has been removed from the items. Without it, they stay as they are.
+    prefix: Option<Regexp>,
+    items: Vec<Regexp>,
+}
+
+/// An alternation which is being factored.
+struct Level {
+    is_literal_round: bool,
+    /// The groups of the current round which haven't been processed yet.
+    groups: std::vec::IntoIter<Group>,
+    /// The prefix of the group whose items are factored by the next level.
+    prefix: Option<Regexp>,
+    /// The results of the current round.
+    out: Vec<Regexp>,
+}
+
+impl Level {
+    fn new(groups: Vec<Group>) -> Self {
+        Self { is_literal_round: true, groups: groups.into_iter(), prefix: None, out: Vec::new() }
+    }
+}
+
+/// Joins `subs` with `op`, hoisting up the nested nodes with the same op.
+fn flatten(subs: Vec<Regexp>, op: Op) -> Vec<Regexp> {
+    let mut flat = Vec::with_capacity(subs.len());
+    for mut sub in subs {
+        if sub.op == op {
+            flat.append(&mut sub.sub);
+        } else {
+            flat.push(sub);
+        }
+    }
+    flat
+}
+
+/// Adds `items` with the common `prefix` to `groups`.
+fn push_group(groups: &mut Vec<Group>, prefix: Option<Regexp>, mut items: Vec<Regexp>) {
+    match groups.last_mut() {
+        Some(last) if prefix.is_none() && last.prefix.is_none() => last.items.append(&mut items),
+        _ => groups.push(Group { prefix, items }),
+    }
+}
+
 impl Parser<'_> {
     /// Applies `op` to `subs`, hoisting up the nested nodes with the same op.
     pub(super) fn collapse(&mut self, mut subs: Vec<Regexp>, op: Op) -> Result<Regexp, Error> {
         if subs.len() == 1 {
             return Ok(subs.pop().expect("one item"));
         }
-        let mut re = Regexp::new(op);
-        for mut sub in subs {
-            if sub.op == op {
-                re.sub.append(&mut sub.sub);
-            } else {
-                re.sub.push(sub);
-            }
-        }
+        let subs = flatten(subs, op);
         if op == Op::Alternate {
-            re.sub = self.factor(re.sub)?;
-            if re.sub.len() == 1 {
-                return Ok(re.sub.pop().expect("one item"));
-            }
+            return self.factor(subs);
         }
+        let mut re = Regexp::new(op);
+        re.sub = subs;
         Ok(re)
     }
 
-    fn factor(&mut self, sub: Vec<Regexp>) -> Result<Vec<Regexp>, Error> {
-        if sub.len() < 2 {
-            return Ok(sub);
+    /// Returns the alternation of `subs` with factored prefixes.
+    ///
+    /// Go uses recursion for the items which follow a prefix. Here they are kept in a list, since the stack is limited.
+    fn factor(&mut self, subs: Vec<Regexp>) -> Result<Regexp, Error> {
+        let mut levels = vec![Level::new(self.group_by_literal(subs)?)];
+        loop {
+            let depth = levels.len();
+            let level = levels.last_mut().expect("the first level is removed only at the end");
+            if let Some(Group { prefix, items }) = level.groups.next() {
+                if prefix.is_none() {
+                    level.out.extend(items);
+                    continue;
+                }
+                // Every level adds a concatenation to the tree. Go finds out that the tree is too high only once
+                // it is complete. So if such an expression is also too large, Go reports only the latter.
+                if depth > MAX_HEIGHT as usize {
+                    return err(ERR_NESTING_DEPTH, self.whole_regexp);
+                }
+                level.prefix = prefix;
+                levels.push(Level::new(self.group_by_literal(flatten(items, Op::Alternate))?));
+                continue;
+            }
+            let subs = std::mem::take(&mut level.out);
+            if level.is_literal_round {
+                level.is_literal_round = false;
+                level.groups = self.group_by_regexp(subs)?.into_iter();
+                continue;
+            }
+            let suffix = alternation(subs);
+            levels.pop();
+            let Some(parent) = levels.last_mut() else {
+                return Ok(suffix);
+            };
+            let mut re = Regexp::new(Op::Concat);
+            re.sub.extend(parent.prefix.take());
+            re.sub.push(suffix);
+            parent.out.push(re);
         }
-        // Every level adds a concatenation to the tree. Go finds out that the tree is too high only once it
-        // is complete, but the stack is limited here.
-        if self.factor_depth > MAX_HEIGHT {
-            return err(ERR_NESTING_DEPTH, self.whole_regexp);
-        }
-        self.factor_depth += 1;
-        let sub = self.factor_literal_prefixes(sub)?;
-        let sub = self.factor_regexp_prefixes(sub)?;
-        self.factor_depth -= 1;
-        let mut sub = merge_single_chars(sub);
-        // Collapse runs of empty matches.
-        sub.dedup_by(|a, b| a.op == Op::EmptyMatch && b.op == Op::EmptyMatch);
-        Ok(sub)
     }
 
-    /// Round 1: factors out common literal prefixes.
-    fn factor_literal_prefixes(&mut self, sub: Vec<Regexp>) -> Result<Vec<Regexp>, Error> {
-        let mut out = Vec::with_capacity(sub.len());
+    /// Round 1: finds common literal prefixes.
+    fn group_by_literal(&mut self, subs: Vec<Regexp>) -> Result<Vec<Group>, Error> {
+        let mut groups = Vec::new();
         let mut run: Vec<Regexp> = Vec::new();
         // The common prefix of the regexps in `run`.
         let mut str: Vec<u32> = Vec::new();
         let mut str_flags = 0;
-        for re in sub {
+        for re in subs {
             let (istr, iflags) = leading_string(&re);
             if iflags == str_flags {
                 let same = str.iter().zip(istr).take_while(|(a, b)| a == b).count();
@@ -63,50 +121,44 @@ impl Parser<'_> {
                 }
             }
             let next = (istr.to_vec(), iflags);
-            self.flush_literal_run(&mut out, &mut run, &str, str_flags)?;
+            self.flush_literal_run(&mut groups, &mut run, &str, str_flags)?;
             run.push(re);
             (str, str_flags) = next;
         }
-        self.flush_literal_run(&mut out, &mut run, &str, str_flags)?;
-        Ok(out)
+        self.flush_literal_run(&mut groups, &mut run, &str, str_flags)?;
+        Ok(groups)
     }
 
     fn flush_literal_run(
         &mut self,
-        out: &mut Vec<Regexp>,
+        groups: &mut Vec<Group>,
         run: &mut Vec<Regexp>,
         str: &[u32],
         str_flags: u16,
     ) -> Result<(), Error> {
-        if run.len() < 2 {
-            out.append(run);
+        let mut items = std::mem::take(run);
+        if items.len() < 2 {
+            push_group(groups, None, items);
             return Ok(());
         }
         let mut prefix = Regexp::new(Op::Literal);
         prefix.flags = str_flags;
         prefix.rune = str.to_vec();
-        let mut suffixes = Vec::with_capacity(run.len());
-        for re in run.drain(..) {
-            let mut re = remove_leading_string(re, str.len());
-            self.check_limits(&mut re)?;
-            suffixes.push(re);
-        }
-        let suffix = self.collapse(suffixes, Op::Alternate)?;
-        let mut re = Regexp::new(Op::Concat);
-        re.sub = vec![prefix, suffix];
-        out.push(re);
+        items = items.into_iter().map(|re| remove_leading_string(re, str.len())).collect();
+        items.iter_mut().try_for_each(|re| self.check_limits(re))?;
+        push_group(groups, Some(prefix), items);
         Ok(())
     }
 
-    /// Round 2: factors out common simple prefixes, the first piece of each concatenation.
+    /// Round 2: finds common simple prefixes, the first piece of each concatenation.
     ///
     /// Only char classes and fixed repeats of them are factored: collapsing the distinct automaton
     /// paths of complex subexpressions would affect correctness.
-    fn factor_regexp_prefixes(&mut self, sub: Vec<Regexp>) -> Result<Vec<Regexp>, Error> {
-        let mut out = Vec::with_capacity(sub.len());
+    fn group_by_regexp(&mut self, subs: Vec<Regexp>) -> Result<Vec<Group>, Error> {
+        let mut groups = Vec::new();
         let mut run: Vec<Regexp> = Vec::new();
         let mut first: Option<Regexp> = None;
-        for re in sub {
+        for re in subs {
             let ifirst = leading_regexp(&re);
             if let (Some(first), Some(ifirst)) = (&first, ifirst)
                 && first.equal(ifirst)
@@ -117,36 +169,42 @@ impl Parser<'_> {
                 continue;
             }
             let next = ifirst.cloned();
-            self.flush_regexp_run(&mut out, &mut run, first.take())?;
+            self.flush_regexp_run(&mut groups, &mut run, first.take())?;
             run.push(re);
             first = next;
         }
-        self.flush_regexp_run(&mut out, &mut run, first)?;
-        Ok(out)
+        self.flush_regexp_run(&mut groups, &mut run, first)?;
+        Ok(groups)
     }
 
     fn flush_regexp_run(
         &mut self,
-        out: &mut Vec<Regexp>,
+        groups: &mut Vec<Group>,
         run: &mut Vec<Regexp>,
         first: Option<Regexp>,
     ) -> Result<(), Error> {
-        let Some(prefix) = first.filter(|_| run.len() >= 2) else {
-            out.append(run);
-            return Ok(());
-        };
-        let mut suffixes = Vec::with_capacity(run.len());
-        for re in run.drain(..) {
-            let mut re = remove_leading_regexp(re);
-            self.check_limits(&mut re)?;
-            suffixes.push(re);
+        let mut items = std::mem::take(run);
+        let prefix = first.filter(|_| items.len() >= 2);
+        if prefix.is_some() {
+            items = items.into_iter().map(remove_leading_regexp).collect();
+            items.iter_mut().try_for_each(|re| self.check_limits(re))?;
         }
-        let suffix = self.collapse(suffixes, Op::Alternate)?;
-        let mut re = Regexp::new(Op::Concat);
-        re.sub = vec![prefix, suffix];
-        out.push(re);
+        push_group(groups, prefix, items);
         Ok(())
     }
+}
+
+/// Finishes an alternation after both rounds.
+fn alternation(subs: Vec<Regexp>) -> Regexp {
+    let mut subs = merge_single_chars(subs);
+    // Collapse runs of empty matches.
+    subs.dedup_by(|a, b| a.op == Op::EmptyMatch && b.op == Op::EmptyMatch);
+    if subs.len() == 1 {
+        return subs.pop().expect("one item");
+    }
+    let mut re = Regexp::new(Op::Alternate);
+    re.sub = subs;
+    re
 }
 
 /// Round 3: collapses runs of single literals and classes into one class.

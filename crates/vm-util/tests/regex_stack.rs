@@ -2,8 +2,9 @@
 //! whole process, so these tests have their own binary.
 use vm_util::regexutil::{PromRegex, Regex, compile, get_or_values_prom_regex, get_or_values_regex};
 
-/// The stack size of the threads serving HTTP connections.
-const STACK_SIZE: usize = 2 << 20;
+/// Half of the stack of the threads serving HTTP connections, since their other frames need space too.
+/// The frames are bigger without optimizations.
+const STACK_SIZE: usize = if cfg!(debug_assertions) { 2 << 20 } else { 1 << 20 };
 
 fn on_connection_stack(f: impl FnOnce() + Send + 'static) {
     std::thread::Builder::new().stack_size(STACK_SIZE).spawn(f).unwrap().join().unwrap();
