@@ -5,7 +5,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use anyhow::{Context, Result};
 use vm_runtime::clock;
 
-use crate::storage::time::{format_compact_date_time, parse_compact_date_time};
+use crate::timeutil::{format_compact_date_time, parse_compact_date_time};
 
 const SNAPSHOT_NAME_REGEXP: &str = "^[0-9]{14}-[0-9A-Fa-f]+$";
 
