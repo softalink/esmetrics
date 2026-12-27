@@ -12,16 +12,20 @@ ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROGRAMS = {
     "victoria-metrics": "victoria-metrics-prod",
     **{name: f"vmutils-linux-amd64-v1.159.0/{name}-prod"
-       for name in ("vmagent", "vmalert", "vmalert-tool", "vmauth", "vmbackup", "vmrestore")},
+       for name in ("vmagent", "vmalert", "vmalert-tool", "vmauth", "vmbackup", "vmctl",
+                    "vmrestore")},
 }
 # The subcommands with their own texts.
-SUBCOMMANDS = {"vmalert-tool": [["unittest"]]}
+SUBCOMMANDS = {
+    "vmalert-tool": [["unittest"]],
+    "vmctl": [[c] for c in ("opentsdb", "influx", "remote-read", "prometheus", "mimir", "thanos", "vm-native", "verify-block")],
+}
 
 
 def run(binary, args):
     p = subprocess.run([binary, *args], capture_output=True, text=True, timeout=60, stdin=subprocess.DEVNULL)
-    # Of vmalert-tool, whose help shows its version, and which logs how long it ran.
-    masked = re.sub(r"vmalert-tool-\S+-tags-(v[0-9.]+)\S*", r"vmalert-tool-\1", p.stdout + p.stderr)
+    # Of vmalert-tool and vmctl, whose help shows the version, and which log how long they ran.
+    masked = re.sub(r"(vmalert-tool|vmctl)-\S+-tags-(v[0-9.]+)\S*", r"\1-\2", p.stdout + p.stderr)
     masked = re.sub(r"[0-9/]+ [0-9:]+ Total time: .*", "Total time", masked)
     return [f"exit code {p.returncode}\n", *masked.splitlines(True)]
 

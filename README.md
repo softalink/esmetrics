@@ -32,9 +32,10 @@ for the differences below.
 | `vmauth` | an HTTP proxy which authorizes, routes and balances requests |
 | `vmalert` | evaluates alerting and recording rules |
 | `vmalert-tool` | unit tests for these rules |
+| `vmctl` | migrates data from OpenTSDB, InfluxDB, Prometheus, Thanos, Mimir, remote read and VictoriaMetrics |
 | `vmbackup`, `vmrestore` | backups of snapshots to a directory, S3, GCS or Azure Blob Storage, and restoring them |
 
-They have the flags of the official programs. vmctl and the cluster version aren't ported yet, see
+They have the flags of the official programs. The cluster version isn't ported yet, see
 [docs/PLAN-FULL-RELEASE.md](docs/PLAN-FULL-RELEASE.md).
 
 ## Compatibility
@@ -96,6 +97,9 @@ The same holds for the on-disk queues of vmagent and for backups: each side cont
 - **vmbackup, vmrestore:** symlink loops and file names which aren't UTF-8 are errors. Wrong S3 settings, such as an endpoint without a scheme, are
   reported at the start and not at the first request. Requests to the metadata services of the clouds never go through a proxy. See also
   [Cloud storages](#cloud-storages).
+- **vmctl:** chunks which cannot be decoded, invalid regexps, retentions which divide by zero and the end of the input at a prompt stop the import with an
+  error. Go panics or skips the data silently. Credentials in addresses are masked in the output and replaced by a hash in migration state files, whose names then differ from
+  Go's, so a migration started with Go isn't resumed. Invalid headers aren't shown. The points of an OpenTSDB series are sorted by time. Flags don't accept hexadecimal floats.
 - **Binary:** it is linked dynamically with glibc (2.34 or newer), while the official binary is static.
 - **Time zones:** `-loggerTimezone` needs the zoneinfo of the system (`/usr/share/zoneinfo`), which Go embeds in its binary.
 - **Switching back to Go:** the TSID cache is persisted in another format under Go's name, so Go logs an error about
@@ -164,6 +168,7 @@ Two properties are the same as in Go, but easy to miss:
   | `tools/apptest.sh <binary>` | Go's integration tests against the binary; needs Go |
   | `tools/compare_responses.py` | responses of the Go and Rust binaries to the same requests |
   | `tools/compare_vmagent.py` | behaviour of the Go and Rust vmagent, including `-help` and metrics |
+  | `tools/compare_vmctl.py` | output, state files and requests of the Go and Rust vmctl |
   | `tools/compare_help.py` | all the programs build in release mode, start, and have the `-help` of the official ones |
   | `tools/zstd_cross_check/run.sh` | zstd frames are readable by both Go decoders; needs Go |
   | `tools/third_party_licenses.py` | regenerates `THIRD_PARTY_LICENSES.txt` |

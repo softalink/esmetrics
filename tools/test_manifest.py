@@ -42,7 +42,7 @@ SCOPE = {
 # The part of the scope whose port is done, with all the dependencies.
 FINISHED = {
     "single": ["./app/" + app for app in ("victoria-metrics", "vmagent", "vmalert", "vmalert-tool", "vmauth", "vmbackup",
-                                          "vmrestore")],
+                                          "vmrestore", "vmctl")],
     "cluster": [],
 }
 

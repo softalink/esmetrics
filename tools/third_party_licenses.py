@@ -94,6 +94,12 @@ def main():
     add("fastcache (MIT)", [read(f"{EXT}/fastcache/LICENSE")])
     for name in ("fastjson", "histogram", "quicktemplate"):
         add(f"{name} (MIT)", [read(f"{REF}/vendor/github.com/valyala/{name}/LICENSE")])
+    for name, module, files in (("Prometheus (Apache-2.0)", "prometheus/prometheus", ("NOTICE", "LICENSE")),
+                                ("InfluxDB client (MIT)", "influxdata/influxdb", ("LICENSE",)),
+                                ("urfave/cli (MIT)", "urfave/cli/v2", ("LICENSE",)),
+                                ("ulid (Apache-2.0)", "oklog/ulid/v2", ("LICENSE",)),
+                                ("pb (BSD-3-Clause)", "cheggaaa/pb/v3", ("LICENSE",))):
+        add(name, [read(f"{REF}/vendor/github.com/{module}/{file}") for file in files])
     # The same text as in the Go distribution.
     add("Go standard library (BSD-3-Clause)", [read(f"{REF}/vendor/golang.org/x/sys/LICENSE")])
     mit = read(f"{EXT}/metrics/LICENSE")

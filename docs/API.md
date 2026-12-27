@@ -709,6 +709,17 @@ CHANGES IN SHARED CRATES
 - vm-runtime: `gofmt::format_float` is `strconv.FormatFloat`.
 - vm-promscrape: `relabel_configs`, `discovery::{parse_config, check_interval}` for `-notifier.config`. vm-protocol: `promrelabel::expand`.
 
+## vmctl
+CRATE
+- A binary without a library. `cli` is the part of urfave/cli which vmctl uses, `pb` and `barpool` are the progress bars, `tsdb` reads Prometheus blocks (index, chunks, tombstones) and `thanos` adds aggregated chunks. The processors of the modes are in `vmctl/`.
+- `testdata/generate` has the programs which wrote the test data: `main.go` runs in the Go tree, `cli_golden.py` calls the official binary.
+
+CHANGES IN SHARED CRATES
+- vm-backup: `crc32c(data)`. vm-runtime: `procutil::wait_for_interrupt()`, which leaves SIGHUP alone and ignores further signals.
+
+TOOLS
+- tools/compare_vmctl.py <Go binary> <Rust binary> [filter]: runs both against fake servers, and compares output, exit codes, state files and requests.
+
 ## vm-alloc
 - The global allocator (jemalloc) and its options, for every program: linking the crate is enough. It must not be linked into libraries, since some tests have their own allocator.
 - `heap_profile(wait)`: starts the sampling if it isn't active yet, calls `wait`, and returns a gzipped profile for pprof with the names from the symbol table of the program. Programs pass it to `vm_http::httpserver::set_heap_profiler`; without it `/debug/pprof/heap` returns 404.

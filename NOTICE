@@ -17,3 +17,6 @@ those of the web interface's dependencies, Bootstrap and the Rust crates linked 
 - fastcache (https://github.com/VictoriaMetrics/fastcache), MIT License
 - fastjson, histogram and quicktemplate (https://github.com/valyala), MIT License
 - the Go standard library (https://go.dev), BSD 3-Clause License
+- for vmctl and vmalert-tool: parts of Prometheus (https://github.com/prometheus/prometheus), Apache License 2.0; the InfluxDB client
+  (https://github.com/influxdata/influxdb), urfave/cli (https://github.com/urfave/cli), MIT License; ulid (https://github.com/oklog/ulid), Apache
+  License 2.0; and pb (https://github.com/cheggaaa/pb), BSD 3-Clause License
