@@ -1,0 +1,31 @@
+[package]
+name = "vmagent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+crossbeam-channel = { workspace = true }
+parking_lot = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+tikv-jemallocator = { workspace = true }
+vm-encoding = { workspace = true }
+vm-fs = { workspace = true }
+vm-http = { workspace = true }
+vm-promscrape = { workspace = true }
+vm-protocol = { workspace = true }
+vm-runtime = { workspace = true }
+vm-storage = { workspace = true }
+vm-streamaggr = { workspace = true }
+vm-util = { workspace = true }
+xxhash-rust = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+vm-testutil = { workspace = true }

@@ -1103,6 +1103,31 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmagent"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "tikv-jemallocator",
+ "vm-encoding",
+ "vm-fs",
+ "vm-http",
+ "vm-promscrape",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-storage",
+ "vm-streamaggr",
+ "vm-testutil",
+ "vm-util",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "wasi"
 version = "0.11.1+wasi-snapshot-preview1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
