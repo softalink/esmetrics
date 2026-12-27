@@ -68,6 +68,7 @@ fn config_reload() {
     let (_notifier, _restore) = init_fake_notifier();
     let sighup = procutil::new_sighup_chan();
     let has_groups = |n: usize| m.groups().len() == n && is_config_successful() && last_config_error().is_none();
+    let mut error = None;
     std::thread::scope(|s| {
         s.spawn(|| super::super::reload::config_reload(&ctx, &m, Vec::new(), &Url::default(), &sighup));
 
@@ -83,9 +84,12 @@ fn config_reload() {
         write("corrupted");
         procutil::self_sighup();
         wait_for("there is a config error", || last_config_error().is_some() && !is_config_successful());
+        error = last_config_error();
         // should remain unchanged
         assert_eq!(m.groups().len(), 1);
 
         ctx.cancel();
     });
+    // The page shows the error without the text of the log message.
+    assert!(error.as_ref().is_some_and(|e| e.starts_with("failed to parse [")), "{error:?}");
 }

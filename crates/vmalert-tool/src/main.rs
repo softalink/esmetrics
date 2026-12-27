@@ -2,6 +2,7 @@
 mod cli;
 mod unittest;
 
+use std::io::Write;
 use std::process::ExitCode;
 use std::time::Instant;
 
@@ -14,6 +15,8 @@ const DEFAULT_VERSION: &str = concat!("vmalert-tool-esmetrics-", env!("CARGO_PKG
 
 /// `log.Printf`.
 fn log(message: &str) {
+    // The output goes first. Nothing can be done if it is closed.
+    let _ = std::io::stdout().flush();
     eprintln!("{} {message}", Time::now().local().format("2006/01/02 15:04:05"));
 }
 

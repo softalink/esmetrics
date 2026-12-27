@@ -314,3 +314,11 @@ fn query_timeout() {
     // range query with explicit timeout
     f(short, hour, true);
 }
+
+/// A series with a broken label must not fail the whole rule.
+#[test]
+fn invalid_utf8_is_replaced() {
+    let body = b"{\"status\":\"success\",\"data\":{\"resultType\":\"vector\",\"result\":[{\"metric\":{\"a\":\"x\xffy\"},\"value\":[1,\"2\"]}]}}";
+    let result = super::super::client_prom::parse_instant_response(&mut &body[..]).unwrap();
+    assert_eq!(result.data[0].labels, [Label::new("a", "x\u{fffd}y")]);
+}

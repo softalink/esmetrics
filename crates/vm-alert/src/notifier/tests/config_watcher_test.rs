@@ -280,3 +280,35 @@ fn wait_for(f: impl Fn() -> bool, timeout: Duration) -> bool {
     }
     false
 }
+
+#[test]
+fn path_prefix_is_rooted_in_labels() {
+    for (prefix, want) in
+        [("proxy", "/proxy/api/v2/alerts"), ("/proxy/", "/proxy/api/v2/alerts"), ("../a", "/a/api/v2/alerts")]
+    {
+        let config = Config { scheme: "http".to_owned(), path_prefix: prefix.to_owned(), ..Config::default() };
+        let (url, labels) = parse_labels("host:9093", &Labels::default(), &config).unwrap().unwrap();
+        assert_eq!(url, format!("http://host:9093{want}"));
+        assert_eq!(labels.get("__alerts_path__"), want.as_bytes());
+    }
+}
+
+/// The API and the UI show the labels of targets.
+#[test]
+fn labels_of_targets_hide_credentials() {
+    let f = file("static_configs:\n  - targets: ['http://user:PASS1@127.0.0.1:9093/x?token=PASS2']\n");
+    let cw = new_watcher(path(&f));
+    let targets = cw.targets();
+    let target = &targets[&TargetType::Static][0];
+    let shown = vm_protocol::promrelabel::labels_to_string(&target.labels.labels);
+    assert!(!shown.contains("PASS") && shown.contains("@127.0.0.1:9093"), "{shown}");
+    assert!(target.url.contains("PASS1"));
+    cw.must_stop();
+}
+
+/// Only the test files of vmalert-tool are parsed strictly.
+#[test]
+fn duplicate_keys_of_the_config_are_allowed() {
+    let f = file("timeout: 1s\ntimeout: 5s\nstatic_configs: []\n");
+    assert_eq!(parse_config(path(&f)).unwrap().timeout, Duration::from_secs(5));
+}

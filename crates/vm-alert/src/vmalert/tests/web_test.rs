@@ -294,3 +294,12 @@ fn page_links() {
         }
     }
 }
+
+/// The result of Go.
+#[test]
+fn paging_without_groups_has_a_page() {
+    let handler = RequestHandler::new(Arc::new(new_manager(None)));
+    let f = |page_num| handler.groups(&RulesFilter { max_groups: 5, page_num, ..RulesFilter::default() }).to_json();
+    assert_eq!(f(0), r#"{"status":"success","total_pages":1,"data":{"groups":[]}}"#);
+    assert_eq!(f(1), r#"{"status":"success","data":{"groups":[]}}"#);
+}

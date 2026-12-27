@@ -2,16 +2,21 @@
 use std::collections::BTreeMap;
 
 use anyhow::{Result, bail};
-use vm_alert::config::yaml::{duration, list, optional, string_map};
+use vm_alert::config::yaml::{duration, list, optional};
 use vm_alert::vmalertutil::parse_float;
 use vm_gotemplate::time::{Duration, RFC3339, RFC3339_NANO, Time, parse_rfc3339};
-use vm_http::promauth::yaml::{fill, parse, string, string_list};
+use vm_http::promauth::yaml::{fill, mapping, parse, string, string_list};
 use vm_runtime::gofmt::Quoted;
 use yaml_rust2::Yaml;
 
 use super::input::Series;
 
 type LabelMap = BTreeMap<String, String>;
+
+/// A `map[string]string`, whose keys have to differ.
+fn string_map(v: &Yaml, field: &str) -> Result<LabelMap> {
+    mapping(v, "map[string]string")?.into_iter().map(|(k, v)| Ok((k, string(v, field)?))).collect()
+}
 
 /// A file with unit tests.
 #[derive(Default)]

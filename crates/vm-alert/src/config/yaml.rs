@@ -3,7 +3,7 @@ use std::collections::BTreeMap;
 
 use anyhow::{Result, anyhow, bail};
 use vm_gotemplate::time::Duration;
-use vm_http::promauth::yaml::{boolean, fill, mapping, parse_documents, string, string_list};
+use vm_http::promauth::yaml::{boolean, fill, lenient_mapping, parse_documents, string, string_list};
 use vm_http::url::Values;
 use vm_protocol::promutil;
 use vm_runtime::envtemplate;
@@ -22,9 +22,43 @@ pub fn duration(v: &Yaml, field: &str) -> Result<Option<Duration>> {
     optional(v, |v| Ok(Duration(promutil::Duration::parse(&string(v, field)?)?.nanos)))
 }
 
-fn integer(v: &Yaml, field: &str) -> Result<i64> {
-    let s = string(v, field)?;
-    s.parse().map_err(|_| anyhow!("yaml: cannot unmarshal {s:?} into field {field} of type int"))
+/// `strconv.ParseInt` with the base 0, which takes the base from the prefix.
+fn parse_int(s: &str) -> Option<i64> {
+    let (sign, digits) = match s.strip_prefix('-') {
+        Some(digits) => ("-", digits),
+        None => ("", s.strip_prefix('+').unwrap_or(s)),
+    };
+    let lower = digits.to_ascii_lowercase();
+    let (radix, digits) = if let Some(hex) = lower.strip_prefix("0x") {
+        (16, hex)
+    } else if let Some(binary) = lower.strip_prefix("0b") {
+        (2, binary)
+    } else if let Some(octal) = lower.strip_prefix("0o").or_else(|| lower.strip_prefix('0').filter(|s| !s.is_empty())) {
+        (8, octal)
+    } else {
+        (10, lower.as_str())
+    };
+    // Rust would accept another sign.
+    if !digits.starts_with(|c: char| c.is_ascii_hexdigit()) {
+        return None;
+    }
+    i64::from_str_radix(&format!("{sign}{digits}"), radix).ok()
+}
+
+/// An integer as yaml.v2 reads it. The fraction of other numbers is cut off.
+fn integer(v: &Yaml) -> Result<i64> {
+    let text = match v {
+        Yaml::Real(s) => s.as_str(),
+        Yaml::String(s) => bail!("yaml: cannot unmarshal !!str `{s}` into int"),
+        _ => bail!("yaml: cannot unmarshal a collection into int"),
+    };
+    let s = text.replace('_', "");
+    if let Some(n) = parse_int(&s) {
+        return Ok(n);
+    }
+    let is_number = s.bytes().all(|b| b.is_ascii_digit() || b"+-.eE".contains(&b));
+    let n = s.parse::<f64>().ok().filter(|n| is_number && *n < i64::MAX as f64);
+    n.map(|n| n as i64).ok_or_else(|| anyhow!("yaml: cannot unmarshal !!str `{text}` into int"))
 }
 
 /// The items of a list; null is empty.
@@ -37,8 +71,8 @@ pub fn list<'a>(v: &'a Yaml, field: &str) -> Result<&'a [Yaml]> {
 }
 
 /// A `map[string]string`.
-pub fn string_map(v: &Yaml, field: &str) -> Result<BTreeMap<String, String>> {
-    mapping(v, "map[string]string")?.into_iter().map(|(k, v)| Ok((k, string(v, field)?))).collect()
+fn string_map(v: &Yaml, field: &str) -> Result<BTreeMap<String, String>> {
+    lenient_mapping(v, "map[string]string")?.into_iter().map(|(k, v)| Ok((k, string(v, field)?))).collect()
 }
 
 fn headers(v: &Yaml, field: &str) -> Result<Vec<Header>> {
@@ -50,6 +84,8 @@ impl Rule {
         let mut r = Rule::default();
         fill(v, "config.Rule", |key, v| {
             match key {
+                // Go takes the fields without a tag by their lowercase name. The hash replaces the ID.
+                "id" => {}
                 "record" => r.record = string(v, key)?,
                 "alert" => r.alert = string(v, key)?,
                 "expr" => r.expr = string(v, key)?,
@@ -58,7 +94,7 @@ impl Rule {
                 "labels" => r.labels = string_map(v, key)?,
                 "annotations" => r.annotations = string_map(v, key)?,
                 "debug" => r.debug = optional(v, |v| boolean(v, key))?,
-                "update_entries_limit" => r.update_entries_limit = optional(v, |v| integer(v, key))?,
+                "update_entries_limit" => r.update_entries_limit = optional(v, integer)?,
                 _ => r.unknown_fields.push(key.to_owned()),
             }
             Ok(true)
@@ -80,13 +116,13 @@ impl Group {
                 "interval" => g.interval = duration(v, key)?,
                 "eval_offset" => g.eval_offset = duration(v, key)?,
                 "eval_delay" => g.eval_delay = duration(v, key)?,
-                "limit" => g.limit = optional(v, |v| integer(v, key))?,
+                "limit" => g.limit = optional(v, integer)?,
                 "rules" => g.rules = list(v, key)?.iter().map(Rule::from_yaml).collect::<Result<_>>()?,
-                "concurrency" => g.concurrency = optional(v, |v| integer(v, key))?.unwrap_or(0),
+                "concurrency" => g.concurrency = optional(v, integer)?.unwrap_or(0),
                 "labels" => g.labels = string_map(v, key)?,
                 "params" => {
                     g.params = Values::default();
-                    for (name, values) in mapping(v, "url.Values")? {
+                    for (name, values) in lenient_mapping(v, "url.Values")? {
                         string_list(values, key)?.iter().for_each(|value| g.params.add(&name, value));
                     }
                 }
@@ -111,19 +147,18 @@ pub(crate) fn parse_config(data: &[u8]) -> Result<Vec<Group>> {
     let data = envtemplate::replace_bytes(data);
     let mut groups = Vec::new();
     for document in parse_documents(&String::from_utf8_lossy(&data))? {
-        let mut unknown_fields = Vec::new();
+        let (mut document_groups, mut unknown_fields) = (Vec::new(), Vec::new());
         fill(&document, "config.cfgFile", |key, v| {
             match key {
                 "groups" => {
-                    for v in list(v, key)? {
-                        groups.push(Group::from_yaml(v)?);
-                    }
+                    document_groups = list(v, key)?.iter().map(Group::from_yaml).collect::<Result<Vec<_>>>()?;
                 }
                 _ => unknown_fields.push(key.to_owned()),
             }
             Ok(true)
         })?;
         check_overflow(&unknown_fields, "config")?;
+        groups.append(&mut document_groups);
     }
     Ok(groups)
 }

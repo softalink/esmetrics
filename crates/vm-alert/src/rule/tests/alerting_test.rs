@@ -240,3 +240,22 @@ fn alerting_rule_exec_partial() {
     fq.add([with_values(&[1.0], &[("__name__", "foo"), ("job", "bar")])]);
     ar.exec(&Context::new(), Time::now(), 0, None).unwrap();
 }
+
+/// Go keeps the last error of an evaluation.
+#[test]
+fn later_errors_replace_those_of_templates() {
+    let _lock = lock_globals();
+    let q = FakeQuerier::default();
+    q.add([with_labels(&[("__name__", "a"), ("x", "1")]), with_labels(&[("__name__", "b"), ("x", "1")])]);
+    let rule = config::Rule {
+        alert: "dup".to_owned(),
+        expr: "e".to_owned(),
+        annotations: strings(&[("a", "{{ $labels.x.y }}")]),
+        ..config::Rule::default()
+    };
+    let cfg = config::Group { name: "g".to_owned(), rules: vec![rule], ..config::Group::default() };
+    let g = Group::new(&cfg, &q, Duration::MINUTE, &strings(&[]));
+    assert_eq!(g.exec_once(&Context::new(), None, Time::now()).len(), 1);
+    let error = g.to_api().rules[0].last_error.clone();
+    assert!(error.starts_with("labels map[") && error.contains(ERR_DUPLICATE), "{error}");
+}

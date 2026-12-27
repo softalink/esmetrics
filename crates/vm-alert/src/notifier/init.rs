@@ -45,6 +45,7 @@ pub struct Target {
     pub notifier: Arc<dyn Notifier>,
     /// Identifies the target. It may hold credentials.
     pub(super) url: String,
+    /// For showing them: they don't hold credentials.
     pub labels: Labels<'static>,
 }
 

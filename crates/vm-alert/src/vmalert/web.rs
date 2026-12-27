@@ -94,7 +94,7 @@ pub(super) struct ListGroups {
 }
 
 impl ListGroups {
-    fn to_json(&self) -> String {
+    pub fn to_json(&self) -> String {
         let data = Object::new().raw("groups", json::array(self.groups.iter().map(ApiGroup::to_json))).finish();
         let count = |o: Object, name: &str, n: usize| o.raw_if(n != 0, name, n);
         let o = Object::new().str("status", "success");
@@ -246,7 +246,8 @@ impl RequestHandler {
         let mut list = ListGroups::default();
         let mut skipped = f.page_num.saturating_sub(1).saturating_mul(f.max_groups);
         let groups = self.sorted_groups();
-        if skipped >= groups.len() {
+        // In Go the number of skipped groups is negative without a page number.
+        if skipped >= groups.len() && (f.page_num > 0 || f.max_groups == 0) {
             return list;
         }
         for group in groups.iter().filter(|g| f.groups.matches(g)) {

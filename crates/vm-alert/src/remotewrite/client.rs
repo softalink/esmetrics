@@ -249,8 +249,8 @@ impl Shared {
     fn shutdown(&self, mut batch: Vec<TimeSeries>) {
         let ctx = Context::new();
         let ctx = WriteContext { ctx: &ctx, deadline: Some(Instant::now() + SHUTDOWN_TIMEOUT) };
-        // Without a close the queue stays open, so it isn't waited for.
-        while let Ok(s) = self.input.try_recv() {
+        // The queue ends with the close. Until then the groups may write the results of the last evaluation.
+        while let Ok(s) = self.input.recv() {
             batch.push(s);
             if batch.len() >= self.max_batch_size {
                 self.flush(&ctx, &mut batch);

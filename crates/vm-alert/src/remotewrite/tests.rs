@@ -224,3 +224,33 @@ fn init_test() {
     let _flag = ADDR.change("http://localhost:8428".to_owned());
     init(&Context::new()).unwrap().unwrap().close().unwrap();
 }
+
+/// Groups may write the results of the last evaluation between the cancellation of the context and the close.
+#[test]
+fn series_pushed_after_the_cancellation_are_written() {
+    let srv = RwServer::new();
+    let ctx = Context::new();
+    let client = Client::new(&ctx, Config { concurrency: 2, ..config(&srv) }).unwrap();
+    client.push(series(1.0)).unwrap();
+    ctx.cancel();
+    std::thread::sleep(Duration::from_millis(100));
+    client.push(series(2.0)).unwrap();
+    client.close().unwrap();
+    assert_eq!(srv.accepted(), 2);
+}
+
+/// Without a close the threads end once the client is gone.
+#[test]
+fn dropped_client_stops_its_threads() {
+    let srv = RwServer::new();
+    let ctx = Context::new();
+    let client = Client::new(&ctx, Config { concurrency: 1, ..config(&srv) }).unwrap();
+    client.push(series(1.0)).unwrap();
+    ctx.cancel();
+    drop(client);
+    let start = std::time::Instant::now();
+    while srv.accepted() == 0 {
+        assert!(start.elapsed() < Duration::from_secs(10));
+        std::thread::sleep(Duration::from_millis(5));
+    }
+}

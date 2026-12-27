@@ -60,7 +60,9 @@ fn set_config_success() {
 fn set_config_error(err: &anyhow::Error) {
     METRICS.reload_errors.inc();
     METRICS.success.store(0, Ordering::Relaxed);
-    *LAST_CONFIG_ERROR.write() = Some(format!("{err:#}"));
+    // The outermost text is only for the log.
+    let causes: Vec<String> = err.chain().skip(1).map(ToString::to_string).collect();
+    *LAST_CONFIG_ERROR.write() = Some(causes.join(": "));
 }
 
 /// Reloads the files on SIGHUP and every `-configCheckInterval`, until the context is canceled.

@@ -8,8 +8,8 @@ use parking_lot::{Mutex, RwLock};
 use vm_gotemplate::time::{Duration, Time};
 use vm_http::url::Values;
 use vm_runtime::gofmt::Quoted;
-use vm_runtime::infof;
 use vm_runtime::metrics::{Counter, Set, Summary, register_set, unregister_set};
+use vm_runtime::{infof, redact};
 use vm_util::contextutil::Context;
 
 use super::flags::{EVAL_DELAY, RULE_RESULTS_LIMIT, RULE_STRIP_FILE_PATH};
@@ -110,7 +110,8 @@ impl Group {
     ) -> Arc<Group> {
         let interval = cfg.interval.filter(|i| *i != Duration::ZERO).unwrap_or(default_interval);
         let id = new_id(cfg, interval);
-        let mut file = cfg.file.clone();
+        // The file may be a URL. It is shown in logs, metrics and the API.
+        let mut file = redact::url(&cfg.file).into_owned();
         if RULE_STRIP_FILE_PATH.get() {
             file = format!("{id}/{}", file.rsplit('/').next().unwrap_or_default());
         }

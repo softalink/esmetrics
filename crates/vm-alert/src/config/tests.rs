@@ -728,3 +728,26 @@ rules:
         &[("nocache", "1"), ("denyPartialResponse", "true")],
     );
 }
+
+/// The results of Go, which doesn't parse rule files strictly.
+#[test]
+fn yaml_is_not_strict() {
+    let group = |fields: &str| {
+        let data = format!("groups:\n- name: a\n  {fields}\n  rules: [{{record: x, expr: y}}]\n");
+        parse_data(&data, true, true).map(|mut groups| groups.remove(0))
+    };
+    assert_eq!(group("interval: 1m\n  interval: 2m").unwrap().interval, Some(Duration(2 * Duration::MINUTE.0)));
+    let labels = |s: &str| group(s).unwrap().labels.into_iter().collect::<Vec<_>>();
+    let want = [("b".to_owned(), "2".to_owned())];
+    assert_eq!(labels("labels: {b: 1, b: 2}"), want);
+    assert_eq!(labels("labels: {<<: {b: 1}, b: 2}"), want);
+    for (limit, want) in [("1_000", 1000), ("0x10", 16), ("010", 8), ("2.0", 2), ("1.5", 1), ("1e3", 1000), ("+7", 7)] {
+        assert_eq!(group(&format!("limit: {limit}")).unwrap().limit, Some(want), "{limit}");
+    }
+    for limit in ["'5'", "a", "1e30", "[1]", "true"] {
+        expect_error(group(&format!("limit: {limit}")), "into int");
+    }
+    let data = "groups: [{name: a, rules: [{id: 5, record: x, expr: y}]}]";
+    let want = parse_data("groups: [{name: a, rules: [{record: x, expr: y}]}]", true, true).unwrap();
+    assert_eq!(parse_data(data, true, true).unwrap()[0].rules[0].id, want[0].rules[0].id);
+}

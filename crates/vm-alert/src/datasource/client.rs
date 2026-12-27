@@ -77,7 +77,9 @@ pub(super) fn json_error(e: &serde_json::Error) -> String {
 pub(super) fn decode_first_json<T: serde::de::DeserializeOwned>(body: &mut dyn Read) -> Result<T> {
     let mut data = Vec::new();
     body.read_to_end(&mut data)?;
-    let mut values = serde_json::Deserializer::from_slice(&data).into_iter();
+    // Go accepts invalid UTF-8 in strings.
+    let data = String::from_utf8_lossy(&data);
+    let mut values = serde_json::Deserializer::from_str(&data).into_iter();
     values.next().unwrap_or_else(|| serde_json::from_str("")).map_err(|e| anyhow!("{}", json_error(&e)))
 }
 

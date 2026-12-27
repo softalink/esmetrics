@@ -11,6 +11,7 @@ use vm_promscrape::relabel_configs;
 use vm_protocol::promrelabel::{ParsedConfigs, parse_relabel_configs};
 use vm_protocol::promutil::{self, Labels};
 use vm_runtime::gofmt::Quoted;
+use vm_runtime::redact;
 use yaml_rust2::Yaml;
 
 use super::alertmanager::ALERT_MANAGER_PATH;
@@ -85,7 +86,7 @@ fn parse_relabeling(v: &Yaml) -> Result<Arc<ParsedConfigs>> {
 
 /// The value of `field` in the mapping `v`.
 fn member<'a>(v: &'a Yaml, field: &str) -> Result<Option<&'a Yaml>> {
-    Ok(yaml::mapping(v, "config")?.into_iter().find(|(k, _)| k == field).map(|(_, v)| v))
+    Ok(yaml::lenient_mapping(v, "config")?.remove(field))
 }
 
 fn parse_sd_entries(key: &str, v: &Yaml) -> Result<Vec<SdEntry>> {
@@ -158,7 +159,7 @@ impl Config {
 
 pub(super) fn parse_config(path: &str) -> Result<Config> {
     let data = std::fs::read(path).with_context(|| format!("error reading config file: open {path}"))?;
-    let v = yaml::parse(&String::from_utf8_lossy(&data))?;
+    let v = yaml::parse_documents(&String::from_utf8_lossy(&data))?.into_iter().next().unwrap_or(Yaml::Null);
     if v.is_null() {
         bail!("notifier config must not be null");
     }
@@ -200,11 +201,23 @@ pub(super) fn parse_labels(
             "invalid url for scheme={} ({}), target={}, metrics_path={}: {e:#}",
             Quoted(&config.scheme),
             Quoted(&scheme),
-            Quoted(&vm_runtime::redact::url(target)),
-            Quoted(&vm_runtime::redact::url(&alerts_path)),
+            Quoted(&redact::url(target)),
+            Quoted(&redact::url(&alerts_path)),
         )
     })?;
     Ok(Some((url, labels)))
+}
+
+/// The labels of a target without the credentials of its address.
+pub(super) fn redact_labels(labels: &Labels) -> Labels<'static> {
+    let redact = |name: &[u8], value: &[u8]| {
+        let value = String::from_utf8_lossy(value);
+        match value.rsplit_once('@') {
+            Some((_, host)) if name == b"__address__" => format!("xxxxx@{host}"),
+            _ => redact::url(&value).into_owned(),
+        }
+    };
+    Labels::from_map(labels.labels.iter().map(|l| (&l.name, redact(&l.name, &l.value))))
 }
 
 fn add_missing_port(scheme: &str, target: &str) -> String {
@@ -223,7 +236,7 @@ fn merge_labels(target: &str, meta_labels: &Labels, config: &Config) -> Labels<'
     };
     let (address, path) = match address.find('/') {
         Some(i) => (&address[..i], address[i..].to_owned()),
-        None => (address, join_path(&[&config.path_prefix, ALERT_MANAGER_PATH])),
+        None => (address, join_path(&["/", &config.path_prefix, ALERT_MANAGER_PATH])),
     };
     let mut m = Labels::from_map(meta_labels.labels.iter().map(|l| (&l.name, &l.value)));
     m.set("__address__", address);

@@ -351,9 +351,6 @@ impl AlertingRule {
     ) -> Result<Vec<TimeSeries>> {
         let mut entry = StateEntry { time: Time::now(), at: ts, ..StateEntry::default() };
         let result = self.eval(ctx, ts, limit, remote_read, &mut entry);
-        if let Err(e) = &result {
-            entry.err.get_or_insert_with(|| format!("{e:#}"));
-        }
         if entry.err.is_some() && !ctx.is_canceled() {
             self.metrics.inc_errors();
         }
@@ -395,7 +392,8 @@ impl AlertingRule {
         // The templates may execute queries, which take a while, so they go before the lock of the alerts.
         // See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/6079
         let expanded = self.expand_templates(ctx, &settings, &res.data, ts, is_partial, entry);
-        let updated = self.update_alerts(&settings, &res.data, expanded, ts)?;
+        let updated = self.update_alerts(&settings, &res.data, expanded, ts);
+        let updated = updated.inspect_err(|e| entry.err = Some(format!("{e:#}")))?;
         if let Some(remote_read) = remote_read
             && let Err(e) = self.restore(ctx, &settings, &*remote_read(settings.debug), ts)
         {
@@ -411,7 +409,9 @@ impl AlertingRule {
         let (mut series, active) = self.change_states(&settings, &updated, ts);
         if limit > 0 && active as i64 > limit {
             self.alerts.write().clear();
-            bail!("exec exceeded limit of {limit} with {active} alerts");
+            let e = format!("exec exceeded limit of {limit} with {active} alerts");
+            entry.err = Some(e.clone());
+            bail!(e);
         }
         series.extend(self.to_time_series(ts.unix_secs()));
         Ok(series)

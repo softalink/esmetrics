@@ -15,7 +15,7 @@ use vm_protocol::promutil::Labels;
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::{errorf, redact};
 
-use super::config::{Config, SdEntry, parse_config, parse_labels};
+use super::config::{Config, SdEntry, parse_config, parse_labels, redact_labels};
 use super::flags::SUPPRESS_DUPLICATE_TARGET_ERRORS;
 use super::{AlertManager, AlertUrlGenerator, Notifiers, Target, TargetType};
 
@@ -221,8 +221,8 @@ impl Discovery {
                     errorf!(
                         "skipping duplicate target with identical address {}; make sure service discovery and relabeling is set up properly; original labels: {}; resulting labels: {}",
                         Quoted(&redact::url(&url)),
-                        labels_to_string(&labels.labels),
-                        labels_to_string(&processed.labels)
+                        labels_to_string(&redact_labels(&labels).labels),
+                        labels_to_string(&redact_labels(&processed).labels)
                     );
                 }
                 continue;
@@ -265,7 +265,7 @@ fn new_target(
 ) -> Result<Target> {
     let alert_relabel_configs = alert_relabel_configs.filter(|c| !c.is_empty());
     let notifier = AlertManager::new(&url, Arc::clone(generator), http, alert_relabel_configs, config.timeout)?;
-    Ok(Target { notifier: Arc::new(notifier), url, labels })
+    Ok(Target { notifier: Arc::new(notifier), url, labels: redact_labels(&labels) })
 }
 
 /// `child` with its missing fields taken from `parent`.

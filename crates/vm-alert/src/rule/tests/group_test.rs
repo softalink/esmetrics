@@ -460,3 +460,13 @@ fn rule_strip_file_path() {
     let _flag = RULE_STRIP_FILE_PATH.change(true);
     assert_eq!(check("ID/rules.yaml"), id);
 }
+
+/// The file is shown in logs, metrics and the API.
+#[test]
+fn urls_of_files_hide_credentials() {
+    let cfg = |file: &str| config::Group { name: "g".to_owned(), file: file.to_owned(), ..config::Group::default() };
+    let new = |file: &str| Group::new(&cfg(file), &FakeQuerier::default(), Duration::MINUTE, &strings(&[]));
+    let g = new("http://user:PASS1@host/rules.yml?token=PASS2");
+    assert_eq!(g.file, "http://xxxxx@host/rules.yml?token=secret");
+    assert_ne!(g.id(), new(&g.file).id());
+}
