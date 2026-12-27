@@ -237,6 +237,8 @@ def requests(tenants, api=API, other=OTHER, extra=""):
 def metric_names(app):
     page = app.get("/metrics")[2].decode()
     page = re.sub(r"127\.0\.0\.1:\d+", "ADDR", page).replace("-go-cache", "-cache").replace("-rust-cache", "-cache")
+    # Go reads it before the directory is created.
+    page = re.sub(r'fs_type="[^"]*"', "", page)
     names = {line.rsplit(" ", 1)[0] for line in page.splitlines() if line and line[0] != "#"}
     # The limit on connections exists only in the port.
     names -= {f'vm_rejected_conns_total{{reason="{r}"}}' for r in ("cannot_start_thread", "too_many_conns")}

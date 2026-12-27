@@ -57,9 +57,11 @@ impl StorageNodes {
         tr: TimeRange,
         may_cache: bool,
     ) -> Result<Vec<TenantToken>> {
+        // Its metrics are shown even if it is disabled.
+        let cache = cache();
         let use_cache = may_cache && !TENANT_CACHE_EXPIRE_DURATION.get().is_zero();
         if use_cache {
-            let cached = cache().get(tr);
+            let cached = cache.get(tr);
             qt.printf(format_args!("fetched {} tenants from cache", cached.len()));
             if !cached.is_empty() {
                 return Ok(cached);
@@ -76,12 +78,12 @@ impl StorageNodes {
         }
         let parse = |t: &String| {
             let Token { account_id, project_id } =
-                Token::new(t).with_context(|| format!("cannot parse tenant token {}", Quoted(t)))?;
+                Token::parse(t).with_context(|| format!("cannot parse tenant token {}", Quoted(t)))?;
             Ok(TenantToken { account_id, project_id })
         };
         let tenants = tenants.iter().map(parse).collect::<Result<Vec<_>>>()?;
         if use_cache {
-            cache().put(tr, tenants.clone());
+            cache.put(tr, tenants.clone());
             qt.printf(format_args!("put {} tenants into cache", tenants.len()));
         } else {
             qt.printf(format_args!("do not put list of tenants into cache"));
