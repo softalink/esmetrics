@@ -171,3 +171,43 @@ pub fn run_blocks(
     }
     ctx.finish()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::super::compress_reader::Body;
+    use super::*;
+
+    /// The equivalent of Go's test for the pool of `writeRequestContext`. An OTLP request has no such buffer here, since it
+    /// borrows the names and values from the body. So this checks the pool of the bodies with the cases of Go.
+    #[test]
+    fn put_big_write_request_context() {
+        const MB: usize = 1024 * 1024;
+        let f = |len: usize, capacity: usize, want_capacity: usize| {
+            let pool = VecPool::new();
+            let mut body = Body(Vec::with_capacity(capacity));
+            body.0.resize(len, 0);
+            pool.put(body);
+            let body = pool.get().0;
+            assert_eq!((body.len(), body.capacity()), (0, want_capacity), "len={len}, capacity={capacity}");
+        };
+
+        // The space is used: keep the buffer.
+        f(1, 1, 1);
+        f(1000, 1000, 1000);
+        f(4 * MB, 5 * MB, 5 * MB);
+        f(MB + 5, 4 * MB + 1, 4 * MB + 1);
+        f(16 * MB, 16 * MB, 16 * MB);
+
+        // The space isn't used, but the buffer is small: keep it.
+        f(1, MB, MB);
+
+        // The space isn't used, and the buffer is big: drop it. Go keeps the first two, since its limit is 4 MB instead of 1 MB.
+        f(1, MB + 1, 0);
+        f(1, 4 * MB, 0);
+        f(1, 4 * MB + 1, 0);
+        f(MB, 4 * MB + 1, 0);
+
+        // The buffer is too big, even if the space is used. Go has no such limit.
+        f(16 * MB + 1, 16 * MB + 1, 0);
+    }
+}

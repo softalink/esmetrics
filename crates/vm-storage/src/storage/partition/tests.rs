@@ -90,10 +90,14 @@ fn sizes(pws: &PartWrappers) -> Vec<u64> {
 
 #[test]
 fn append_parts_to_merge() {
-    // Go also checks appending to non-empty dst, while the Rust version returns a new list.
+    // Go also checks appending to non-empty dst, which its production code never does. The Rust version returns a new list.
     let f = |max_parts_to_merge: usize, initial: &[u64], expected: &[u64]| {
-        let pms = parts_to_merge(&new_test_part_wrappers_for_sizes(initial), max_parts_to_merge, 1_000_000_000);
+        let pws = new_test_part_wrappers_for_sizes(initial);
+        let pms = parts_to_merge(&pws, max_parts_to_merge, 1_000_000_000);
         assert_eq!(sizes(&pms), expected, "maxPartsToMerge={max_parts_to_merge}, initialSizes={initial:?}");
+        // The callers look up the returned parts in the source list, so these must be the same parts, and the list must be kept.
+        assert!(pms.iter().all(|pw| select::contains(&pws, pw)), "{initial:?}");
+        assert_eq!(sizes(&pws), initial);
     };
     f(2, &[], &[]);
     f(2, &[123], &[]);

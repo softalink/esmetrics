@@ -1,4 +1,5 @@
 mod errors;
+mod pure;
 
 use super::*;
 use crate::go_rand::{Rand, unhex};
@@ -183,23 +184,31 @@ fn marshal_unmarshal_int64_array() {
     check(&va, 5..65, MarshalType::NEAREST_DELTA2);
 }
 
-/// The cgo variant of the Go test: both use the same zstd version.
-#[test]
-fn marshal_int64_array_size() {
+/// The values of Go's `TestMarshalInt64ArraySize`.
+fn size_test_values() -> Vec<i64> {
     let mut r = Rand::new(1);
     let mut v = (r.float64() * 1e9) as i64;
-    let va: Vec<i64> = (0..8 * 1024)
+    (0..8 * 1024)
         .map(|_| {
             let prev = v;
             v += 30_000 + (r.norm_float64() * 1e3) as i64;
             prev
         })
-        .collect();
-    let f = |va: &[i64], precision_bits, min_size, max_size| {
-        let mut b = vec![];
-        marshal_int64_array(&mut b, va, precision_bits);
-        assert!((min_size..=max_size).contains(&b.len()), "precision_bits={precision_bits}: got {} bytes", b.len());
-    };
+        .collect()
+}
+
+/// `testMarshalInt64ArraySize`
+fn check_marshaled_size(va: &[i64], precision_bits: u8, min_size: usize, max_size: usize) {
+    let mut b = vec![];
+    marshal_int64_array(&mut b, va, precision_bits);
+    assert!((min_size..=max_size).contains(&b.len()), "precision_bits={precision_bits}: got {} bytes", b.len());
+}
+
+/// The cgo variant of the Go test: both use the same zstd version.
+#[test]
+fn marshal_int64_array_size() {
+    let va = size_test_values();
+    let f = check_marshaled_size;
     f(&va, 1, 180, 1400);
     f(&va, 2, 250, 1550);
     f(&va, 3, 600, 1800);
