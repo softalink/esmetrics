@@ -115,7 +115,10 @@ fn read_full(r: &mut impl Read, buf: &mut [u8]) -> io::Result<()> {
     while n < buf.len() {
         match r.read(&mut buf[n..]) {
             Ok(0) => {
-                return Err(io::Error::new(io::ErrorKind::UnexpectedEof, if n == 0 { "EOF" } else { "unexpected EOF" }));
+                return Err(io::Error::new(
+                    io::ErrorKind::UnexpectedEof,
+                    if n == 0 { "EOF" } else { "unexpected EOF" },
+                ));
             }
             Ok(m) => n += m,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
@@ -405,8 +408,7 @@ impl Queue {
     /// Returns the number of bytes in the queue.
     pub fn get_pending_bytes(&self) -> u64 {
         let (r, w) = (self.reader.offset, self.writer.offset);
-        w.checked_sub(r)
-            .unwrap_or_else(|| panicf!("BUG: readerOffset={} cannot exceed writerOffset={}", r, w))
+        w.checked_sub(r).unwrap_or_else(|| panicf!("BUG: readerOffset={} cannot exceed writerOffset={}", r, w))
     }
 
     /// Writes `block`, whose size cannot exceed [`MAX_BLOCK_SIZE`].
@@ -618,11 +620,8 @@ impl Queue {
     }
 
     fn flush_metainfo(&self) -> Result<()> {
-        let mi = Metainfo {
-            name: self.name.clone(),
-            reader_offset: self.reader.offset,
-            writer_offset: self.writer.offset,
-        };
+        let mi =
+            Metainfo { name: self.name.clone(), reader_offset: self.reader.offset, writer_offset: self.writer.offset };
         let path = self.metainfo_path();
         mi.write_to_file(&path).with_context(|| format!("cannot write metainfo to {path:?}"))
     }

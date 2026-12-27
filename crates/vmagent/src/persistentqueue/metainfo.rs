@@ -18,8 +18,8 @@ pub struct Metainfo {
 
 impl Metainfo {
     pub fn write_to_file(&self, path: &Path) -> Result<()> {
-        let data = serde_json::to_vec(self)
-            .with_context(|| format!("cannot marshal persistent queue metainfo {self:?}"))?;
+        let data =
+            serde_json::to_vec(self).with_context(|| format!("cannot marshal persistent queue metainfo {self:?}"))?;
         fs::must_write_atomic(path, &data, true);
         Ok(())
     }
