@@ -32,11 +32,15 @@ fn clean_stale(entries: &Entries) {
 
 impl InstanceTracker {
     pub fn new() -> Self {
+        Self::with_cleanup_interval(CLEANUP_INTERVAL)
+    }
+
+    fn with_cleanup_interval(interval: Duration) -> Self {
         let entries = Arc::new(Entries::default());
         let (stop, stopped) = crossbeam_channel::bounded::<()>(0);
         let cleaned = Arc::clone(&entries);
         let cleaner = std::thread::Builder::new().name("mdx-cleaner".to_owned()).spawn(move || {
-            while stopped.recv_timeout(CLEANUP_INTERVAL) == Err(RecvTimeoutError::Timeout) {
+            while stopped.recv_timeout(interval) == Err(RecvTimeoutError::Timeout) {
                 clean_stale(&cleaned);
             }
         });
@@ -71,5 +75,23 @@ impl Drop for InstanceTracker {
             drop(stop);
             let _ = cleaner.join();
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn the_thread_removes_stale_entries() {
+        let tracker = InstanceTracker::with_cleanup_interval(Duration::from_millis(1));
+        tracker.register(b"fresh");
+        tracker.entries.write().insert(b"stale"[..].into(), AtomicU64::new(0));
+        vm_testutil::with_go_timeout(Duration::from_secs(1), || {
+            while tracker.len() > 1 {
+                std::thread::yield_now();
+            }
+        });
+        assert!(tracker.touch(b"fresh"));
     }
 }
