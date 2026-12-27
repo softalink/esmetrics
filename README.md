@@ -82,13 +82,15 @@ There was no complete security review yet. Don't expose the server to untrusted 
   ```bash
   mkdir -p ~/esmetrics-ref/ext ~/esmetrics-ref/release
   git clone -b v1.159.0 --depth 1 https://github.com/VictoriaMetrics/VictoriaMetrics ~/esmetrics-ref/VictoriaMetrics
+  git clone -b v1.159.0-cluster --depth 1 https://github.com/VictoriaMetrics/VictoriaMetrics ~/esmetrics-ref/VictoriaMetrics-cluster
   git clone https://github.com/VictoriaMetrics/metricsql ~/esmetrics-ref/ext/metricsql   # the version from go.mod
   # the official release binary, victoria-metrics-prod, goes to ~/esmetrics-ref/release
+  # those of v1.132.0 and v1.157.0 go to ~/esmetrics-ref/release/victoria-metrics-linux-amd64-<version>, see tools/apptest.sh
   ```
 
   | Tool | Purpose |
   |---|---|
-  | `tools/test_manifest.py check` | every Go test has a port or a written exclusion |
+  | `tools/test_manifest.py check` | every Go test of the finished parts has a port or a written exclusion; lists the tests still to do |
   | `tools/apptest.sh <binary>` | Go's integration tests against the binary; needs Go |
   | `tools/compare_responses.py` | responses of the Go and Rust binaries to the same requests |
   | `tools/zstd_cross_check/run.sh` | zstd frames are readable by both Go decoders; needs Go |
