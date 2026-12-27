@@ -1,6 +1,8 @@
 //! `lib/memory`: how much memory caches may use.
 use std::sync::LazyLock;
 
+use parking_lot::Mutex;
+
 use crate::flagutil::{AnyFlag, Bytes};
 use crate::{cgroup, flag, metrics};
 
@@ -96,6 +98,38 @@ pub fn remaining() -> usize {
     SPLIT.remaining
 }
 
+/// Limits the memory taken by its users to a maximum size.
+pub struct Limiter {
+    max_size: u64,
+    usage: Mutex<u64>,
+}
+
+impl Limiter {
+    pub fn new(max_size: u64) -> Self {
+        Self { max_size, usage: Mutex::new(0) }
+    }
+
+    /// Obtains `n` bytes. Returns false if this would exceed the limit.
+    #[must_use]
+    pub fn get(&self, n: u64) -> bool {
+        let mut usage = self.usage.lock();
+        let ok = n <= self.max_size && self.max_size - n >= *usage;
+        if ok {
+            *usage += n;
+        }
+        ok
+    }
+
+    /// Returns `n` bytes obtained with [`Self::get`].
+    pub fn put(&self, n: u64) {
+        let mut usage = self.usage.lock();
+        match usage.checked_sub(n) {
+            Some(rest) => *usage = rest,
+            None => crate::panicf!("BUG: n={} cannot exceed {}", n, *usage),
+        }
+    }
+}
+
 inventory::submit! {
     metrics::Init(|| {
         metrics::register_gauge("process_memory_limit_bytes", || HOST.limit as f64);
@@ -106,6 +140,32 @@ inventory::submit! {
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn limiter() {
+        let ml = super::Limiter::new(100);
+        let usage = || *ml.usage.lock();
+
+        // Allocate memory
+        assert!(ml.get(10), "cannot get 10 out of 100 bytes");
+        assert_eq!(usage(), 10);
+        assert!(ml.get(20), "cannot get 20 out of 90 bytes");
+        assert_eq!(usage(), 30);
+        assert!(!ml.get(1000), "unexpected get for 1000 bytes");
+        assert_eq!(usage(), 30);
+        assert!(!ml.get(71), "unexpected get for 71 bytes");
+        assert_eq!(usage(), 30);
+        assert!(ml.get(70), "cannot get 70 bytes");
+        assert_eq!(usage(), 100);
+
+        // Return memory back
+        ml.put(10);
+        ml.put(70);
+        assert_eq!(usage(), 20);
+        assert!(ml.get(30), "cannot get 30 bytes");
+        ml.put(50);
+        assert_eq!(usage(), 0);
+    }
+
     #[test]
     fn splits_the_memory_limit() {
         assert!(super::allowed() > 0 && super::remaining() > 0);
