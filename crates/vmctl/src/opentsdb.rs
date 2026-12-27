@@ -93,7 +93,12 @@ struct OtsdbMetric {
     #[serde(deserialize_with = "null_to_default")]
     aggregate_tags: Vec<String>,
     #[serde(deserialize_with = "null_to_default")]
-    dps: BTreeMap<i64, f64>,
+    dps: BTreeMap<i64, Option<f64>>,
+}
+
+/// `json.Unmarshal`
+fn decode<T: Default + DeserializeOwned>(data: &[u8]) -> serde_json::Result<T> {
+    Ok(serde_json::from_str::<Option<T>>(&String::from_utf8_lossy(data))?.unwrap_or_default())
 }
 
 /// The time series data in VictoriaMetrics format.
@@ -157,7 +162,7 @@ impl Client {
         })
     }
 
-    fn get<T: DeserializeOwned>(&self, url: &str, what: &str) -> Result<T> {
+    fn get<T: Default + DeserializeOwned>(&self, url: &str, what: &str) -> Result<T> {
         let shown = redact::url(url);
         let response = self.client.get(url).with_context(|| format!("failed to send GET request to {shown:?}"))?;
         if response.status != 200 {
@@ -165,7 +170,7 @@ impl Client {
             bail!("bad return from OpenTSDB: {}", response.status);
         }
         let body = response.bytes().with_context(|| format!("could not retrieve {what} data from {shown:?}"))?;
-        serde_json::from_slice(&body)
+        decode(&body)
             .map_err(|e| self.masker.mask_error(e.into()))
             .with_context(|| format!("failed to read response from {shown:?}"))
     }
@@ -173,7 +178,7 @@ impl Client {
     /// Discovers the metrics for the given filter,
     /// e.g. `/api/suggest?type=metrics&q=system&max=100000`
     pub fn find_metrics(&self, url: &str) -> Result<Vec<String>> {
-        Ok(self.get::<Option<Vec<String>>>(url, "metric")?.unwrap_or_default())
+        self.get(url, "metric")
     }
 
     /// Discovers all series associated with a metric,
@@ -203,11 +208,11 @@ impl Client {
             logf!("couldn't read response body from OpenTSDB query...skipping");
             return Ok(Metric::default());
         };
-        let Ok(output) = serde_json::from_slice::<Option<Vec<OtsdbMetric>>>(&body) else {
+        let Ok(output) = decode(&body) else {
             logf!("couldn't marshall response body from OpenTSDB query ({})...skipping", self.masker.mask(&body));
             return Ok(Metric::default());
         };
-        self.convert_response(output.unwrap_or_default(), &shown)
+        self.convert_response(output, &shown)
     }
 
     /// `url` is shown in errors.
@@ -226,8 +231,25 @@ impl Client {
             metric: series.metric,
             tags: series.tags,
             timestamps: series.dps.keys().map(|t| t.saturating_mul(units_per_msec)).collect(),
-            values: series.dps.into_values().collect(),
+            values: series.dps.into_values().map(Option::unwrap_or_default).collect(),
         };
         modify_data(data, self.normalize).with_context(|| format!("failed to convert metric data for query {url:?}"))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// Go doesn't distinguish `null` from missing values, and replaces invalid UTF-8.
+    #[test]
+    fn decodes_json_like_go() {
+        let output: Vec<OtsdbMetric> =
+            decode(b"[{\"metric\":\"a\xff\",\"tags\":null,\"dps\":{\"5\":null,\"-1\":2.5}}]").unwrap();
+        assert_eq!(output[0].metric, "a\u{fffd}");
+        assert_eq!(output[0].dps, BTreeMap::from([(-1, Some(2.5)), (5, None)]));
+        assert!(decode::<MetaResults>(b"null").unwrap().results.is_empty());
+        assert_eq!(decode::<Vec<String>>(b"null").unwrap(), Vec::<String>::new());
+        assert!(decode::<MetaResults>(b"{} {}").is_err());
     }
 }
