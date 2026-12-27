@@ -6,7 +6,7 @@ Go sources: `~/esmetrics-ref/VictoriaMetrics` (tag v1.159.0), `~/esmetrics-ref/e
 1. **Scope:** the binary `app/victoria-metrics` and its 155-package dependency closure, plus the external
    `metricsql` parser. Out of scope: vmagent, vmalert, vmauth, vmctl, vmbackup/vmrestore, vmgateway, the
    cluster version, VictoriaLogs, and the vmui frontend sources (its prebuilt static files are served as is).
-2. **Unit tests:** `tools/test_manifest.py check` passes: all 978 Go tests are ported or have a written
+2. **Unit tests:** `tools/test_manifest.py check` passes (it matches by name, and lists Go tests which share a Rust test): all 978 Go tests are ported or have a written
    exclusion (allowed only when the test checks a Go-specific mechanism with no Rust counterpart). No `#[ignore]`.
 3. **Integration tests:** Go's own `apptest` `TestSingle*` tests pass with `VMSINGLE_PATH` set to our binary.
    Tests that also need out-of-scope apps use the Go builds of those apps.
@@ -36,6 +36,16 @@ Go sources: `~/esmetrics-ref/VictoriaMetrics` (tag v1.159.0), `~/esmetrics-ref/e
 ## Time in tests
 Production code reads time only through `vm_runtime::clock`. Go `synctest` tests go into their own integration test
 binary (`tests/<name>.rs`) and use `clock::FakeClock`, which is process-wide.
+
+Time limits of concurrent Go tests are ported with `vm_testutil::with_go_timeout`, which allows 10 times more: the tests of a
+crate run in parallel here, with fewer optimizations. It aborts the test binary, since a deadlocked scoped thread can't be
+abandoned. So these tests find deadlocks, but no slowdowns below that factor.
+
+## Durability
+A flush of rows to disk first stores all the index entries added before these rows (`PartitionIndex::flush_to_disk`), so a crash
+can't leave samples without the entries for their day. Go flushes both independently. This relies on the order at ingestion:
+entries go to the index first, then their ids to the caches which let other threads skip the registration, then the rows.
+`bench/orphan_samples.py` checks this with `kill -9`.
 
 ## Measured baseline and levers (2026-12-26, see bench/README.md)
 Go v1.159.0, cpu-only, 4000 hosts, 1 day: load CPU 666 s, query CPU 781 s, peak RSS 1078 MB, storage 166 MB

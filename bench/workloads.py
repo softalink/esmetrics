@@ -117,11 +117,13 @@ def load(base, workload):
 
 
 def export_hash(base):
+    """The number of samples and a hash of them. Only 9 digits of values are compared: full-precision floats are rounded
+    differently depending on how samples are split into blocks, so two runs of the same Go binary differ in the last digit."""
     n = acc = 0
     with urllib.request.urlopen(base + "/api/v1/export?match[]=%7B__name__!=%22%22%7D", timeout=3600) as r:
         for line in r:
             j = json.loads(line)
-            key = json.dumps([sorted(j["metric"].items()), j["values"], j["timestamps"]])
+            key = json.dumps([sorted(j["metric"].items()), [f"{v:.9g}" for v in j["values"]], j["timestamps"]])
             n += len(j["values"])
             acc ^= int.from_bytes(hashlib.md5(key.encode()).digest(), "big")
     return f"{n} {acc:032x}"

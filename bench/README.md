@@ -25,3 +25,40 @@ Opponent: official `victoria-metrics-prod` v1.159.0 linux-amd64 release binary
 - Same number of samples stored; `/api/v1/export` and TSBS query responses match Go.
 - Default flags on both sides, no Rust-only tuning flags, and no weaker durability
   (fsync behaviour, flush intervals, retention, precision).
+
+## Notes on the results
+
+The definitions above are fixed. This section only explains what the results do and don't show.
+
+- **Provisional:** the only full-scale results (round r1 in `docs/STATUS.md`) are for commit 06a0cfc, which could lose older rows
+  than Go in a crash. This fails the durability guard rail. The goal isn't met until both sides are re-run with the final binary
+  on agent-2.home.
+- **Settled storage depends on the load speed.** The load runs as fast as the server accepts it, so the slower side goes through
+  more flush cycles and ends up with other unmerged parts. In r1 the settled size of Go varied between 158.6 and 174.1 MB
+  for the same input. The merged size is the more reliable one. `workloads.py rw-paced` loads both sides at the same rate and
+  reports the numbers of parts.
+- **TSBS cpu-only favours the port.** Ten fields share one label set there, which the port hashes once, and the values are small
+  integers, for which its literal-only zstd frames beat Go's compression level. See below for other data.
+
+### Other workloads
+
+`workloads.py`, 2026-12-26 on agent-2.home, built from commit 70f968a, against Go v1.159.0. The first three rows are medians of
+3 runs, except for `rw-paced`; the others are single runs. Sizes don't include `cache/`.
+
+| Workload | CPU, s: Go -> Rust | Peak RSS, MB | Settled, MB | Merged, MB |
+|---|---|---|---|---|
+| `rw`: remote write, 50k series, unpaced | 13.42 -> 7.56 | 291 -> 175 | 20.49 -> 17.45 | 12.08 -> 12.02 |
+| `churn`: 300k new series | 10.34 -> 6.95 | 498 -> 367 | 26.28 -> 26.06 | 26.28 -> 26.06 |
+| `rw-paced`: 125k samples/s (1 run) | 23.32 -> 12.93 | 187 -> 103 | 27.14 -> 27.67 | 18.03 -> 17.93 |
+| `random-float` | 4.79 -> 2.87 | 237 -> 120 | 24.39 -> 24.41 | 24.39 -> 24.41 |
+| `gauge-3-decimals` | 3.90 -> 2.35 | 206 -> 100 | 4.93 -> 4.96 | 4.93 -> 4.96 |
+| `gauge-full-precision` | 4.68 -> 2.81 | 227 -> 114 | 18.31 -> 18.32 | 18.31 -> 18.32 |
+| `int-counter` | 3.97 -> 2.28 | 208 -> 101 | 5.71 -> 5.72 | 5.71 -> 5.72 |
+| `float-counter` | 3.93 -> 2.34 | 207 -> 101 | 5.05 -> 5.05 | 5.05 -> 5.05 |
+| `sparse-gauge` | 2.06 -> 1.23 | 136 -> 67 | 0.44 -> 0.46 | 0.44 -> 0.46 |
+| `irregular-timestamps` | 3.79 -> 2.35 | 209 -> 104 | 8.22 -> 8.25 | 8.22 -> 8.25 |
+| `small-int`: integers 0..4 | 3.72 -> 2.24 | 199 -> 96 | 1.33 -> 1.23 | 1.33 -> 1.23 |
+| `periodic-0-1` | 3.66 -> 2.20 | 197 -> 97 | 0.09 -> 0.09 | 0.09 -> 0.09 |
+
+So ingestion CPU is about 0.55-0.7 of Go's rather than the 0.17 of TSBS, and storage is at parity, slightly larger for
+some data; only low-entropy integers are smaller.

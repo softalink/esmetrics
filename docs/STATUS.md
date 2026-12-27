@@ -47,7 +47,7 @@
 - 2026-12-26: App layer merged: 977/978 Go tests ported, 1 excluded, 0 ignored; 47/47 apptest TestSingle* pass; 8300 TSBS responses byte-identical.
   jemalloc is now the allocator: 4000-host peak RSS 437 MB (glibc 611, Go 1078; load plus 40 double-groupby-5 queries).
   Next: promscrape wiring (agent), then 3 alternating Go/Rust runs on an idle machine, then the 3-day confirmation and a final audit.
-- 2026-12-26: Benchmark round r1 (commit 06a0cfc, 3 alternating runs, idle machine, cpu-only 4000 hosts, 1 day; medians Go -> Rust; ranges never
+- 2026-12-26: PROVISIONAL benchmark round r1 (commit 06a0cfc, the binary before the crash-loss fix, so the durability guard rail fails; 3 alternating runs, idle machine, cpu-only 4000 hosts, 1 day; medians Go -> Rust; ranges never
   overlap): load CPU 671 -> 113 s, query CPU 807 -> 359 s, peak RSS 1049 -> 600 MB (anon 1027 -> 477), storage settled 190 -> 131 MB,
   merged 129 -> 106 MB, ingest 2.03 -> 12.5 M/s, all 11 query types faster (0.44x-0.94x).
 - Guard rails: the official Go binary read the Rust-written data dir: 40000 series, 345.6M samples identical to its own. Crash test
@@ -64,5 +64,22 @@
   error; compare. Bound the recursion in parsing, simplification, compilation and drop, and return an ordinary error.
   (18) HIGH: rows from the vmselect RPC test with extreme timestamps reach partition creation with a saturated month name (`small/-292275055_05`)
   and panic in `must_mkdir_fail_if_exist` (`T1/log-crash-rpc-2`). Check what Go does with the same timestamps, on every ingestion path.
-  (19) HIGH: running out of threads (`fl/log`, `failed to spawn thread`) or of file descriptors (`fl3/log`, `cannot create file`) under
+  (19) HIGH, limit on files done, the rest open, see below: running out of threads (`fl/log`, `failed to spawn thread`) or of file descriptors (`fl3/log`, `cannot create file`) under
   many connections aborts the process. Raise RLIMIT_NOFILE as Go does, cap connections below the limits, and shed load instead of panicking.
+- 2026-12-27: Findings of the tests, completeness, robustness and benchmark audits fixed (branch fix-audit):
+  - RLIMIT_NOFILE is raised on startup as in Go. Part of (19) stays OPEN: connections aren't capped below the limits, and running
+    out of threads still aborts the process.
+  - Samples could survive `kill -9` without the index entries of their day (Go has this too). Rows now reach the disk after their
+    index entries, see Durability in DESIGN.md. `bench/orphan_samples.py`: 9 of 48 trials had orphans before, 0 of 48 now. No
+    measurable cost: load CPU 6.86 -> 6.95 s with churn, 7.49 -> 7.56 s with remote write, TSBS with 100 hosts equal.
+    Snapshots could also miss index items which other threads were flushing; fixed together with it.
+  - Correction of the test count above: 975 of 978 Go tests are ported and 3 are excluded. Two tests of builds without cgo were
+    counted as ported, although their expectations differ from the cgo variants. Three more (zstd) share a Rust test with
+    the cgo variant, and their contents are the same.
+  - Weakened ports restored: rounds of the labels compressor race test, `lookup_env`, `series_limit: 0`, time limits.
+  - zstd frames are checked with both Go decoders by `tools/zstd_cross_check/run.sh`; the unit tests compare with the checked frames.
+    There is no second decoder in the test suite itself.
+  - Unsupported TLS versions and cipher suites are logged. README lists the differences from Go. License files are added.
+  - The benchmark results of TSBS don't apply to other data: with remote write, load CPU is 0.56x of Go, and storage is at
+    parity for most kinds of values. See bench/README.md.
+  - OPEN: the full-scale benchmark must be re-run for both sides with the final binary before the goal counts as met.
