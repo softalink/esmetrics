@@ -150,6 +150,10 @@ impl Drop for TmpBlocksFile {
     }
 }
 
+/// Held by the tests which set or use [`TMP_BLOCKS_DIR`].
+#[cfg(test)]
+pub(super) static TMP_BLOCKS_DIR_TEST_LOCK: parking_lot::Mutex<()> = parking_lot::Mutex::new(());
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -170,6 +174,7 @@ mod tests {
 
     #[test]
     fn reads_back_from_memory_and_file() {
+        let _lock = TMP_BLOCKS_DIR_TEST_LOCK.lock();
         let dir = tempfile::tempdir().unwrap();
         let stale = dir.path().join("searchResults/stale");
         std::fs::create_dir_all(stale.parent().unwrap()).unwrap();
