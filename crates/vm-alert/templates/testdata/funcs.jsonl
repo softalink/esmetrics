@@ -1,0 +1,685 @@
+{"out":"","template":"{{ \"\" | title }}"}
+{"out":"Foo Bar","template":"{{ \"foo bar\" | title }}"}
+{"out":"It'S Über_x-Y ßtraße ǅ\n<A Href=\"X\">&\r\t\u0001\u2028","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | title }}"}
+{"out":"Foo.Bar:123","template":"{{ \"foo.bar:123\" | title }}"}
+{"out":"10.0.0.1:80","template":"{{ \"10.0.0.1:80\" | title }}"}
+{"out":"[::1]:80","template":"{{ \"[::1]:80\" | title }}"}
+{"out":"::1","template":"{{ \"::1\" | title }}"}
+{"out":"A.B.C","template":"{{ \"a.b.c\" | title }}"}
+{"out":"A:B:C","template":"{{ \"a:b:c\" | title }}"}
+{"out":"İstanbul ŉ","template":"{{ \"İstanbul ŉ\" | title }}"}
+{"out":"1h30m","template":"{{ \"1h30m\" | title }}"}
+{"out":"-5m","template":"{{ \"-5m\" | title }}"}
+{"out":"1d","template":"{{ \"1d\" | title }}"}
+{"out":"1.5e3","template":"{{ \"1.5e3\" | title }}"}
+{"out":"Foo","template":"{{ \"foo\" | title }}"}
+{"out":"0x10","template":"{{ \"0x10\" | title }}"}
+{"out":"1e999","template":"{{ \"1e999\" | title }}"}
+{"out":"+Inf","template":"{{ \"+Inf\" | title }}"}
+{"out":"Nan","template":"{{ \"nan\" | title }}"}
+{"out":"A/B C+D%&=?","template":"{{ \"a/b c+d%&=?\" | title }}"}
+{"out":"😀 `X`","template":"{{ \"😀 `x`\" | title }}"}
+{"out":"X:","template":"{{ \"x:\" | title }}"}
+{"out":"","template":"{{ \"\" | toUpper }}"}
+{"out":"FOO BAR","template":"{{ \"foo bar\" | toUpper }}"}
+{"out":"IT'S ÜBER_X-Y ßTRAßE Ǆ\n<A HREF=\"X\">&\r\t\u0001\u2028","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | toUpper }}"}
+{"out":"FOO.BAR:123","template":"{{ \"foo.bar:123\" | toUpper }}"}
+{"out":"10.0.0.1:80","template":"{{ \"10.0.0.1:80\" | toUpper }}"}
+{"out":"[::1]:80","template":"{{ \"[::1]:80\" | toUpper }}"}
+{"out":"::1","template":"{{ \"::1\" | toUpper }}"}
+{"out":"A.B.C","template":"{{ \"a.b.c\" | toUpper }}"}
+{"out":"A:B:C","template":"{{ \"a:b:c\" | toUpper }}"}
+{"out":"İSTANBUL ŉ","template":"{{ \"İstanbul ŉ\" | toUpper }}"}
+{"out":"1H30M","template":"{{ \"1h30m\" | toUpper }}"}
+{"out":"-5M","template":"{{ \"-5m\" | toUpper }}"}
+{"out":"1D","template":"{{ \"1d\" | toUpper }}"}
+{"out":"1.5E3","template":"{{ \"1.5e3\" | toUpper }}"}
+{"out":"FOO","template":"{{ \"foo\" | toUpper }}"}
+{"out":"0X10","template":"{{ \"0x10\" | toUpper }}"}
+{"out":"1E999","template":"{{ \"1e999\" | toUpper }}"}
+{"out":"+INF","template":"{{ \"+Inf\" | toUpper }}"}
+{"out":"NAN","template":"{{ \"nan\" | toUpper }}"}
+{"out":"A/B C+D%&=?","template":"{{ \"a/b c+d%&=?\" | toUpper }}"}
+{"out":"😀 `X`","template":"{{ \"😀 `x`\" | toUpper }}"}
+{"out":"X:","template":"{{ \"x:\" | toUpper }}"}
+{"out":"","template":"{{ \"\" | toLower }}"}
+{"out":"foo bar","template":"{{ \"foo bar\" | toLower }}"}
+{"out":"it's über_x-y ßtraße ǆ\n<a href=\"x\">&\r\t\u0001\u2028","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | toLower }}"}
+{"out":"foo.bar:123","template":"{{ \"foo.bar:123\" | toLower }}"}
+{"out":"10.0.0.1:80","template":"{{ \"10.0.0.1:80\" | toLower }}"}
+{"out":"[::1]:80","template":"{{ \"[::1]:80\" | toLower }}"}
+{"out":"::1","template":"{{ \"::1\" | toLower }}"}
+{"out":"a.b.c","template":"{{ \"a.b.c\" | toLower }}"}
+{"out":"a:b:c","template":"{{ \"a:b:c\" | toLower }}"}
+{"out":"istanbul ŉ","template":"{{ \"İstanbul ŉ\" | toLower }}"}
+{"out":"1h30m","template":"{{ \"1h30m\" | toLower }}"}
+{"out":"-5m","template":"{{ \"-5m\" | toLower }}"}
+{"out":"1d","template":"{{ \"1d\" | toLower }}"}
+{"out":"1.5e3","template":"{{ \"1.5e3\" | toLower }}"}
+{"out":"foo","template":"{{ \"foo\" | toLower }}"}
+{"out":"0x10","template":"{{ \"0x10\" | toLower }}"}
+{"out":"1e999","template":"{{ \"1e999\" | toLower }}"}
+{"out":"+inf","template":"{{ \"+Inf\" | toLower }}"}
+{"out":"nan","template":"{{ \"nan\" | toLower }}"}
+{"out":"a/b c+d%&=?","template":"{{ \"a/b c+d%&=?\" | toLower }}"}
+{"out":"😀 `x`","template":"{{ \"😀 `x`\" | toLower }}"}
+{"out":"x:","template":"{{ \"x:\" | toLower }}"}
+{"out":"","template":"{{ \"\" | crlfEscape }}"}
+{"out":"foo bar","template":"{{ \"foo bar\" | crlfEscape }}"}
+{"out":"it's über_x-y ßtraße ǆ\\n<a href=\"x\">&\\r\t\u0001\u2028","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | crlfEscape }}"}
+{"out":"foo.bar:123","template":"{{ \"foo.bar:123\" | crlfEscape }}"}
+{"out":"10.0.0.1:80","template":"{{ \"10.0.0.1:80\" | crlfEscape }}"}
+{"out":"[::1]:80","template":"{{ \"[::1]:80\" | crlfEscape }}"}
+{"out":"::1","template":"{{ \"::1\" | crlfEscape }}"}
+{"out":"a.b.c","template":"{{ \"a.b.c\" | crlfEscape }}"}
+{"out":"a:b:c","template":"{{ \"a:b:c\" | crlfEscape }}"}
+{"out":"İstanbul ŉ","template":"{{ \"İstanbul ŉ\" | crlfEscape }}"}
+{"out":"1h30m","template":"{{ \"1h30m\" | crlfEscape }}"}
+{"out":"-5m","template":"{{ \"-5m\" | crlfEscape }}"}
+{"out":"1d","template":"{{ \"1d\" | crlfEscape }}"}
+{"out":"1.5e3","template":"{{ \"1.5e3\" | crlfEscape }}"}
+{"out":"foo","template":"{{ \"foo\" | crlfEscape }}"}
+{"out":"0x10","template":"{{ \"0x10\" | crlfEscape }}"}
+{"out":"1e999","template":"{{ \"1e999\" | crlfEscape }}"}
+{"out":"+Inf","template":"{{ \"+Inf\" | crlfEscape }}"}
+{"out":"nan","template":"{{ \"nan\" | crlfEscape }}"}
+{"out":"a/b c+d%&=?","template":"{{ \"a/b c+d%&=?\" | crlfEscape }}"}
+{"out":"😀 `x`","template":"{{ \"😀 `x`\" | crlfEscape }}"}
+{"out":"x:","template":"{{ \"x:\" | crlfEscape }}"}
+{"out":"","template":"{{ \"\" | quotesEscape }}"}
+{"out":"foo bar","template":"{{ \"foo bar\" | quotesEscape }}"}
+{"out":"it\\u0027s über_x-y ßtraße ǆ\\n\\u003ca href=\\\"x\\\">&\\r\\t\\u0001\u2028","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | quotesEscape }}"}
+{"out":"foo.bar:123","template":"{{ \"foo.bar:123\" | quotesEscape }}"}
+{"out":"10.0.0.1:80","template":"{{ \"10.0.0.1:80\" | quotesEscape }}"}
+{"out":"[::1]:80","template":"{{ \"[::1]:80\" | quotesEscape }}"}
+{"out":"::1","template":"{{ \"::1\" | quotesEscape }}"}
+{"out":"a.b.c","template":"{{ \"a.b.c\" | quotesEscape }}"}
+{"out":"a:b:c","template":"{{ \"a:b:c\" | quotesEscape }}"}
+{"out":"İstanbul ŉ","template":"{{ \"İstanbul ŉ\" | quotesEscape }}"}
+{"out":"1h30m","template":"{{ \"1h30m\" | quotesEscape }}"}
+{"out":"-5m","template":"{{ \"-5m\" | quotesEscape }}"}
+{"out":"1d","template":"{{ \"1d\" | quotesEscape }}"}
+{"out":"1.5e3","template":"{{ \"1.5e3\" | quotesEscape }}"}
+{"out":"foo","template":"{{ \"foo\" | quotesEscape }}"}
+{"out":"0x10","template":"{{ \"0x10\" | quotesEscape }}"}
+{"out":"1e999","template":"{{ \"1e999\" | quotesEscape }}"}
+{"out":"+Inf","template":"{{ \"+Inf\" | quotesEscape }}"}
+{"out":"nan","template":"{{ \"nan\" | quotesEscape }}"}
+{"out":"a/b c+d%&=?","template":"{{ \"a/b c+d%&=?\" | quotesEscape }}"}
+{"out":"😀 `x`","template":"{{ \"😀 `x`\" | quotesEscape }}"}
+{"out":"x:","template":"{{ \"x:\" | quotesEscape }}"}
+{"out":"\"\"","template":"{{ \"\" | jsonEscape }}"}
+{"out":"\"foo bar\"","template":"{{ \"foo bar\" | jsonEscape }}"}
+{"out":"\"it\\u0027s über_x-y ßtraße ǆ\\n\\u003ca href=\\\"x\\\">&\\r\\t\\u0001\u2028\"","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | jsonEscape }}"}
+{"out":"\"foo.bar:123\"","template":"{{ \"foo.bar:123\" | jsonEscape }}"}
+{"out":"\"10.0.0.1:80\"","template":"{{ \"10.0.0.1:80\" | jsonEscape }}"}
+{"out":"\"[::1]:80\"","template":"{{ \"[::1]:80\" | jsonEscape }}"}
+{"out":"\"::1\"","template":"{{ \"::1\" | jsonEscape }}"}
+{"out":"\"a.b.c\"","template":"{{ \"a.b.c\" | jsonEscape }}"}
+{"out":"\"a:b:c\"","template":"{{ \"a:b:c\" | jsonEscape }}"}
+{"out":"\"İstanbul ŉ\"","template":"{{ \"İstanbul ŉ\" | jsonEscape }}"}
+{"out":"\"1h30m\"","template":"{{ \"1h30m\" | jsonEscape }}"}
+{"out":"\"-5m\"","template":"{{ \"-5m\" | jsonEscape }}"}
+{"out":"\"1d\"","template":"{{ \"1d\" | jsonEscape }}"}
+{"out":"\"1.5e3\"","template":"{{ \"1.5e3\" | jsonEscape }}"}
+{"out":"\"foo\"","template":"{{ \"foo\" | jsonEscape }}"}
+{"out":"\"0x10\"","template":"{{ \"0x10\" | jsonEscape }}"}
+{"out":"\"1e999\"","template":"{{ \"1e999\" | jsonEscape }}"}
+{"out":"\"+Inf\"","template":"{{ \"+Inf\" | jsonEscape }}"}
+{"out":"\"nan\"","template":"{{ \"nan\" | jsonEscape }}"}
+{"out":"\"a/b c+d%&=?\"","template":"{{ \"a/b c+d%&=?\" | jsonEscape }}"}
+{"out":"\"😀 `x`\"","template":"{{ \"😀 `x`\" | jsonEscape }}"}
+{"out":"\"x:\"","template":"{{ \"x:\" | jsonEscape }}"}
+{"out":"","template":"{{ \"\" | htmlEscape }}"}
+{"out":"foo bar","template":"{{ \"foo bar\" | htmlEscape }}"}
+{"out":"it&#39;s über_x-y ßtraße ǆ\n&lt;a href=&quot;x&quot;&gt;&amp;\r\t\u0001\u2028","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | htmlEscape }}"}
+{"out":"foo.bar:123","template":"{{ \"foo.bar:123\" | htmlEscape }}"}
+{"out":"10.0.0.1:80","template":"{{ \"10.0.0.1:80\" | htmlEscape }}"}
+{"out":"[::1]:80","template":"{{ \"[::1]:80\" | htmlEscape }}"}
+{"out":"::1","template":"{{ \"::1\" | htmlEscape }}"}
+{"out":"a.b.c","template":"{{ \"a.b.c\" | htmlEscape }}"}
+{"out":"a:b:c","template":"{{ \"a:b:c\" | htmlEscape }}"}
+{"out":"İstanbul ŉ","template":"{{ \"İstanbul ŉ\" | htmlEscape }}"}
+{"out":"1h30m","template":"{{ \"1h30m\" | htmlEscape }}"}
+{"out":"-5m","template":"{{ \"-5m\" | htmlEscape }}"}
+{"out":"1d","template":"{{ \"1d\" | htmlEscape }}"}
+{"out":"1.5e3","template":"{{ \"1.5e3\" | htmlEscape }}"}
+{"out":"foo","template":"{{ \"foo\" | htmlEscape }}"}
+{"out":"0x10","template":"{{ \"0x10\" | htmlEscape }}"}
+{"out":"1e999","template":"{{ \"1e999\" | htmlEscape }}"}
+{"out":"+Inf","template":"{{ \"+Inf\" | htmlEscape }}"}
+{"out":"nan","template":"{{ \"nan\" | htmlEscape }}"}
+{"out":"a/b c+d%&amp;=?","template":"{{ \"a/b c+d%&=?\" | htmlEscape }}"}
+{"out":"😀 `x`","template":"{{ \"😀 `x`\" | htmlEscape }}"}
+{"out":"x:","template":"{{ \"x:\" | htmlEscape }}"}
+{"out":"","template":"{{ \"\" | stripPort }}"}
+{"out":"foo bar","template":"{{ \"foo bar\" | stripPort }}"}
+{"out":"it's über_x-y ßtraße ǆ\n<a href=\"x\">&\r\t\u0001\u2028","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | stripPort }}"}
+{"out":"foo.bar","template":"{{ \"foo.bar:123\" | stripPort }}"}
+{"out":"10.0.0.1","template":"{{ \"10.0.0.1:80\" | stripPort }}"}
+{"out":"::1","template":"{{ \"[::1]:80\" | stripPort }}"}
+{"out":"::1","template":"{{ \"::1\" | stripPort }}"}
+{"out":"a.b.c","template":"{{ \"a.b.c\" | stripPort }}"}
+{"out":"a:b:c","template":"{{ \"a:b:c\" | stripPort }}"}
+{"out":"İstanbul ŉ","template":"{{ \"İstanbul ŉ\" | stripPort }}"}
+{"out":"1h30m","template":"{{ \"1h30m\" | stripPort }}"}
+{"out":"-5m","template":"{{ \"-5m\" | stripPort }}"}
+{"out":"1d","template":"{{ \"1d\" | stripPort }}"}
+{"out":"1.5e3","template":"{{ \"1.5e3\" | stripPort }}"}
+{"out":"foo","template":"{{ \"foo\" | stripPort }}"}
+{"out":"0x10","template":"{{ \"0x10\" | stripPort }}"}
+{"out":"1e999","template":"{{ \"1e999\" | stripPort }}"}
+{"out":"+Inf","template":"{{ \"+Inf\" | stripPort }}"}
+{"out":"nan","template":"{{ \"nan\" | stripPort }}"}
+{"out":"a/b c+d%&=?","template":"{{ \"a/b c+d%&=?\" | stripPort }}"}
+{"out":"😀 `x`","template":"{{ \"😀 `x`\" | stripPort }}"}
+{"out":"x","template":"{{ \"x:\" | stripPort }}"}
+{"out":"","template":"{{ \"\" | stripDomain }}"}
+{"out":"foo bar","template":"{{ \"foo bar\" | stripDomain }}"}
+{"out":"it's über_x-y ßtraße ǆ\n<a href=\"x\">&\r\t\u0001\u2028","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | stripDomain }}"}
+{"out":"foo:123","template":"{{ \"foo.bar:123\" | stripDomain }}"}
+{"out":"10.0.0.1:80","template":"{{ \"10.0.0.1:80\" | stripDomain }}"}
+{"out":"[::1]:80","template":"{{ \"[::1]:80\" | stripDomain }}"}
+{"out":"::1","template":"{{ \"::1\" | stripDomain }}"}
+{"out":"a","template":"{{ \"a.b.c\" | stripDomain }}"}
+{"out":"a:b:c","template":"{{ \"a:b:c\" | stripDomain }}"}
+{"out":"İstanbul ŉ","template":"{{ \"İstanbul ŉ\" | stripDomain }}"}
+{"out":"1h30m","template":"{{ \"1h30m\" | stripDomain }}"}
+{"out":"-5m","template":"{{ \"-5m\" | stripDomain }}"}
+{"out":"1d","template":"{{ \"1d\" | stripDomain }}"}
+{"out":"1","template":"{{ \"1.5e3\" | stripDomain }}"}
+{"out":"foo","template":"{{ \"foo\" | stripDomain }}"}
+{"out":"0x10","template":"{{ \"0x10\" | stripDomain }}"}
+{"out":"1e999","template":"{{ \"1e999\" | stripDomain }}"}
+{"out":"+Inf","template":"{{ \"+Inf\" | stripDomain }}"}
+{"out":"nan","template":"{{ \"nan\" | stripDomain }}"}
+{"out":"a/b c+d%&=?","template":"{{ \"a/b c+d%&=?\" | stripDomain }}"}
+{"out":"😀 `x`","template":"{{ \"😀 `x`\" | stripDomain }}"}
+{"out":"x","template":"{{ \"x:\" | stripDomain }}"}
+{"err":"template: :1:8: executing \"\" at <parseDuration>: error calling parseDuration: duration cannot be empty","template":"{{ \"\" | parseDuration }}"}
+{"err":"template: :1:15: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"foo bar\"","template":"{{ \"foo bar\" | parseDuration }}"}
+{"err":"template: :1:65: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\"","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | parseDuration }}"}
+{"err":"template: :1:19: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"foo.bar:123\"","template":"{{ \"foo.bar:123\" | parseDuration }}"}
+{"err":"template: :1:19: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"10.0.0.1:80\"","template":"{{ \"10.0.0.1:80\" | parseDuration }}"}
+{"err":"template: :1:16: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"[::1]:80\"","template":"{{ \"[::1]:80\" | parseDuration }}"}
+{"err":"template: :1:11: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"::1\"","template":"{{ \"::1\" | parseDuration }}"}
+{"err":"template: :1:13: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"a.b.c\"","template":"{{ \"a.b.c\" | parseDuration }}"}
+{"err":"template: :1:13: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"a:b:c\"","template":"{{ \"a:b:c\" | parseDuration }}"}
+{"err":"template: :1:20: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"İstanbul ŉ\"","template":"{{ \"İstanbul ŉ\" | parseDuration }}"}
+{"out":"5400","template":"{{ \"1h30m\" | parseDuration }}"}
+{"out":"-300","template":"{{ \"-5m\" | parseDuration }}"}
+{"out":"86400","template":"{{ \"1d\" | parseDuration }}"}
+{"out":"1500","template":"{{ \"1.5e3\" | parseDuration }}"}
+{"err":"template: :1:11: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"foo\"","template":"{{ \"foo\" | parseDuration }}"}
+{"err":"template: :1:12: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"0x10\"","template":"{{ \"0x10\" | parseDuration }}"}
+{"err":"template: :1:13: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"1e999\"","template":"{{ \"1e999\" | parseDuration }}"}
+{"err":"template: :1:12: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"+Inf\"","template":"{{ \"+Inf\" | parseDuration }}"}
+{"err":"template: :1:11: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"nan\"","template":"{{ \"nan\" | parseDuration }}"}
+{"err":"template: :1:19: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"a/b c+d%&=?\"","template":"{{ \"a/b c+d%&=?\" | parseDuration }}"}
+{"err":"template: :1:16: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"😀 `x`\"","template":"{{ \"😀 `x`\" | parseDuration }}"}
+{"err":"template: :1:10: executing \"\" at <parseDuration>: error calling parseDuration: cannot parse duration \"x:\"","template":"{{ \"x:\" | parseDuration }}"}
+{"err":"template: :1:8: executing \"\" at <parseDurationTime>: error calling parseDurationTime: duration cannot be empty","template":"{{ \"\" | parseDurationTime }}"}
+{"err":"template: :1:15: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"foo bar\"","template":"{{ \"foo bar\" | parseDurationTime }}"}
+{"err":"template: :1:65: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\"","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | parseDurationTime }}"}
+{"err":"template: :1:19: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"foo.bar:123\"","template":"{{ \"foo.bar:123\" | parseDurationTime }}"}
+{"err":"template: :1:19: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"10.0.0.1:80\"","template":"{{ \"10.0.0.1:80\" | parseDurationTime }}"}
+{"err":"template: :1:16: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"[::1]:80\"","template":"{{ \"[::1]:80\" | parseDurationTime }}"}
+{"err":"template: :1:11: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"::1\"","template":"{{ \"::1\" | parseDurationTime }}"}
+{"err":"template: :1:13: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"a.b.c\"","template":"{{ \"a.b.c\" | parseDurationTime }}"}
+{"err":"template: :1:13: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"a:b:c\"","template":"{{ \"a:b:c\" | parseDurationTime }}"}
+{"err":"template: :1:20: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"İstanbul ŉ\"","template":"{{ \"İstanbul ŉ\" | parseDurationTime }}"}
+{"out":"1h30m0s","template":"{{ \"1h30m\" | parseDurationTime }}"}
+{"out":"-5m0s","template":"{{ \"-5m\" | parseDurationTime }}"}
+{"out":"24h0m0s","template":"{{ \"1d\" | parseDurationTime }}"}
+{"out":"25m0s","template":"{{ \"1.5e3\" | parseDurationTime }}"}
+{"err":"template: :1:11: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"foo\"","template":"{{ \"foo\" | parseDurationTime }}"}
+{"err":"template: :1:12: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"0x10\"","template":"{{ \"0x10\" | parseDurationTime }}"}
+{"err":"template: :1:13: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"1e999\"","template":"{{ \"1e999\" | parseDurationTime }}"}
+{"err":"template: :1:12: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"+Inf\"","template":"{{ \"+Inf\" | parseDurationTime }}"}
+{"err":"template: :1:11: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"nan\"","template":"{{ \"nan\" | parseDurationTime }}"}
+{"err":"template: :1:19: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"a/b c+d%&=?\"","template":"{{ \"a/b c+d%&=?\" | parseDurationTime }}"}
+{"err":"template: :1:16: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"😀 `x`\"","template":"{{ \"😀 `x`\" | parseDurationTime }}"}
+{"err":"template: :1:10: executing \"\" at <parseDurationTime>: error calling parseDurationTime: cannot parse duration \"x:\"","template":"{{ \"x:\" | parseDurationTime }}"}
+{"err":"template: :1:8: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"\": invalid syntax","template":"{{ \"\" | humanize }}"}
+{"err":"template: :1:15: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"foo bar\": invalid syntax","template":"{{ \"foo bar\" | humanize }}"}
+{"err":"template: :1:65: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\": invalid syntax","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | humanize }}"}
+{"err":"template: :1:19: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"foo.bar:123\": invalid syntax","template":"{{ \"foo.bar:123\" | humanize }}"}
+{"err":"template: :1:19: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"10.0.0.1:80\": invalid syntax","template":"{{ \"10.0.0.1:80\" | humanize }}"}
+{"err":"template: :1:16: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"[::1]:80\": invalid syntax","template":"{{ \"[::1]:80\" | humanize }}"}
+{"err":"template: :1:11: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"::1\": invalid syntax","template":"{{ \"::1\" | humanize }}"}
+{"err":"template: :1:13: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"a.b.c\": invalid syntax","template":"{{ \"a.b.c\" | humanize }}"}
+{"err":"template: :1:13: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"a:b:c\": invalid syntax","template":"{{ \"a:b:c\" | humanize }}"}
+{"err":"template: :1:20: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"İstanbul ŉ\": invalid syntax","template":"{{ \"İstanbul ŉ\" | humanize }}"}
+{"err":"template: :1:13: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"1h30m\": invalid syntax","template":"{{ \"1h30m\" | humanize }}"}
+{"err":"template: :1:11: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"-5m\": invalid syntax","template":"{{ \"-5m\" | humanize }}"}
+{"err":"template: :1:10: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"1d\": invalid syntax","template":"{{ \"1d\" | humanize }}"}
+{"out":"1.5k","template":"{{ \"1.5e3\" | humanize }}"}
+{"err":"template: :1:11: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"foo\": invalid syntax","template":"{{ \"foo\" | humanize }}"}
+{"err":"template: :1:12: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"0x10\": invalid syntax","template":"{{ \"0x10\" | humanize }}"}
+{"err":"template: :1:13: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"1e999\": value out of range","template":"{{ \"1e999\" | humanize }}"}
+{"out":"+Inf","template":"{{ \"+Inf\" | humanize }}"}
+{"out":"NaN","template":"{{ \"nan\" | humanize }}"}
+{"err":"template: :1:19: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"a/b c+d%&=?\": invalid syntax","template":"{{ \"a/b c+d%&=?\" | humanize }}"}
+{"err":"template: :1:16: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"😀 `x`\": invalid syntax","template":"{{ \"😀 `x`\" | humanize }}"}
+{"err":"template: :1:10: executing \"\" at <humanize>: error calling humanize: strconv.ParseFloat: parsing \"x:\": invalid syntax","template":"{{ \"x:\" | humanize }}"}
+{"err":"template: :1:8: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"\": invalid syntax","template":"{{ \"\" | toTime }}"}
+{"err":"template: :1:15: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"foo bar\": invalid syntax","template":"{{ \"foo bar\" | toTime }}"}
+{"err":"template: :1:65: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\": invalid syntax","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | toTime }}"}
+{"err":"template: :1:19: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"foo.bar:123\": invalid syntax","template":"{{ \"foo.bar:123\" | toTime }}"}
+{"err":"template: :1:19: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"10.0.0.1:80\": invalid syntax","template":"{{ \"10.0.0.1:80\" | toTime }}"}
+{"err":"template: :1:16: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"[::1]:80\": invalid syntax","template":"{{ \"[::1]:80\" | toTime }}"}
+{"err":"template: :1:11: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"::1\": invalid syntax","template":"{{ \"::1\" | toTime }}"}
+{"err":"template: :1:13: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"a.b.c\": invalid syntax","template":"{{ \"a.b.c\" | toTime }}"}
+{"err":"template: :1:13: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"a:b:c\": invalid syntax","template":"{{ \"a:b:c\" | toTime }}"}
+{"err":"template: :1:20: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"İstanbul ŉ\": invalid syntax","template":"{{ \"İstanbul ŉ\" | toTime }}"}
+{"err":"template: :1:13: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"1h30m\": invalid syntax","template":"{{ \"1h30m\" | toTime }}"}
+{"err":"template: :1:11: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"-5m\": invalid syntax","template":"{{ \"-5m\" | toTime }}"}
+{"err":"template: :1:10: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"1d\": invalid syntax","template":"{{ \"1d\" | toTime }}"}
+{"out":"1970-01-01 00:25:00 +0000 UTC","template":"{{ \"1.5e3\" | toTime }}"}
+{"err":"template: :1:11: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"foo\": invalid syntax","template":"{{ \"foo\" | toTime }}"}
+{"err":"template: :1:12: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"0x10\": invalid syntax","template":"{{ \"0x10\" | toTime }}"}
+{"err":"template: :1:13: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"1e999\": value out of range","template":"{{ \"1e999\" | toTime }}"}
+{"err":"template: :1:12: executing \"\" at <toTime>: error calling toTime: cannot convert +Inf to time.Time","template":"{{ \"+Inf\" | toTime }}"}
+{"err":"template: :1:11: executing \"\" at <toTime>: error calling toTime: cannot convert NaN to time.Time","template":"{{ \"nan\" | toTime }}"}
+{"err":"template: :1:19: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"a/b c+d%&=?\": invalid syntax","template":"{{ \"a/b c+d%&=?\" | toTime }}"}
+{"err":"template: :1:16: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"😀 `x`\": invalid syntax","template":"{{ \"😀 `x`\" | toTime }}"}
+{"err":"template: :1:10: executing \"\" at <toTime>: error calling toTime: strconv.ParseFloat: parsing \"x:\": invalid syntax","template":"{{ \"x:\" | toTime }}"}
+{"out":"","template":"{{ \"\" | pathEscape }}"}
+{"out":"foo%20bar","template":"{{ \"foo bar\" | pathEscape }}"}
+{"out":"it%27s%20%C3%BCber_x-y%20%C3%9Ftra%C3%9Fe%20%C7%86%0A%3Ca%20href=%22x%22%3E&%0D%09%01%E2%80%A8","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | pathEscape }}"}
+{"out":"foo.bar:123","template":"{{ \"foo.bar:123\" | pathEscape }}"}
+{"out":"10.0.0.1:80","template":"{{ \"10.0.0.1:80\" | pathEscape }}"}
+{"out":"%5B::1%5D:80","template":"{{ \"[::1]:80\" | pathEscape }}"}
+{"out":"::1","template":"{{ \"::1\" | pathEscape }}"}
+{"out":"a.b.c","template":"{{ \"a.b.c\" | pathEscape }}"}
+{"out":"a:b:c","template":"{{ \"a:b:c\" | pathEscape }}"}
+{"out":"%C4%B0stanbul%20%C5%89","template":"{{ \"İstanbul ŉ\" | pathEscape }}"}
+{"out":"1h30m","template":"{{ \"1h30m\" | pathEscape }}"}
+{"out":"-5m","template":"{{ \"-5m\" | pathEscape }}"}
+{"out":"1d","template":"{{ \"1d\" | pathEscape }}"}
+{"out":"1.5e3","template":"{{ \"1.5e3\" | pathEscape }}"}
+{"out":"foo","template":"{{ \"foo\" | pathEscape }}"}
+{"out":"0x10","template":"{{ \"0x10\" | pathEscape }}"}
+{"out":"1e999","template":"{{ \"1e999\" | pathEscape }}"}
+{"out":"+Inf","template":"{{ \"+Inf\" | pathEscape }}"}
+{"out":"nan","template":"{{ \"nan\" | pathEscape }}"}
+{"out":"a%2Fb%20c+d%25&=%3F","template":"{{ \"a/b c+d%&=?\" | pathEscape }}"}
+{"out":"%F0%9F%98%80%20%60x%60","template":"{{ \"😀 `x`\" | pathEscape }}"}
+{"out":"x:","template":"{{ \"x:\" | pathEscape }}"}
+{"out":"","template":"{{ \"\" | queryEscape }}"}
+{"out":"foo+bar","template":"{{ \"foo bar\" | queryEscape }}"}
+{"out":"it%27s+%C3%BCber_x-y+%C3%9Ftra%C3%9Fe+%C7%86%0A%3Ca+href%3D%22x%22%3E%26%0D%09%01%E2%80%A8","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | queryEscape }}"}
+{"out":"foo.bar%3A123","template":"{{ \"foo.bar:123\" | queryEscape }}"}
+{"out":"10.0.0.1%3A80","template":"{{ \"10.0.0.1:80\" | queryEscape }}"}
+{"out":"%5B%3A%3A1%5D%3A80","template":"{{ \"[::1]:80\" | queryEscape }}"}
+{"out":"%3A%3A1","template":"{{ \"::1\" | queryEscape }}"}
+{"out":"a.b.c","template":"{{ \"a.b.c\" | queryEscape }}"}
+{"out":"a%3Ab%3Ac","template":"{{ \"a:b:c\" | queryEscape }}"}
+{"out":"%C4%B0stanbul+%C5%89","template":"{{ \"İstanbul ŉ\" | queryEscape }}"}
+{"out":"1h30m","template":"{{ \"1h30m\" | queryEscape }}"}
+{"out":"-5m","template":"{{ \"-5m\" | queryEscape }}"}
+{"out":"1d","template":"{{ \"1d\" | queryEscape }}"}
+{"out":"1.5e3","template":"{{ \"1.5e3\" | queryEscape }}"}
+{"out":"foo","template":"{{ \"foo\" | queryEscape }}"}
+{"out":"0x10","template":"{{ \"0x10\" | queryEscape }}"}
+{"out":"1e999","template":"{{ \"1e999\" | queryEscape }}"}
+{"out":"%2BInf","template":"{{ \"+Inf\" | queryEscape }}"}
+{"out":"nan","template":"{{ \"nan\" | queryEscape }}"}
+{"out":"a%2Fb+c%2Bd%25%26%3D%3F","template":"{{ \"a/b c+d%&=?\" | queryEscape }}"}
+{"out":"%F0%9F%98%80+%60x%60","template":"{{ \"😀 `x`\" | queryEscape }}"}
+{"out":"x%3A","template":"{{ \"x:\" | queryEscape }}"}
+{"out":"","template":"{{ \"\" | safeHtml }}"}
+{"out":"foo bar","template":"{{ \"foo bar\" | safeHtml }}"}
+{"out":"it's über_x-y ßtraße ǆ\n<a href=\"x\">&\r\t\u0001\u2028","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | safeHtml }}"}
+{"out":"foo.bar:123","template":"{{ \"foo.bar:123\" | safeHtml }}"}
+{"out":"10.0.0.1:80","template":"{{ \"10.0.0.1:80\" | safeHtml }}"}
+{"out":"[::1]:80","template":"{{ \"[::1]:80\" | safeHtml }}"}
+{"out":"::1","template":"{{ \"::1\" | safeHtml }}"}
+{"out":"a.b.c","template":"{{ \"a.b.c\" | safeHtml }}"}
+{"out":"a:b:c","template":"{{ \"a:b:c\" | safeHtml }}"}
+{"out":"İstanbul ŉ","template":"{{ \"İstanbul ŉ\" | safeHtml }}"}
+{"out":"1h30m","template":"{{ \"1h30m\" | safeHtml }}"}
+{"out":"-5m","template":"{{ \"-5m\" | safeHtml }}"}
+{"out":"1d","template":"{{ \"1d\" | safeHtml }}"}
+{"out":"1.5e3","template":"{{ \"1.5e3\" | safeHtml }}"}
+{"out":"foo","template":"{{ \"foo\" | safeHtml }}"}
+{"out":"0x10","template":"{{ \"0x10\" | safeHtml }}"}
+{"out":"1e999","template":"{{ \"1e999\" | safeHtml }}"}
+{"out":"+Inf","template":"{{ \"+Inf\" | safeHtml }}"}
+{"out":"nan","template":"{{ \"nan\" | safeHtml }}"}
+{"out":"a/b c+d%&=?","template":"{{ \"a/b c+d%&=?\" | safeHtml }}"}
+{"out":"😀 `x`","template":"{{ \"😀 `x`\" | safeHtml }}"}
+{"out":"x:","template":"{{ \"x:\" | safeHtml }}"}
+{"out":"","template":"{{ \"\" | html }}"}
+{"out":"foo bar","template":"{{ \"foo bar\" | html }}"}
+{"out":"it&#39;s über_x-y ßtraße ǆ\n&lt;a href=&#34;x&#34;&gt;&amp;\r\t\u0001\u2028","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | html }}"}
+{"out":"foo.bar:123","template":"{{ \"foo.bar:123\" | html }}"}
+{"out":"10.0.0.1:80","template":"{{ \"10.0.0.1:80\" | html }}"}
+{"out":"[::1]:80","template":"{{ \"[::1]:80\" | html }}"}
+{"out":"::1","template":"{{ \"::1\" | html }}"}
+{"out":"a.b.c","template":"{{ \"a.b.c\" | html }}"}
+{"out":"a:b:c","template":"{{ \"a:b:c\" | html }}"}
+{"out":"İstanbul ŉ","template":"{{ \"İstanbul ŉ\" | html }}"}
+{"out":"1h30m","template":"{{ \"1h30m\" | html }}"}
+{"out":"-5m","template":"{{ \"-5m\" | html }}"}
+{"out":"1d","template":"{{ \"1d\" | html }}"}
+{"out":"1.5e3","template":"{{ \"1.5e3\" | html }}"}
+{"out":"foo","template":"{{ \"foo\" | html }}"}
+{"out":"0x10","template":"{{ \"0x10\" | html }}"}
+{"out":"1e999","template":"{{ \"1e999\" | html }}"}
+{"out":"+Inf","template":"{{ \"+Inf\" | html }}"}
+{"out":"nan","template":"{{ \"nan\" | html }}"}
+{"out":"a/b c+d%&amp;=?","template":"{{ \"a/b c+d%&=?\" | html }}"}
+{"out":"😀 `x`","template":"{{ \"😀 `x`\" | html }}"}
+{"out":"x:","template":"{{ \"x:\" | html }}"}
+{"out":"","template":"{{ \"\" | js }}"}
+{"out":"foo bar","template":"{{ \"foo bar\" | js }}"}
+{"out":"it\\'s über_x-y ßtraße ǆ\\u000A\\u003Ca href\\u003D\\\"x\\\"\\u003E\\u0026\\u000D\\u0009\\u0001\\u2028","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | js }}"}
+{"out":"foo.bar:123","template":"{{ \"foo.bar:123\" | js }}"}
+{"out":"10.0.0.1:80","template":"{{ \"10.0.0.1:80\" | js }}"}
+{"out":"[::1]:80","template":"{{ \"[::1]:80\" | js }}"}
+{"out":"::1","template":"{{ \"::1\" | js }}"}
+{"out":"a.b.c","template":"{{ \"a.b.c\" | js }}"}
+{"out":"a:b:c","template":"{{ \"a:b:c\" | js }}"}
+{"out":"İstanbul ŉ","template":"{{ \"İstanbul ŉ\" | js }}"}
+{"out":"1h30m","template":"{{ \"1h30m\" | js }}"}
+{"out":"-5m","template":"{{ \"-5m\" | js }}"}
+{"out":"1d","template":"{{ \"1d\" | js }}"}
+{"out":"1.5e3","template":"{{ \"1.5e3\" | js }}"}
+{"out":"foo","template":"{{ \"foo\" | js }}"}
+{"out":"0x10","template":"{{ \"0x10\" | js }}"}
+{"out":"1e999","template":"{{ \"1e999\" | js }}"}
+{"out":"+Inf","template":"{{ \"+Inf\" | js }}"}
+{"out":"nan","template":"{{ \"nan\" | js }}"}
+{"out":"a/b c+d%\\u0026\\u003D?","template":"{{ \"a/b c+d%&=?\" | js }}"}
+{"out":"😀 `x`","template":"{{ \"😀 `x`\" | js }}"}
+{"out":"x:","template":"{{ \"x:\" | js }}"}
+{"out":"","template":"{{ \"\" | urlquery }}"}
+{"out":"foo+bar","template":"{{ \"foo bar\" | urlquery }}"}
+{"out":"it%27s+%C3%BCber_x-y+%C3%9Ftra%C3%9Fe+%C7%86%0A%3Ca+href%3D%22x%22%3E%26%0D%09%01%E2%80%A8","template":"{{ \"it's über_x-y ßtraße ǆ\\n<a href=\\\"x\\\">&\\r\\t\\x01\\u2028\" | urlquery }}"}
+{"out":"foo.bar%3A123","template":"{{ \"foo.bar:123\" | urlquery }}"}
+{"out":"10.0.0.1%3A80","template":"{{ \"10.0.0.1:80\" | urlquery }}"}
+{"out":"%5B%3A%3A1%5D%3A80","template":"{{ \"[::1]:80\" | urlquery }}"}
+{"out":"%3A%3A1","template":"{{ \"::1\" | urlquery }}"}
+{"out":"a.b.c","template":"{{ \"a.b.c\" | urlquery }}"}
+{"out":"a%3Ab%3Ac","template":"{{ \"a:b:c\" | urlquery }}"}
+{"out":"%C4%B0stanbul+%C5%89","template":"{{ \"İstanbul ŉ\" | urlquery }}"}
+{"out":"1h30m","template":"{{ \"1h30m\" | urlquery }}"}
+{"out":"-5m","template":"{{ \"-5m\" | urlquery }}"}
+{"out":"1d","template":"{{ \"1d\" | urlquery }}"}
+{"out":"1.5e3","template":"{{ \"1.5e3\" | urlquery }}"}
+{"out":"foo","template":"{{ \"foo\" | urlquery }}"}
+{"out":"0x10","template":"{{ \"0x10\" | urlquery }}"}
+{"out":"1e999","template":"{{ \"1e999\" | urlquery }}"}
+{"out":"%2BInf","template":"{{ \"+Inf\" | urlquery }}"}
+{"out":"nan","template":"{{ \"nan\" | urlquery }}"}
+{"out":"a%2Fb+c%2Bd%25%26%3D%3F","template":"{{ \"a/b c+d%&=?\" | urlquery }}"}
+{"out":"%F0%9F%98%80+%60x%60","template":"{{ \"😀 `x`\" | urlquery }}"}
+{"out":"x%3A","template":"{{ \"x:\" | urlquery }}"}
+{"out":"0","template":"{{ 0 | humanize }}"}
+{"out":"1","template":"{{ 1 | humanize }}"}
+{"out":"-1","template":"{{ -1 | humanize }}"}
+{"out":"200m","template":"{{ 0.2 | humanize }}"}
+{"out":"-12.34u","template":"{{ -0.00001234 | humanize }}"}
+{"out":"1000","template":"{{ 999.95 | humanize }}"}
+{"out":"1k","template":"{{ 1000 | humanize }}"}
+{"out":"123.5M","template":"{{ 123456789 | humanize }}"}
+{"out":"-98.77k","template":"{{ -98765.4321 | humanize }}"}
+{"out":"1e+06Y","template":"{{ 1e30 | humanize }}"}
+{"out":"1e-06y","template":"{{ 1e-30 | humanize }}"}
+{"out":"60","template":"{{ 59.999 | humanize }}"}
+{"out":"60","template":"{{ 60 | humanize }}"}
+{"out":"3.6k","template":"{{ 3600 | humanize }}"}
+{"out":"86.4k","template":"{{ 86399.5 | humanize }}"}
+{"out":"90.06k","template":"{{ 90061 | humanize }}"}
+{"out":"-90.06k","template":"{{ -90061.7 | humanize }}"}
+{"out":"1.679G","template":"{{ 1679055557.123456 | humanize }}"}
+{"out":"1E","template":"{{ 1e18 | humanize }}"}
+{"out":"253.4G","template":"{{ 253402300800 | humanize }}"}
+{"out":"-62.14G","template":"{{ -62135596800 | humanize }}"}
+{"out":"1.024k","template":"{{ 1024 | humanize }}"}
+{"out":"1.024k","template":"{{ 1023.99 | humanize }}"}
+{"out":"4.941e-300y","template":"{{ 5e-324 | humanize }}"}
+{"err":"template: :1:10: executing \"\" at <humanize>: error calling humanize: unexpected value type true","template":"{{ true | humanize }}"}
+{"out":"NaN","template":"{{ \"NaN\" | humanize }}"}
+{"out":"-Inf","template":"{{ \"-Inf\" | humanize }}"}
+{"err":"template: :1:3: executing \"\" at <nil>: nil is not a command","template":"{{ nil | humanize }}"}
+{"out":"0","template":"{{ 0 | humanize1024 }}"}
+{"out":"1","template":"{{ 1 | humanize1024 }}"}
+{"out":"-1","template":"{{ -1 | humanize1024 }}"}
+{"out":"0.2","template":"{{ 0.2 | humanize1024 }}"}
+{"out":"-1.234e-05","template":"{{ -0.00001234 | humanize1024 }}"}
+{"out":"1000","template":"{{ 999.95 | humanize1024 }}"}
+{"out":"1000","template":"{{ 1000 | humanize1024 }}"}
+{"out":"117.7Mi","template":"{{ 123456789 | humanize1024 }}"}
+{"out":"-96.45ki","template":"{{ -98765.4321 | humanize1024 }}"}
+{"out":"8.272e+05Yi","template":"{{ 1e30 | humanize1024 }}"}
+{"out":"1e-30","template":"{{ 1e-30 | humanize1024 }}"}
+{"out":"60","template":"{{ 59.999 | humanize1024 }}"}
+{"out":"60","template":"{{ 60 | humanize1024 }}"}
+{"out":"3.516ki","template":"{{ 3600 | humanize1024 }}"}
+{"out":"84.37ki","template":"{{ 86399.5 | humanize1024 }}"}
+{"out":"87.95ki","template":"{{ 90061 | humanize1024 }}"}
+{"out":"-87.95ki","template":"{{ -90061.7 | humanize1024 }}"}
+{"out":"1.564Gi","template":"{{ 1679055557.123456 | humanize1024 }}"}
+{"out":"888.2Pi","template":"{{ 1e18 | humanize1024 }}"}
+{"out":"236Gi","template":"{{ 253402300800 | humanize1024 }}"}
+{"out":"-57.87Gi","template":"{{ -62135596800 | humanize1024 }}"}
+{"out":"1ki","template":"{{ 1024 | humanize1024 }}"}
+{"out":"1024","template":"{{ 1023.99 | humanize1024 }}"}
+{"out":"4.941e-324","template":"{{ 5e-324 | humanize1024 }}"}
+{"err":"template: :1:10: executing \"\" at <humanize1024>: error calling humanize1024: unexpected value type true","template":"{{ true | humanize1024 }}"}
+{"out":"NaN","template":"{{ \"NaN\" | humanize1024 }}"}
+{"out":"-Inf","template":"{{ \"-Inf\" | humanize1024 }}"}
+{"err":"template: :1:3: executing \"\" at <nil>: nil is not a command","template":"{{ nil | humanize1024 }}"}
+{"out":"0s","template":"{{ 0 | humanizeDuration }}"}
+{"out":"1s","template":"{{ 1 | humanizeDuration }}"}
+{"out":"-1s","template":"{{ -1 | humanizeDuration }}"}
+{"out":"200ms","template":"{{ 0.2 | humanizeDuration }}"}
+{"out":"-12.34us","template":"{{ -0.00001234 | humanizeDuration }}"}
+{"out":"16m 39s","template":"{{ 999.95 | humanizeDuration }}"}
+{"out":"16m 40s","template":"{{ 1000 | humanizeDuration }}"}
+{"out":"1428d 21h 33m 9s","template":"{{ 123456789 | humanizeDuration }}"}
+{"out":"-1d 3h 26m 5s","template":"{{ -98765.4321 | humanizeDuration }}"}
+{"out":"-106751991167300d -15h -30m -8s","template":"{{ 1e30 | humanizeDuration }}"}
+{"out":"1e-06ys","template":"{{ 1e-30 | humanizeDuration }}"}
+{"out":"60s","template":"{{ 59.999 | humanizeDuration }}"}
+{"out":"1m 0s","template":"{{ 60 | humanizeDuration }}"}
+{"out":"1h 0m 0s","template":"{{ 3600 | humanizeDuration }}"}
+{"out":"23h 59m 59s","template":"{{ 86399.5 | humanizeDuration }}"}
+{"out":"1d 1h 1m 1s","template":"{{ 90061 | humanizeDuration }}"}
+{"out":"-1d 1h 1m 1s","template":"{{ -90061.7 | humanizeDuration }}"}
+{"out":"19433d 12h 19m 17s","template":"{{ 1679055557.123456 | humanizeDuration }}"}
+{"out":"11574074074074d 1h 46m 40s","template":"{{ 1e18 | humanizeDuration }}"}
+{"out":"2932897d 0h 0m 0s","template":"{{ 253402300800 | humanizeDuration }}"}
+{"out":"-719162d 0h 0m 0s","template":"{{ -62135596800 | humanizeDuration }}"}
+{"out":"17m 4s","template":"{{ 1024 | humanizeDuration }}"}
+{"out":"17m 3s","template":"{{ 1023.99 | humanizeDuration }}"}
+{"out":"4.941e-300ys","template":"{{ 5e-324 | humanizeDuration }}"}
+{"err":"template: :1:10: executing \"\" at <humanizeDuration>: error calling humanizeDuration: unexpected value type true","template":"{{ true | humanizeDuration }}"}
+{"out":"NaN","template":"{{ \"NaN\" | humanizeDuration }}"}
+{"out":"-Inf","template":"{{ \"-Inf\" | humanizeDuration }}"}
+{"err":"template: :1:3: executing \"\" at <nil>: nil is not a command","template":"{{ nil | humanizeDuration }}"}
+{"out":"0%","template":"{{ 0 | humanizePercentage }}"}
+{"out":"100%","template":"{{ 1 | humanizePercentage }}"}
+{"out":"-100%","template":"{{ -1 | humanizePercentage }}"}
+{"out":"20%","template":"{{ 0.2 | humanizePercentage }}"}
+{"out":"-0.001234%","template":"{{ -0.00001234 | humanizePercentage }}"}
+{"out":"1e+05%","template":"{{ 999.95 | humanizePercentage }}"}
+{"out":"1e+05%","template":"{{ 1000 | humanizePercentage }}"}
+{"out":"1.235e+10%","template":"{{ 123456789 | humanizePercentage }}"}
+{"out":"-9.877e+06%","template":"{{ -98765.4321 | humanizePercentage }}"}
+{"out":"1e+32%","template":"{{ 1e30 | humanizePercentage }}"}
+{"out":"1e-28%","template":"{{ 1e-30 | humanizePercentage }}"}
+{"out":"6000%","template":"{{ 59.999 | humanizePercentage }}"}
+{"out":"6000%","template":"{{ 60 | humanizePercentage }}"}
+{"out":"3.6e+05%","template":"{{ 3600 | humanizePercentage }}"}
+{"out":"8.64e+06%","template":"{{ 86399.5 | humanizePercentage }}"}
+{"out":"9.006e+06%","template":"{{ 90061 | humanizePercentage }}"}
+{"out":"-9.006e+06%","template":"{{ -90061.7 | humanizePercentage }}"}
+{"out":"1.679e+11%","template":"{{ 1679055557.123456 | humanizePercentage }}"}
+{"out":"1e+20%","template":"{{ 1e18 | humanizePercentage }}"}
+{"out":"2.534e+13%","template":"{{ 253402300800 | humanizePercentage }}"}
+{"out":"-6.214e+12%","template":"{{ -62135596800 | humanizePercentage }}"}
+{"out":"1.024e+05%","template":"{{ 1024 | humanizePercentage }}"}
+{"out":"1.024e+05%","template":"{{ 1023.99 | humanizePercentage }}"}
+{"out":"4.941e-322%","template":"{{ 5e-324 | humanizePercentage }}"}
+{"err":"template: :1:10: executing \"\" at <humanizePercentage>: error calling humanizePercentage: unexpected value type true","template":"{{ true | humanizePercentage }}"}
+{"out":"NaN%","template":"{{ \"NaN\" | humanizePercentage }}"}
+{"out":"-Inf%","template":"{{ \"-Inf\" | humanizePercentage }}"}
+{"err":"template: :1:3: executing \"\" at <nil>: nil is not a command","template":"{{ nil | humanizePercentage }}"}
+{"out":"1970-01-01 00:00:00 +0000 UTC","template":"{{ 0 | humanizeTimestamp }}"}
+{"out":"1970-01-01 00:00:01 +0000 UTC","template":"{{ 1 | humanizeTimestamp }}"}
+{"out":"1969-12-31 23:59:59 +0000 UTC","template":"{{ -1 | humanizeTimestamp }}"}
+{"out":"1970-01-01 00:00:00.2 +0000 UTC","template":"{{ 0.2 | humanizeTimestamp }}"}
+{"out":"1970-01-01 00:00:00 +0000 UTC","template":"{{ -0.00001234 | humanizeTimestamp }}"}
+{"out":"1970-01-01 00:16:39.95 +0000 UTC","template":"{{ 999.95 | humanizeTimestamp }}"}
+{"out":"1970-01-01 00:16:40 +0000 UTC","template":"{{ 1000 | humanizeTimestamp }}"}
+{"out":"1973-11-29 21:33:09 +0000 UTC","template":"{{ 123456789 | humanizeTimestamp }}"}
+{"out":"1969-12-30 20:33:54.568 +0000 UTC","template":"{{ -98765.4321 | humanizeTimestamp }}"}
+{"out":"-292275055-05-16 16:47:04.192 +0000 UTC","template":"{{ 1e30 | humanizeTimestamp }}"}
+{"out":"1970-01-01 00:00:00 +0000 UTC","template":"{{ 1e-30 | humanizeTimestamp }}"}
+{"out":"1970-01-01 00:00:59.999 +0000 UTC","template":"{{ 59.999 | humanizeTimestamp }}"}
+{"out":"1970-01-01 00:01:00 +0000 UTC","template":"{{ 60 | humanizeTimestamp }}"}
+{"out":"1970-01-01 01:00:00 +0000 UTC","template":"{{ 3600 | humanizeTimestamp }}"}
+{"out":"1970-01-01 23:59:59.5 +0000 UTC","template":"{{ 86399.5 | humanizeTimestamp }}"}
+{"out":"1970-01-02 01:01:01 +0000 UTC","template":"{{ 90061 | humanizeTimestamp }}"}
+{"out":"1969-12-30 22:58:58.3 +0000 UTC","template":"{{ -90061.7 | humanizeTimestamp }}"}
+{"out":"2023-03-17 12:19:17.123 +0000 UTC","template":"{{ 1679055557.123456 | humanizeTimestamp }}"}
+{"out":"-292275055-05-16 16:47:04.192 +0000 UTC","template":"{{ 1e18 | humanizeTimestamp }}"}
+{"out":"10000-01-01 00:00:00 +0000 UTC","template":"{{ 253402300800 | humanizeTimestamp }}"}
+{"out":"0001-01-01 00:00:00 +0000 UTC","template":"{{ -62135596800 | humanizeTimestamp }}"}
+{"out":"1970-01-01 00:17:04 +0000 UTC","template":"{{ 1024 | humanizeTimestamp }}"}
+{"out":"1970-01-01 00:17:03.99 +0000 UTC","template":"{{ 1023.99 | humanizeTimestamp }}"}
+{"out":"1970-01-01 00:00:00 +0000 UTC","template":"{{ 5e-324 | humanizeTimestamp }}"}
+{"err":"template: :1:10: executing \"\" at <humanizeTimestamp>: error calling humanizeTimestamp: unexpected value type true","template":"{{ true | humanizeTimestamp }}"}
+{"out":"NaN","template":"{{ \"NaN\" | humanizeTimestamp }}"}
+{"out":"-Inf","template":"{{ \"-Inf\" | humanizeTimestamp }}"}
+{"err":"template: :1:3: executing \"\" at <nil>: nil is not a command","template":"{{ nil | humanizeTimestamp }}"}
+{"out":"1970-01-01 00:00:00 +0000 UTC","template":"{{ 0 | toTime }}"}
+{"out":"1970-01-01 00:00:01 +0000 UTC","template":"{{ 1 | toTime }}"}
+{"out":"1969-12-31 23:59:59 +0000 UTC","template":"{{ -1 | toTime }}"}
+{"out":"1970-01-01 00:00:00.2 +0000 UTC","template":"{{ 0.2 | toTime }}"}
+{"out":"1970-01-01 00:00:00 +0000 UTC","template":"{{ -0.00001234 | toTime }}"}
+{"out":"1970-01-01 00:16:39.95 +0000 UTC","template":"{{ 999.95 | toTime }}"}
+{"out":"1970-01-01 00:16:40 +0000 UTC","template":"{{ 1000 | toTime }}"}
+{"out":"1973-11-29 21:33:09 +0000 UTC","template":"{{ 123456789 | toTime }}"}
+{"out":"1969-12-30 20:33:54.568 +0000 UTC","template":"{{ -98765.4321 | toTime }}"}
+{"out":"-292275055-05-16 16:47:04.192 +0000 UTC","template":"{{ 1e30 | toTime }}"}
+{"out":"1970-01-01 00:00:00 +0000 UTC","template":"{{ 1e-30 | toTime }}"}
+{"out":"1970-01-01 00:00:59.999 +0000 UTC","template":"{{ 59.999 | toTime }}"}
+{"out":"1970-01-01 00:01:00 +0000 UTC","template":"{{ 60 | toTime }}"}
+{"out":"1970-01-01 01:00:00 +0000 UTC","template":"{{ 3600 | toTime }}"}
+{"out":"1970-01-01 23:59:59.5 +0000 UTC","template":"{{ 86399.5 | toTime }}"}
+{"out":"1970-01-02 01:01:01 +0000 UTC","template":"{{ 90061 | toTime }}"}
+{"out":"1969-12-30 22:58:58.3 +0000 UTC","template":"{{ -90061.7 | toTime }}"}
+{"out":"2023-03-17 12:19:17.123 +0000 UTC","template":"{{ 1679055557.123456 | toTime }}"}
+{"out":"-292275055-05-16 16:47:04.192 +0000 UTC","template":"{{ 1e18 | toTime }}"}
+{"out":"10000-01-01 00:00:00 +0000 UTC","template":"{{ 253402300800 | toTime }}"}
+{"out":"0001-01-01 00:00:00 +0000 UTC","template":"{{ -62135596800 | toTime }}"}
+{"out":"1970-01-01 00:17:04 +0000 UTC","template":"{{ 1024 | toTime }}"}
+{"out":"1970-01-01 00:17:03.99 +0000 UTC","template":"{{ 1023.99 | toTime }}"}
+{"out":"1970-01-01 00:00:00 +0000 UTC","template":"{{ 5e-324 | toTime }}"}
+{"err":"template: :1:10: executing \"\" at <toTime>: error calling toTime: unexpected value type true","template":"{{ true | toTime }}"}
+{"err":"template: :1:11: executing \"\" at <toTime>: error calling toTime: cannot convert NaN to time.Time","template":"{{ \"NaN\" | toTime }}"}
+{"err":"template: :1:12: executing \"\" at <toTime>: error calling toTime: cannot convert -Inf to time.Time","template":"{{ \"-Inf\" | toTime }}"}
+{"err":"template: :1:3: executing \"\" at <nil>: nil is not a command","template":"{{ nil | toTime }}"}
+{"out":"Thu, 01 Jan 1970 00:00:00.000 UTC +0000","template":"{{ 0 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Thu, 01 Jan 1970 00:00:01.000 UTC +0000","template":"{{ 1 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Wed, 31 Dec 1969 23:59:59.000 UTC +0000","template":"{{ -1 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Thu, 01 Jan 1970 00:00:00.200 UTC +0000","template":"{{ 0.2 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Thu, 01 Jan 1970 00:00:00.000 UTC +0000","template":"{{ -0.00001234 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Thu, 01 Jan 1970 00:16:39.950 UTC +0000","template":"{{ 999.95 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Thu, 01 Jan 1970 00:16:40.000 UTC +0000","template":"{{ 1000 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Thu, 29 Nov 1973 21:33:09.000 UTC +0000","template":"{{ 123456789 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Tue, 30 Dec 1969 20:33:54.568 UTC +0000","template":"{{ -98765.4321 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Sun, 16 May -292275055 16:47:04.192 UTC +0000","template":"{{ 1e30 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Thu, 01 Jan 1970 00:00:00.000 UTC +0000","template":"{{ 1e-30 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Thu, 01 Jan 1970 00:00:59.999 UTC +0000","template":"{{ 59.999 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Thu, 01 Jan 1970 00:01:00.000 UTC +0000","template":"{{ 60 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Thu, 01 Jan 1970 01:00:00.000 UTC +0000","template":"{{ 3600 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Thu, 01 Jan 1970 23:59:59.500 UTC +0000","template":"{{ 86399.5 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Fri, 02 Jan 1970 01:01:01.000 UTC +0000","template":"{{ 90061 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Tue, 30 Dec 1969 22:58:58.300 UTC +0000","template":"{{ -90061.7 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Fri, 17 Mar 2023 12:19:17.123 UTC +0000","template":"{{ 1679055557.123456 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Sun, 16 May -292275055 16:47:04.192 UTC +0000","template":"{{ 1e18 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Sat, 01 Jan 10000 00:00:00.000 UTC +0000","template":"{{ 253402300800 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Mon, 01 Jan 0001 00:00:00.000 UTC +0000","template":"{{ -62135596800 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Thu, 01 Jan 1970 00:17:04.000 UTC +0000","template":"{{ 1024 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Thu, 01 Jan 1970 00:17:03.990 UTC +0000","template":"{{ 1023.99 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"Thu, 01 Jan 1970 00:00:00.000 UTC +0000","template":"{{ 5e-324 | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"err":"template: :1:10: executing \"\" at <formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\">: error calling formatTime: formatTime: unexpected value type true","template":"{{ true | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"err":"template: :1:11: executing \"\" at <formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\">: error calling formatTime: formatTime: cannot convert NaN to time","template":"{{ \"NaN\" | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"err":"template: :1:12: executing \"\" at <formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\">: error calling formatTime: formatTime: cannot convert -Inf to time","template":"{{ \"-Inf\" | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"err":"template: :1:3: executing \"\" at <nil>: nil is not a command","template":"{{ nil | formatTime \"Mon, 02 Jan 2006 15:04:05.000 MST -0700\" }}"}
+{"out":"0","template":"{{ 0 | printf \"%v\" }}"}
+{"out":"1","template":"{{ 1 | printf \"%v\" }}"}
+{"out":"-1","template":"{{ -1 | printf \"%v\" }}"}
+{"out":"0.2","template":"{{ 0.2 | printf \"%v\" }}"}
+{"out":"-1.234e-05","template":"{{ -0.00001234 | printf \"%v\" }}"}
+{"out":"999.95","template":"{{ 999.95 | printf \"%v\" }}"}
+{"out":"1000","template":"{{ 1000 | printf \"%v\" }}"}
+{"out":"123456789","template":"{{ 123456789 | printf \"%v\" }}"}
+{"out":"-98765.4321","template":"{{ -98765.4321 | printf \"%v\" }}"}
+{"out":"1e+30","template":"{{ 1e30 | printf \"%v\" }}"}
+{"out":"1e-30","template":"{{ 1e-30 | printf \"%v\" }}"}
+{"out":"59.999","template":"{{ 59.999 | printf \"%v\" }}"}
+{"out":"60","template":"{{ 60 | printf \"%v\" }}"}
+{"out":"3600","template":"{{ 3600 | printf \"%v\" }}"}
+{"out":"86399.5","template":"{{ 86399.5 | printf \"%v\" }}"}
+{"out":"90061","template":"{{ 90061 | printf \"%v\" }}"}
+{"out":"-90061.7","template":"{{ -90061.7 | printf \"%v\" }}"}
+{"out":"1.679055557123456e+09","template":"{{ 1679055557.123456 | printf \"%v\" }}"}
+{"out":"1e+18","template":"{{ 1e18 | printf \"%v\" }}"}
+{"out":"253402300800","template":"{{ 253402300800 | printf \"%v\" }}"}
+{"out":"-62135596800","template":"{{ -62135596800 | printf \"%v\" }}"}
+{"out":"1024","template":"{{ 1024 | printf \"%v\" }}"}
+{"out":"1023.99","template":"{{ 1023.99 | printf \"%v\" }}"}
+{"out":"5e-324","template":"{{ 5e-324 | printf \"%v\" }}"}
+{"out":"true","template":"{{ true | printf \"%v\" }}"}
+{"out":"NaN","template":"{{ \"NaN\" | printf \"%v\" }}"}
+{"out":"-Inf","template":"{{ \"-Inf\" | printf \"%v\" }}"}
+{"err":"template: :1:3: executing \"\" at <nil>: nil is not a command","template":"{{ nil | printf \"%v\" }}"}
+{"out":"-W$---$-xxW$---$-","template":"{{ reReplaceAll \"a(x*)b\" \"${1}W$1W$$-$2-${name}-$\" \"-ab-axxb-\" }}"}
+{"out":"xbxcx","template":"{{ reReplaceAll \"a*\" \"x\" \"baaac\" }}"}
+{"err":"template: :1:3: executing \"\" at <reReplaceAll \"a(\" \"\" \"\">: error calling reReplaceAll: regexp: Compile(`a(`): error parsing regexp: missing closing ): `a(`","template":"{{ reReplaceAll \"a(\" \"\" \"\" }}"}
+{"err":"template: :1:3: executing \"\" at <reReplaceAll \"`(\" \"\" \"\">: error calling reReplaceAll: regexp: Compile(\"`(\"): error parsing regexp: missing closing ): ``(`","template":"{{ reReplaceAll \"`(\" \"\" \"\" }}"}
+{"out":"abcde","template":"{{ reReplaceAll \"(?P<n>.)(.)\" \"${n}$2$n2\" \"abcde\" }}"}
+{"out":"xé","template":"{{ reReplaceAll \"^\" \"x\" \"é\" }}"}
+{"out":"true false","template":"{{ match \"a.+b\" \"acsdb\" }} {{ match \"^b\" \"ab\" }}"}
+{"err":"template: :1:3: executing \"\" at <match \"invalid[regexp\" \"abc\">: error calling match: error parsing regexp: missing closing ]: `[regexp`","template":"{{ match \"invalid[regexp\" \"abc\" }}"}
+{"err":"template: :1:3: executing \"\" at <match \"a{2,1}\" \"abc\">: error calling match: error parsing regexp: invalid repeat count: `{2,1}`","template":"{{ match \"a{2,1}\" \"abc\" }}"}
+{"err":"template: :1:9: executing \"\" at <5>: expected string; found 5","template":"{{ match 5 \"a\" }}"}
+{"out":"https://vm.example/pre%2Ffix/x?y=1 /pre/fix/x","template":"{{ externalURL }} {{ pathPrefix }}"}
+{"out":"1","template":"{{ query \"up\" | first | value }}"}
+{"out":"vm","template":"{{ query \"up\" | first | label \"job\" }}"}
+{"out":"up","template":"{{ query \"up\" | first | strvalue }}"}
+{"out":"a=2.5@100;b=1@100;","template":"{{ range query \"up\" | sortByLabel \"instance\" }}{{ .Labels.instance }}={{ .Value }}@{{ .Timestamp }};{{ end }}"}
+{"out":"[{map[__name__:up instance:b job:vm] 100 1} {map[__name__:up instance:a job:vm] 100 2.5}]","template":"{{ query \"up\" }}"}
+{"err":"template: :1:3: executing \"\" at <query \"err\">: error calling query: cannot query","template":"{{ query \"err\" }}"}
+{"err":"template: :1:18: executing \"\" at <first>: error calling first: first() called on vector with no elements","template":"{{ query \"none\" | first }}"}
+{"out":"none","template":"{{ with query \"none\" }}x{{ else }}none{{ end }}"}
+{"err":"template: :1:9: executing \"\" at <5>: expected string; found 5","template":"{{ query 5 }}"}
+{"err":"template: :1:9: executing \"\" at <5>: can't handle 5 for arg of type []templates.metric","template":"{{ first 5 }}"}
+{"err":"template: :1:16: executing \"\" at <\"up\">: wrong type for value; expected templates.metric; got []templates.metric","template":"{{ value (query \"up\") }}"}
+{"out":"map[arg0:1 arg1:b arg2:2.5]","template":"{{ args 1 \"b\" 2.5 }}"}
+{"out":"b","template":"{{ (args 1 \"b\").arg1 }}"}
+{"out":"1-b","template":"{{ define \"t\" }}{{ .arg0 }}-{{ .arg1 }}{{ end }}{{ template \"t\" (args 1 \"b\") }}"}
+{"out":"map[]","template":"{{ args }}"}
+{"out":"<b>&lt;b&gt;","template":"{{ safeHtml \"<b>\" }}{{ html (safeHtml \"<b>\") }}"}
+{"out":"float64","template":"{{ now | printf \"%T\" }}"}
+{"out":"-1m0s","template":"{{ (0 | toTime).Sub (60 | toTime) }}"}
+{"out":"1h 0m 0s","template":"{{ parseDuration \"1h\" | humanizeDuration }}"}
+{"out":"1h30m0s","template":"{{ parseDurationTime \"1h30m\" }}"}
+{"err":"template: :1:3: executing \"\" at <humanize>: wrong number of args for humanize: want 1 got 0","template":"{{ humanize }}"}
+{"err":"template: :1:3: executing \"\" at <title>: wrong number of args for title: want 1 got 2","template":"{{ title \"a\" \"b\" }}"}
+{"err":"template: :1: function \"nope\" not defined","template":"{{ nope }}"}
+{"out":"map[__name__:up instance:b job:vm]","template":"{{ (query \"up\" | first).Labels }}"}
+{"err":"template: :1:17: executing \"\" at <first>: can't evaluate field Nope in type templates.metric","template":"{{ (query \"up\" | first).Nope }}"}
+{"out":"{map[__name__:up instance:a job:vm] 100 2.5}","template":"{{ index (query \"up\") 1 }}"}
+{"out":"2","template":"{{ len (query \"up\") }}"}
+{"out":"[{map[__name__:up instance:b job:vm] 100 1} {map[__name__:up instance:a job:vm] 100 2.5}] [{Labels:map[__name__:up instance:b job:vm] Timestamp:100 Value:1} {Labels:map[__name__:up instance:a job:vm] Timestamp:100 Value:2.5}]","template":"{{ printf \"%v %+v\" (query \"up\") (query \"up\") }}"}
+{"out":"[]templates.metric","template":"{{ printf \"%T\" (query \"up\") }}"}
+{"err":"template: :1:22: executing \"\" at <\"x\">: wrong type for value; expected templates.metric; got []templates.metric","template":"{{ query \"up\" | label \"x\" }}"}
+{"err":"template: :1:13: executing \"\" at <nil>: cannot assign nil to templates.metric","template":"{{ label \"x\" nil }}"}
+{"err":"template: :1:3: executing \"\" at <first nil>: error calling first: first() called on vector with no elements","template":"{{ first nil }}"}

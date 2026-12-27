@@ -28,6 +28,8 @@ struct Builder {
     docs: Vec<Yaml>,
     root: Option<Yaml>,
     error: Option<String>,
+    /// Whether equal keys of a mapping are an error. Otherwise the last one wins.
+    is_strict: bool,
 }
 
 fn size(node: &Yaml) -> usize {
@@ -60,7 +62,7 @@ impl Builder {
             Some((Frame::Map(map, key), _)) => match key.take() {
                 None => *key = Some(node),
                 Some(k) => {
-                    if map.contains_key(&k) {
+                    if self.is_strict && map.contains_key(&k) {
                         let name = k.as_str().or(match &k {
                             Yaml::Real(s) => Some(s),
                             _ => None,
@@ -118,11 +120,12 @@ impl MarkedEventReceiver for Builder {
     }
 }
 
-pub(super) fn load(data: &str) -> Result<Yaml> {
-    let mut builder = Builder::default();
+/// All the documents of `data`.
+pub(super) fn load(data: &str, is_strict: bool) -> Result<Vec<Yaml>> {
+    let mut builder = Builder { is_strict, ..Builder::default() };
     Parser::new_from_str(data).load(&mut builder, true).map_err(|e| anyhow!("yaml: {e}"))?;
     if let Some(e) = builder.error {
         bail!("yaml: {e}");
     }
-    Ok(builder.docs.into_iter().next().unwrap_or(Yaml::Null))
+    Ok(builder.docs)
 }

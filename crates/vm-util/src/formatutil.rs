@@ -1,6 +1,7 @@
 //! `lib/formatutil`.
+use vm_runtime::gofmt;
 
-/// Returns human-readable representation of size in bytes with 1024 base.
+/// The size with a binary prefix, such as `1.5ki`.
 pub fn humanize_bytes(mut size: f64) -> String {
     let mut prefix = "";
     for p in ["ki", "Mi", "Gi", "Ti", "Pi", "Ei", "Zi", "Yi"] {
@@ -10,17 +11,7 @@ pub fn humanize_bytes(mut size: f64) -> String {
         prefix = p;
         size /= 1024.0;
     }
-    format!("{}{prefix}", format_g4(size))
-}
-
-/// `%.4g` for a value which needs no exponent.
-fn format_g4(v: f64) -> String {
-    if v == 0.0 {
-        return "0".to_owned();
-    }
-    let decimals = (3 - v.abs().log10().floor() as i32).max(0) as usize;
-    let s = format!("{v:.decimals$}");
-    if s.contains('.') { s.trim_end_matches('0').trim_end_matches('.').to_owned() } else { s }
+    gofmt::format_float(size, 'g', Some(4)) + prefix
 }
 
 #[cfg(test)]
@@ -28,10 +19,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn humanize_bytes_like_go() {
-        // The expected values come from Go.
+    fn sizes_get_binary_prefixes() {
+        // The results of Go.
         for (size, want) in [
             (0.0, "0"),
+            (-1023.0, "-1023"),
             (1.0, "1"),
             (999.0, "999"),
             (1023.0, "1023"),
@@ -41,8 +33,14 @@ mod tests {
             (1_234_567.0, "1.177Mi"),
             (123_456_789.0, "117.7Mi"),
             (5_368_709_120.0, "5Gi"),
+            (1_474_560.0, "1.406Mi"),
+            (1e30, "8.272e+05Yi"),
+            (f64::NAN, "NaNYi"),
+            (1023.99, "1024"),
+            (5e-7, "5e-07"),
+            (f64::INFINITY, "+InfYi"),
         ] {
-            assert_eq!(humanize_bytes(size), want, "{size}");
+            assert_eq!(humanize_bytes(size), want);
         }
     }
 }

@@ -7,7 +7,7 @@ mod if_expression;
 mod scrape_url;
 
 pub use apply::{
-    DebugStep, finalize_labels, fix_prom_compatible_naming, labels_to_string, sanitize_label_name,
+    DebugStep, expand, finalize_labels, fix_prom_compatible_naming, labels_to_string, sanitize_label_name,
     sanitize_metric_name, sort_labels,
 };
 pub use config::{

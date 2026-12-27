@@ -121,7 +121,7 @@ fn main() {
     let open_files_limit = procutil::raise_open_files_limit();
     buildinfo::set_version(option_env!("VM_BUILD_VERSION").unwrap_or(DEFAULT_VERSION));
     // This is for connections between the components of the cluster version.
-    flagutil::remove_flags(&["rpc.handshakeTimeout"]);
+    flagutil::exclude_flags(|name| name == "rpc.handshakeTimeout");
     envflag::parse(USAGE);
     remotewrite::init_secret_flags();
     pushmetrics::init_secret_flags();
@@ -131,8 +131,6 @@ fn main() {
         warnf!("cannot raise the limit on the number of open files: {}", e);
     }
     metricsql::register_regexp_cache_metrics();
-    vm_encoding::encoding::register_zstd_metrics();
-    vm_http::writeconcurrencylimiter::register_metrics();
     init_decode_options();
     timeserieslimits::init(limit(&MAX_LABELS_PER_TIMESERIES), limit(&MAX_LABEL_NAME_LEN), limit(&MAX_LABEL_VALUE_LEN));
 

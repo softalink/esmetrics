@@ -95,7 +95,8 @@ const RELABEL_KEYS: [&str; 10] = [
 ];
 
 /// The rules are read by `vm_protocol`, which takes YAML text.
-fn relabel_configs(v: &Yaml, strict: bool) -> Result<Vec<RelabelConfig>> {
+/// Parses a list of relabeling rules. Unless `strict`, their unknown fields are ignored.
+pub fn relabel_configs(v: &Yaml, strict: bool) -> Result<Vec<RelabelConfig>> {
     if v.is_null() {
         return Ok(Vec::new());
     }

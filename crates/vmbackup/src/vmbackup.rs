@@ -6,7 +6,7 @@ use vm_backup::{Context, abs, fslocal, fsnil, join, rel, snapshot};
 use vm_http::url::Url;
 use vm_http::{httpserver, pushmetrics};
 use vm_runtime::flagutil::{Bytes, register_secret_flag};
-use vm_runtime::{buildinfo, clock, envflag, fatalf, flag, flagutil, infof, logger, procutil, redact, warnf};
+use vm_runtime::{buildinfo, clock, envflag, fatalf, flag, flagutil, infof, logger, metrics, procutil, redact, warnf};
 use vm_util::snapshotutil;
 
 flag!(HTTP_LISTEN_ADDR: String, "httpListenAddr", ":8420".into(),
@@ -39,13 +39,19 @@ See the docs at https://docs.victoriametrics.com/victoriametrics/vmbackup/ .
 const UNUSED_FLAGS: &[&str] =
     &["denyQueryTracing", "insert.maxQueueDuration", "maxConcurrentInserts", "rpc.handshakeTimeout"];
 
+/// The same for the metrics.
+fn is_unused_metric(name: &str) -> bool {
+    name.starts_with("vm_concurrent_insert_") || name.starts_with("vm_zstd_block_")
+}
+
 /// The version reported unless `VM_BUILD_VERSION` is set at build time.
 const DEFAULT_VERSION: &str = concat!("vmbackup-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0");
 
 pub fn main() {
     let open_files_limit = procutil::raise_open_files_limit();
     buildinfo::set_version(option_env!("VM_BUILD_VERSION").unwrap_or(DEFAULT_VERSION));
-    flagutil::remove_flags(UNUSED_FLAGS);
+    flagutil::exclude_flags(|name| UNUSED_FLAGS.contains(&name));
+    metrics::exclude_metrics(is_unused_metric);
     envflag::parse(USAGE);
     init_secret_flags();
     buildinfo::init();

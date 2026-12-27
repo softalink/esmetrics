@@ -109,7 +109,7 @@ fn concat_label_values(labels: &[Label], names: &[String], separator: &str) -> V
 }
 
 /// Go's `regexp.Expand`: `$1`, `$name`, `${name}` and `$$` in `template`.
-fn expand(dst: &mut String, template: &str, captures: &regex::Captures) {
+pub fn expand(dst: &mut String, template: &str, captures: &regex::Captures) {
     let mut rest = template;
     while let Some(n) = rest.find('$') {
         dst.push_str(&rest[..n]);

@@ -701,5 +701,5 @@ CHANGES IN SHARED CRATES
 
 ## Programs which link more than they use
 The crates are bigger than the Go packages. So that a program shows only the flags and metrics of its Go original:
-- `flagutil::remove_flags(&[names])` before `envflag::parse` removes flags. There is one call per program.
-- Metrics of shared code which only some programs use aren't declared with `counter!`, but registered by those programs: `writeconcurrencylimiter::register_metrics()`, `vm_encoding::encoding::register_zstd_metrics()`, `metricsql::register_regexp_cache_metrics()`, `vm_http::netutil::register_rejected_conns_metrics()`.
+- `flagutil::exclude_flags(|name| ..)` before `envflag::parse` removes flags, and `metrics::exclude_metrics(|name| ..)` hides metrics. There is one call of each per program.
+- Some metrics are registered only by programs which call `metricsql::register_regexp_cache_metrics()` or `vm_http::netutil::register_rejected_conns_metrics()`. The latter don't exist in Go; other programs show them after the first rejected connection.

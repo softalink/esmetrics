@@ -1,28 +1,14 @@
 //! Zstd compression with `vm_zstd_block_*` metrics.
-use std::sync::{Arc, LazyLock};
-
 use anyhow::{Context, Result, anyhow};
-use vm_runtime::metrics::{Counter, get_or_create_counter};
+use vm_runtime::counter;
 
 use super::varint::Hex;
 use crate::zstd;
 
-static COMPRESS_CALLS: LazyLock<Arc<Counter>> =
-    LazyLock::new(|| get_or_create_counter("vm_zstd_block_compress_calls_total"));
-static DECOMPRESS_CALLS: LazyLock<Arc<Counter>> =
-    LazyLock::new(|| get_or_create_counter("vm_zstd_block_decompress_calls_total"));
-static ORIGINAL_BYTES: LazyLock<Arc<Counter>> =
-    LazyLock::new(|| get_or_create_counter("vm_zstd_block_original_bytes_total"));
-static COMPRESSED_BYTES: LazyLock<Arc<Counter>> =
-    LazyLock::new(|| get_or_create_counter("vm_zstd_block_compressed_bytes_total"));
-
-/// Registers the `vm_zstd_block_*` metrics. Programs which use this module call it on startup, since the others link
-/// it too.
-pub fn register_zstd_metrics() {
-    for counter in [&COMPRESS_CALLS, &DECOMPRESS_CALLS, &ORIGINAL_BYTES, &COMPRESSED_BYTES] {
-        LazyLock::force(counter);
-    }
-}
+counter!(COMPRESS_CALLS, "vm_zstd_block_compress_calls_total");
+counter!(DECOMPRESS_CALLS, "vm_zstd_block_decompress_calls_total");
+counter!(ORIGINAL_BYTES, "vm_zstd_block_original_bytes_total");
+counter!(COMPRESSED_BYTES, "vm_zstd_block_compressed_bytes_total");
 
 /// Appends compressed `src` to `dst`.
 pub fn compress_zstd_level(dst: &mut Vec<u8>, src: &[u8], compress_level: i32) {

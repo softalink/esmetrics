@@ -811,6 +811,33 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-alert"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "metricsql",
+ "parking_lot",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "vm-alloc",
+ "vm-encoding",
+ "vm-gotemplate",
+ "vm-graphite",
+ "vm-http",
+ "vm-logsql",
+ "vm-promscrape",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-testutil",
+ "vm-util",
+ "xxhash-rust",
+ "yaml-rust2",
+]
+
+[[package]]
 name = "vm-alloc"
 version = "0.1.0"
 dependencies = [
@@ -963,6 +990,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-gotemplate"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde_json",
+ "vm-runtime",
+ "vm-util",
+]
+
+[[package]]
 name = "vm-graphite"
 version = "0.1.0"
 dependencies = [
@@ -1009,6 +1046,15 @@ dependencies = [
  "vm-util",
  "xxhash-rust",
  "yaml-rust2",
+]
+
+[[package]]
+name = "vm-logsql"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "vm-runtime",
+ "vm-util",
 ]
 
 [[package]]
@@ -1188,6 +1234,32 @@ dependencies = [
  "vm-testutil",
  "vm-util",
  "xxhash-rust",
+]
+
+[[package]]
+name = "vmalert-tool"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "metricsql",
+ "regex",
+ "serde_json",
+ "tempfile",
+ "vm-alert",
+ "vm-alloc",
+ "vm-app-insert",
+ "vm-app-select",
+ "vm-app-storage",
+ "vm-encoding",
+ "vm-fs",
+ "vm-gotemplate",
+ "vm-http",
+ "vm-promql",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-util",
+ "yaml-rust2",
 ]
 
 [[package]]

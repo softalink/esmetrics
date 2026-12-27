@@ -96,11 +96,36 @@ pub fn unregister_metric(name: &str) -> bool {
     DEFAULT_SET.unregister_metric(name)
 }
 
+/// Tells by the name of a metric whether to leave it out.
+pub type IsExcluded = fn(&str) -> bool;
+
+static EXCLUDED: Mutex<Option<IsExcluded>> = Mutex::new(None);
+
+/// Leaves the metrics of the default set for which `is_excluded` returns true out of [`write_prometheus`]. It gets the
+/// names without labels. See [`exclude_flags`](crate::flagutil::exclude_flags).
+pub fn exclude_metrics(is_excluded: IsExcluded) {
+    *EXCLUDED.lock() = Some(is_excluded);
+}
+
+/// The name of the metric in a line of the output, which may be a comment with metadata.
+fn metric_name(line: &str) -> &str {
+    let line = line.strip_prefix("# HELP ").or_else(|| line.strip_prefix("# TYPE ")).unwrap_or(line);
+    line.split(['{', ' ', '\n']).next().unwrap_or(line)
+}
+
 /// Appends the metrics of the default set and of all the registered sets in Prometheus text format.
 pub fn write_prometheus(out: &mut String) {
     static INIT: Once = Once::new();
     INIT.call_once(|| inventory::iter::<Init>.into_iter().for_each(|i| (i.0)()));
-    DEFAULT_SET.write_prometheus(out);
+    let excluded = *EXCLUDED.lock();
+    match excluded {
+        None => DEFAULT_SET.write_prometheus(out),
+        Some(is_excluded) => {
+            let mut all = String::new();
+            DEFAULT_SET.write_prometheus(&mut all);
+            out.extend(all.split_inclusive('\n').filter(|line| !is_excluded(metric_name(line))));
+        }
+    }
     let sets = SETS.lock().clone();
     for set in sets {
         set.write_prometheus(out);

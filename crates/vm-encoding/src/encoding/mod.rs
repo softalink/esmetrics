@@ -12,7 +12,7 @@ mod varint;
 #[cfg(target_arch = "x86_64")]
 mod varint_avx2;
 
-pub use compress::{compress_zstd_level, decompress_zstd, decompress_zstd_limited, is_zstd, register_zstd_metrics};
+pub use compress::{compress_zstd_level, decompress_zstd, decompress_zstd_limited, is_zstd};
 pub use int::{
     marshal_bool, marshal_bytes, marshal_int16, marshal_int64, marshal_uint16, marshal_uint32, marshal_uint64,
     marshal_var_int64, marshal_var_uint64, unmarshal_bool, unmarshal_bytes, unmarshal_int16, unmarshal_int64,

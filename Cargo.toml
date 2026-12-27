@@ -29,6 +29,9 @@ vm-backup = { path = "crates/vm-backup" }
 vm-auth-lib = { path = "crates/vm-auth-lib" }
 vm-alloc = { path = "crates/vm-alloc" }
 vm-testutil = { path = "crates/vm-testutil" }
+vm-logsql = { path = "crates/vm-logsql" }
+vm-gotemplate = { path = "crates/vm-gotemplate" }
+vm-alert = { path = "crates/vm-alert" }
 anyhow = "1"
 base64 = "0.22"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }

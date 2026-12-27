@@ -1,7 +1,7 @@
 //! Reading YAML configs with `yaml.UnmarshalStrict` behaviour: unknown fields are errors and
 //! scalars convert to the field type. Shared with the other config parsers.
 use std::borrow::Cow;
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 
 use anyhow::{Result, anyhow, bail};
 use yaml_rust2::Yaml;
@@ -14,7 +14,13 @@ mod loader;
 /// As yaml.v2 needs the source text of a scalar to fill a string field, plain scalars which
 /// aren't null are [`Yaml::Real`] with that text, and [`Yaml::String`] means quoted or `!!str`.
 pub fn parse(data: &str) -> Result<Yaml> {
-    loader::load(data)
+    Ok(loader::load(data, true)?.into_iter().next().unwrap_or(Yaml::Null))
+}
+
+/// All the documents of `data` as `yaml.Unmarshal` reads them: of equal keys of a mapping the last one wins, while
+/// [`parse`] refuses them like `yaml.UnmarshalStrict`.
+pub fn parse_documents(data: &str) -> Result<Vec<Yaml>> {
+    loader::load(data, false)
 }
 
 fn kind(value: &Yaml) -> &'static str {
@@ -111,6 +117,17 @@ pub fn mapping<'a>(value: &'a Yaml, type_name: &str) -> Result<Vec<(String, &'a 
             bail!("yaml: key {:?} already set in map", shown_key(&key));
         }
         entries.push((key, v));
+        Ok(())
+    })?;
+    Ok(entries)
+}
+
+/// Like [`mapping`], but of equal keys the last one wins, as in yaml.v2 which isn't strict.
+pub fn lenient_mapping<'a>(value: &'a Yaml, type_name: &str) -> Result<BTreeMap<String, &'a Yaml>> {
+    let mut entries = BTreeMap::new();
+    let Some(h) = as_hash(value, type_name)? else { return Ok(entries) };
+    for_each_entry(h, &mut |k, v| {
+        entries.insert(string(k, "key")?, v);
         Ok(())
     })?;
     Ok(entries)

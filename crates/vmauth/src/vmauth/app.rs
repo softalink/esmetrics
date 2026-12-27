@@ -5,7 +5,9 @@ use std::sync::Arc;
 use vm_fs as _;
 use vm_http::{httpserver, pushmetrics};
 use vm_runtime::gofmt::Quoted;
-use vm_runtime::{buildinfo, clock, envflag, fatalf, flagutil, infof, logger, panicf, procutil, redact, warnf};
+use vm_runtime::{
+    buildinfo, clock, envflag, fatalf, flagutil, infof, logger, metrics, panicf, procutil, redact, warnf,
+};
 use vm_util::fasttime;
 
 use super::flags;
@@ -45,12 +47,18 @@ fn quote_list(items: &[String]) -> String {
 const UNUSED_FLAGS: [&str; 4] =
     ["denyQueryTracing", "insert.maxQueueDuration", "maxConcurrentInserts", "rpc.handshakeTimeout"];
 
+/// The same for the metrics.
+fn is_unused_metric(name: &str) -> bool {
+    name.starts_with("vm_concurrent_insert_") || name.starts_with("vm_zstd_block_")
+}
+
 /// Runs vmauth until a signal stops it.
 pub fn main() {
     // This must be done before opening any files or connections.
     let open_files_limit = procutil::raise_open_files_limit();
     buildinfo::set_version(option_env!("VM_BUILD_VERSION").unwrap_or(DEFAULT_VERSION));
-    flagutil::remove_flags(&UNUSED_FLAGS);
+    flagutil::exclude_flags(|name| UNUSED_FLAGS.contains(&name));
+    metrics::exclude_metrics(is_unused_metric);
     envflag::parse(USAGE);
     pushmetrics::init_secret_flags();
     buildinfo::init();

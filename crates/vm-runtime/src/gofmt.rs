@@ -1,6 +1,10 @@
 //! The Go `fmt` and `strconv` formats which have no equivalent in Rust's std.
 use std::fmt::Write;
 
+mod number;
+
+pub use number::format_float;
+
 /// `%g` for a float64: the shortest representation, with Go's exponent rules.
 pub fn format_g(v: f64) -> String {
     if v.is_nan() {
