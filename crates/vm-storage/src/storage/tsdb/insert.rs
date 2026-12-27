@@ -17,6 +17,7 @@ use crate::storage::raw_row::RawRow;
 use crate::storage::time::{MSEC_PER_DAY, MSEC_PER_HOUR};
 use crate::storage::tsid::Tsid;
 use crate::storage::tsid_cache;
+use crate::tenant::Tenant;
 
 mod batch;
 mod limits;
@@ -93,16 +94,24 @@ impl RowsInserter<'_> {
     /// Adds `samples` with the same labels.
     ///
     /// `labels` must be marshaled with [`marshal_metric_name_raw`](crate::storage::metric_name::marshal_metric_name_raw)
-    /// and mustn't contain the metric group.
+    /// and mustn't contain the metric group. They start with the tenant even if there are no labels.
     pub fn add(&mut self, labels: &[u8], samples: &[Sample<'_>]) {
-        if !labels.is_empty() {
+        let Some((_, tail)) = labels.split_at_checked(Tenant::SIZE) else {
+            // Skip the metric group, since its bytes mustn't be taken for the tenant. Such a name is always rejected.
+            for &sample in samples {
+                self.add_samples(labels, &[Sample { metric_group: &[], ..sample }]);
+            }
+            return;
+        };
+        if !tail.is_empty() {
             self.add_samples(labels, samples);
             return;
         }
-        // Metrics without labels have nothing in common, so do not put all of them to the same cache entry.
+        // Metrics without labels have only the tenant in common, so do not put all of them to the same cache entry.
         let mut name = Vec::new();
         for &sample in samples {
             name.clear();
+            name.extend_from_slice(labels);
             marshal_metric_group_raw(&mut name, sample.metric_group);
             self.add_samples(&name, &[Sample { metric_group: &[], ..sample }]);
         }

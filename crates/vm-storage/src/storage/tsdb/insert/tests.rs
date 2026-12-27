@@ -1,9 +1,10 @@
 use std::time::Instant;
 
 use super::*;
+use crate::storage::metric_name::marshal_metric_name_raw;
 use crate::storage::tsdb::hours::{HourMetricIds, NextDayMetricIds};
 use crate::storage::tsdb::tests::open_without_watcher;
-use crate::testutil::{date, metric_row};
+use crate::testutil::*;
 
 /// The number of days between the Unix epoch and 2024-01-10.
 const DATE: u64 = 19_732;
@@ -95,4 +96,39 @@ fn ids_are_published_after_their_index_entries() {
         drop(ptw);
         s.must_close();
     }
+}
+
+/// The labels of such metrics are the same for the whole tenant, so a common cache entry would become huge.
+#[test]
+fn metrics_without_labels_have_no_common_cache_entry() {
+    let timestamp = date(2024, 1, 10);
+    let dir = tempfile::tempdir().unwrap();
+    let s = open_without_watcher(dir.path());
+    let mut labels = Vec::new();
+    marshal_metric_name_raw(&mut labels, tenant(), []);
+    let samples = [b"a", b"b"].map(|metric_group| Sample { metric_group: &metric_group[..], timestamp, value: 1.0 });
+    for _ in 0..2 {
+        s.rows_inserter(64).add(&labels, &samples);
+        assert_eq!(metrics(&s).new_timeseries_created, 2);
+    }
+    let h = tsid_cache::hash(&labels);
+    assert!(s.tsid_cache.read(h).get(h, &labels).is_none());
+    let mut name = labels.clone();
+    marshal_metric_group_raw(&mut name, b"a");
+    let h = tsid_cache::hash(&name);
+    assert!(s.tsid_cache.read(h).get(h, &name).is_some());
+
+    // The same series are found by their full names.
+    s.add_rows(&["a", "b"].map(|group| metric_row(group, &[], timestamp, 2.0)), 64);
+    assert_eq!(metrics(&s).new_timeseries_created, 2);
+    s.debug_flush();
+    let names = search_label_values(&s, "__name__");
+    assert_eq!(names, ["a", "b"]);
+    s.must_close();
+}
+
+fn search_label_values(s: &Storage, label_name: &str) -> Vec<String> {
+    let day = days((2024, 1, 10), (2024, 1, 10));
+    let values = s.search_label_values(NO_DEADLINE, &no_trace(), tenant(), label_name.as_bytes(), &[], day, 10, 10);
+    sorted_strings(values.unwrap())
 }
