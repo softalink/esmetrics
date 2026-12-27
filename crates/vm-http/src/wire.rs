@@ -59,6 +59,10 @@ fn unexpected_eof() -> io::Error {
     io::Error::new(io::ErrorKind::UnexpectedEof, "unexpected EOF")
 }
 
+fn deadline_exceeded() -> io::Error {
+    io::Error::new(io::ErrorKind::TimedOut, "context deadline exceeded")
+}
+
 fn malformed(what: &str) -> io::Error {
     io::Error::new(io::ErrorKind::InvalidData, what.to_owned())
 }
@@ -84,10 +88,18 @@ impl Wire {
         let Some(deadline) = self.deadline else { return Ok(()) };
         let left = deadline.saturating_duration_since(Instant::now());
         if left.is_zero() {
-            return Err(io::Error::new(io::ErrorKind::TimedOut, "context deadline exceeded"));
+            return Err(deadline_exceeded());
         }
         self.stream.set_read_timeout(Some(left))?;
         self.stream.set_write_timeout(Some(left))
+    }
+
+    /// Names the reason if `e` comes from the socket timeout set by [`Self::apply_deadline`].
+    fn name_timeout(&self, e: io::Error) -> io::Error {
+        match e.kind() {
+            io::ErrorKind::WouldBlock | io::ErrorKind::TimedOut if self.deadline.is_some() => deadline_exceeded(),
+            _ => e,
+        }
     }
 
     pub fn buffered(&self) -> &[u8] {
@@ -104,7 +116,7 @@ impl Wire {
         self.buf.resize(len + READ_CHUNK, 0);
         let result = self.apply_deadline().and_then(|()| self.stream.read(&mut self.buf[len..]));
         self.buf.truncate(len + result.as_ref().copied().unwrap_or(0));
-        result
+        result.map_err(|e| self.name_timeout(e))
     }
 
     /// Frees the buffer of an idle connection, unless it holds pipelined data.
@@ -120,7 +132,7 @@ impl Wire {
         let buffered = self.buffered();
         if buffered.is_empty() {
             self.apply_deadline()?;
-            return self.stream.read(out);
+            return self.stream.read(out).map_err(|e| self.name_timeout(e));
         }
         let n = buffered.len().min(out.len());
         out[..n].copy_from_slice(&buffered[..n]);
@@ -247,8 +259,7 @@ impl Wire {
 
     pub fn write_all(&mut self, data: &[u8]) -> io::Result<()> {
         self.apply_deadline()?;
-        self.stream.write_all(data)?;
-        self.stream.flush()
+        self.stream.write_all(data).and_then(|()| self.stream.flush()).map_err(|e| self.name_timeout(e))
     }
 }
 

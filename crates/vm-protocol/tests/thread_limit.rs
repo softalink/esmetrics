@@ -3,7 +3,7 @@
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use parking_lot::Mutex;
 use vm_protocol::ingestserver::{InsertHandler, influx};
@@ -45,6 +45,11 @@ fn refused_thread_closes_the_connection() {
     assert_eq!(unsafe { libc::setrlimit(libc::RLIMIT_NPROC, &limit) }, 0);
     assert!(closed, "the refused connection was left open");
     let refused = get_or_create_counter("vm_rejected_conns_total{reason=\"cannot_start_thread\"}");
+    // The failed start of the thread closes the connection, and only then the server counts it.
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while refused.get() == 0 && Instant::now() < deadline {
+        std::thread::sleep(Duration::from_millis(1));
+    }
     assert_eq!(refused.get(), 1);
 
     assert!(closed_by_server(addr, b"after 1\n"), "the listener stopped accepting");

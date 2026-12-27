@@ -56,7 +56,7 @@ impl Relabeler {
             }
         }
         if self.prom_compatible_naming {
-            sanitize(labels);
+            promrelabel::fix_prom_compatible_naming(labels);
         }
         if let Some(pcs) = &self.pcs {
             pcs.apply(labels, 0);
@@ -69,23 +69,6 @@ impl Relabeler {
             if label.name.as_ref() == b"__name__" {
                 label.name = Default::default();
             }
-        }
-    }
-}
-
-/// Replaces the characters unsupported by Prometheus in metric and label names.
-fn sanitize(labels: &mut [Label<'_>]) {
-    let is_valid =
-        |s: &[u8], colon: bool| s.iter().all(|&c| c.is_ascii_alphanumeric() || c == b'_' || (colon && c == b':'));
-    for label in labels {
-        if label.name.as_ref() == b"__name__" {
-            if !is_valid(&label.value, true) {
-                let value = promrelabel::sanitize_metric_name(&String::from_utf8_lossy(&label.value));
-                label.value = value.into_bytes().into();
-            }
-        } else if !is_valid(&label.name, false) {
-            let name = promrelabel::sanitize_label_name(&String::from_utf8_lossy(&label.name));
-            label.name = name.into_bytes().into();
         }
     }
 }

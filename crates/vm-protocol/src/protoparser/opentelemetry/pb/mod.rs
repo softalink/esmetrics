@@ -300,7 +300,7 @@ impl<'a, P: MetricPusher<'a>> Decoder<'a, '_, P> {
 
     fn metric(&mut self, src: &'a [u8]) -> Result<()> {
         self.mm = MetricMetadata {
-            name: find_bytes(src, 1, "metric name")?.unwrap_or_default().into(),
+            name: find_bytes(src, 1, "metric name")?.context("missing metric name")?.into(),
             unit: find_bytes(src, 3, "metric unit")?.unwrap_or_default(),
             ..Default::default()
         };

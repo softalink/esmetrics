@@ -133,3 +133,17 @@ fn decode_array_non_finite_double() {
     decode_metrics_data(&data, &mut pusher, &options).unwrap();
     assert_eq!(pusher.samples, [vec![("a".to_owned(), r#"["NaN","+Inf","-Inf",1.5]"#.to_owned())]]);
 }
+
+/// Go rejects the request too, while an empty name is accepted.
+#[test]
+fn metric_without_a_name() {
+    let point = number_point(&key_value("a", &string_value("b")));
+    let f = |metric: &[u8]| {
+        let data = msg(&[(1, &msg(&[(2, &msg(&[(2, metric)]))]))]);
+        let options = DecodeMetricsOptions { disable_scope_metadata: true, ..Default::default() };
+        decode_metrics_data(&data, &mut TestPusher::default(), &options).map_err(|e| format!("{e:#}"))
+    };
+    assert_eq!(f(&gauge_metric("", &point)), Ok(()));
+    let e = f(&msg(&[(5, &msg(&[(1, &point)]))])).unwrap_err();
+    assert!(e.ends_with("cannot unmarshal Metric: missing metric name"), "{e}");
+}

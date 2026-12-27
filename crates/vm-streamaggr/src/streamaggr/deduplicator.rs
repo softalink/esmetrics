@@ -115,7 +115,7 @@ impl Deduplicator {
                 compressor.compress(&mut ctx.keys, &labels);
                 let end = ctx.keys.len() as u32;
                 for &Sample { value, timestamp } in ts.samples {
-                    let lag = now - timestamp;
+                    let lag = now.wrapping_sub(timestamp);
                     if d.enable_windows && min_deadline > timestamp {
                         d.da.dropped_samples.inc();
                         max_dropped_lag = max_dropped_lag.max(lag);
