@@ -178,15 +178,21 @@
     the release build and `-help` of all the programs.
   - DECISION confirmed: the secrets rule wins over the three expected texts of `TestRequestHandler`, see DESIGN.md.
   - HEAP PROFILES: `/debug/pprof/heap` works in all the programs, see README. jemalloc can enable profiling only at startup, so it is on
-    but inactive until the first request. Measured with TSBS cpu-only, 4000 hosts, 1 day, alternating runs on a busy agent-2.home; medians (min..max):
+    but inactive until the first request. Measured with TSBS cpu-only, 4000 hosts, 1 day, in pairs of runs, one after the other, since agent-2.home was busy (load
+    average 13 to 180). Mean difference and its standard error:
 
-    | Build | Runs | Load CPU, s | Query CPU, s | Peak RSS, MB | Peak anon, MB |
-    |---|---|---|---|---|---|
-    | without profiling | 14 | 117.3 (112.2..123.6) | 28.0 (27.2..35.5) | 426 (399..455) | 358 (345..392) |
-    | enabled, inactive (as built now) | 14 | 114.9 (108.6..122.3) | 27.7 (26.7..35.3) | 420 (401..470) | 355 (343..368) |
-    | enabled, active | 4 | 112.9 (109.3..116.7) | 28.4 (27.7..35.7) | 434 (411..450) | 357 (348..368) |
+    | Compared | Pairs | Load CPU | Query CPU | Peak RSS | Peak anon | Ingestion rate |
+    |---|---|---|---|---|---|---|
+    | enabled but inactive, against a build without profiling | 14 | -2.2 ± 0.7 % | +1.2 ± 2.3 % | +0.3 ± 1.6 % | -1.0 ± 1.0 % | +0.9 ± 1.7 % |
+    | enabled but inactive, against `prof:false` with the same binary | 28 | -0.2 ± 0.6 % | | -2.1 ± 0.9 % | -1.8 ± 0.8 % | -1.2 ± 1.6 % |
+    | active, against a build without profiling | 4 | -1.2 ± 1.8 % | -0.4 ± 1.8 % | -1.1 ± 2.1 % | -2.9 ± 2.7 % | -1.2 ± 2.8 % |
 
-    The ingestion rates overlap too (7.65, 7.82 and 7.42 M/s). The differences are below the noise. The 3-day benchmark wasn't repeated.
+    So there is no measurable cost; an effect below about 1.5 % for load CPU and 3 % for the ingestion rate wouldn't be seen here. The lower load CPU of the first row fits the
+    3 % which code placement alone can make. In 10 pairs the same build with `prof:false` had 4 % more peak RSS than the one without profiling, but
+    it doesn't do more work than with `prof:true`, so this is taken for noise. The first and last rows were built from 7bb37bd with
+    `MALLOC_CONF`, 18 pairs of the second one from c11f56f, the shipped configuration. The 3-day benchmark wasn't repeated.
+  - Found by a second review, of the fixes and of the merged client, and fixed: after a timeout on a reused connection the request was sent again on every idle connection, so one
+    slow query through vmauth could run many times. An upload over TLS hung if the server responded early with a head of more than 4 KB.
   - OPEN: `Request::cancel`, `Request::context` and the `Context` of vm-backup are three ways to cancel requests. Control characters in JWT claims other
     than line breaks reach the headers for the backend, where Go answers 502. vmbackup and vmrestore lack the five `vm_cache_*` metrics of Go's regexp cache.
     `docs/tests/go_tests.tsv` and `tools/test_manifest.py` don't cover the new programs yet. The cloud storages weren't tested with real accounts.
