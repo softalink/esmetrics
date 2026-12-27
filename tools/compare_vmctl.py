@@ -54,6 +54,29 @@ def opentsdb(path, params):
     return json.dumps([{"metric": metric, "tags": tags, "aggregateTags": [], "dps": {str(t): 1.5}}])
 
 
+def s3(handler, path, params):
+    """Serves the blocks of the apptest as the bucket `bucket`."""
+    if not handler.headers.get("Authorization", "").startswith("AWS4-HMAC-SHA256 Credential=AKID/"):
+        return handler.respond(403, "<Error><Code>AccessDenied</Code><Message>denied</Message></Error>")
+    root = f"{APPTEST}/mimir-tsdb/"
+    key = urllib.parse.unquote(path.removeprefix("/bucket").lstrip("/"))
+    if not key:
+        prefix = params.get("prefix", [""])[0]
+        keys = sorted(os.path.relpath(os.path.join(d, f), root) for d, _, files in os.walk(root) for f in files)
+        contents = "".join(f"<Contents><Key>{k}</Key><Size>{os.path.getsize(root + k)}</Size></Contents>"
+                           for k in keys if k.startswith(prefix))
+        return handler.respond(200, f"<ListBucketResult><IsTruncated>false</IsTruncated>{contents}</ListBucketResult>",
+                               Content_Type="application/xml")
+    if not os.path.isfile(root + key):
+        return handler.respond(404, "<Error><Code>NoSuchKey</Code><Message>missing</Message></Error>")
+    data, status = open(root + key, "rb").read(), 200
+    size = len(data)
+    if m := re.match(r"bytes=(\d+)-(\d*)", handler.headers.get("Range", "")):
+        data, status = data[int(m[1]):int(m[2] or size) + 1], 206
+        return handler.respond(status, data, Content_Range=f"bytes {m[1]}-{int(m[1]) + len(data) - 1}/{size}")
+    handler.respond(status, data)
+
+
 class Server(http.server.ThreadingHTTPServer):
     def handle_error(self, *args):
         """The programs may close connections at any time."""
@@ -94,6 +117,11 @@ class Handler(http.server.BaseHTTPRequestHandler):
         server, path = self.server, url.path
         headers = sorted((k.lower(), v) for k, v in self.headers.items()
                          if k.lower() not in ("host", "content-length", "transfer-encoding", "connection"))
+        if path.startswith("/bucket"):
+            with server.lock:
+                # The SDKs send different headers and parameters.
+                server.requests.append((self.command, path, self.headers.get("Range", ""), b""))
+            return s3(self, path, params)
         is_import = path.endswith("/api/v1/import")
         with server.lock:
             server.count[path] += 1
@@ -134,7 +162,7 @@ class Handler(http.server.BaseHTTPRequestHandler):
             return self.respond(200, open(f"{TESTDATA}/remoteread/{name}.bin", "rb").read())
         self.respond(404, "not found")
 
-    do_GET = do_POST = handle_any
+    do_GET = do_POST = do_HEAD = handle_any
 
 
 def normalize(s):
@@ -185,6 +213,9 @@ def run(binary, args, env):
 
 
 PORT = 18480
+CREDENTIALS = tempfile.NamedTemporaryFile("w", suffix=".creds")
+CREDENTIALS.write("[default]\naws_access_key_id = AKID\naws_secret_access_key = not-a-secret\nregion = us-east-1\n")
+CREDENTIALS.flush()
 VM = [f"--vm-addr=http://127.0.0.1:{PORT}", "--disable-progress-bar", "--vm-backoff-min-duration=1ms"]
 NATIVE = ["vm-native", f"--vm-native-src-addr=http://127.0.0.1:{PORT}", "--vm-native-backoff-min-duration=1ms",
           "--vm-native-filter-time-start=2024-01-15T00:00:00Z", "--vm-native-filter-time-end=2024-03-05T00:00:00Z"]
@@ -193,6 +224,8 @@ PROM = ["prometheus", *VM, f"--prom-snapshot={BLOCKS}"]
 SNAPSHOT = f"{APPTEST}/prometheus/snapshots/20250602T205846Z-7e03e43cf46dda03"
 THANOS = ["thanos", *VM, f"--thanos-snapshot={APPTEST}/thanos-snapshot"]
 MIMIR = ["mimir", *VM, "--mimir-filter-time-start=2024-12-01T00:00:00Z", "--mimir-filter-time-end=2024-12-31T23:59:59Z"]
+S3 = ["--mimir-path=s3://bucket", f"--mimir-custom-s3-endpoint=http://127.0.0.1:{PORT}",
+      f"--mimir-creds-file-path={CREDENTIALS.name}"]
 INFLUX = ["influx", *VM, f"--influx-addr=http://127.0.0.1:{PORT}"]
 OTSDB = ["opentsdb", *VM, f"--otsdb-addr=http://127.0.0.1:{PORT}/", "--otsdb-filters=a,b", "--otsdb-retentions=sum-1m-avg:1h:4h"]
 READ = ["remote-read", *VM, "--remote-read-filter-time-start=2024-01-30T00:00:00Z", "--remote-read-step-interval=day",
@@ -223,6 +256,8 @@ CASES = {
     "thanos missing": ["thanos", *VM, "--thanos-snapshot=/nonexistent"],
     "mimir": [*MIMIR, f"--mimir-path=fs://{APPTEST}/mimir-tsdb", "--mimir-tenant-id=anonymous"],
     "mimir no index": [*MIMIR, f"--mimir-path=fs://{APPTEST}/mimir-tsdb"],
+    "mimir s3": [*MIMIR, *S3, "--mimir-tenant-id=anonymous"],
+    "mimir s3 no index": [*MIMIR, *S3, "--mimir-tenant-id=other"],
     "mimir relative": [*MIMIR, "--mimir-path=fs://a"],
     "influx": [*INFLUX, "--influx-database=db", "--influx-user=u", "--influx-password=p"],
     "influx options": [*INFLUX, "--influx-database=db", "--influx-skip-database-label", "--influx-measurement-field-separator=:",

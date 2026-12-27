@@ -115,3 +115,36 @@ fn output_is_the_one_of_go() {
     }
     assert_eq!(failures, 0);
 }
+
+/// The errors are the ones of Go for these files.
+#[test]
+fn verify_block_reports_corrupted_blocks() {
+    const EXPORT: &[u8] = include_bytes!("../testdata/native/export.bin");
+    let dir = tempfile::tempdir().unwrap();
+    let verify = |data: &[u8]| {
+        std::fs::write(dir.path().join("export.bin"), data).unwrap();
+        vmctl(&["verify-block".to_owned(), "export.bin".to_owned()], dir.path())
+    };
+
+    let (code, out, err) = verify(EXPORT);
+    assert_eq!(code, 0, "{err}");
+    assert!((out + &err).contains(r#"successfully verified block at path="export.bin", blockCount=68"#), "{err}");
+
+    // The first metric name takes the bytes 20..53, and the first block the bytes 57..273.
+    let block_error = "cannot unmarshal native block from 216 bytes: ";
+    for (offset, value, want) in [
+        (52, 5, "cannot unmarshal metricName from 33 bytes: cannot unmarshal tag: cannot unmarshal value: "),
+        (57, 97, &format!("{block_error}invalid blockHeader: MaxTimestamp cannot be smaller than MinTimestamp; got ")),
+        (73, 134, &format!("{block_error}invalid blockHeader: unsupported TimestampsMarshalType: ")),
+        (272, 130, &format!("{block_error}invalid data: cannot unmarshal 62 values from len(src)=131 bytes: ")),
+    ] {
+        let mut data = EXPORT.to_vec();
+        data[offset] = value;
+        let (code, out, err) = verify(&data);
+        assert_eq!(code, 1, "offset {offset}: {out}");
+        let want = format!(
+            r#"cannot parse block at path="export.bin", blocksCount=67: error when processing native block: {want}"#
+        );
+        assert!(err.contains(&want), "offset {offset}: {err}");
+    }
+}

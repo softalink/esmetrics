@@ -8,9 +8,11 @@ use parking_lot::Mutex;
 use vm_http::client::Client as HttpClient;
 use vm_http::httputil::check_url;
 use vm_http::promauth::new_tls_config;
-use vm_protocol::protoparser::native::stream;
+use vm_protocol::protoparser::native::stream::{self, BlockError};
 use vm_protocol::protoparser::protoparserutil::start_unmarshal_workers;
 use vm_runtime::redact;
+use vm_storage::storage::native_block::NativeBlock;
+use vm_storage::storage::time::TimeRange;
 
 use super::flags::*;
 use super::influx::InfluxProcessor;
@@ -313,9 +315,13 @@ pub fn verify_block(c: &Context) -> Result<()> {
         .map_err(|e| exit(format!("cannot open exported block at path={path:?}: open {path}: {e}"), 1))?;
     let blocks_count = Arc::new(AtomicU64::new(0));
     let counter = Arc::clone(&blocks_count);
-    let result = stream::parse(file, encoding, move |_| {
+    let result = stream::parse(file, encoding, move |block| {
+        let tr = block.time_range;
+        let tr = TimeRange { min_timestamp: tr.min_timestamp, max_timestamp: tr.max_timestamp };
+        // The parser leaves decoding to the callback.
+        let decoded = NativeBlock::decode(block.metric_name, block.data, tr).map_err(BlockError::Parse)?;
         counter.fetch_add(1, Ordering::Relaxed);
-        Ok(0)
+        Ok(decoded.values.len())
     });
     let blocks_count = blocks_count.load(Ordering::Relaxed);
     result.map_err(|e| exit(format!("cannot parse block at path={path:?}, blocksCount={blocks_count}: {e:#}"), 1))?;

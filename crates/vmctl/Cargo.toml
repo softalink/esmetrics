@@ -27,4 +27,5 @@ vm-http = { workspace = true }
 vm-promql = { workspace = true }
 vm-protocol = { workspace = true }
 vm-runtime = { workspace = true }
+vm-storage = { workspace = true }
 vm-util = { workspace = true }
