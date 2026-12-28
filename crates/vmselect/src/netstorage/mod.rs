@@ -79,7 +79,12 @@ fn new_search_query(
     let tag_filterss = tag_filterss.iter().map(|tfs| tfs.iter().map(convert).collect()).collect();
     let token = |t: &SeriesTenant| TenantToken { account_id: t.account_id, project_id: t.project_id };
     match tenants {
-        QueryTenants::Single(tenant) => SearchQuery::new(token(tenant).into(), start, end, tag_filterss, max_metrics),
+        // As in Go, only the token has the tenant. The ids are for received queries, and here they would show up in error texts.
+        QueryTenants::Single(tenant) => SearchQuery {
+            account_id: 0,
+            project_id: 0,
+            ..SearchQuery::new(token(tenant).into(), start, end, tag_filterss, max_metrics)
+        },
         QueryTenants::Multi(tenants) => {
             SearchQuery::new_multi_tenant(tenants.iter().map(token).collect(), start, end, tag_filterss, max_metrics)
         }
@@ -367,5 +372,19 @@ impl NetStorage {
     /// Returns the tenants with data on the time range.
     pub(crate) fn tenants(&self, qt: &Tracer, tr: TimeRange, deadline: &Deadline) -> Result<Vec<String>> {
         self.nodes.tenants(&deadline.into(), qt, tr)
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn query_of_a_tenant_has_the_text_of_go() {
+        let tenant = SeriesTenant { account_id: 12, project_id: 34 };
+        let sq = new_search_query(&QueryTenants::Single(tenant), 0, 1000, &[], 10);
+        assert_eq!(sq.tenant_tokens, [TenantToken { account_id: 12, project_id: 34 }]);
+        let want = "accountID=0, projectID=0, filters=[], timeRange=[1970-01-01T00:00:00Z..1970-01-01T00:00:01Z]";
+        assert_eq!(sq.to_string(), want);
     }
 }
