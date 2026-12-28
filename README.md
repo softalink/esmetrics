@@ -103,11 +103,14 @@ The same holds for the on-disk queues of vmagent and for backups: each side cont
 - **vmctl:** chunks which cannot be decoded, invalid regexps, retentions which divide by zero and the end of the input at a prompt stop the import with an
   error. Go panics or skips the data silently. Credentials in addresses are masked in the output and replaced by a hash in migration state files, whose names then differ from
   Go's, so a migration started with Go isn't resumed. Invalid headers aren't shown. The points of an OpenTSDB series are sorted by time. Flags don't accept hexadecimal floats.
+- **Flushing:** `/internal/force_flush` of the single-node server also flushes the data of Graphite, InfluxDB and OpenTSDB clients which have just closed their
+  connection. If other clients keep theirs open, it takes 200 ms longer.
 - **Binary:** it is linked dynamically with glibc (2.34 or newer), while the official binary is static.
 - **Time zones:** `-loggerTimezone` needs the zoneinfo of the system (`/usr/share/zoneinfo`), which Go embeds in its binary.
 - **Switching back to Go:** the TSID cache is persisted in another format under Go's name, so Go logs an error about
   `cache/metricName_tsid` when it opens a data directory written here. It is harmless: Go starts with an empty TSID cache.
 - **vminsert (cluster):**
+  - The response to `/api/v1/import/native` is sent when the storage nodes have the rows, or after 1 s if they don't take them. Go responds earlier.
   - A series whose name is bigger than the buffer for a storage node, or which has a label longer than 65535 bytes, is dropped with a warning. Go panics.
     With `-maxConcurrentInserts=1` the buffer of a request is limited to the one of a node, where Go can panic, too.
 - **vmselect (cluster):**
