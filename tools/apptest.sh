@@ -15,6 +15,8 @@
 # For a cluster these are VMSTORAGE_V1_132_0_PATH and VMSTORAGE_V1_157_0_PATH, by default vmstorage-prod in
 # victoria-metrics-linux-amd64-<version>-cluster.
 #
+# The tests of backups run one after the other, since they use the same port. PARALLEL_BACKUPS=1 runs them in parallel, as plain `go test` does.
+#
 # Prints the binaries used and one line per top-level test, and fails if any test fails.
 # The full output is in $APPTEST_DIR.out/.
 set -euo pipefail
@@ -70,9 +72,21 @@ done
 
 # The tests leave data directories behind in TMPDIR.
 trap 'rm -rf "$OUT/tmp"' EXIT
+# A failed test leaves its data in the tree, which makes it fail again in the next run.
+rm -rf apptest/tests/Test*/
 status=0
-TMPDIR=$OUT/tmp \
-  go test ./apptest/tests -run "$RUN" -count=1 -timeout=30m -json > "$OUT/result.json" 2> "$OUT/stderr.txt" || status=$?
+run_tests() {
+  TMPDIR=$OUT/tmp go test ./apptest/tests -count=1 -timeout=30m -json "$@" >> "$OUT/result.json" 2>> "$OUT/stderr.txt" || status=$?
+}
+rm -f "$OUT/result.json" "$OUT/stderr.txt"
+# The tests start vmbackup and vmrestore with their default port, so those which run at the same time can fail.
+BACKUPS=$(go test ./apptest/tests -list "$RUN" | grep '^Test.*BackupRestore$' | paste -sd'|') || BACKUPS=
+if [[ -n $BACKUPS && -z ${PARALLEL_BACKUPS:-} ]]; then
+  run_tests -run "$RUN" -skip "^($BACKUPS)\$"
+  run_tests -run "^($BACKUPS)\$" -parallel=1
+else
+  run_tests -run "$RUN"
+fi
 
 python3 - "$OUT" <<'PY'
 import collections, json, sys
