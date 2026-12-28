@@ -55,7 +55,7 @@ fn rollup_result_cache() {
         step: 200,
         max_points_per_series: 10_000,
         may_cache: true,
-        ..Default::default()
+        ..EvalConfig::new(QueryTenants::for_tests())
     };
     let mut me = MetricExpr::default();
     me.label_filterss =

@@ -179,3 +179,8 @@
     from the single tree, 22 exist only in the cluster tree, and 263 are equal but test code that differs.
   - `tools/apptest.sh` also runs `TestLegacy*Single*` and takes other binaries of the tools. With `vm-rust-a8889a1`: 51/51 pass, and 10 more runs
     of the 4 legacy tests passed. The port needed no fix. The Go release passes the same 4 tests.
+- 2026-12-27: Wave 9c, `vmselect` of the cluster version (crates vmselect, vm-promql-cluster, vm-graphite-cluster), on top of vm-rpc and vmstorage. All Go tests of app/vmselect are ported, but
+  `test_manifest.py` only reads the single-node tree, so nothing checks this for the cluster tree yet. `-help` and the names of the metrics are equal to the official ones.
+  `tools/vmselect_compat.py`: 5312 responses equal, for several tenants, multitenant, the vmalert proxy, top queries, unavailable nodes, replication, groups and two levels of vmselect. Go's apptests with the official vminsert:
+  57/58 with the official as well as with the Rust vmstorage; TestClusterTenantsToTenantsVmctlNativeProtocol fails with the official binaries, too.
+  Single-node checks: apptest 47/47, `-help` equal, `compare_responses.py` as before. The speed wasn't measured, neither of vmselect nor of the single-node server after the split into product files.

@@ -10,8 +10,7 @@ use vm_storage::storage::index_key::unmarshal_tag_value;
 use vm_util::pool::Pool;
 
 use super::block_decoder::BlockDecoder;
-use super::results::Results;
-use super::search::BLOCK_RECORD_SIZE;
+use super::search::{BLOCK_RECORD_SIZE, Results};
 use super::sort_blocks::{MergeBuffers, merge_sort_blocks};
 
 flag!(MAX_SAMPLES_PER_SERIES: i64, "search.maxSamplesPerSeries", 30_000_000,

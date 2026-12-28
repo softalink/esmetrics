@@ -113,10 +113,10 @@ fn unavailable_addr() {
     let addr = ln.local_addr().unwrap().to_string();
     drop(ln);
     let cp = new_test_pool(&addr);
-    let want = format!("cannot dial {addr}: dial tcp4 {addr}: ");
+    let want = format!("cannot dial {addr}: dial tcp4 {addr}: connect: connection refused");
     for result in [cp.get(&no_cancel), cp.dial(&no_cancel)] {
         let err = format!("{:#}", result.err().unwrap());
-        assert!(err.starts_with(&want), "{err}");
+        assert_eq!(err, want);
     }
     assert!(cp.is_unavailable());
 

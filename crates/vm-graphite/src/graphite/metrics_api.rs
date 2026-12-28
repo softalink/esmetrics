@@ -18,10 +18,7 @@ use vm_util::stringsutil::{append_json_string, json_string};
 
 use super::request::Args;
 use super::storage::GraphiteStorage;
-
-super::request_duration!(METRICS_FIND_DURATION, "/metrics/find");
-super::request_duration!(METRICS_EXPAND_DURATION, "/metrics/expand");
-super::request_duration!(METRICS_INDEX_DURATION, "/metrics/index.json");
+use crate::product::{METRICS_EXPAND_DURATION, METRICS_FIND_DURATION, METRICS_INDEX_DURATION, max_tag_value_suffixes};
 
 /// The longest accepted `jsonp` callback.
 const MAX_JSONP_LEN: usize = 128;
@@ -207,7 +204,7 @@ pub fn metrics_index_handler(
     r: &mut Request,
 ) -> Result<()> {
     let jsonp = jsonp_arg(r)?;
-    let sq = SearchQuery::new(0, i64::MAX, Vec::new(), 0);
+    let sq = SearchQuery::new(storage.tenants(), 0, i64::MAX, Vec::new(), 0);
     let qt = Tracer::new(false, format_args!(""));
     let names = storage.label_values(&qt, "__name__", &sq, 0, deadline).context("cannot obtain metric names")?;
     write_response(w, &jsonp, &json_strings(&names))?;
@@ -244,8 +241,8 @@ impl<'a> Finder<'a> {
         let qt = Tracer::new(false, format_args!(""));
         let delimiter = self.delimiter.as_bytes()[0];
         let (min, max) = self.time_range;
-        // A zero limit lets the storage use `maxTagValueSuffixesPerSearch`.
-        self.storage.tag_value_suffixes(&qt, min, max, self.label, prefix, delimiter, 0, self.deadline)
+        let limit = max_tag_value_suffixes();
+        self.storage.tag_value_suffixes(&qt, min, max, self.label, prefix, delimiter, limit, self.deadline)
     }
 
     fn find(&self, q_head: &str, q_tail: &str, depth: usize) -> Result<Vec<String>> {

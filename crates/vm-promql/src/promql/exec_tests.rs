@@ -7,6 +7,7 @@ use serde_json::Value;
 use vm_runtime::querytracer::Tracer;
 
 use super::*;
+use crate::product::QueryTenants;
 use crate::promql::test_storage::NoStorage;
 
 /// Returns the rows of `kind`, checking that none of the Go calls was lost.
@@ -35,7 +36,7 @@ fn test_config(start: i64, end: i64, step: i64) -> EvalConfig {
         max_series: 1000,
         round_digits: 100,
         storage: Some(Arc::new(NoStorage)),
-        ..Default::default()
+        ..EvalConfig::new(QueryTenants::for_tests())
     }
 }
 

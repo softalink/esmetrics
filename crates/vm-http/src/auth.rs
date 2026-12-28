@@ -1,5 +1,5 @@
 //! `lib/auth`: tenant tokens.
-use anyhow::{Result, anyhow, bail};
+use anyhow::{Context, Result, anyhow, bail};
 
 /// The tenant of a request.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -32,8 +32,13 @@ fn parse_id(s: &str, what: &str) -> Result<u32> {
 }
 
 impl Token {
-    /// Parses `accountID[:projectID]`.
+    /// `NewToken`: parses `accountID[:projectID]`.
     pub fn new(auth_token: &str) -> Result<Token> {
+        Self::parse(auth_token).with_context(|| format!("cannot parse authToken {auth_token:?}"))
+    }
+
+    /// `ParseToken`: like [`new`](Self::new), but the error doesn't start with the token.
+    pub fn parse(auth_token: &str) -> Result<Token> {
         let items: Vec<&str> = auth_token.split(':').collect();
         if items.len() > 2 {
             bail!("unexpected number of items in authToken {auth_token:?}; got {}; want 1 or 2", items.len());
@@ -83,6 +88,13 @@ mod tests {
         f("1:2", "1:2");
         // multitenant
         f("multitenant", "multitenant");
+    }
+
+    #[test]
+    fn error_text() {
+        let err = Token::new("a:b").unwrap_err();
+        let want = "cannot parse authToken \"a:b\": cannot parse accountID from \"a\": strconv.ParseUint: parsing \"a\": invalid syntax";
+        assert_eq!(format!("{err:#}"), want);
     }
 
     #[test]

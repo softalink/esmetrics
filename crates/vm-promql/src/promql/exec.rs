@@ -40,7 +40,7 @@ pub fn exec(qt: &Tracer, ec: &EvalConfig, q: &str, is_first_point_only: bool) ->
     }
     if querystats::enabled() {
         let memory_usage = ec.query_stats.as_ref().map_or(0, |qs| qs.memory_usage());
-        querystats::register_query(q, ec.end.wrapping_sub(ec.start), start_nanos, memory_usage);
+        querystats::register_query(ec.tenants.owner(), q, ec.end.wrapping_sub(ec.start), start_nanos, memory_usage);
     }
     rv
 }

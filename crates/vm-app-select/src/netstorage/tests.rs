@@ -60,7 +60,13 @@ fn value(series: usize, timestamp: i64) -> f64 {
 }
 
 fn query(start: i64, end: i64) -> SearchQuery {
-    new_search_query(start, end, &[vec![TagFilter { value: b"m".to_vec(), ..TagFilter::default() }]], 0)
+    new_search_query(
+        &QueryTenants {},
+        start,
+        end,
+        &[vec![TagFilter { value: b"m".to_vec(), ..TagFilter::default() }]],
+        0,
+    )
 }
 
 fn id(mn: &vm_promql::storage::MetricName) -> usize {

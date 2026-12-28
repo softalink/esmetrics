@@ -1,4 +1,5 @@
 use super::*;
+use crate::product::QueryTenants;
 
 const NAN: f64 = f64::NAN;
 
@@ -23,7 +24,13 @@ fn assert_series(got: Option<Vec<Timeseries>>, want: &[Timeseries]) {
 
 #[test]
 fn merge_series() {
-    let ec = EvalConfig { start: 1000, end: 2000, step: 200, max_points_per_series: 10_000, ..Default::default() };
+    let ec = EvalConfig {
+        start: 1000,
+        end: 2000,
+        step: 200,
+        max_points_per_series: 10_000,
+        ..EvalConfig::new(QueryTenants::for_tests())
+    };
     let b_start = 1400;
     let qt = Tracer::default();
     let merge = |a: Vec<Timeseries>, b: Vec<Timeseries>, b_start: i64| super::merge_series(&qt, a, b, b_start, &ec);

@@ -3,7 +3,7 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Once};
 use std::time::Duration;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Result, anyhow, bail};
 use crossbeam_channel::{Receiver, Sender};
 use parking_lot::Mutex;
 use vm_runtime::metrics::Set;
@@ -11,6 +11,7 @@ use vm_runtime::{clock, panicf};
 use vm_util::fasttime;
 
 use super::TcpDialer;
+use super::statdial::DialError;
 use crate::handshake::{BufferedConn, Conn, Func};
 
 /// The limit on concurrent dials of a pool, see [`init_concurrent_dial_limit`].
@@ -184,7 +185,7 @@ impl ConnPool {
     }
 
     fn dial_and_handshake(&self) -> Result<BufferedConn> {
-        let dialed = self.d.dial().with_context(|| format!("cannot dial {}", self.addr()));
+        let dialed = self.d.dial().map_err(|e| anyhow!("cannot dial {}: {}", self.addr(), dial_error_text(&e)));
         let dialed = dialed.map_err(|e| DialFailed(Arc::new(e)));
         self.state.lock().last_dial_error = dialed.as_ref().err().cloned();
         let c: Arc<dyn Conn> = Arc::new(dialed?);
@@ -309,6 +310,19 @@ fn is_conn_alive(c: &dyn Conn) -> bool {
     let result = c.read(&mut [0]);
     let is_reset = c.set_read_deadline(None).is_ok();
     is_reset && result.is_err_and(|e| e.kind() == std::io::ErrorKind::TimedOut)
+}
+
+/// The error text of Go, which other nodes of the cluster and their logs show, too.
+fn dial_error_text(e: &DialError) -> String {
+    let reason = match e.source.kind() {
+        _ if e.source.raw_os_error().is_some() => {
+            let text = e.source.to_string();
+            format!("connect: {}", text.split(" (os error").next().unwrap_or(&text).to_lowercase())
+        }
+        std::io::ErrorKind::TimedOut => "i/o timeout".to_owned(),
+        _ => return e.to_string(),
+    };
+    format!("dial {} {}: {reason}", e.network, e.addr.as_deref().unwrap_or_default())
 }
 
 #[cfg(test)]

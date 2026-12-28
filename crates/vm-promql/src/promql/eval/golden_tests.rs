@@ -9,6 +9,7 @@ use std::sync::Arc;
 use serde_json::Value;
 use vm_runtime::querytracer::Tracer;
 
+use crate::product::QueryTenants;
 use crate::promql::eval_config::EvalConfig;
 use crate::promql::exec::exec;
 use crate::promql::query_stats::QueryStats;
@@ -26,7 +27,8 @@ fn lines() -> Vec<Value> {
 }
 
 fn metric_name(v: &Value) -> MetricName {
-    let mut mn = MetricName { metric_group: v["group"].as_str().unwrap().into(), tags: Vec::new() };
+    let tenant = QueryTenants::for_tests().of_generated_series();
+    let mut mn = MetricName { tenant, metric_group: v["group"].as_str().unwrap().into(), ..MetricName::default() };
     for tag in v["tags"].as_array().unwrap() {
         mn.add_tag(tag[0].as_str().unwrap(), tag[1].as_str().unwrap());
     }
@@ -128,7 +130,7 @@ fn run_sessions(qt: &Tracer) {
             cache_tag_filters: etfs,
             query_stats: Some(qs.clone()),
             storage: Some(storage.clone()),
-            ..Default::default()
+            ..EvalConfig::new(QueryTenants::for_tests())
         };
         let context = format!("{q} [{}..{}] may_cache={}", ec.start, ec.end, ec.may_cache);
         let want = l["results"].as_array().unwrap();
@@ -162,7 +164,7 @@ fn recent_instant_queries_use_the_cache() {
     let now = vm_runtime::clock::now_secs() as i64 * 1000;
     let series = (0..3)
         .map(|i| {
-            let mut metric_name = MetricName { metric_group: b"m".to_vec(), tags: Vec::new() };
+            let mut metric_name = MetricName { metric_group: b"m".to_vec(), ..MetricName::default() };
             metric_name.add_tag("i", i.to_string());
             let timestamps: Vec<i64> = (0..600).rev().map(|k| now - k * 30_000).collect();
             let values = (0..600).map(|k| f64::from((k * (i + 3)) % 101)).collect();
@@ -180,7 +182,7 @@ fn recent_instant_queries_use_the_cache() {
             round_digits: 100,
             may_cache,
             storage: Some(storage.clone()),
-            ..Default::default()
+            ..EvalConfig::new(QueryTenants::for_tests())
         };
         exec(&qt, &ec, q, false).unwrap_or_else(|err| panic!("{q}: {err:#}"))
     };

@@ -1,0 +1,29 @@
+# The Graphite APIs of the cluster version: the sources of vm-graphite with tenants, see src/lib.rs.
+[package]
+name = "vm-graphite-cluster"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+crossbeam-channel = { workspace = true }
+inventory = { workspace = true }
+libc = { workspace = true }
+metricsql = { workspace = true }
+parking_lot = { workspace = true }
+rand = { workspace = true }
+regex = { workspace = true }
+vm-http = { workspace = true }
+# The shared files name the query engine `vm_promql` in both versions.
+vm-promql = { package = "vm-promql-cluster", path = "../vm-promql-cluster" }
+vm-protocol = { workspace = true }
+vm-runtime = { workspace = true }
+vm-util = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+xxhash-rust = { workspace = true }
