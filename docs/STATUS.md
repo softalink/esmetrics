@@ -8,7 +8,7 @@
 | 3 | Breadth: other protocols, relabel, promscrape + discovery, streamaggr, graphite, UI | done |
 | 4 | apptest suite, Go/Rust response and on-disk equivalence | done |
 | 5 | Tuning until every benchmark metric beats Go; final 3-day confirmation | done |
-| 6-10 | The rest of the release, see docs/PLAN-FULL-RELEASE.md | waves 6 to 9 done, 10 open |
+| 6-10 | The rest of the release, see docs/PLAN-FULL-RELEASE.md | done |
 
 ## Log
 - 2026-12-26: Go baseline run go-1 (`~/esmetrics-ref/work/result-go-1.json`). Still to do: 2 more Go runs, alternating with Rust.
@@ -263,3 +263,18 @@
   - The security review and the benchmarks of the merged state follow below.
 - 2026-12-28: SECURITY REVIEW of the cluster programs by reading (no crashes, no denial of service): no finding of MEDIUM or above, and no path between tenants outside of the
   multitenant mode. Three properties inherited from Go are in README. Not reviewed again: the code shared with the single-node server, and the JavaScript of vmui.
+- 2026-12-28: FINAL RESULTS OF THE WHOLE RELEASE (binaries built from c309823; later commits change only docs), TSBS cpu-only, 4000 hosts, 3 days, 3 alternating runs per side
+  on agent-2.home, results `f2-*` (single-node) and `f2c-*` (cluster) in `~/esmetrics-ref/work`. Medians Go -> Rust. All 12 runs stored 1036800000 samples and settled.
+
+  | | Single-node | Cluster |
+  |---|---|---|
+  | CPU load, s | 2101 -> 360.5 | 2521 -> 1439 |
+  | CPU queries, s | 849.2 -> 375.9 | 1049 -> 463.5 |
+  | Peak RSS, MB | 1142 -> 850 | 2867 -> 1838 |
+  | Peak anonymous RSS, MB | 1125 -> 530 | 1803 -> 890.3 |
+  | Storage settled, with / without cache, MB | 441.9 -> 347.5 / 415.7 -> 326.1 | 458.4 -> 353.5 / 444.1 -> 339.3 |
+  | Storage merged, with / without cache, MB | 377.6 -> 312.2 / 377.6 -> 311.9 | 392.9 -> 329 / 378.6 -> 314.7 |
+  | Ingest, M samples/s | 1.945 -> 11.42 | 1.643 -> 2.512 |
+  | Mean latency of the 11 query types | 0.43x-0.75x | 0.43x-0.99x |
+
+  The ranges of the runs overlap only for `single-groupby-1-8-1` in the cluster (Go 1.83-2.1 ms, Rust 1.86-1.89 ms), which is therefore level.

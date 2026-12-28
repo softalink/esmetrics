@@ -138,14 +138,15 @@ A listing which S3 answers with status 200 but without XML is an error; the SDK 
 
 ## Performance
 
-On TSBS cpu-only (4000 hosts, 3 days, 1.04 billion samples), medians of 3 runs against the official v1.159.0 binary:
+On TSBS cpu-only (4000 hosts, 3 days, 1.04 billion samples), medians of 3 runs against the official v1.159.0 binaries. The cluster is one vminsert,
+two vmstorage and one vmselect on one machine, and its numbers are sums over the four processes:
 
-| | Go | Rust |
-|---|---|---|
-| CPU, load | 2089 s | 357 s |
-| CPU, queries | 882 s | 374 s |
-| Peak RSS | 1133 MB | 890 MB |
-| Storage, settled / merged | 436 / 377 MB | 362 / 313 MB |
+| | Single-node: Go | Rust | Cluster: Go | Rust |
+|---|---|---|---|---|
+| CPU, load | 2101 s | 361 s | 2521 s | 1439 s |
+| CPU, queries | 849 s | 376 s | 1049 s | 464 s |
+| Peak RSS | 1142 MB | 850 MB | 2867 MB | 1838 MB |
+| Storage, settled / merged | 442 / 378 MB | 348 / 312 MB | 458 / 393 MB | 354 / 329 MB |
 
 The results depend on the workload. With other data, load CPU is about 0.55-0.7x of Go's and the storage size is about the same.
 [bench/README.md](bench/README.md) defines the comparison and lists other workloads.
