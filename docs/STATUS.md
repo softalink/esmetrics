@@ -218,3 +218,11 @@
   (25) DONE: the values of `-*.oauth2.endpointParams` were shown on /flags, in /metrics and in logs, as in Go.
   Also fixed: requests with control characters in header values (e.g. from JWT claims) aren't sent, as in Go, and vmctl refuses malformed tenants from the source.
   Not read in full: vmalert-tool, vm-logsql, vm-gotemplate, the YAML types of vmalert, the chunk decoders of vmctl.
+- 2026-12-28: SLOW FIRST BATCH EXPLAINED: disk reads, caused by the benchmark host, no change of the code. `load.influx` for 3 days is 36 GB and the host has 31 GB, so
+  reading it during the load evicts about a third of the new part files from the page cache (66% resident at the median of 10 runs, 51..80%). The first batch, single-groupby-1-1-1, then
+  makes 420-860 small reads from the disk, and the NVMe serves them in 0.08 to 1.0 ms each, depending on the run. The 12 GB for 1 day fit, so nothing is read there.
+  - 3 days, vm-rust-290c16b, 10 runs each, alternating, mean latency: 0.82 ms (0.46..1.19) as is; 0.40 ms (0.38..0.45) if the data dir is read into the page cache before the batch.
+    The mean follows the time per read (correlation 0.97). Evicting the files after a load of 1 day gives 0.42..1.17 ms (13 runs) instead of 0.32..0.35 ms (5 runs).
+  - Go reads too: 0.62..0.69 ms, 1600-1900 reads (3 runs, 1 day, evicted).
+  - Ruled out during the batch, 20 runs: merges, major faults, direct reclaim, compaction, page migration, huge pages (all zero), work of background threads (2-4 ms of CPU).
+  - So this query type measures the disk after the 3-day load. OPEN: why the disk is slower in some runs.
