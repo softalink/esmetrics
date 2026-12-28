@@ -6,7 +6,7 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
-use vm_http::client::{Client, Proxy, Transport};
+use vm_http::client::{Client, Proxy, Request, Transport};
 use vm_http::netutil::tls::get_server_tls_config;
 use vm_http::tls::{CertPool, TlsConfig};
 
@@ -293,4 +293,25 @@ fn uploads_over_tls_notice_early_responses() {
     // The session tickets of the server aren't a response, for which a request with a deadline would wait.
     let url = https_server("selfsigned");
     assert_eq!(upload(&url, 1000, Some(Duration::from_secs(5))), Ok(200));
+}
+
+/// As in Go, such a request isn't sent at all. The value isn't shown, since it may be a secret.
+#[test]
+fn refuses_control_characters_in_header_values() {
+    for (value, is_valid) in
+        [("a\tb c\u{e9}", true), ("", true), ("s3cret\r\nX: y", false), ("s3cret\0", false), ("\x7f", false)]
+    {
+        let url = server(|mut conn| {
+            let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+        });
+        let mut request = Request::new("GET", &url).unwrap();
+        request.headers.set("X-Claim", value);
+        let result = client(TlsConfig::default()).send(request).map(|r| r.status).map_err(|e| format!("{e:#}"));
+        if is_valid {
+            assert_eq!(result, Ok(200), "{value:?}");
+        } else {
+            let error = result.unwrap_err();
+            assert!(error.ends_with("net/http: invalid header field value for \"X-Claim\""), "{error}");
+        }
+    }
 }

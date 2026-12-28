@@ -151,7 +151,12 @@ impl Client {
         let params: Vec<_> = params.into_iter().filter(|(_, value)| !value.is_empty()).collect();
         let request = Self::new_request(ctx, "GET", &format!("{}/{TENANTS_ADDR}", self.addr), &params)?;
         let response = self.send(request, 200).context("tenants request failed")?;
-        self.decode_names(response).context("cannot decode tenants response")
+        let tenants = self.decode_names(response).context("cannot decode tenants response")?;
+        // They become a part of the URLs for the source and the destination.
+        if let Some(tenant) = tenants.iter().find(|tenant| !is_tenant(tenant)) {
+            bail!("unexpected tenant {tenant:?} in the tenants response; want accountID:projectID");
+        }
+        Ok(tenants)
     }
 
     fn decode_names(&self, response: Response) -> Result<Vec<String>> {
@@ -171,5 +176,25 @@ impl Client {
         let body =
             response.bytes().with_context(|| format!("failed to read response body for status code {status}"))?;
         bail!("unexpected response code {status}: {}", self.masker.mask(&body))
+    }
+}
+
+fn is_tenant(s: &str) -> bool {
+    let (account_id, project_id) = s.split_once(':').unwrap_or((s, "0"));
+    [account_id, project_id].iter().all(|id| id.bytes().all(|b| b.is_ascii_digit()) && id.parse::<u32>().is_ok())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::is_tenant;
+
+    #[test]
+    fn tenants_hold_only_numbers() {
+        for s in ["0", "12:34", "0:4294967295"] {
+            assert!(is_tenant(s), "{s:?}");
+        }
+        for s in ["", ":", "1:", ":1", "+1:2", "1:2:3", "4294967296", "1/../2", "1:2?a=b", "multitenant"] {
+            assert!(!is_tenant(s), "{s:?}");
+        }
     }
 }

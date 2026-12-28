@@ -602,6 +602,12 @@ impl Transport {
         if url.host.is_empty() {
             bail!("http: no Host in request URL");
         }
+        for (name, value) in request.headers.iter_bytes() {
+            if value.iter().any(|&b| b != b'\t' && b.is_ascii_control()) {
+                // Don't include the value, since it may be sensitive.
+                bail!("net/http: invalid header field value for {name:?}");
+            }
+        }
         let proxy = self.proxy_for(url)?;
         let via = proxy.as_ref().map(ToString::to_string).unwrap_or_default();
         let key = format!("{}://{}|{via}", url.scheme, url.host);

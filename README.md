@@ -59,6 +59,7 @@ The same holds for the on-disk queues of vmagent and for backups: each side cont
   empty, and **the official alert `TooHighGoroutineSchedulingLatency` never fires**. Alert on CPU usage or CPU pressure of
   the process instead.
 - **Secrets:** they are masked in logs, errors and the shown configs, also where Go prints them.
+  The values of `-*.oauth2.endpointParams` are hidden like passwords.
 - **Proxy credentials:** the credentials and headers of the proxy settings (`proxy_url`, `proxy_authorization`, `proxy_headers`, ...) are sent only to
   the proxy: in the `CONNECT` request for a tunnel, or in a plain HTTP request which an HTTP(S) proxy forwards. In some cases Go also
   sends them to the destination: through SOCKS5 proxies, after redirects and in service discovery through tunnels, where the
@@ -85,6 +86,7 @@ The same holds for the on-disk queues of vmagent and for backups: each side cont
   with bytes which aren't UTF-8 reach the backend with U+FFFD in their place. With `-requestBufferSize=0` and `-maxRequestBodySizeToRetry=0`,
   requests with a body are never sent to a second backend. `Connection: close` of a client isn't passed on to the backend. A client which leaves
   doesn't cancel dialing a backend, which ends after 30 s at most.
+  As in Go, the `nbf` claim of a token is never checked, and `aud` only if `match_claims` names it.
 - **vmagent:** the credentials in `-remoteWrite.url` are hidden even with `-remoteWrite.showURL`. The rounding for one URL (`-remoteWrite.roundDigits`,
   `-remoteWrite.significantFigures`) doesn't change the samples sent to the others. A series without samples whose labels exceed
   `-remoteWrite.maxBlockSize` is dropped. The number of connections per remote storage host has no limit of its own.

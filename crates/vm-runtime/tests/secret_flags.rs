@@ -97,3 +97,12 @@ fn invalid_env_values_of_secret_flags_are_masked() {
     assert_clean(&text);
     assert!(text.contains("cannot set flag my.keyCount"), "{text}");
 }
+
+#[test]
+fn oauth2_endpoint_params_are_secret() {
+    for name in
+        ["remoteWrite.oauth2.endpointParams", "datasource.oauth2.endpointParams", "notifier.oauth2.endpointParams"]
+    {
+        assert_eq!(vm_runtime::flagutil::shown_flag_value(name, r#"{"password":"hunter2"}"#), "secret");
+    }
+}

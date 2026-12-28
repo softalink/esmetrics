@@ -202,8 +202,7 @@
     `MALLOC_CONF`, 18 pairs of the second one from c11f56f, the shipped configuration. The 3-day benchmark wasn't repeated.
   - Found by a second review, of the fixes and of the merged client, and fixed: after a timeout on a reused connection the request was sent again on every idle connection, so one
     slow query through vmauth could run many times. An upload over TLS hung if the server responded early with a head of more than 4 KB.
-  - OPEN: `Request::cancel`, `Request::context` and the `Context` of vm-backup are three ways to cancel requests. Control characters in JWT claims other
-    than line breaks reach the headers for the backend, where Go answers 502. vmbackup and vmrestore lack the five `vm_cache_*` metrics of Go's regexp cache.
+  - OPEN: `Request::cancel`, `Request::context` and the `Context` of vm-backup are three ways to cancel requests. vmbackup and vmrestore lack the five `vm_cache_*` metrics of Go's regexp cache.
     The cloud storages weren't tested with real accounts.
   - vmctl (wave 8e) is merged as well. It has a version now, so `--version` works, which its tests skipped. All the tools are required in the manifest.
     No exclusions: `TestPopulateTimeTplString` tests a helper which nothing in the release calls, so its port is in crates/victoria-metrics/tests/time_template.rs.
@@ -214,3 +213,8 @@
     apptest with all the Rust tools: 59 of 60 pass (`TestSingle*`, `TestLegacy*Single*`, and the cluster tests of vmagent, vmctl and the backups with the official
     cluster binaries); the other one is the test above. `compare_responses.py`: equal except for the order of series in 1 response.
     `compare_vmagent.py`: 1230 checks equal, 0 differ. `compare_vmctl.py`: 66 equal. `compare_help.py`: all equal.
+- 2026-12-28: SECURITY REVIEW of the tools by reading (no crashes, no denial of service): vmauth with lib/jwt, including the ES512 verification written here, and tenants in
+  storage: nothing found above LOW. vmagent, vmalert, vmalert-tool, vmctl, vmbackup, vmrestore and the changes of the HTTP client: one MEDIUM finding, fixed:
+  (25) DONE: the values of `-*.oauth2.endpointParams` were shown on /flags, in /metrics and in logs, as in Go.
+  Also fixed: requests with control characters in header values (e.g. from JWT claims) aren't sent, as in Go, and vmctl refuses malformed tenants from the source.
+  Not read in full: vmalert-tool, vm-logsql, vm-gotemplate, the YAML types of vmalert, the chunk decoders of vmctl.

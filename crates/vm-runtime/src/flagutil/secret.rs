@@ -22,7 +22,8 @@ pub fn unregister_all_secret_flags() {
 /// Whether the lowercase flag name `s` holds a secret value.
 pub fn is_secret_flag(s: &str) -> bool {
     // Go registers the two pushmetrics flags when its package is initialized.
-    ["pass", "key", "secret", "token"].iter().any(|w| s.contains(w))
+    // Unlike this function, Go's doesn't hide `*.oauth2.endpointParams`, which may hold credentials too.
+    ["pass", "key", "secret", "token", "endpointparams"].iter().any(|w| s.contains(w))
         || matches!(s, "pushmetrics.url" | "pushmetrics.header")
         || SECRET_FLAGS.read().contains(s)
 }
