@@ -5,7 +5,7 @@
 # The Go sources aren't modified.
 set -euo pipefail
 ROOT=$(cd "$(dirname "$0")/../.." && pwd)
-REF=${VM_CLUSTER_REF:-$HOME/esmetrics-ref/VictoriaMetrics-cluster}
+REF=${VM_CLUSTER_REF:-$("$ROOT/tools/upstream.py" home)/VictoriaMetrics-cluster}
 GOLDEN=$ROOT/crates/vm-storage-cluster/testdata/go_format.txt
 TMP=$(mktemp -d)
 trap 'rm -rf "$TMP"' EXIT

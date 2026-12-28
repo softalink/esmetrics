@@ -9,6 +9,7 @@ sys.dont_write_bytecode = True  # keeps the source tree clean
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../bench"))
 import compare_responses as single
 import run_cluster
+from upstream import VERSION
 
 
 class Server(single.Server):
@@ -37,7 +38,7 @@ class Server(single.Server):
 
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    p.add_argument("--go", default=f"{single.HOME}/release/victoria-metrics-linux-amd64-v1.159.0-cluster")
+    p.add_argument("--go", default=f"{single.HOME}/release/victoria-metrics-linux-amd64-{VERSION}-cluster")
     p.add_argument("--rust", required=True, help="directory with vminsert, vmselect and vmstorage")
     p.add_argument("--dataset", default=f"{single.HOME}/data/cpu-100-1d")
     p.add_argument("--tools", default=f"{single.HOME}/bin")

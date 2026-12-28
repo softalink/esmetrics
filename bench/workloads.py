@@ -13,7 +13,9 @@ import hashlib, json, os, random, shutil, signal, subprocess, sys, time, urllib.
 from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../tools"))
 import run
+import upstream
 
 REF = os.path.expanduser("~/esmetrics-ref")
 WORK = os.environ.get("WORK", f"{REF}/work/workloads")
@@ -89,7 +91,7 @@ def rwsend():
     """Builds the remote write client with the vendored snappy of the Go sources."""
     src = f"{WORK}/rwsend"
     if not os.path.exists(f"{src}/rwsend"):
-        shutil.copytree(f"{REF}/VictoriaMetrics/vendor/github.com/golang/snappy", f"{src}/snappy", dirs_exist_ok=True)
+        shutil.copytree(f"{upstream.HOME}/VictoriaMetrics/vendor/github.com/golang/snappy", f"{src}/snappy", dirs_exist_ok=True)
         shutil.copy(f"{os.path.dirname(os.path.abspath(__file__))}/rwsend/main.go", src)
         with open(f"{src}/snappy/go.mod", "w") as f:
             f.write("module github.com/golang/snappy\n")

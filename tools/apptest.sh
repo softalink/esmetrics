@@ -11,7 +11,7 @@
 # VMRESTORE_PATH. Without them the apps are Go builds from that copy.
 #
 # The TestLegacy* tests need the official binaries of old releases: VMSINGLE_V1_132_0_PATH and VMSINGLE_V1_157_0_PATH,
-# by default victoria-metrics-linux-amd64-<version>/victoria-metrics-prod in $VM_RELEASES (~/esmetrics-ref/release).
+# by default victoria-metrics-linux-amd64-<version>/victoria-metrics-prod in $VM_RELEASES (those which `tools/upstream.py fetch` downloaded).
 # For a cluster these are VMSTORAGE_V1_132_0_PATH and VMSTORAGE_V1_157_0_PATH, by default vmstorage-prod in
 # victoria-metrics-linux-amd64-<version>-cluster.
 #
@@ -41,17 +41,18 @@ else
   VMSINGLE_PATH=$(executable "$1"); export VMSINGLE_PATH
   echo "victoria-metrics: $VMSINGLE_PATH"
 fi
-RELEASES=${VM_RELEASES:-$HOME/esmetrics-ref/release}
+TOOLS=$(cd "$(dirname "$0")" && pwd)
+REF=${VM_REF:-$("$TOOLS/upstream.py" home)/VictoriaMetrics$SUFFIX}
+RELEASES=${VM_RELEASES:-$("$TOOLS/upstream.py" home)/release}
 if [[ $RUN == *Legacy* ]]; then
-  for version in v1.132.0 v1.157.0; do
+  for version in $(grep -rhoE "${OLD_APP^^}_V[0-9_]+_PATH" "$REF/apptest" | sed -E 's/.*_V([0-9]+)_([0-9]+)_([0-9]+)_PATH/v\1.\2.\3/' | sort -u); do
     var=${OLD_APP^^}_${version^^}_PATH; var=${var//./_}
     old=$RELEASES/victoria-metrics-linux-amd64-$version$SUFFIX/${OLD_APP/vmsingle/victoria-metrics}-prod
     path=$(executable "${!var:-$old}"); export "$var=$path"
     echo "$OLD_APP $version: $path"
   done
 fi
-REF=${VM_REF:-$HOME/esmetrics-ref/VictoriaMetrics$SUFFIX}
-COPY=${APPTEST_DIR:-$HOME/esmetrics-ref/apptest-copy$SUFFIX}
+COPY=${APPTEST_DIR:-$("$TOOLS/upstream.py" home)/apptest-copy$SUFFIX}
 OUT=$COPY.out
 START_DIR=$PWD
 export GOFLAGS=-mod=vendor GOPROXY=off

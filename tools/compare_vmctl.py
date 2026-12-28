@@ -7,7 +7,10 @@ The blocks come from Go's apptest directory below $VM_REF. The filter selects ca
 """
 import collections, gzip, http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, urllib.parse
 
-REF = os.path.expanduser(os.environ.get("VM_REF", "~/esmetrics-ref/VictoriaMetrics"))
+sys.dont_write_bytecode = True  # keeps the source tree clean
+from upstream import HOME
+
+REF = os.path.expanduser(os.environ.get("VM_REF", f"{HOME}/VictoriaMetrics"))
 APPTEST = f"{REF}/apptest/tests/testdata"
 TESTDATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "../crates/vmctl/testdata")
 BLOCKS = f"{TESTDATA}/tsdb/block"

@@ -1,20 +1,23 @@
 #!/usr/bin/env python3
 """Check that every program builds in release mode, starts, and prints the same -help as the official binary.
 
-  compare_help.py [--bin target/release] [--release ~/esmetrics-ref/release] [--no-build]
+  compare_help.py [--bin target/release] [--release <dir of the official programs>] [--no-build]
 
 The release profile differs from the others: a panic aborts, and everything is optimized as a whole. Default values in
 the texts depend on the machine, so both programs run here.
 """
 import argparse, difflib, json, os, re, subprocess, sys
 
+sys.dont_write_bytecode = True  # keeps the source tree clean
+from upstream import HOME, VERSION
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 PROGRAMS = {
     "victoria-metrics": "victoria-metrics-prod",
-    **{name: f"vmutils-linux-amd64-v1.159.0/{name}-prod"
+    **{name: f"vmutils-linux-amd64-{VERSION}/{name}-prod"
        for name in ("vmagent", "vmalert", "vmalert-tool", "vmauth", "vmbackup", "vmctl",
                     "vmrestore")},
-    **{name: f"victoria-metrics-linux-amd64-v1.159.0-cluster/{name}-prod" for name in ("vminsert", "vmselect", "vmstorage")},
+    **{name: f"victoria-metrics-linux-amd64-{VERSION}-cluster/{name}-prod" for name in ("vminsert", "vmselect", "vmstorage")},
 }
 # The subcommands with their own texts.
 SUBCOMMANDS = {
@@ -34,7 +37,7 @@ def run(binary, args):
 def main():
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--bin", default=os.path.join(ROOT, "target/release"))
-    p.add_argument("--release", default=os.path.expanduser("~/esmetrics-ref/release"))
+    p.add_argument("--release", default=f"{HOME}/release")
     p.add_argument("--no-build", action="store_true")
     a = p.parse_args()
     if not a.no_build:

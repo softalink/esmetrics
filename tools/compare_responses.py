@@ -16,8 +16,8 @@ from urllib.parse import urlencode
 
 sys.dont_write_bytecode = True  # keeps the source tree clean
 import compare_payloads as payloads
+from upstream import HOME
 
-HOME = os.path.expanduser("~/esmetrics-ref")
 LISTENERS = {
     "http": r"started server at http://(\S+?)/",
     "graphite": r'started TCP Graphite server at "(\S+?)"',

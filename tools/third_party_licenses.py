@@ -8,8 +8,11 @@ into the prebuilt web interface. Run it after changing dependencies.
 """
 import base64, collections, hashlib, io, json, os, re, subprocess, sys, tarfile, urllib.request
 
+sys.dont_write_bytecode = True  # keeps the source tree clean
+from upstream import HOME, VERSION
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REF = os.path.expanduser(os.environ.get("VM_REF", "~/esmetrics-ref/VictoriaMetrics"))
+REF = os.path.expanduser(os.environ.get("VM_REF", f"{HOME}/VictoriaMetrics"))
 EXT = os.path.join(os.path.dirname(REF), "ext")
 TARGET = "x86_64-unknown-linux-gnu"
 LICENSE_FILE = re.compile(r"^(licen[cs]e|copying|copyright|notice|unlicense)([-_.].*)?$", re.I)
@@ -87,7 +90,7 @@ def main():
             if name not in users:
                 users.append(name)
 
-    add("VictoriaMetrics v1.159.0 (Apache-2.0)", [read(f"{REF}/LICENSE")])
+    add(f"VictoriaMetrics {VERSION} (Apache-2.0)", [read(f"{REF}/LICENSE")])
     add("metricsql (Apache-2.0)", [read(f"{EXT}/metricsql/LICENSE")])
     add("VictoriaLogs (Apache-2.0)", [read(f"{REF}/vendor/github.com/VictoriaMetrics/VictoriaLogs/LICENSE")])
     add("metrics (MIT)", [read(f"{EXT}/metrics/LICENSE")])

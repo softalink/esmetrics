@@ -11,8 +11,8 @@ import argparse, collections, json, os, re, shutil, signal, subprocess, sys, tem
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import compare_payloads as payloads
 import compare_responses as base
+from upstream import HOME, VERSION
 
-HOME = os.path.expanduser("~/esmetrics-ref")
 EXPORT = {"match[]": '{__name__!=""}', "start": 0, "end": 4000000000, "reduce_mem_usage": 1}
 
 RELABEL = """
@@ -64,7 +64,7 @@ PAGES = ["/", "/ready", "/config", "/api/v1/status/config", "/targets", "/servic
          "/insert/0/influx/ping", "/insert/0/newrelic", "/insert/0/newrelic/inventory/deltas", "/insert/0/datadog/api/v1/validate/",
          "/insert/multitenant/datadog/intake", "/insert/1:2/datadog/api/v1/metadata", "/insert/0/datadog/api/v1/check_run", "//config",
          "/prometheus/config", "/prometheus/targets", "/-/healthy", "/robots.txt", "/favicon.ico"]
-MASKS = [(rb"vmagent-(20\d{6}-\d+|esmetrics-[\d.]+)-tags-v1.159.0[-\w]*", b"VERSION"), (rb'"timestamp": ?\d+', b"TS")]
+MASKS = [(rb"vmagent-(20\d{6}-\d+|esmetrics-[\d.]+)-tags-%s[-\w]*" % re.escape(VERSION).encode(), b"VERSION"), (rb'"timestamp": ?\d+', b"TS")]
 
 
 class Storage(base.Server):

@@ -9,7 +9,7 @@
 # The Go code is added to package lib/storage via a build overlay, so the reference tree isn't modified.
 set -eu
 here=$(cd "$(dirname "$0")" && pwd)
-ref=${VM_REF:-$HOME/esmetrics-ref/VictoriaMetrics}
+ref=${VM_REF:-$("$here/../../../tools/upstream.py" home)/VictoriaMetrics}
 dir=$(mktemp -d)
 log=$dir/log
 trap 'rm -rf "$dir"' EXIT

@@ -31,8 +31,11 @@ Exclusions need a written reason: <tree>\t<pkg>\t<file>\t<GoTest>\t<reason>.
 """
 import collections, json, os, re, subprocess, sys
 
+sys.dont_write_bytecode = True  # keeps the source tree clean
+from upstream import HOME
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-REF = os.path.expanduser(os.environ.get("VM_REF", "~/esmetrics-ref/VictoriaMetrics"))
+REF = os.path.expanduser(os.environ.get("VM_REF", f"{HOME}/VictoriaMetrics"))
 REFS = {"single": REF, "cluster": os.path.expanduser(os.environ.get("VM_REF_CLUSTER", REF + "-cluster"))}
 MANIFEST, EXCL = f"{ROOT}/docs/tests/go_tests.tsv", f"{ROOT}/docs/tests/exclusions.tsv"
 PREFIX = "github.com/VictoriaMetrics/VictoriaMetrics/"
@@ -125,7 +128,7 @@ def gen():
         pkgs, finished = packages(tree, SCOPE[tree]), set(packages(tree, FINISHED[tree]))
         for i, file, name, digest in go_tests([os.path.join(REFS[tree], p) for p in pkgs]):
             tests.append(Test(tree, pkgs[i], file, name, "required" if pkgs[i] in finished else "todo", digest))
-    mql = os.path.expanduser("~/esmetrics-ref/ext/metricsql")
+    mql = f"{HOME}/ext/metricsql"
     pkgs = {"metricsql": mql, "metricsql/binaryop": f"{mql}/binaryop"}
     rows = go_tests(list(pkgs.values()))
     if not any(i == 0 for i, *_ in rows):

@@ -1,6 +1,7 @@
 # esmetrics: VictoriaMetrics v1.159.0 single-node, ported to Rust
 
-Go sources: `~/esmetrics-ref/VictoriaMetrics` (tag v1.159.0), `~/esmetrics-ref/ext/{metricsql,metrics,fastcache}`.
+Go sources: `VictoriaMetrics` (tag v1.159.0), `VictoriaMetrics-cluster` and `ext/{metricsql,metrics,fastcache}` in the directory which
+`tools/upstream.py home` prints. [UPGRADING.md](UPGRADING.md) describes how to follow new releases.
 
 ## Definition of done
 1. **Scope:** the binary `app/victoria-metrics` and its 155-package dependency closure, plus the external

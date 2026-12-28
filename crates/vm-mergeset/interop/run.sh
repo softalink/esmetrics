@@ -3,7 +3,7 @@
 # The Go sources aren't modified: main.go is added to the build via -overlay.
 set -euo pipefail
 here=$(cd "$(dirname "$0")" && pwd)
-ref=${VM_REF:-$HOME/esmetrics-ref/VictoriaMetrics}
+ref=${VM_REF:-$("$here/../../../tools/upstream.py" home)/VictoriaMetrics}
 mkdir -p "${TMPDIR:-/tmp}/vm-mergeset"
 work=$(mktemp -d "${TMPDIR:-/tmp}/vm-mergeset/interop.XXXX")
 trap 'rm -r "$work"' EXIT

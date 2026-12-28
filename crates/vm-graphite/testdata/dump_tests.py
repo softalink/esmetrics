@@ -9,8 +9,8 @@ Usage: dump_tests.py <empty temp dir>
 """
 import json, os, re, subprocess, sys
 
-REF = os.path.expanduser("~/esmetrics-ref/VictoriaMetrics")
 HERE = os.path.dirname(os.path.abspath(__file__))
+REF = subprocess.run([f"{HERE}/../../../tools/upstream.py", "home"], check=True, stdout=subprocess.PIPE, text=True).stdout.strip() + "/VictoriaMetrics"
 FILES = {
     "app/vmselect/graphite": ["eval_test.go", "transform_test.go", "metrics_api_test.go", "natural_compare_test.go"],
     "app/vmselect/graphiteql": ["lexer_test.go", "parser_test.go"],

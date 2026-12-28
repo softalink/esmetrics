@@ -18,8 +18,13 @@ fn main() {
     let mut args = std::env::args().skip(1);
     let case = args.next().expect("usage: relabel_bench <case> <iterations>");
     let iterations: u64 = args.next().and_then(|n| n.parse().ok()).expect("usage: relabel_bench <case> <iterations>");
-    let reference = std::env::var("VM_REF")
-        .unwrap_or_else(|_| format!("{}/esmetrics-ref/VictoriaMetrics", std::env::var("HOME").unwrap()));
+    let reference = std::env::var("VM_REF").unwrap_or_else(|_| {
+        format!(
+            "{}/esmetrics-ref/{}/VictoriaMetrics",
+            std::env::var("HOME").unwrap(),
+            include_str!("../../../UPSTREAM").trim()
+        )
+    });
     let source = std::fs::read_to_string(format!("{reference}/lib/promrelabel/relabel_timing_test.go")).unwrap().leak();
     let start = source.find(&format!("b.Run(\"{case}\"")).expect("unknown case");
     let body = &source[start..];

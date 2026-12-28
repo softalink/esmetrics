@@ -176,19 +176,14 @@ These properties are the same as in Go, but easy to miss:
 ## Development
 
 - [docs/DESIGN.md](docs/DESIGN.md): goals, porting rules and design; [docs/STATUS.md](docs/STATUS.md): progress and open items.
-- Some tools compare with the original. They expect this layout, where `VM_REF` overrides the first path for some of them:
-
-  ```bash
-  mkdir -p ~/esmetrics-ref/ext ~/esmetrics-ref/release
-  git clone -b v1.159.0 --depth 1 https://github.com/VictoriaMetrics/VictoriaMetrics ~/esmetrics-ref/VictoriaMetrics
-  git clone -b v1.159.0-cluster --depth 1 https://github.com/VictoriaMetrics/VictoriaMetrics ~/esmetrics-ref/VictoriaMetrics-cluster
-  git clone https://github.com/VictoriaMetrics/metricsql ~/esmetrics-ref/ext/metricsql   # the version from go.mod
-  # the official release binary, victoria-metrics-prod, goes to ~/esmetrics-ref/release
-  # those of v1.132.0 and v1.157.0 go to ~/esmetrics-ref/release/victoria-metrics-linux-amd64-<version>[-cluster], see tools/apptest.sh
-  ```
+- [docs/UPGRADING.md](docs/UPGRADING.md): how to follow a new release of VictoriaMetrics, by hand or automatically. The ported version is in the file `UPSTREAM`.
+- Some tools compare with the original. `tools/upstream.py fetch` downloads the Go sources and the official programs of the ported version to
+  `~/esmetrics-ref/<version>`. It needs Go, Git and about 1.2 GB. `VM_REF` selects another Go tree for some of the tools.
 
   | Tool | Purpose |
   |---|---|
+  | `tools/upstream.py` | finds, downloads and starts the port of a new release |
+  | `tools/gates.sh` | runs all the checks which decide whether a port is complete, except for benchmarks |
   | `tools/test_manifest.py check` | every Go test of the finished parts has a port or a written exclusion; lists the tests still to do |
   | `tools/apptest.sh <binary or directory>` | Go's integration tests against the single-node binary or the cluster programs; needs Go |
   | `tools/compare_responses.py` | responses of the Go and Rust binaries to the same requests |

@@ -92,7 +92,10 @@ impl Server {
 #[test]
 fn informational_flags() {
     let (code, stdout, stderr) = run(&["-version"]);
-    assert!(code == 0 && stdout.contains("v1.159.0") && stderr.is_empty(), "{code} {stdout} {stderr}");
+    assert!(
+        code == 0 && stdout.contains(include_str!("../../../UPSTREAM").trim()) && stderr.is_empty(),
+        "{code} {stdout} {stderr}"
+    );
 
     let (code, stdout, stderr) = run(&["-help"]);
     assert!(code == 0 && stderr.is_empty(), "{code} {stderr}");
