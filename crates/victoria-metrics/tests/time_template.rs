@@ -23,22 +23,27 @@ fn populate_time_tpl(s: &str, now: i64) -> String {
     re.replace_all(s, replace).into_owned()
 }
 
-#[test]
-fn populate_time_tpl_string() {
-    // 2006-01-02T15:04:05Z
-    let now = 1_136_214_245 * NANOS_PER_SEC;
-    for (s, expected) in [
-        ("", ""),
-        ("{TIME_S}", "1136214245"),
-        (
-            "now: {TIME_S}, past 30s: {TIME_MS-30s}, now: {TIME_S}",
-            "now: 1136214245, past 30s: 1136214215000, now: 1136214245",
-        ),
-        (
-            "now: {TIME_MS}, past 30m: {TIME_MSZ-30m}, past 2h: {TIME_NS-2h}",
-            "now: 1136214245000, past 30m: 1136212445000, past 2h: 1136207045000000000",
-        ),
-    ] {
-        assert_eq!(populate_time_tpl(s, now), expected);
+/// Named like the Go package, so `tools/test_manifest.py` finds the test.
+mod test {
+    use super::*;
+
+    #[test]
+    fn populate_time_tpl_string() {
+        // 2006-01-02T15:04:05Z
+        let now = 1_136_214_245 * NANOS_PER_SEC;
+        for (s, expected) in [
+            ("", ""),
+            ("{TIME_S}", "1136214245"),
+            (
+                "now: {TIME_S}, past 30s: {TIME_MS-30s}, now: {TIME_S}",
+                "now: 1136214245, past 30s: 1136214215000, now: 1136214245",
+            ),
+            (
+                "now: {TIME_MS}, past 30m: {TIME_MSZ-30m}, past 2h: {TIME_NS-2h}",
+                "now: 1136214245000, past 30m: 1136212445000, past 2h: 1136207045000000000",
+            ),
+        ] {
+            assert_eq!(populate_time_tpl(s, now), expected);
+        }
     }
 }
