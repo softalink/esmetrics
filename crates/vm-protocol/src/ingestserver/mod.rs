@@ -10,14 +10,16 @@ use std::io::{self, Read};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
 use std::os::fd::{BorrowedFd, RawFd};
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use vm_http::netutil::{Accepted, BoxStream, TcpListener, listen_udp, report_conn_without_thread};
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::metrics::{Counter, get_or_create_counter};
 use vm_runtime::{cgroup, clock, errorf, fatalf, infof};
+
+use crate::pending::Pending;
 
 pub use conns_map::{ConnGuard, ConnsMap};
 
@@ -74,40 +76,6 @@ struct Conn {
 /// Serves one TCP connection from the given client. The guard must be dropped before the stream.
 type ServeConn = Arc<dyn Fn(BoxStream, SocketAddr, ConnGuard) + Send + Sync>;
 
-/// The TCP connections being served by the servers of this module.
-static ACTIVE_CONNS: AtomicUsize = AtomicUsize::new(0);
-
-/// Counts a connection until it is dropped.
-struct ActiveConn;
-
-impl ActiveConn {
-    fn new() -> Self {
-        ACTIVE_CONNS.fetch_add(1, Ordering::SeqCst);
-        Self
-    }
-}
-
-impl Drop for ActiveConn {
-    fn drop(&mut self) {
-        ACTIVE_CONNS.fetch_sub(1, Ordering::SeqCst);
-    }
-}
-
-/// Waits until the data of the clients which have closed their TCP connections is processed, up to `max_wait`.
-///
-/// Line protocols have no responses, so a client can't know when this happens. Clients which keep their connections open make this wait for `max_wait`.
-pub fn wait_for_closed_conns(max_wait: Duration) {
-    const STEP: Duration = Duration::from_millis(5);
-    let deadline = Instant::now() + max_wait;
-    loop {
-        // The first step gives new connections the time to be accepted.
-        clock::sleep(STEP);
-        if ACTIVE_CONNS.load(Ordering::SeqCst) == 0 || Instant::now() >= deadline {
-            return;
-        }
-    }
-}
-
 /// Accepts connections until the listener is shut down, serving each in its own thread.
 fn accept_loop(ln: &TcpListener, conns: &Arc<ConnsMap>, stopping: &AtomicBool, name: &str, serve: &ServeConn) {
     let mut threads: Vec<JoinHandle<()>> = Vec::new();
@@ -126,7 +94,7 @@ fn accept_loop(ln: &TcpListener, conns: &Arc<ConnsMap>, stopping: &AtomicBool, n
         };
         let Some(guard) = conns.add(accepted.raw_fd(), accepted.peer_addr()) else { break };
         let conn = Conn { guard, accepted };
-        let active = ActiveConn::new();
+        let pending = Pending::new();
         let serve = Arc::clone(serve);
         threads.retain(|t| !t.is_finished());
         let thread = std::thread::Builder::new().spawn(move || {
@@ -135,7 +103,7 @@ fn accept_loop(ln: &TcpListener, conns: &Arc<ConnsMap>, stopping: &AtomicBool, n
             if let Ok((stream, peer)) = accepted.into_stream() {
                 serve(stream, peer, guard);
             }
-            drop(active);
+            drop(pending);
         });
         match thread {
             Ok(t) => threads.push(t),

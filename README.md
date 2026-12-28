@@ -103,8 +103,8 @@ The same holds for the on-disk queues of vmagent and for backups: each side cont
 - **vmctl:** chunks which cannot be decoded, invalid regexps, retentions which divide by zero and the end of the input at a prompt stop the import with an
   error. Go panics or skips the data silently. Credentials in addresses are masked in the output and replaced by a hash in migration state files, whose names then differ from
   Go's, so a migration started with Go isn't resumed. Invalid headers aren't shown. The points of an OpenTSDB series are sorted by time. Flags don't accept hexadecimal floats.
-- **Flushing:** `/internal/force_flush` of the single-node server also flushes the data of Graphite, InfluxDB and OpenTSDB clients which have just closed their
-  connection. If other clients keep theirs open, it takes 200 ms longer.
+- **Flushing:** `/internal/force_flush` first waits up to 200 ms for data which was received, but not processed yet: blocks from `vminsert`, and data of Graphite,
+  InfluxDB and OpenTSDB clients which have just closed their connection. Connections which stay open make it wait for the 200 ms.
 - **Binary:** it is linked dynamically with glibc (2.34 or newer), while the official binary is static.
 - **Time zones:** `-loggerTimezone` needs the zoneinfo of the system (`/usr/share/zoneinfo`), which Go embeds in its binary.
 - **Switching back to Go:** the TSID cache is persisted in another format under Go's name, so Go logs an error about

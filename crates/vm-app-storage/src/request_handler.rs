@@ -1,6 +1,7 @@
 //! The HTTP endpoints of the storage.
 use std::io::Write;
 use std::sync::Arc;
+use std::time::Duration;
 
 use parking_lot::Mutex;
 use vm_http::httpserver::{Request, ResponseWriter, check_auth_flag, check_csrf};
@@ -12,6 +13,9 @@ use vm_util::stringsutil::json_string;
 use crate::flags::{FORCE_FLUSH_AUTH_KEY, FORCE_MERGE_AUTH_KEY, LOG_NEW_SERIES_AUTH_KEY, SNAPSHOT_AUTH_KEY};
 use crate::time_format::{format_seconds_duration, format_unix_local};
 use crate::vmstorage::VMStorage;
+
+/// How long a forced flush waits for received data which isn't processed yet.
+const MAX_PENDING_WAIT: Duration = Duration::from_millis(200);
 
 counter!(ACTIVE_FORCE_MERGES, "vm_active_force_merges");
 counter!(SNAPSHOTS_CREATE_TOTAL, r#"vm_http_requests_total{path="/snapshot/create"}"#);
@@ -47,6 +51,8 @@ impl VMStorage {
             "/internal/force_flush" => {
                 if check_auth_flag(w, r, FORCE_FLUSH_AUTH_KEY.get()) && check_csrf(w, r) {
                     infof!("flushing storage to make pending data available for reading");
+                    // Unlike in Go, data which was received before is flushed, too.
+                    vm_protocol::pending::wait(MAX_PENDING_WAIT);
                     self.s.debug_flush();
                 }
                 return true;

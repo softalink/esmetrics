@@ -4,6 +4,8 @@ use crossbeam_channel::{Sender, bounded};
 use parking_lot::RwLock;
 use vm_runtime::{cgroup, panicf};
 
+use crate::pending::Pending;
+
 type Work = Box<dyn FnOnce() + Send>;
 
 struct Workers {
@@ -18,6 +20,11 @@ pub fn schedule_unmarshal_work(work: impl FnOnce() + Send + 'static) {
     let tx = WORKERS.read().as_ref().map(|w| w.tx.clone());
     match tx {
         Some(tx) => {
+            let pending = Pending::new();
+            let work = move || {
+                work();
+                drop(pending);
+            };
             if let Err(e) = tx.send(Box::new(work)) {
                 (e.into_inner())();
             }

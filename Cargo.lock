@@ -907,6 +907,7 @@ dependencies = [
  "vm-fs",
  "vm-http",
  "vm-mergeset",
+ "vm-protocol",
  "vm-runtime",
  "vm-storage",
  "vm-util",

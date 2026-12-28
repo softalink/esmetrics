@@ -64,10 +64,13 @@ fn opentsdb_serves_telnet_http_and_udp() {
 }
 
 #[test]
-fn waits_for_closed_conns() {
+fn pending_conns_are_waited_for() {
     let got = Arc::new(Mutex::new(0));
     let dst = Arc::clone(&got);
+    let (started, wait_started) = std::sync::mpsc::channel();
+    let started = Mutex::new(started);
     let handler: InsertHandler = Arc::new(move |r: &mut dyn Read| {
+        started.lock().send(())?;
         r.read_to_end(&mut Vec::new())?;
         std::thread::sleep(Duration::from_millis(50));
         *dst.lock() += 1;
@@ -76,13 +79,14 @@ fn waits_for_closed_conns() {
     let server = graphite::must_start("127.0.0.1:0", false, handler);
     for n in 1..=3 {
         TcpStream::connect(server.local_addr()).unwrap().write_all(b"foo 1 2\n").unwrap();
-        wait_for_closed_conns(Duration::from_secs(10));
+        wait_started.recv_timeout(Duration::from_secs(10)).unwrap();
+        crate::pending::wait(Duration::from_secs(10));
         assert_eq!(*got.lock(), n);
     }
     // A client which keeps its connection doesn't block for longer than the limit.
     let _idle = TcpStream::connect(server.local_addr()).unwrap();
-    let start = Instant::now();
-    wait_for_closed_conns(Duration::from_millis(50));
+    let start = std::time::Instant::now();
+    crate::pending::wait(Duration::from_millis(50));
     assert!(start.elapsed() < Duration::from_secs(5));
     server.must_stop();
 }

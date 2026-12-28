@@ -4,6 +4,7 @@ mod gojson;
 pub mod goyaml;
 pub mod influxutil;
 pub mod ingestserver;
+pub mod pending;
 pub mod prommetadata;
 pub mod prompb;
 pub mod promrelabel;

@@ -254,10 +254,13 @@ impl StorageNode {
     /// Asks the thread of the node to send the buffered rows now. Returns the number of the buffer for [`Self::wait_sent`].
     pub(super) fn start_flush(&self) -> u64 {
         let br = self.br.lock();
-        let target = self.taken_bufs.load(Ordering::SeqCst) + u64::from(!br.buf.is_empty());
+        let has_rows = !br.buf.is_empty();
+        let target = self.taken_bufs.load(Ordering::SeqCst) + u64::from(has_rows);
         drop(br);
-        // If there is a message already, the thread hasn't taken the rows yet.
-        let _ = self.wake.0.try_send(());
+        if has_rows {
+            // If there is a message already, the thread hasn't taken the rows yet.
+            let _ = self.wake.0.try_send(());
+        }
         target
     }
 

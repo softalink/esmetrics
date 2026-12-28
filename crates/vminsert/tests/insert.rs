@@ -198,13 +198,17 @@ fn insert() {
     assert_eq!(status, 204, "{body}");
     eventually("the other rows must arrive", || rows().len() == 4 + 30_000 + 2);
 
-    // The nodes have the rows of a native import when it returns. They process the received blocks in other threads, which takes far less than
-    // the time until the next periodic flush.
+    // The nodes have the rows of a native import when it returns. They process the received blocks in other threads, so this waits a bit, but
+    // less than the 200 ms until the next periodic flush. Without the flush the chance to pass is below 1e-4.
     for i in 0..20 {
         let name = format!("native{i}");
         assert_eq!(send("POST", "/insert/10/prometheus/api/v1/import/native", &[], native_body(&name)).0, 204);
-        std::thread::sleep(Duration::from_millis(20));
-        assert_eq!(rows().get(&format!("AccountID=10, ProjectID=0, {name}{{}}")), Some(&7.0), "{name}");
+        let series = format!("AccountID=10, ProjectID=0, {name}{{}}");
+        let deadline = Instant::now() + Duration::from_millis(100);
+        while !rows().contains_key(&series) && Instant::now() < deadline {
+            std::thread::sleep(Duration::from_millis(1));
+        }
+        assert_eq!(rows().get(&series), Some(&7.0), "{name}");
     }
 
     // Garbage from other vminsert nodes.
