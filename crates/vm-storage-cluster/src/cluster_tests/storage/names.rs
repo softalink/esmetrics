@@ -1,11 +1,14 @@
 //! Ids, names and filters of tenants.
 use std::borrow::Cow;
 
+use crate::storage::block::Block;
 use crate::storage::block_header::BlockHeader;
 use crate::storage::index_db::match_name;
 use crate::storage::metaindex_row::MetaindexRow;
 use crate::storage::metric_name::{MetricName, marshal_metric_name_raw};
+use crate::storage::native_block::NativeBlock;
 use crate::storage::tag_filters::TagFilters;
+use crate::storage::time::TimeRange;
 use crate::storage::tsid::{MARSHALED_TSID_SIZE, Tsid};
 use crate::storage::{MetricRow, SearchQuery, TenantToken, marshal_metric_row, unmarshal_metric_rows};
 use crate::tenant::{Tenant, TenantSets};
@@ -89,6 +92,20 @@ fn metric_name_marshal_without_tenant() {
     let mut got = mn.clone();
     got.unmarshal_without_tenant(&without_tenant).unwrap();
     assert_eq!(got, MetricName { tenant: Tenant::default(), ..mn });
+}
+
+/// Exported blocks don't contain the tenant.
+#[test]
+fn native_block_has_no_tenant() {
+    let mn = metric_name("foo", &[("a", "b")]);
+    let (mut name, mut data) = (Vec::new(), Vec::new());
+    mn.marshal_without_tenant(&mut name);
+    let mut block = Block::default();
+    block.init(Tsid::default(), &[1000, 2000], &[5, 7], 0, 64);
+    block.marshal_portable(&mut data);
+    let got = NativeBlock::decode(&name, &data, TimeRange { min_timestamp: 0, max_timestamp: 5000 }).unwrap();
+    assert_eq!(got.metric_name, MetricName { tenant: Tenant::default(), ..mn });
+    assert_eq!((got.timestamps, got.values), (vec![1000, 2000], vec![5.0, 7.0]));
 }
 
 #[test]
