@@ -1,9 +1,13 @@
 //! The HTTP routes of the binary: `requestHandler` and `isAuthKeyProtectedPath` of `main.go`.
 use std::io::{self, Write};
+use std::time::Duration;
 
 use vm_http::httpserver::{Request, ResponseWriter, write_api_help};
 use vm_runtime::buildinfo;
 use vm_runtime::gofmt::Quoted;
+
+/// How long `/internal/force_flush` waits for the data of closed connections.
+const MAX_INGESTION_WAIT: Duration = Duration::from_millis(200);
 
 const USEFUL_ENDPOINTS: &[(&str, &str)] = &[
     ("vmui", "Web UI"),
@@ -64,6 +68,10 @@ pub fn handle(w: &mut ResponseWriter, r: &mut Request) -> bool {
         // An error means that the client is gone.
         let _ = write_index(w);
         return true;
+    }
+    if r.path() == "/internal/force_flush" {
+        // Unlike in Go, data sent before over a line protocol is flushed, too.
+        vm_protocol::ingestserver::wait_for_closed_conns(MAX_INGESTION_WAIT);
     }
     vm_app_insert::request_handler(w, r)
         || vm_app_select::request_handler(w, r)

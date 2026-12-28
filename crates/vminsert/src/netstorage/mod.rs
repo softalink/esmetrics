@@ -11,7 +11,7 @@ mod tests;
 
 use std::sync::{Arc, LazyLock};
 use std::thread::JoinHandle;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::Result;
 use crossbeam_channel::Sender;
@@ -141,6 +141,14 @@ impl StorageNodesBucket {
     }
 }
 
+/// The limit on waiting in [`flush_to_storage_nodes`], which matters if nodes are unavailable.
+const MAX_FLUSH_WAIT: Duration = Duration::from_secs(1);
+
+/// Sends the buffered samples to the nodes without waiting for the next periodic flush, and waits until the nodes have them.
+pub(crate) fn flush_to_storage_nodes() {
+    storage_nodes().flush_and_wait(MAX_FLUSH_WAIT);
+}
+
 static STORAGE_NODES: RwLock<Option<Arc<StorageNodesBucket>>> = RwLock::new(None);
 static METADATA_STORAGE_NODES: RwLock<Option<Arc<StorageNodesBucket>>> = RwLock::new(None);
 
@@ -249,6 +257,14 @@ fn init_storage_nodes(
 }
 
 impl StorageNodesBucket {
+    fn flush_and_wait(&self, max_wait: Duration) {
+        let deadline = Instant::now() + max_wait;
+        let targets: Vec<u64> = self.sns.iter().map(|sn| sn.start_flush()).collect();
+        for (sn, target) in self.sns.iter().zip(targets) {
+            sn.wait_sent(target, deadline);
+        }
+    }
+
     fn start(self: &Arc<Self>) {
         let mut threads = self.threads.lock();
         let mut spawn = |name: &str, f: Box<dyn FnOnce() + Send>| match std::thread::Builder::new()

@@ -128,7 +128,6 @@ These checks of ported Go tests have no Rust counterpart. Everything else of the
 
 | Go test | Left out | Reason |
 |---|---|---|
-| `lib/storage` `TestAppendPartsToMerge` | appending to a non-empty slice, in all 18 cases | Go's production code only passes nil, so `parts_to_merge` returns a new list. The test checks instead that the source list is kept and that the result refers to its parts |
 | `lib/storage` `TestIsSingleMetricNameFilter` | the nil filter `[]*TagFilters{nil}`; the nil and the empty slice are one case | a slice element can't be nil, and the type has a single empty value |
 | `lib/storage` `TestStorageOpenClose`, `TestStorageAddRows_MaxBackfillAge` | the value `-1` of `Retention` and `MaxBackfillAge`; zero, which Go treats the same, is used | `Duration` can't be negative. The flags reject negative values in both versions (`TestDurationSetFailure`), so none reaches the storage |
 | `lib/promutil` `TestLabels` | calls of `InternStrings` and of the `GetLabels`/`PutLabels` pool; `Len()` of nil labels, for which the default value is used | Go's `InternStrings` assigns to copies of the labels, so it doesn't change them, and the port has no such step. The port has no pool of `Labels`, and a value can't be nil |

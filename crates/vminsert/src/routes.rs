@@ -123,7 +123,13 @@ fn route(at: At, w: &mut ResponseWriter, r: &mut Request, suffix: &str) -> bool 
             ingest(at, w, r, &CSVIMPORT, &CSVIMPORT_ERRORS, crate::csvimport::insert_handler, no_content);
         }
         "prometheus/api/v1/import/native" => {
-            ingest(at, w, r, &NATIVE, &NATIVE_ERRORS, crate::native::insert_handler, no_content);
+            // Unlike in Go, the storage nodes have the data when vmctl gets the response, so it can be flushed and queried after a migration.
+            let handler = |at: At, r: &mut Request| {
+                let result = crate::native::insert_handler(at, r);
+                crate::netstorage::flush_to_storage_nodes();
+                result
+            };
+            ingest(at, w, r, &NATIVE, &NATIVE_ERRORS, handler, no_content);
         }
         "influx/write" | "influx/api/v2/write" => {
             add_influx_response_headers(w);

@@ -21,7 +21,8 @@ pub(super) fn get_parts_size(pws: &[Arc<PartWrapper>]) -> u64 {
 /// The summary size of the returned parts is limited by `max_out_bytes`.
 pub(super) fn get_parts_to_merge(pws: &PartWrappers, max_out_bytes: u64) -> PartWrappers {
     let idle: PartWrappers = pws.iter().filter(|pw| !pw.is_in_merge()).cloned().collect();
-    let to_merge = parts_to_merge(&idle, DEFAULT_PARTS_TO_MERGE, max_out_bytes);
+    let mut to_merge = Vec::new();
+    append_parts_to_merge(&mut to_merge, &idle, DEFAULT_PARTS_TO_MERGE, max_out_bytes);
     for pw in &to_merge {
         pw.set_in_merge(true);
     }
@@ -30,7 +31,8 @@ pub(super) fn get_parts_to_merge(pws: &PartWrappers, max_out_bytes: u64) -> Part
 
 /// Splits `pws` into the parts for optimal merge and the remaining parts.
 pub(super) fn get_parts_for_optimal_merge(mut pws: PartWrappers) -> (PartWrappers, PartWrappers) {
-    let to_merge = parts_to_merge(&pws, DEFAULT_PARTS_TO_MERGE, u64::MAX);
+    let mut to_merge = Vec::new();
+    append_parts_to_merge(&mut to_merge, &pws, DEFAULT_PARTS_TO_MERGE, u64::MAX);
     if to_merge.is_empty() {
         return (pws, Vec::new());
     }
@@ -42,11 +44,16 @@ pub(super) fn contains(pws: &[Arc<PartWrapper>], pw: &Arc<PartWrapper>) -> bool 
     pws.iter().any(|x| Arc::ptr_eq(x, pw))
 }
 
-/// Returns optimal parts to merge from `src` (Go's `appendPartsToMerge`).
-pub(super) fn parts_to_merge(src: &PartWrappers, max_parts_to_merge: usize, max_out_bytes: u64) -> PartWrappers {
+/// Appends optimal parts to merge from `src` to `dst`.
+pub(super) fn append_parts_to_merge(
+    dst: &mut PartWrappers,
+    src: &PartWrappers,
+    max_parts_to_merge: usize,
+    max_out_bytes: u64,
+) {
     if src.len() < 2 {
         // There is no need in merging zero or one part :)
-        return Vec::new();
+        return;
     }
     if max_parts_to_merge < 2 {
         panicf!("BUG: maxPartsToMerge cannot be smaller than 2; got {max_parts_to_merge}");
@@ -89,7 +96,7 @@ pub(super) fn parts_to_merge(src: &PartWrappers, max_parts_to_merge: usize, max_
     let min_m = (max_parts_to_merge as f64 / 2.0).max(MIN_MERGE_MULTIPLIER);
     if max_m < min_m {
         // There is no sense in merging parts with too small m, since this leads to high disk write IO.
-        return Vec::new();
+        return;
     }
-    best.to_vec()
+    dst.extend_from_slice(best);
 }

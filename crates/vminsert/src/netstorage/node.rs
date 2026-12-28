@@ -1,10 +1,10 @@
 //! `storageNode`: the client of a `vmstorage` node.
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock};
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
 use anyhow::{Result, anyhow};
-use crossbeam_channel::{Receiver, RecvTimeoutError, TryRecvError};
+use crossbeam_channel::{Receiver, RecvTimeoutError, Sender, TryRecvError, select};
 use parking_lot::{Condvar, Mutex};
 use vm_http::handshake::{self, BufferedConn, Conn};
 use vm_http::netutil::TcpDialer;
@@ -55,14 +55,31 @@ impl Ticker {
         Self { next: clock::monotonic_nanos().saturating_add(period), period }
     }
 
+    fn left(&self) -> Duration {
+        Duration::from_nanos(u64::try_from(self.next - clock::monotonic_nanos()).unwrap_or(0))
+    }
+
     /// Waits for the next tick. Returns false if `stop` is closed.
     fn wait(&mut self, stop: &Receiver<()>) -> bool {
-        let left = u64::try_from(self.next - clock::monotonic_nanos()).unwrap_or(0);
-        if !wait_unless_stopped(stop, Duration::from_nanos(left)) {
+        if !wait_unless_stopped(stop, self.left()) {
             return false;
         }
-        self.next = self.next.saturating_add(self.period).max(clock::monotonic_nanos());
+        self.advance();
         true
+    }
+
+    /// Like [`Self::wait`], but a message to `wake` ends the waiting early.
+    fn wait_or_wake(&mut self, stop: &Receiver<()>, wake: &Receiver<()>) -> bool {
+        select! {
+            recv(stop) -> _ => return false,
+            recv(wake) -> _ => {}
+            default(self.left()) => self.advance(),
+        }
+        true
+    }
+
+    fn advance(&mut self) {
+        self.next = self.next.saturating_add(self.period).max(clock::monotonic_nanos());
     }
 }
 
@@ -149,6 +166,12 @@ pub(crate) struct StorageNode {
     pub(super) br: Mutex<BufRows>,
     /// It is notified when there is free space in [`Self::br`], or the state of the node changes.
     pub(super) br_cond: Condvar,
+    /// Makes the thread of the node send [`Self::br`] without waiting for the next flush.
+    wake: (Sender<()>, Receiver<()>),
+    /// How many times the thread of the node took [`Self::br`]. It changes under the lock of `br`.
+    taken_bufs: AtomicU64,
+    /// How many of the taken buffers were sent.
+    sent_bufs: AtomicU64,
     conn: Mutex<ConnState>,
     pub(super) metrics: NodeMetrics,
     /// The moving average of the share of time spent on sending, which shows slow nodes.
@@ -170,6 +193,9 @@ impl StorageNode {
             is_read_only: AtomicBool::new(false),
             br: Mutex::default(),
             br_cond: Condvar::new(),
+            wake: crossbeam_channel::bounded(1),
+            taken_bufs: AtomicU64::new(0),
+            sent_bufs: AtomicU64::new(0),
             conn: Mutex::new(ConnState { bc: None, has_dial_error: false, last_send_time: clock::monotonic_nanos() }),
             metrics: NodeMetrics::new(ms, addr, rpc_name),
             avg_saturation: Mutex::new(VariableEwma::new(180.0)),
@@ -223,6 +249,26 @@ impl StorageNode {
         // With the lock, a thread can't miss this between its check of the state and the start of waiting.
         let _br = self.br.lock();
         self.br_cond.notify_all();
+    }
+
+    /// Asks the thread of the node to send the buffered rows now. Returns the number of the buffer for [`Self::wait_sent`].
+    pub(super) fn start_flush(&self) -> u64 {
+        let br = self.br.lock();
+        let target = self.taken_bufs.load(Ordering::SeqCst) + u64::from(!br.buf.is_empty());
+        drop(br);
+        // If there is a message already, the thread hasn't taken the rows yet.
+        let _ = self.wake.0.try_send(());
+        target
+    }
+
+    /// Waits until the buffer is sent, up to `deadline`.
+    pub(super) fn wait_sent(&self, target: u64, deadline: Instant) {
+        let mut br = self.br.lock();
+        while self.sent_bufs.load(Ordering::SeqCst) < target && !self.is_stopping() {
+            if self.br_cond.wait_until(&mut br, deadline).timed_out() {
+                return;
+            }
+        }
     }
 
     #[cfg(test)]
@@ -396,11 +442,14 @@ impl StorageNodesBucket {
         while !must_stop {
             if sn.br.lock().buf.is_empty() {
                 // The buffer is flushed for the last time after the stop.
-                must_stop = !ticker.wait(stop);
+                must_stop = !ticker.wait_or_wake(stop, &sn.wake.1);
             }
             {
                 let mut buffered = sn.br.lock();
                 std::mem::swap(&mut *buffered, &mut br);
+                if !br.buf.is_empty() {
+                    sn.taken_bufs.fetch_add(1, Ordering::SeqCst);
+                }
                 sn.br_cond.notify_all();
             }
             let now = fasttime::unix_timestamp();
@@ -424,6 +473,8 @@ impl StorageNodesBucket {
                 sn.check_health();
             }
             br.reset();
+            sn.sent_bufs.fetch_add(1, Ordering::SeqCst);
+            sn.notify();
         }
     }
 

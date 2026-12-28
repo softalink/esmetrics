@@ -3,7 +3,6 @@ use std::collections::BTreeSet;
 use tempfile::TempDir;
 
 use super::merger::get_max_out_bytes;
-use super::select::parts_to_merge;
 use super::*;
 use crate::go_rand::Rand;
 use crate::storage::index_db::IndexDb;
@@ -90,14 +89,21 @@ fn sizes(pws: &PartWrappers) -> Vec<u64> {
 
 #[test]
 fn append_parts_to_merge() {
-    // Go also checks appending to non-empty dst, which its production code never does. The Rust version returns a new list.
     let f = |max_parts_to_merge: usize, initial: &[u64], expected: &[u64]| {
         let pws = new_test_part_wrappers_for_sizes(initial);
-        let pms = parts_to_merge(&pws, max_parts_to_merge, 1_000_000_000);
+        let mut pms = Vec::new();
+        select::append_parts_to_merge(&mut pms, &pws, max_parts_to_merge, 1_000_000_000);
         assert_eq!(sizes(&pms), expected, "maxPartsToMerge={max_parts_to_merge}, initialSizes={initial:?}");
         // The callers look up the returned parts in the source list, so these must be the same parts, and the list must be kept.
         assert!(pms.iter().all(|pw| select::contains(&pws, pw)), "{initial:?}");
         assert_eq!(sizes(&pws), initial);
+
+        // Appending to a non-empty list keeps what it has.
+        let prefix = new_test_part_wrappers_for_sizes(&[1, 2, 3]);
+        let mut appended = prefix.clone();
+        select::append_parts_to_merge(&mut appended, &pws, max_parts_to_merge, 1_000_000_000);
+        assert!(appended.iter().zip(&prefix).all(|(a, b)| Arc::ptr_eq(a, b)), "{initial:?}");
+        assert_eq!(sizes(&appended)[prefix.len()..], *expected, "{initial:?}");
     };
     f(2, &[], &[]);
     f(2, &[123], &[]);
@@ -132,7 +138,8 @@ fn append_parts_to_merge_many_parts() {
     let mut iterations_count = 0;
     let mut size_merged_total = 0;
     loop {
-        let pms = parts_to_merge(&pws, DEFAULT_PARTS_TO_MERGE, max_out_size);
+        let mut pms = Vec::new();
+        select::append_parts_to_merge(&mut pms, &pws, DEFAULT_PARTS_TO_MERGE, max_out_size);
         if pms.is_empty() {
             break;
         }

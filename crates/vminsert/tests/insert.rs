@@ -12,7 +12,9 @@ use vm_http::httpserver::{Request, ResponseWriter};
 use vm_protocol::prompb::{Label, Sample, WriteRequest};
 use vm_rpc::vminsertapi::{Api, Server};
 use vm_runtime::metrics;
+use vm_storage::storage::block::Block;
 use vm_storage::storage::metric_name::MetricName;
+use vm_storage::storage::tsid::Tsid;
 use vm_storage::storage::{MetricRowRef, ReadOnlyError, metricsmetadata};
 
 /// Keeps what it receives.
@@ -101,6 +103,25 @@ fn free_addr() -> String {
     TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap().to_string()
 }
 
+/// A native export of one sample of the series `name`.
+fn native_body(name: &str) -> Vec<u8> {
+    let mut metric_name = Vec::new();
+    MetricName { metric_group: name.as_bytes().to_vec(), ..MetricName::default() }
+        .marshal_without_tenant(&mut metric_name);
+    let mut block = Block::default();
+    block.init(Tsid::default(), &[1000], &[7], 0, 64);
+    let mut data = Vec::new();
+    block.marshal_portable(&mut data);
+    let mut body = Vec::new();
+    vm_encoding::encoding::marshal_int64(&mut body, 1000);
+    vm_encoding::encoding::marshal_int64(&mut body, 1000);
+    for frame in [metric_name, data] {
+        body.extend_from_slice(&(frame.len() as u32).to_be_bytes());
+        body.extend_from_slice(&frame);
+    }
+    body
+}
+
 #[test]
 fn insert() {
     let nodes = [Arc::new(Node::default()), Arc::new(Node::default())];
@@ -177,6 +198,15 @@ fn insert() {
     assert_eq!(status, 204, "{body}");
     eventually("the other rows must arrive", || rows().len() == 4 + 30_000 + 2);
 
+    // The nodes have the rows of a native import when it returns. They process the received blocks in other threads, which takes far less than
+    // the time until the next periodic flush.
+    for i in 0..20 {
+        let name = format!("native{i}");
+        assert_eq!(send("POST", "/insert/10/prometheus/api/v1/import/native", &[], native_body(&name)).0, 204);
+        std::thread::sleep(Duration::from_millis(20));
+        assert_eq!(rows().get(&format!("AccountID=10, ProjectID=0, {name}{{}}")), Some(&7.0), "{name}");
+    }
+
     // Garbage from other vminsert nodes.
     for garbage in [&b"garbage"[..], b"vminsert.02", b"vminsert.03\x02", &[0xff; 1000]] {
         let mut conn = TcpStream::connect(&clusternative).unwrap();
@@ -190,7 +220,7 @@ fn insert() {
     let before = nodes[0].rows.lock().len();
     let body: String = (0..1000).map(|i| format!("ro{{i=\"{i}\"}} {i} 1000\n")).collect();
     assert_eq!(send("POST", &format!("/insert/9/{text}"), &[], body).0, 204);
-    eventually("the rows must arrive", || rows().len() == 4 + 30_000 + 2 + 1000);
+    eventually("the rows must arrive", || rows().len() == 4 + 30_000 + 2 + 20 + 1000);
     assert_eq!(nodes[0].rows.lock().len(), before);
     assert_eq!(metric("vm_rpc_vmstorage_is_read_only"), 1.0);
 
@@ -201,6 +231,6 @@ fn insert() {
     // The buffered rows are sent before the stop.
     assert_eq!(send("POST", &format!("/insert/9/{text}"), &[], "last 1 1000\n").0, 204);
     layers.stop();
-    eventually("the last row must arrive", || rows().len() == 4 + 30_000 + 2 + 1000 + 1);
+    eventually("the last row must arrive", || rows().len() == 4 + 30_000 + 2 + 20 + 1000 + 1);
     servers.into_iter().for_each(Server::must_stop);
 }
