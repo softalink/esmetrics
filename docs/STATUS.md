@@ -8,7 +8,7 @@
 | 3 | Breadth: other protocols, relabel, promscrape + discovery, streamaggr, graphite, UI | done |
 | 4 | apptest suite, Go/Rust response and on-disk equivalence | done |
 | 5 | Tuning until every benchmark metric beats Go; final 3-day confirmation | done |
-| 6-10 | The rest of the release, see docs/PLAN-FULL-RELEASE.md | wave 6 in progress |
+| 6-10 | The rest of the release, see docs/PLAN-FULL-RELEASE.md | waves 6, 7 and 8 done, 9 in progress |
 
 ## Log
 - 2026-12-26: Go baseline run go-1 (`~/esmetrics-ref/work/result-go-1.json`). Still to do: 2 more Go runs, alternating with Rust.
@@ -206,7 +206,7 @@
     than line breaks reach the headers for the backend, where Go answers 502. vmbackup and vmrestore lack the five `vm_cache_*` metrics of Go's regexp cache.
     The cloud storages weren't tested with real accounts.
   - vmctl (wave 8e) is merged as well. It has a version now, so `--version` works, which its tests skipped. All the tools are required in the manifest.
-    The one exclusion is new: `TestPopulateTimeTplString` tests a function which nothing in the release calls, see docs/tests/exclusions.tsv.
+    No exclusions: `TestPopulateTimeTplString` tests a helper which nothing in the release calls, so its port is in crates/victoria-metrics/tests/time_template.rs.
   - The apptest `TestClusterTenantsToTenantsVmctlNativeProtocol` fails with Go's vmctl, too, if the official cluster binaries are used: the test calls the
     forced flush of vmstorage right after vmctl has ended, and waits only 2 s for the data. The likely cause is that vminsert still holds a part of the rows then.
     With a pause of 1 s after vmctl it passes 3 of 3 times with both the Go and the Rust vmctl, and fails 3 of 3 times with each of them without it.
