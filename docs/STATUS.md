@@ -285,11 +285,11 @@
   - `TestClusterTenantsToTenantsVmctlNativeProtocol` and `TestMixedGraphiteQueries` flush the storage before the data has arrived, and the empty result stays cached for 10 s. The former still fails
     always with official programs. Here vminsert answers a native import after the storage nodes have the rows, and `/internal/force_flush` waits up to 200 ms for received data (`vm_protocol::pending`).
     Both passed 40 of 40 extra runs. The changes were reviewed in a fresh context; its five findings are fixed.
-  - `TestClusterBackupRestore` and `TestLegacy132ClusterBackupRestore` fail now and then when they run in parallel, since both start vmbackup on port 8420. Go's vmbackup exits with the same error when the
-    port is in use. `tools/apptest.sh` runs the tests of backups one after the other, and removes the data which failed tests leave behind.
+  - `TestClusterBackupRestore` and `TestLegacy132ClusterBackupRestore` fail now and then when they run in parallel, since both start vmbackup on port 8420. In 30 parallel runs of these two
+    tests, 26 failed with official programs and 17 with Rust ones, all with "address already in use". `tools/apptest.sh` runs the tests of backups one after the other, and removes the data which failed tests leave behind.
   - The append cases of `TestAppendPartsToMerge` are ported. 4 partial ports remain in DESIGN.md: they check values or functions which don't exist in Rust.
   - Checks at 4fd64cc: 2679 Rust tests passed, 0 failed, 0 ignored; manifest complete; `cluster_compat`, `vminsert_compat`, `vmselect_compat`, `mixed_cluster`: no differences;
-    `compare_responses` as before; `compare_cluster_tsbs` equal with 100 hosts (4000 hosts were compared at c309823).
+    `compare_responses`, `compare_vmctl`, `compare_help` and `compare_vmagent` (the known timing difference in 1 of 1230 checks) as before; `compare_cluster_tsbs` equal with 100 hosts (4000 hosts were compared at c309823).
 - 2026-12-28: FINAL RESULTS (binaries built from 4fd64cc; later commits change only docs and `tools/apptest.sh`), TSBS cpu-only, 4000 hosts, 3 days, 3 alternating runs per side on agent-2.home,
   results `f3-*` (single-node) and `f3c-*` (cluster) in `~/esmetrics-ref/work`. Medians Go -> Rust. All 12 runs stored 1036800000 samples and settled.
 
