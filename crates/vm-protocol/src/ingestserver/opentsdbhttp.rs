@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use parking_lot::{Condvar, Mutex};
+use vm_http::headers::Headers;
 use vm_http::httpserver::{
     BareLf, BodyFraming, ChunkSizes, MAX_CHUNK_LINE, Request, ResponseWriter, check_basic_auth, check_chunk_end,
     errorf, status_text, trailers_len,
@@ -22,6 +23,7 @@ pub struct HttpRequest<'a> {
     pub uri: String,
     /// The `Content-Encoding` header.
     pub content_encoding: String,
+    pub headers: Headers,
     /// The body as it arrives from the client. The handler limits its size and concurrency.
     pub body: &'a mut dyn Read,
 }
@@ -79,6 +81,7 @@ struct Head {
     framing: BodyFraming,
     /// The client waits for `100 Continue` before it sends the body.
     expect_continue: bool,
+    headers: Headers,
 }
 
 /// Reads the request line and the headers.
@@ -97,6 +100,7 @@ fn read_head(r: &mut impl BufRead) -> io::Result<Head> {
         keep_alive: version == "HTTP/1.1",
         framing: BodyFraming::default(),
         expect_continue: false,
+        headers: Headers::new(),
     };
     let mut header_bytes = 0;
     loop {
@@ -122,6 +126,7 @@ fn read_head(r: &mut impl BufRead) -> io::Result<Head> {
         if version != "HTTP/1.0" || !name.eq_ignore_ascii_case("transfer-encoding") {
             head.framing.add_header(name, value).map_err(|_| invalid("bad request framing"))?;
         }
+        head.headers.add(name, value);
         match name.to_ascii_lowercase().as_str() {
             "authorization" => head.authorization = value.to_owned(),
             "x-forwarded-for" => head.forwarded_for = value.to_owned(),
@@ -313,7 +318,7 @@ fn handle<S: Stream>(
         return w;
     }
     counters.requests.inc();
-    let mut req = HttpRequest { uri: head.uri, content_encoding: head.content_encoding, body };
+    let mut req = HttpRequest { uri: head.uri, content_encoding: head.content_encoding, headers: head.headers, body };
     match handler(&mut req) {
         Ok(()) => w.write_header(204),
         Err(e) => {

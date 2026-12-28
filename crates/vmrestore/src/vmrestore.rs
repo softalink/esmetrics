@@ -5,7 +5,7 @@ use vm_backup::common::RemoteFs;
 use vm_backup::{Context, fslocal};
 use vm_http::{httpserver, pushmetrics};
 use vm_runtime::flagutil::{Bytes, RetentionDuration};
-use vm_runtime::{buildinfo, clock, envflag, fatalf, flag, flagutil, infof, logger, procutil, warnf};
+use vm_runtime::{buildinfo, clock, envflag, fatalf, flag, flagutil, infof, logger, metrics, procutil, warnf};
 use vm_util::regexutil::{CompiledRegex, compile};
 
 flag!(HTTP_LISTEN_ADDR: String, "httpListenAddr", ":8421".into(),
@@ -48,13 +48,19 @@ const UNUSED_FLAGS: &[&str] = &[
     "snapshot.tlsServerName",
 ];
 
+/// The same for the metrics.
+fn is_unused_metric(name: &str) -> bool {
+    name.starts_with("vm_concurrent_insert_") || name.starts_with("vm_zstd_block_")
+}
+
 /// The version reported unless `VM_BUILD_VERSION` is set at build time.
 const DEFAULT_VERSION: &str = concat!("vmrestore-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0");
 
 pub fn main() {
     let open_files_limit = procutil::raise_open_files_limit();
     buildinfo::set_version(option_env!("VM_BUILD_VERSION").unwrap_or(DEFAULT_VERSION));
-    flagutil::remove_flags(UNUSED_FLAGS);
+    flagutil::exclude_flags(|name| UNUSED_FLAGS.contains(&name));
+    metrics::exclude_metrics(is_unused_metric);
     envflag::parse(USAGE);
     pushmetrics::init_secret_flags();
     buildinfo::init();
@@ -66,6 +72,7 @@ pub fn main() {
 
     let listen_addrs = vec![HTTP_LISTEN_ADDR.get().clone()];
     httpserver::check_health(&listen_addrs);
+    httpserver::set_heap_profiler(vm_alloc::heap_profile);
     httpserver::serve(&listen_addrs, httpserver::handler(|_, _| false), httpserver::ServeOptions::default());
 
     let ctx = Context::default();

@@ -9,7 +9,7 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
-tikv-jemallocator = { workspace = true }
+vm-alloc = { workspace = true }
 metricsql = { workspace = true }
 crossbeam-channel = { workspace = true }
 vm-encoding = { workspace = true }

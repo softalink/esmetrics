@@ -107,7 +107,8 @@ fn times_out() {
     let url = format!("http://{}/", listener.local_addr().unwrap());
     let client = Client { timeout: Some(Duration::from_millis(200)), ..Client::default() };
     let start = Instant::now();
-    assert!(client.get(&url).is_err());
+    let err = format!("{:#}", client.get(&url).unwrap_err());
+    assert!(err.ends_with(": context deadline exceeded"), "{err}");
     assert!(start.elapsed() < Duration::from_secs(5));
 }
 
@@ -205,4 +206,36 @@ fn proxy_settings_keep_the_host_of_the_destination() {
         assert!(head.starts_with(&format!("GET http://{want}/x HTTP/1.1\r\nHost: {want}\r\n")), "{head}");
         assert!(!head.contains("proxy") && head.contains("X-Token: T\r\n"), "{head}");
     }
+}
+
+/// Cancels a request to a server which answers with `response` and then stays silent.
+fn cancel_exchange(response: &'static str) -> String {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let mut request = Request::get(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
+    let context = Cancellation::new();
+    request.context = Some(context.clone());
+    let server = std::thread::spawn(move || {
+        let (mut conn, _) = listener.accept().unwrap();
+        assert!(conn.read(&mut [0; 4096]).unwrap() > 0);
+        conn.write_all(response.as_bytes()).unwrap();
+        std::thread::sleep(Duration::from_millis(100));
+        context.cancel();
+        // The client has closed the connection.
+        assert_eq!(conn.read(&mut [0; 4096]).unwrap_or(0), 0);
+    });
+    let result = Client::default().send(request).and_then(|r| Ok(r.bytes()?));
+    server.join().unwrap();
+    format!("{:#}", result.unwrap_err())
+}
+
+#[test]
+fn cancellation_interrupts_requests() {
+    assert!(cancel_exchange("").ends_with(": context canceled"));
+    assert_eq!(cancel_exchange("HTTP/1.1 200 OK\r\nContent-Length: 10\r\n\r\nabc"), "context canceled");
+    assert_eq!(cancel_exchange("HTTP/1.1 200 OK\r\nConnection: close\r\n\r\nabc"), "context canceled");
+    let mut request = Request::get("http://127.0.0.1:1/").unwrap();
+    let context = Cancellation::new();
+    context.cancel();
+    request.context = Some(context);
+    assert!(format!("{:#}", Client::default().send(request).unwrap_err()).ends_with(": context canceled"));
 }

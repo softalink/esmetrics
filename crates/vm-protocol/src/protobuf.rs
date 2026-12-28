@@ -224,7 +224,8 @@ pub(crate) fn write_varint(dst: &mut Vec<u8>, mut v: u64) {
     dst.push(v as u8);
 }
 
-/// Appends a length-delimited field, omitting empty values as proto3 does for scalars.
+/// Appends a length-delimited field.
+#[cfg(test)]
 pub(crate) fn write_bytes(dst: &mut Vec<u8>, num: u32, data: &[u8]) {
     write_varint(dst, u64::from(num << 3 | 2));
     write_varint(dst, data.len() as u64);

@@ -94,3 +94,15 @@ fn unknown_fields_do_not_echo_values() {
     let err = format!("{:#}", fill(&v, "promauth.BasicAuthConfig", |_, _| Ok(false)).unwrap_err());
     assert_eq!(err, "yaml: field password:xxxxx not found in type promauth.BasicAuthConfig");
 }
+
+#[test]
+fn equal_keys_are_refused_only_by_the_strict_parser() {
+    let text = "a: 1\na: 2\n---\n{<<: {b: 1}, b: 2}";
+    assert!(parse(text).is_err());
+    let documents = parse_documents(text).unwrap();
+    let values =
+        |v: &Yaml| lenient_mapping(v, "map").unwrap().into_iter().map(|(k, v)| (k, v.clone())).collect::<Vec<_>>();
+    assert_eq!(values(&documents[0]), [("a".to_owned(), Yaml::Real("2".to_owned()))]);
+    assert_eq!(values(&documents[1]), [("b".to_owned(), Yaml::Real("2".to_owned()))]);
+    assert!(mapping(&documents[1], "map").is_err());
+}

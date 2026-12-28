@@ -179,3 +179,38 @@
     from the single tree, 22 exist only in the cluster tree, and 263 are equal but test code that differs.
   - `tools/apptest.sh` also runs `TestLegacy*Single*` and takes other binaries of the tools. With `vm-rust-a8889a1`: 51/51 pass, and 10 more runs
     of the 4 legacy tests passed. The port needed no fix. The Go release passes the same 4 tests.
+- 2026-12-27: Waves 8a (vmauth), 8b (vmagent), 8c (vmalert, vmalert-tool) and 8d (vmbackup, vmrestore) MERGED with the security fixes (branch integrate-tools). Found while merging:
+  - vmauth could give the answer to one client to another one: data which a TLS backend sent after a response was taken for the next response. Such
+    connections, and those after a 101 response, aren't reused now. `Content-Length` is dropped from chunked responses, as in Go.
+  - `Referer` in the access log and the dumps of vmauth, and URLs in the `params` of vmalert's groups, are masked like other URLs.
+  - One function hides flags of linked code (`flagutil::exclude_flags`), and one hides metrics (`metrics::exclude_metrics`). `tools/compare_help.py` checks
+    the release build and `-help` of all the programs.
+  - DECISION confirmed: the secrets rule wins over the three expected texts of `TestRequestHandler`, see DESIGN.md.
+  - HEAP PROFILES: `/debug/pprof/heap` works in all the programs with an HTTP server (not vmctl), see README. jemalloc can enable profiling only at startup, so it is on
+    but inactive until the first request. Measured with TSBS cpu-only, 4000 hosts, 1 day, in pairs of runs, one after the other, since agent-2.home was busy (load
+    average 13 to 180). Mean difference and its standard error:
+
+    | Compared | Pairs | Load CPU | Query CPU | Peak RSS | Peak anon | Ingestion rate |
+    |---|---|---|---|---|---|---|
+    | enabled but inactive, against a build without profiling | 14 | -2.2 ± 0.7 % | +1.2 ± 2.3 % | +0.3 ± 1.6 % | -1.0 ± 1.0 % | +0.9 ± 1.7 % |
+    | enabled but inactive, against `prof:false` with the same binary | 28 | -0.2 ± 0.6 % | | -2.1 ± 0.9 % | -1.8 ± 0.8 % | -1.2 ± 1.6 % |
+    | active, against a build without profiling | 4 | -1.2 ± 1.8 % | -0.4 ± 1.8 % | -1.1 ± 2.1 % | -2.9 ± 2.7 % | -1.2 ± 2.8 % |
+
+    So there is no measurable cost; an effect below about 1.5 % for load CPU and 3 % for the ingestion rate wouldn't be seen here. The lower load CPU of the first row fits the
+    3 % which code placement alone can make. In 10 pairs the same build with `prof:false` had 4 % more peak RSS than the one without profiling, but
+    it doesn't do more work than with `prof:true`, so this is taken for noise. The first and last rows were built from 7bb37bd with
+    `MALLOC_CONF`, 18 pairs of the second one from c11f56f, the shipped configuration. The 3-day benchmark wasn't repeated.
+  - Found by a second review, of the fixes and of the merged client, and fixed: after a timeout on a reused connection the request was sent again on every idle connection, so one
+    slow query through vmauth could run many times. An upload over TLS hung if the server responded early with a head of more than 4 KB.
+  - OPEN: `Request::cancel`, `Request::context` and the `Context` of vm-backup are three ways to cancel requests. Control characters in JWT claims other
+    than line breaks reach the headers for the backend, where Go answers 502. vmbackup and vmrestore lack the five `vm_cache_*` metrics of Go's regexp cache.
+    The cloud storages weren't tested with real accounts.
+  - vmctl (wave 8e) is merged as well. It has a version now, so `--version` works, which its tests skipped. All the tools are required in the manifest.
+    The one exclusion is new: `TestPopulateTimeTplString` tests a function which nothing in the release calls, see docs/tests/exclusions.tsv.
+  - The apptest `TestClusterTenantsToTenantsVmctlNativeProtocol` fails with Go's vmctl, too, if the official cluster binaries are used: the test calls the
+    forced flush of vmstorage right after vmctl has ended, and waits only 2 s for the data. The likely cause is that vminsert still holds a part of the rows then.
+    With a pause of 1 s after vmctl it passes 3 of 3 times with both the Go and the Rust vmctl, and fails 3 of 3 times with each of them without it.
+  - Checks at the merge of vmctl: fmt, clippy, `cargo test --workspace --release` (2046 passed, 0 failed, 0 ignored), `test_manifest.py check` (single tree: 1246 of 1247 ported, 1 excluded; cluster: 385 todo).
+    apptest with all the Rust tools: 59 of 60 pass (`TestSingle*`, `TestLegacy*Single*`, and the cluster tests of vmagent, vmctl and the backups with the official
+    cluster binaries); the other one is the test above. `compare_responses.py`: equal except for the order of series in 1 response.
+    `compare_vmagent.py`: 1230 checks equal, 0 differ. `compare_vmctl.py`: 66 equal. `compare_help.py`: all equal.

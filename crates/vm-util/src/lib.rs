@@ -5,6 +5,10 @@ pub mod bloomfilter;
 pub mod bufferedwriter;
 pub mod bytesutil;
 pub mod chunkedbuffer;
+pub mod consistenthash;
+pub mod contextutil;
+pub mod fastfloat;
+pub mod fastjson;
 pub mod fasttime;
 pub mod formatutil;
 #[cfg(test)]

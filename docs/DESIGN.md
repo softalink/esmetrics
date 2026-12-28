@@ -123,3 +123,11 @@ These checks of ported Go tests have no Rust counterpart. Everything else of the
 | `lib/storage` `TestStorageOpenClose`, `TestStorageAddRows_MaxBackfillAge` | the value `-1` of `Retention` and `MaxBackfillAge`; zero, which Go treats the same, is used | `Duration` can't be negative. The flags reject negative values in both versions (`TestDurationSetFailure`), so none reaches the storage |
 | `lib/promutil` `TestLabels` | calls of `InternStrings` and of the `GetLabels`/`PutLabels` pool; `Len()` of nil labels, for which the default value is used | Go's `InternStrings` assigns to copies of the labels, so it doesn't change them, and the port has no such step. The port has no pool of `Labels`, and a value can't be nil |
 | `lib/protoparser/opentelemetry/stream` `TestPutBigWriteRequestContext` | the pool of `writeRequestContext`; the pool of request bodies is tested instead, with all 9 cases | an OTLP request borrows its strings from the body, so there is no such buffer. The pool of bodies is stricter: it drops unused buffers above 1 MB (Go: 4 MB, so 2 of the cases have another result) and all buffers above 16 MB |
+
+The secrets rule changes three expected texts of ported tests. The rest of these responses is compared as in Go.
+
+| Go test | Text in Go | Text here |
+|---|---|---|
+| `app/vmauth` `TestRequestHandler`, missing route | `user foo missing route for "http://foo:secret@some-host.com/a/b"` | `foo:xxxxx@` |
+| `app/vmauth` `TestRequestHandler`, `deny_paths` | `user foo is denied access to "http://foo:secret@some-host.com/..."` | `foo:xxxxx@` |
+| `app/vmauth` `TestRequestHandler`, `-logInvalidAuthTokens` | `cannot authorize request with auth tokens ["http_auth:Basic Zm9v..."]` | `["http_auth:Basic xxxxx"]` |

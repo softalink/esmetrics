@@ -9,6 +9,7 @@ workspace = true
 
 [dependencies]
 anyhow = { workspace = true }
+vm-alloc = { workspace = true }
 vm-backup = { workspace = true }
 vm-http = { workspace = true }
 vm-runtime = { workspace = true }

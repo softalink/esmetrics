@@ -5,6 +5,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use parking_lot::Mutex;
+use vm_protocol::prompb::{Label, Sample, TimeSeries};
 use vm_runtime::clock;
 use vm_runtime::metrics::Set;
 
@@ -422,4 +423,23 @@ fn config_is_strict_like_yaml_v2() {
     assert!(load("- interval: 1m\n  outputs: [total]\n  foobar: null\n").is_err(), "unknown null field");
     load("- interval: 1m\n  outputs: [total]\n  match: null\n  by: null\n  name: 123\n").unwrap();
     load("- interval: 1m\n  outputs: [total]\n  match: foo{bar=\"a, b\"}\n  drop_input_labels: []\n").unwrap();
+}
+
+/// Clients choose the timestamps, so nothing may overflow on them. The dev profile checks this.
+#[test]
+fn extreme_timestamps() {
+    let samples = [i64::MIN, -1, 0, i64::MAX].map(|timestamp| Sample { value: 1.0, timestamp });
+    let labels = [Label::new("__name__", "foo")];
+    let tss = [TimeSeries { labels: &labels, samples: &samples }];
+    for options in ["", "  dedup_interval: 1m\n", "  enable_windows: true\n", "  ignore_old_samples: true\n"] {
+        let config = format!("- interval: 1h\n  outputs: [total, rate_sum, last]\n{options}");
+        let a = load_from_data(config.as_bytes(), noop(), None, "some_alias").unwrap();
+        a.push(&tss, &mut Vec::new());
+        a.must_stop();
+    }
+    for enable_windows in [false, true] {
+        let d = Deduplicator::new(noop(), enable_windows, Duration::from_secs(3600), Vec::new(), "some_alias");
+        d.push(&tss);
+        d.must_stop();
+    }
 }

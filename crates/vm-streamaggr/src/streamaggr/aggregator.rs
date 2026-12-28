@@ -477,7 +477,7 @@ impl Inner {
                         self.ignored_nan_samples.inc();
                         continue;
                     }
-                    let lag = now_msec - s.timestamp;
+                    let lag = now_msec.wrapping_sub(s.timestamp);
                     if check_old && s.timestamp < min_deadline {
                         self.ignored_old_samples.inc();
                         max_dropped_lag = max_dropped_lag.max(lag);

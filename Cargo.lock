@@ -797,7 +797,7 @@ dependencies = [
  "crossbeam-channel",
  "metricsql",
  "tempfile",
- "tikv-jemallocator",
+ "vm-alloc",
  "vm-app-insert",
  "vm-app-select",
  "vm-app-storage",
@@ -808,6 +808,44 @@ dependencies = [
  "vm-protocol",
  "vm-runtime",
  "vm-storage",
+]
+
+[[package]]
+name = "vm-alert"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "metricsql",
+ "parking_lot",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "vm-alloc",
+ "vm-encoding",
+ "vm-gotemplate",
+ "vm-graphite",
+ "vm-http",
+ "vm-logsql",
+ "vm-promscrape",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-testutil",
+ "vm-util",
+ "xxhash-rust",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "vm-alloc"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "flate2",
+ "libc",
+ "tikv-jemalloc-sys",
+ "tikv-jemallocator",
 ]
 
 [[package]]
@@ -873,6 +911,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-auth-lib"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crossbeam-channel",
+ "rustls",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "vm-http",
+ "vm-runtime",
+ "vm-util",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "vm-backup"
 version = "0.1.0"
 dependencies = [
@@ -935,6 +990,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-gotemplate"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "serde_json",
+ "vm-runtime",
+ "vm-util",
+]
+
+[[package]]
 name = "vm-graphite"
 version = "0.1.0"
 dependencies = [
@@ -981,6 +1046,15 @@ dependencies = [
  "vm-util",
  "xxhash-rust",
  "yaml-rust2",
+]
+
+[[package]]
+name = "vm-logsql"
+version = "0.1.0"
+dependencies = [
+ "serde_json",
+ "vm-runtime",
+ "vm-util",
 ]
 
 [[package]]
@@ -1159,13 +1233,118 @@ dependencies = [
 ]
 
 [[package]]
+name = "vmagent"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "metricsql",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "vm-alloc",
+ "vm-encoding",
+ "vm-fs",
+ "vm-http",
+ "vm-promscrape",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-storage",
+ "vm-streamaggr",
+ "vm-testutil",
+ "vm-util",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "vmalert-tool"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "metricsql",
+ "regex",
+ "serde_json",
+ "tempfile",
+ "vm-alert",
+ "vm-alloc",
+ "vm-app-insert",
+ "vm-app-select",
+ "vm-app-storage",
+ "vm-encoding",
+ "vm-fs",
+ "vm-gotemplate",
+ "vm-http",
+ "vm-promql",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-util",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "vmauth"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crossbeam-channel",
+ "hmac",
+ "metricsql",
+ "parking_lot",
+ "rand",
+ "rustls",
+ "rustls-pemfile",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "vm-alloc",
+ "vm-auth-lib",
+ "vm-fs",
+ "vm-http",
+ "vm-runtime",
+ "vm-util",
+ "xxhash-rust",
+ "yaml-rust2",
+]
+
+[[package]]
 name = "vmbackup"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "vm-alloc",
  "vm-backup",
  "vm-http",
  "vm-runtime",
+ "vm-util",
+]
+
+[[package]]
+name = "vmctl"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crossbeam-channel",
+ "flate2",
+ "inventory",
+ "libc",
+ "memmap2",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "vm-backup",
+ "vm-encoding",
+ "vm-http",
+ "vm-promql",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-storage",
  "vm-util",
 ]
 
@@ -1174,6 +1353,7 @@ name = "vmrestore"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "vm-alloc",
  "vm-backup",
  "vm-http",
  "vm-runtime",

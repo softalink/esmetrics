@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate THIRD_PARTY_LICENSES.txt: the licenses of everything the binary is translated from, embeds or links.
+"""Generate THIRD_PARTY_LICENSES.txt: the licenses of everything the programs are translated from, embed or link.
 
   third_party_licenses.py > THIRD_PARTY_LICENSES.txt
 
@@ -33,7 +33,8 @@ def linked_crates():
     meta = json.loads(out)
     packages = {p["id"]: p for p in meta["packages"]}
     nodes = {n["id"]: n for n in meta["resolve"]["nodes"]}
-    queue = [p["id"] for p in packages.values() if p["name"] == "victoria-metrics"]
+    is_program = lambda p: p["source"] is None and any("bin" in t["kind"] for t in p["targets"])
+    queue = [p["id"] for p in packages.values() if is_program(p)]
     seen = set(queue)
     while queue:
         for dep in nodes[queue.pop()]["deps"]:
@@ -88,17 +89,26 @@ def main():
 
     add("VictoriaMetrics v1.159.0 (Apache-2.0)", [read(f"{REF}/LICENSE")])
     add("metricsql (Apache-2.0)", [read(f"{EXT}/metricsql/LICENSE")])
+    add("VictoriaLogs (Apache-2.0)", [read(f"{REF}/vendor/github.com/VictoriaMetrics/VictoriaLogs/LICENSE")])
     add("metrics (MIT)", [read(f"{EXT}/metrics/LICENSE")])
     add("fastcache (MIT)", [read(f"{EXT}/fastcache/LICENSE")])
     for name in ("fastjson", "histogram", "quicktemplate"):
         add(f"{name} (MIT)", [read(f"{REF}/vendor/github.com/valyala/{name}/LICENSE")])
+    for name, module, files in (("Prometheus (Apache-2.0)", "prometheus/prometheus", ("NOTICE", "LICENSE")),
+                                ("InfluxDB client (MIT)", "influxdata/influxdb", ("LICENSE",)),
+                                ("urfave/cli (MIT)", "urfave/cli/v2", ("LICENSE",)),
+                                ("ulid (Apache-2.0)", "oklog/ulid/v2", ("LICENSE",)),
+                                ("pb (BSD-3-Clause)", "cheggaaa/pb/v3", ("LICENSE",))):
+        add(name, [read(f"{REF}/vendor/github.com/{module}/{file}") for file in files])
     # The same text as in the Go distribution.
     add("Go standard library (BSD-3-Clause)", [read(f"{REF}/vendor/golang.org/x/sys/LICENSE")])
-    css = read(f"{ROOT}/crates/vm-app-insert/static/css/bootstrap.min.css")
-    copyright = "\n".join(re.findall(r"^ \* (Copyright .*)$", css[:1000], re.M))
     mit = read(f"{EXT}/metrics/LICENSE")
     terms = mit[mit.index("Permission is hereby granted"):]
-    add("Bootstrap v5.0.2 (MIT)", [f"The MIT License (MIT)\n\n{copyright}\n\n{terms}"])
+    for path in ("vm-http/static/css/bootstrap.min.css", "vm-alert/static/js/bootstrap.bundle.min.js"):
+        head = read(f"{ROOT}/crates/{path}")[:1000]
+        version = re.search(r"Bootstrap (v[0-9.]+)", head)[1]
+        copyright = "\n".join(re.findall(r"^ +\* (Copyright .*)$", head, re.M))
+        add(f"Bootstrap {version} (MIT)", [f"The MIT License (MIT)\n\n{copyright}\n\n{terms}"])
     for name, package in npm_packages():
         add(f"{name} {package['version']} ({package.get('license', 'see below')}), npm", npm_license(name, package))
     for p in linked_crates():

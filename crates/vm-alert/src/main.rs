@@ -1,0 +1,16 @@
+//! The binary `vmalert`.
+use vm_runtime::{buildinfo, flagutil, metrics, procutil};
+
+/// The version reported unless `VM_BUILD_VERSION` is set at build time. It names the VictoriaMetrics release
+/// this port follows.
+const DEFAULT_VERSION: &str = concat!("vmalert-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0");
+
+fn main() {
+    // This must be done before opening any files or connections. A failure only lowers the possible concurrency.
+    let _ = procutil::raise_open_files_limit();
+    buildinfo::set_version(option_env!("VM_BUILD_VERSION").unwrap_or(DEFAULT_VERSION));
+    flagutil::exclude_flags(vm_alert::is_foreign_flag);
+    metrics::exclude_metrics(vm_alert::is_foreign_metric);
+    vm_http::httpserver::set_heap_profiler(vm_alloc::heap_profile);
+    vm_alert::vmalert::run();
+}

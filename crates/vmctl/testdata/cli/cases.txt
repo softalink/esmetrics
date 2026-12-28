@@ -1,0 +1,122 @@
+
+--version
+-v
+--help
+help
+h
+help influx
+help nosuch
+nosuch
+nosuch help
+influx
+influx --help
+influx -h
+influx help
+opentsdb --help
+remote-read --help
+prometheus --help
+mimir --help
+thanos --help
+vm-native --help
+vm-native
+vm-native help vm-native
+vm-native help
+verify-block --help
+verify-block
+verify-block help
+verify-block /nonexistent
+verify-block /etc/passwd
+--foo
+-foo influx
+influx --foo
+influx --influx-database
+influx --influx-database x --influx-concurrency abc
+influx --influx-database x --vm-concurrency -1
+influx --influx-database x --vm-backoff-factor zz
+influx --influx-database x --vm-backoff-min-duration 5
+influx --influx-database x --vm-compress=maybe
+influx --influx-database x --influx-addr=ftp://foo
+influx --influx-database x --influx-addr=http://127.0.0.1:1
+influx --influx-database x --influx-addr=:foo
+influx --influx-database=x help
+remote-read --remote-read-filter-time-start=2020 --remote-read-step-interval=day --remote-read-src-addr=http://x
+remote-read --remote-read-filter-time-start=2020-01-01T00:00:00Z --remote-read-step-interval=day --remote-read-src-addr=http://127.0.0.1:1 --remote-read-filter-label=a
+remote-read --remote-read-filter-time-start=2020-01-01T00:00:00Z --remote-read-step-interval=day --remote-read-src-addr=http://127.0.0.1:1 --remote-read-headers=foo
+remote-read --remote-read-filter-time-start=2020-01-01T00:00:00Z --remote-read-step-interval=day --remote-read-src-addr=http://127.0.0.1:1 --vm-addr=http://127.0.0.1:1
+opentsdb --otsdb-addr=foo --otsdb-retentions=a
+opentsdb --otsdb-addr=http://127.0.0.1:1 --otsdb-retentions=a
+opentsdb --otsdb-addr=http://127.0.0.1:1 --otsdb-retentions=sum-1m-avg:1h:30d --vm-addr=http://127.0.0.1:1
+prometheus --prom-snapshot=/nonexistent --vm-addr=http://127.0.0.1:1
+prometheus --prom-snapshot=/nonexistent --vm-addr=x
+prometheus --prom-snapshot=/nonexistent --vm-backoff-retries=0
+prometheus --prom-snapshot=/nonexistent --vm-user=foo --vm-bearer-token=bar
+prometheus --prom-snapshot=/nonexistent --vm-headers=foo
+prometheus --prom-snapshot=/nonexistent --vm-concurrency=0
+prometheus --prom-snapshot=/nonexistent --vm-extra-label=foo
+thanos --thanos-snapshot=/nonexistent --vm-addr=http://127.0.0.1:1
+vm-native --vm-native-filter-match= --vm-native-src-addr=a --vm-native-dst-addr=b --vm-native-filter-time-start=1 --vm-native-filter-time-end=2
+vm-native --vm-native-src-addr=http://127.0.0.1:1 --vm-native-dst-addr=http://127.0.0.1:1 --vm-native-filter-time-start=abc --vm-native-filter-time-end=2
+vm-native --vm-native-src-addr=http://127.0.0.1:1 --vm-native-dst-addr=http://127.0.0.1:1 --vm-native-filter-time-start=1600000000 --vm-native-filter-time-end=abc
+vm-native --vm-native-src-addr=http://127.0.0.1:1 --vm-native-dst-addr=http://127.0.0.1:1 --vm-native-filter-time-start=1700000000 --vm-native-filter-time-end=1600000000
+vm-native --vm-native-src-addr=http://127.0.0.1:1 --vm-native-dst-addr=http://127.0.0.1:1 --vm-native-filter-time-start=1600000000 --vm-native-filter-time-end=1700000000 --vm-native-step-interval=foo
+vm-native --vm-native-src-addr=http://127.0.0.1:1 --vm-native-dst-addr=http://127.0.0.1:1 --vm-native-filter-time-start=2024-01-01 --vm-native-filter-time-end=2024-03-05T10:00:00+03:00
+vm-native --disable-progress-bar --vm-native-src-addr=http://127.0.0.1:1 --vm-native-dst-addr=http://127.0.0.1:1 --vm-native-filter-time-start=2024-01-01 --vm-native-filter-time-end=2024-03-05T10:00:00Z --vm-native-disable-per-metric-migration --vm-native-backoff-retries=0
+vm-native --vm-intercluster --vm-native-src-addr=http://127.0.0.1:1/ --vm-native-dst-addr=http://127.0.0.1:1/ --vm-native-filter-time-start=2024-01-01 --vm-native-filter-time-end=2024-03-05T10:00:00Z
+mimir --mimir-path=foo --mimir-filter-time-start=a --mimir-filter-time-end=b --vm-addr=http://127.0.0.1:1
+-- influx
+influx -- --influx-database
+-influx
+---x
+influx --=x
+help help
+help h
+h help help
+help -h
+help --foo
+help help -h
+--help influx
+--help nosuch
+--help --version
+--version influx
+--version --help
+-h --help
+-v --version
+--help=false
+--help=foo
+-v=false help
+influx --help foo
+influx --help help
+influx --version
+influx --influx-database=x help foo
+influx --influx-database=x help help
+influx --influx-database=x h
+influx foo
+influx --influx-database=x -h=false --influx-addr=http://127.0.0.1:1 influx-database
+verify-block a b
+verify-block -gunzip=1 h x
+verify-block -- help
+verify-block -
+influx --influx-database x --vm-concurrency 256 --influx-addr=http://127.0.0.1:1
+influx --influx-database x --vm-concurrency 99999999999999999999
+influx --influx-database x --influx-concurrency 0x10 --influx-addr=http://127.0.0.1:1
+influx --influx-database x --influx-concurrency 08
+influx --influx-database x --vm-backoff-factor 1e400
+influx --influx-database x --vm-backoff-min-duration
+influx --influx-database x --pushmetrics.interval=1x
+influx --influx-database x -s=T --verbose=F --influx-addr=http://127.0.0.1:1
+influx --influx-database x --s= 
+influx --influx-database x --vm-compress= 
+prometheus --prom-snapshot=/nonexistent --vm-concurrency=256
+prometheus --prom-snapshot=/nonexistent --vm-backoff-min-duration=-5s
+prometheus --prom-snapshot=/nonexistent --vm-backoff-factor=1
+prometheus --prom-snapshot=/nonexistent --vm-CA-file=/nonexistent.pem
+influx --influx-database x --influx-CA-file=/nonexistent.pem
+""
+"" influx
+influx --influx-database x --influx-addr=http://127.0.0.1:1 extra args
+--help help
+help -h help
+remote-read --remote-read-filter-time-start=2020-01-01T00:00:00Z --remote-read-step-interval=day --remote-read-src-addr=ftp://x --vm-addr=http://127.0.0.1:1
+vm-native --vm-native-src-addr=http://127.0.0.1:1 --vm-native-dst-addr=http://127.0.0.1:1 --vm-native-filter-time-start=2024-01-01 --vm-native-filter-time-end=2024-01-02 --vm-extra-label=a=<b>,c=d&e --vm-native-src-headers=a:b --state-dir=sub/dir
+vm-native --vm-native-src-addr=http://127.0.0.1:1 --vm-native-dst-addr=http://127.0.0.1:1 --vm-native-filter-time-start=2024-01-01 --vm-native-filter-time-end=2024-01-02 --vm-extra-label=a
+vm-native --vm-native-src-addr=http://127.0.0.1:1 --vm-native-dst-addr=http://127.0.0.1:1 --vm-native-filter-time-start=2024-01-01 --vm-native-filter-time-end=2024-01-02 --vm-native-disable-per-metric-migration --vm-native-disable-binary-protocol --vm-native-step-interval=

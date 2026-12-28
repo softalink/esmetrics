@@ -8,10 +8,20 @@ use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use vm_runtime::logger::{LogThrottler, with_throttler};
-use vm_runtime::{counter, procutil, throttled_errorf, throttled_warnf};
+use vm_runtime::metrics::{Counter, get_or_create_counter};
+use vm_runtime::{procutil, throttled_errorf, throttled_warnf};
 
-counter!(TOO_MANY_CONNS, "vm_rejected_conns_total{reason=\"too_many_conns\"}");
-counter!(CANNOT_START_THREAD, "vm_rejected_conns_total{reason=\"cannot_start_thread\"}");
+static TOO_MANY_CONNS: LazyLock<Arc<Counter>> =
+    LazyLock::new(|| get_or_create_counter("vm_rejected_conns_total{reason=\"too_many_conns\"}"));
+static CANNOT_START_THREAD: LazyLock<Arc<Counter>> =
+    LazyLock::new(|| get_or_create_counter("vm_rejected_conns_total{reason=\"cannot_start_thread\"}"));
+
+/// Shows `vm_rejected_conns_total` from the start. Go lacks this metric, so programs which don't call this have it
+/// only once a connection was rejected.
+pub fn register_rejected_conns_metrics() {
+    LazyLock::force(&TOO_MANY_CONNS);
+    LazyLock::force(&CANNOT_START_THREAD);
+}
 
 static LOGGER: LazyLock<Arc<LogThrottler>> = LazyLock::new(|| with_throttler("rejectedConns", Duration::from_secs(5)));
 

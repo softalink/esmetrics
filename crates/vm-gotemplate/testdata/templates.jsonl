@@ -1,0 +1,184 @@
+{"out":"plain text","template":"plain text","tree":"plain text"}
+{"out":"1.234567891e+06 7 3 2022-08-19 20:34:58.651387237 +0000 UTC 1m30s vlogs <b> +Inf","template":"{{.Value}} {{.N}} {{.U}} {{.T}} {{.For}} {{.Type}} {{.HTML}} {{.Inf}}","tree":"{{.Value}} {{.N}} {{.U}} {{.T}} {{.For}} {{.Type}} {{.HTML}} {{.Inf}}"}
+{"out":"{{vlogs 1m30s} map[instance:host:1 job:a<b>&\"' é:ü] map[f:2.5 m:map[x:y] n:5 nil:<nil> s:str] 1.234567891e+06 7 3 2022-08-19 20:34:58.651387237 +0000 UTC [{map[foo:bar] 1} {map[foo:baz] 2.5}] [] <b> +Inf}","template":"{{.}}","tree":"{{.}}"}
+{"out":"{{vlogs 1m30s} map[instance:host:1 job:a<b>&\"' é:ü] map[f:2.5 m:map[x:y] n:5 nil:<nil> s:str] 1.234567891e+06 7 3 2022-08-19 20:34:58.651387237 +0000 UTC [{map[foo:bar] 1} {map[foo:baz] 2.5}] [] <b> +Inf} [{Labels:map[foo:bar] Value:1} {Labels:map[foo:baz] Value:2.5}]","template":"{{printf \"%v %+v\" . .Items}}","tree":"{{printf \"%v %+v\" . .Items}}"}
+{"out":"1.234567891e+06 5","template":"{{$x := .Value}}{{$x}} {{$x = 5}}{{$x}}","tree":"{{$x := .Value}}{{$x}} {{$x = 5}}{{$x}}"}
+{"out":"a<b>&\"' |<no value>|<no value>|y|","template":"{{.Labels.job}} {{.Labels.missing}}|{{.Any.missing}}|{{.Any.nil}}|{{.Any.m.x}}|{{.Any.m.z}}","tree":"{{.Labels.job}} {{.Labels.missing}}|{{.Any.missing}}|{{.Any.nil}}|{{.Any.m.x}}|{{.Any.m.z}}"}
+{"err":"template: :1:6: executing \"\" at <.Any.missing.foo>: nil pointer evaluating interface {}.foo","template":"{{.Any.missing.foo}}","tree":"{{.Any.missing.foo}}"}
+{"err":"template: :1:6: executing \"\" at <.Any.nil.foo.bar>: nil pointer evaluating interface {}.foo","template":"{{.Any.nil.foo.bar}}","tree":"{{.Any.nil.foo.bar}}"}
+{"err":"template: :1:2: executing \"\" at <.Missing>: can't evaluate field Missing in type main.data","template":"{{.Missing}}","tree":"{{.Missing}}"}
+{"out":"map[instance:host:1 job:a<b>&\"' é:ü] map[f:2.5 m:map[x:y] n:5 nil:<nil> s:str] [{map[foo:bar] 1} {map[foo:baz] 2.5}] []","template":"{{.Labels}} {{.Any}} {{.Items}} {{.Empty}}","tree":"{{.Labels}} {{.Any}} {{.Items}} {{.Empty}}"}
+{"out":"yes n","template":"{{if .Labels.job}}yes{{else}}no{{end}} {{if .Empty}}yes{{else if .N}}n{{else}}no{{end}}","tree":"{{if .Labels.job}}yes{{else}}no{{end}} {{if .Empty}}yes{{else}}{{if .N}}n{{else}}no{{end}}{{end}}"}
+{"out":"a<b>&\"'y","template":"{{with .Labels.job}}{{.}}{{end}}{{with .Empty}}x{{else with .Any.m}}{{.x}}{{else}}z{{end}}","tree":"{{with .Labels.job}}{{.}}{{end}}{{with .Empty}}x{{else}}{{with .Any.m}}{{.x}}{{else}}z{{end}}{{end}}"}
+{"out":"bar=1;baz=2.5;","template":"{{range .Items}}{{.Labels.foo}}={{.Value}};{{end}}","tree":"{{range .Items}}{{.Labels.foo}}={{.Value}};{{end}}"}
+{"out":"0:bar 1:baz 12.5","template":"{{range $i, $e := .Items}}{{$i}}:{{$e.Labels.foo}} {{end}}{{range $e := .Items}}{{$e.Value}}{{end}}","tree":"{{range $i, $e := .Items}}{{$i}}:{{$e.Labels.foo}} {{end}}{{range $e := .Items}}{{$e.Value}}{{end}}"}
+{"out":"instance=host:1,job=a<b>&\"',é=ü,host:1a<b>&\"'ü","template":"{{range $k, $v := .Labels}}{{$k}}={{$v}},{{end}}{{range .Labels}}{{.}}{{end}}","tree":"{{range $k, $v := .Labels}}{{$k}}={{$v}},{{end}}{{range .Labels}}{{.}}{{end}}"}
+{"out":"f=2.5,m=map[x:y],n=5,nil=<no value>,s=str,","template":"{{range $k, $v := .Any}}{{$k}}={{$v}},{{end}}","tree":"{{range $k, $v := .Any}}{{$k}}={{$v}},{{end}}"}
+{"out":"empty 012 01 zero","template":"{{range .Empty}}x{{else}}empty{{end}} {{range 3}}{{.}}{{end}} {{range $i := 2}}{{$i}}{{end}} {{range 0}}x{{else}}zero{{end}}","tree":"{{range .Empty}}x{{else}}empty{{end}} {{range 3}}{{.}}{{end}} {{range $i := 2}}{{$i}}{{end}} {{range 0}}x{{else}}zero{{end}}"}
+{"err":"template: :1:18: executing \"\" at <3>: can't use 3 to iterate over more than one variable","template":"{{range $i, $j := 3}}{{end}}","tree":"{{range $i, $j := 3}}{{end}}"}
+{"err":"template: :1:8: executing \"\" at <.Value>: range can't iterate over 1.234567891e+06","template":"{{range .Value}}{{end}}","tree":"{{range .Value}}{{end}}"}
+{"err":"template: :1:8: executing \"\" at <\"abc\">: range can't iterate over abc","template":"{{range \"abc\"}}{{end}}","tree":"{{range \"abc\"}}{{end}}"}
+{"out":"2.5 done","template":"{{range .Items}}{{if eq .Value 1.0}}{{continue}}{{end}}{{.Value}}{{break}}{{end}} done","tree":"{{range .Items}}{{if eq .Value 1.0}}{{continue}}{{end}}{{.Value}}{{break}}{{end}} done"}
+{"err":"template: :1:28: executing \"\" at <.Items>: undefined variable: $i","template":"{{$n := 0}}{{range $i, $n = .Items}}{{end}}{{$n}}","tree":"{{$n := 0}}{{range $i, $n = .Items}}{{end}}{{$n}}"}
+{"out":"{map[foo:baz] 2.5}1","template":"{{$i := 0}}{{$n := 0}}{{range $i, $n = .Items}}{{end}}{{$n}}{{$i}}","tree":"{{$i := 0}}{{$n := 0}}{{range $i, $n = .Items}}{{end}}{{$n}}{{$i}}"}
+{"err":"template: :1: {{break}} outside {{range}}","template":"{{break}}"}
+{"err":"template: :1:74: executing \"\" at <{{template \"b\"}}>: template \"b\" not defined","template":"{{define \"a\"}}[{{.}}]{{end}}{{template \"a\" .N}}{{template \"a\"}}{{template \"b\"}}","tree":"{{template \"a\" .N}}{{template \"a\"}}{{template \"b\"}}"}
+{"out":"<vlogs> <5>","template":"{{block \"c\" .Type}}<{{.}}>{{end}} {{template \"c\" 5}}","tree":"{{template \"c\" .Type}} {{template \"c\" 5}}"}
+{"err":"template: :1: template: multiple definition of template \"a\"","template":"{{define \"a\"}}x{{end}}{{define \"a\"}}y{{end}}"}
+{"err":"template: :1:16: executing \"a\" at <.Foo>: can't evaluate field Foo in type main.data","template":"{{define \"a\"}}{{.Foo}}{{end}}\n  {{template \"a\" .}}","tree":"\n  {{template \"a\" .}}"}
+{"out":"7xy  z5","template":"  {{- .N -}}  x  {{- /* comment */ -}}  y {{/* c */}} z {{- 5 }}","tree":"{{.N}}xy  z{{5}}"}
+{"out":"a -55 5b","template":"a {{-5}} {{- 5}} {{5 -}} b","tree":"a {{-5}}{{5}} {{5}}b"}
+{"err":"template: :1: unclosed comment","template":"{{/* unclosed"}
+{"err":"template: :1: comment ends before closing delimiter","template":"{{/* a */ }}"}
+{"out":"a\nAé raw\\n 97 10 39 34 31 1000 1.5 -7 7 3 15 15 1000 0.5 1","template":"{{\"a\\n\\x41é\"}} {{`raw\\n`}} {{'a'}} {{'\\n'}} {{'\\''}} {{'\"'}} {{0x1F}} {{1e3}} {{1.5}} {{-7}} {{+7}} {{0b11}} {{0o17}} {{017}} {{1_000}} {{.5}} {{1.}}","tree":"{{\"a\\n\\x41é\"}} {{`raw\\n`}} {{'a'}} {{'\\n'}} {{'\\''}} {{'\"'}} {{0x1F}} {{1e3}} {{1.5}} {{-7}} {{+7}} {{0b11}} {{0o17}} {{017}} {{1_000}} {{.5}} {{1.}}"}
+{"err":"template: :1: malformed character constant: 'ab'","template":"{{'ab'}}"}
+{"err":"template: :1: invalid syntax","template":"{{''}}"}
+{"err":"template: :1: integer overflow: \"99999999999999999999\"","template":"{{99999999999999999999}}"}
+{"err":"template: :1:2: executing \"\" at <18446744073709551615>: 18446744073709551615 overflows int","template":"{{18446744073709551615}}","tree":"{{18446744073709551615}}"}
+{"err":"template: :1: bad number syntax: \"5x\"","template":"{{5x}}"}
+{"err":"template: :1: bad number syntax: \"1+2\"","template":"{{1+2}}"}
+{"err":"template: :1:21: executing \"\" at <nil>: nil is not a command","template":"{{true}} {{false}} {{nil}}","tree":"{{true}} {{false}} {{nil}}"}
+{"err":"template: :1:2: executing \"\" at <nil>: nil is not a command","template":"{{nil | print}} {{print nil}} {{printf \"%v\" nil}} {{print .Any.nil}} {{print .Any.missing 5}}","tree":"{{nil | print}} {{print nil}} {{printf \"%v\" nil}} {{print .Any.nil}} {{print .Any.missing 5}}"}
+{"out":"7     7|7    |00007|+7|ff|FF|0xff|10|010|101|A|'A'|U+0041|U+0041 'A'","template":"{{printf \"%d %5d|%-5d|%05d|%+d|%x|%X|%#x|%o|%#o|%b|%c|%q|%U|%#U\" .N .N .N .N .N 255 255 255 8 8 5 65 65 65 65}}","tree":"{{printf \"%d %5d|%-5d|%05d|%+d|%x|%X|%#x|%o|%#o|%b|%c|%q|%U|%#U\" .N .N .N .N .N 255 255 255 8 8 5 65 65 65 65}}"}
+{"out":"héllo|     héllo|héllo     |hé|\"héllo\"|68c3a9|68 c3 a9|`hé`|\"h\\u00e9\"|    h|","template":"{{printf \"%s|%10s|%-10s|%.2s|%q|%x|% x|%#q|%+q|%5.1s|\" \"héllo\" \"héllo\" \"héllo\" \"héllo\" \"héllo\" \"hé\" \"hé\" \"hé\" \"hé\" \"hé\"}}","tree":"{{printf \"%s|%10s|%-10s|%.2s|%q|%x|% x|%#q|%+q|%5.1s|\" \"héllo\" \"héllo\" \"héllo\" \"héllo\" \"héllo\" \"hé\" \"hé\" \"hé\" \"hé\" \"hé\"}}"}
+{"out":"1234567.891000 1234567.89 1234567.891|1.2     |-0001.50|+2.5|1.234568e+06|1.234568E+06|1.234567891e+06|1E-07|1.23e+06|1.00000| 3.14","template":"{{printf \"%f %.2f %8.3f|%-8.1f|%08.2f|%+.1f|%e|%E|%g|%G|%.3g|%#g|% .2f\" .Value .Value .Value 1.25 -1.5 2.5 .Value .Value .Value 1e-7 .Value 1.0 3.14159}}","tree":"{{printf \"%f %.2f %8.3f|%-8.1f|%08.2f|%+.1f|%e|%E|%g|%G|%.3g|%#g|% .2f\" .Value .Value .Value 1.25 -1.5 2.5 .Value .Value .Value 1e-7 .Value 1.0 3.14159}}"}
+{"out":"1e+06 1e+20 1e+21 0.0001 1e-05 1e+06 123456 100000","template":"{{printf \"%v %v %v %v %v\" 1e6 1e20 1e21 0.0001 0.00001}} {{1e6}} {{123456.0}} {{1e5}}","tree":"{{printf \"%v %v %v %v %v\" 1e6 1e20 1e21 0.0001 0.00001}} {{1e6}} {{123456.0}} {{1e5}}"}
+{"out":"%!d(string=x) %!s(int=5) %!d(float64=1.5) 1m30s 90000000000 true %!t(int=5) %!z(int=1)","template":"{{printf \"%d\" \"x\"}} {{printf \"%s\" 5}} {{printf \"%d\" 1.5}} {{printf \"%s %d\" .For .For}} {{printf \"%t %t\" true 5}} {{printf \"%z\" 1}}","tree":"{{printf \"%d\" \"x\"}} {{printf \"%s\" 5}} {{printf \"%d\" 1.5}} {{printf \"%s %d\" .For .For}} {{printf \"%t %t\" true 5}} {{printf \"%z\" 1}}"}
+{"out":"%!d(MISSING) 1 %!d(MISSING) x%!(EXTRA int=1, string=a) %!(NOVERB) % %!!(MISSING) %!(NOVERB)","template":"{{printf \"%d\"}} {{printf \"%d %d\" 1}} {{printf \"x\" 1 \"a\"}} {{printf \"%\"}} {{printf \"%%\"}} {{printf \"%!\"}} {{printf \"%5\"}}","tree":"{{printf \"%d\"}} {{printf \"%d %d\" 1}} {{printf \"x\" 1 \"a\"}} {{printf \"%\"}} {{printf \"%%\"}} {{printf \"%!\"}} {{printf \"%5\"}}"}
+{"out":"2 1 %!d(BADINDEX) 1 2 %!d(BADINDEX)     1|1    |3.14 %!(BADWIDTH)1","template":"{{printf \"%[2]d %[1]d\" 1 2}} {{printf \"%[3]d\" 1}} {{printf \"%[1]d %d\" 1 2}} {{printf \"%[x]d\" 1}} {{printf \"%*d|%-*d|%.*f\" 5 1 5 1 2 3.14159}} {{printf \"%*d\" \"a\" 1}}","tree":"{{printf \"%[2]d %[1]d\" 1 2}} {{printf \"%[3]d\" 1}} {{printf \"%[1]d %d\" 1 2}} {{printf \"%[x]d\" 1}} {{printf \"%*d|%-*d|%.*f\" 5 1 5 1 2 3.14159}} {{printf \"%*d\" \"a\" 1}}"}
+{"out":"map[instance:host:1 job:a<b>&\"' é:ü] map[instance:host:1 job:a<b>&\"' é:ü] map[string]string{\"instance\":\"host:1\", \"job\":\"a<b>&\\\"'\", \"é\":\"ü\"} 1 \"a\" 1.5 true int string time.Duration map[string]string []main.item","template":"{{printf \"%v %+v %#v\" .Labels .Labels .Labels}} {{printf \"%#v %#v %#v %#v\" 1 \"a\" 1.5 true}} {{printf \"%T %T %T %T %T\" 1 \"a\" .For .Labels .Items}}","tree":"{{printf \"%v %+v %#v\" .Labels .Labels .Labels}} {{printf \"%#v %#v %#v %#v\" 1 \"a\" 1.5 true}} {{printf \"%T %T %T %T %T\" 1 \"a\" .For .Labels .Items}}"}
+{"out":"map[instance:host:1 job:a<b>&\"' é:ü] [{map[%!d(string=foo):%!d(string=bar)] %!d(float64=1)} {map[%!d(string=foo):%!d(string=baz)] %!d(float64=2.5)}] map[\"instance\":\"host:1\" \"job\":\"a<b>&\\\"'\" \"é\":\"ü\"]  12.35%    1.5|1.5   |0001.5  true|+Inf  +Inf +Inf","template":"{{printf \"%s\" .Labels}} {{printf \"%d\" .Items}} {{printf \"%q\" .Labels}} {{printf \"%6.2f%%\" 12.345}} {{printf \"%6v|%-6v|%06v\" 1.5 1.5 1.5}} {{printf \"%5t|%v\" true .Inf}} {{printf \"%05v %+v\" .Inf .Inf}}","tree":"{{printf \"%s\" .Labels}} {{printf \"%d\" .Items}} {{printf \"%q\" .Labels}} {{printf \"%6.2f%%\" 12.345}} {{printf \"%6v|%-6v|%06v\" 1.5 1.5 1.5}} {{printf \"%5t|%v\" true .Inf}} {{printf \"%05v %+v\" .Inf .Inf}}"}
+{"out":"68656c6c6f 68656C6C6F 2022-08-19 20:34:58.651387237 +0000 UTC <b> template.HTML %!s(<nil>) 000ab|3    |","template":"{{printf \"%x %X\" \"hello\" \"hello\"}} {{printf \"%s\" .T}} {{printf \"%v\" .HTML}} {{printf \"%T\" .HTML}} {{printf \"%s\" nil}} {{printf \"%05s|%-05d|\" \"ab\" 3}}","tree":"{{printf \"%x %X\" \"hello\" \"hello\"}} {{printf \"%s\" .T}} {{printf \"%v\" .HTML}} {{printf \"%T\" .HTML}} {{printf \"%s\" nil}} {{printf \"%05s|%-05d|\" \"ab\" 3}}"}
+{"out":"1 2ab3 4 1 2 a\n1m30s 2022-08-19 20:34:58.651387237 +0000 UTC ","template":"{{print 1 2 \"a\" \"b\" 3 4}} {{println 1 2 \"a\"}}{{print .For .T}} {{print}}","tree":"{{print 1 2 \"a\" \"b\" 3 4}} {{println 1 2 \"a\"}}{{print .For .T}} {{print}}"}
+{"out":"&lt;a href=&#39;x&#39;&gt;&amp;&#34; it\\'s \\u003Cb\\u003E \\u000A é \\u003D  a+b%26c%2F%C3%A9 a&lt;b&gt;&amp;&#34;&#39;5 &lt;no value&gt;","template":"{{html \"<a href='x'>&\\\"\"}} {{js \"it's <b> \\n é = \"}} {{urlquery \"a b&c/é\"}} {{html .Labels.job 5}} {{html nil}}","tree":"{{html \"<a href='x'>&\\\"\"}} {{js \"it's <b> \\n é = \"}} {{urlquery \"a b&c/é\"}} {{html .Labels.job 5}} {{html nil}}"}
+{"err":"template: :1:50: executing \"\" at <len 5>: error calling len: len of type int","template":"{{len .Labels}} {{len \"héllo\"}} {{len .Items}} {{len 5}}","tree":"{{len .Labels}} {{len \"héllo\"}} {{len .Items}} {{len 5}}"}
+{"err":"template: :1:2: executing \"\" at <len nil>: error calling len: reflect: call of reflect.Value.Type on zero Value","template":"{{len nil}}","tree":"{{len nil}}"}
+{"out":"a<b>&\"' {map[foo:baz] 2.5} y 98 |<no value>","template":"{{index .Labels \"job\"}} {{index .Items 1}} {{index .Any \"m\" \"x\"}} {{index \"abc\" 1}} {{index .Labels \"zz\"}}|{{index .Any \"zz\"}}","tree":"{{index .Labels \"job\"}} {{index .Items 1}} {{index .Any \"m\" \"x\"}} {{index \"abc\" 1}} {{index .Labels \"zz\"}}|{{index .Any \"zz\"}}"}
+{"err":"template: :1:2: executing \"\" at <index .Items 5>: error calling index: index out of range: 5","template":"{{index .Items 5}}","tree":"{{index .Items 5}}"}
+{"err":"template: :1:2: executing \"\" at <index .Items 2>: error calling index: reflect: slice index out of range","template":"{{index .Items 2}}","tree":"{{index .Items 2}}"}
+{"err":"template: :1:2: executing \"\" at <index .Items \"a\">: error calling index: cannot index slice/array with type string","template":"{{index .Items \"a\"}}","tree":"{{index .Items \"a\"}}"}
+{"err":"template: :1:2: executing \"\" at <index .Labels 5>: error calling index: value has type int; should be string","template":"{{index .Labels 5}}","tree":"{{index .Labels 5}}"}
+{"err":"template: :1:2: executing \"\" at <index 5 5>: error calling index: can't index item of type int","template":"{{index 5 5}}","tree":"{{index 5 5}}"}
+{"err":"template: :1:2: executing \"\" at <index nil 5>: error calling index: index of untyped nil","template":"{{index nil 5}}","tree":"{{index nil 5}}"}
+{"err":"template: :1:2: executing \"\" at <index .Items -1>: error calling index: index out of range: -1","template":"{{index .Items -1}}","tree":"{{index .Items -1}}"}
+{"out":"el llo [{map[foo:baz] 2.5}] hello [{map[foo:bar] 1}]","template":"{{slice \"hello\" 1 3}} {{slice \"hello\" 2}} {{slice .Items 1}} {{slice \"hello\"}} {{slice .Items 0 1 1}}","tree":"{{slice \"hello\" 1 3}} {{slice \"hello\" 2}} {{slice .Items 1}} {{slice \"hello\"}} {{slice .Items 0 1 1}}"}
+{"err":"template: :1:2: executing \"\" at <slice \"hello\" 3 1>: error calling slice: invalid slice index: 3 > 1","template":"{{slice \"hello\" 3 1}}","tree":"{{slice \"hello\" 3 1}}"}
+{"err":"template: :1:2: executing \"\" at <slice \"hello\" 1 2 3>: error calling slice: cannot 3-index slice a string","template":"{{slice \"hello\" 1 2 3}}","tree":"{{slice \"hello\" 1 2 3}}"}
+{"err":"template: :1:2: executing \"\" at <slice 5 1>: error calling slice: can't slice item of type int","template":"{{slice 5 1}}","tree":"{{slice 5 1}}"}
+{"err":"template: :1:2: executing \"\" at <slice \"hello\" 9>: error calling slice: index out of range: 9","template":"{{slice \"hello\" 9}}","tree":"{{slice \"hello\" 9}}"}
+{"err":"template: :1:119: executing \"\" at <.Missing>: can't evaluate field Missing in type main.data","template":"{{and 1 0 2}} {{and 1 2}} {{or 0 \"\" \"x\"}} {{or 0 \"\"}} {{not 0}} {{not 1}} {{1 | and 2}} {{0 | or 0}} {{and .Labels.job .Missing}}","tree":"{{and 1 0 2}} {{and 1 2}} {{or 0 \"\" \"x\"}} {{or 0 \"\"}} {{not 0}} {{not 1}} {{1 | and 2}} {{0 | or 0}} {{and .Labels.job .Missing}}"}
+{"out":"1 0","template":"{{or 1 .Missing}} {{and 0 .Missing}}","tree":"{{or 1 .Missing}} {{and 0 .Missing}}"}
+{"err":"template: :1:2: executing \"\" at <and>: wrong number of args for and: want at least 1 got 0","template":"{{and}}","tree":"{{and}}"}
+{"out":"true true true true true true true true true true false true true","template":"{{eq 1 1}} {{eq 1 2 1}} {{eq \"a\" \"a\"}} {{eq .For 90000000000}} {{ne 1 2}} {{lt 1 2}} {{le 2 2}} {{gt 1.5 1.0}} {{ge \"b\" \"a\"}} {{eq .U 3}} {{lt .N .U}} {{lt .U .N}} {{eq true true}}","tree":"{{eq 1 1}} {{eq 1 2 1}} {{eq \"a\" \"a\"}} {{eq .For 90000000000}} {{ne 1 2}} {{lt 1 2}} {{le 2 2}} {{gt 1.5 1.0}} {{ge \"b\" \"a\"}} {{eq .U 3}} {{lt .N .U}} {{lt .U .N}} {{eq true true}}"}
+{"err":"template: :1:2: executing \"\" at <eq 1 1.0>: error calling eq: incompatible types for comparison: int and float64","template":"{{eq 1 1.0}}","tree":"{{eq 1 1.0}}"}
+{"err":"template: :1:2: executing \"\" at <eq 1 \"a\">: error calling eq: incompatible types for comparison: int and string","template":"{{eq 1 \"a\"}}","tree":"{{eq 1 \"a\"}}"}
+{"err":"template: :1:2: executing \"\" at <eq 1>: error calling eq: missing argument for comparison","template":"{{eq 1}}","tree":"{{eq 1}}"}
+{"err":"template: :1:2: executing \"\" at <eq .Labels .Labels>: error calling eq: non-comparable type map[instance:host:1 job:a<b>&\"' é:ü]: map[string]string","template":"{{eq .Labels .Labels}}","tree":"{{eq .Labels .Labels}}"}
+{"err":"template: :1:2: executing \"\" at <eq .Labels .Items>: error calling eq: non-comparable types map[instance:host:1 job:a<b>&\"' é:ü]: map[string]string, []main.item: [{map[foo:bar] 1} {map[foo:baz] 2.5}]","template":"{{eq .Labels .Items}}","tree":"{{eq .Labels .Items}}"}
+{"out":"true true true false","template":"{{eq .T .T}} {{eq nil nil}} {{eq .Any.nil nil}} {{eq 1 .Any.nil}}","tree":"{{eq .T .T}} {{eq nil nil}} {{eq .Any.nil nil}} {{eq 1 .Any.nil}}"}
+{"err":"template: :1:2: executing \"\" at <lt true false>: error calling lt: invalid type for comparison","template":"{{lt true false}}","tree":"{{lt true false}}"}
+{"err":"template: :1:2: executing \"\" at <lt .Labels .Labels>: error calling lt: invalid type for comparison","template":"{{lt .Labels .Labels}}","tree":"{{lt .Labels .Labels}}"}
+{"err":"template: :1:2: executing \"\" at <lt 1 \"a\">: error calling lt: incompatible types for comparison: int and string","template":"{{lt 1 \"a\"}}","tree":"{{lt 1 \"a\"}}"}
+{"err":"template: :1:2: executing \"\" at <lt nil 1>: error calling lt: invalid type for comparison","template":"{{lt nil 1}}","tree":"{{lt nil 1}}"}
+{"err":"template: :1:2: executing \"\" at <call 5>: error calling call: non-function 5 of type int","template":"{{call 5}}","tree":"{{call 5}}"}
+{"err":"template: :1:2: executing \"\" at <call nil>: error calling call: call of nil","template":"{{call nil}}","tree":"{{call nil}}"}
+{"out":"1660941298 2022/08/19 20:34:58 2022 August Friday 231 20 UTC false 1660941298651 1660941298651387237 1660941298651387 651387237 false","template":"{{.T.Unix}} {{.T.Format \"2006/01/02 15:04:05\"}} {{.T.Year}} {{.T.Month}} {{.T.Weekday}} {{.T.YearDay}} {{.T.UTC.Hour}} {{.T.Location}} {{.T.IsZero}} {{.T.UnixMilli}} {{.T.UnixNano}} {{.T.UnixMicro}} {{.T.Nanosecond}} {{.T.IsDST}}","tree":"{{.T.Unix}} {{.T.Format \"2006/01/02 15:04:05\"}} {{.T.Year}} {{.T.Month}} {{.T.Weekday}} {{.T.YearDay}} {{.T.UTC.Hour}} {{.T.Location}} {{.T.IsZero}} {{.T.UnixMilli}} {{.T.UnixNano}} {{.T.UnixMicro}} {{.T.Nanosecond}} {{.T.IsDST}}"}
+{"out":"20:36:28 0s Sep 16 false true 0 2022-08-19 20:34:30 +0000 UTC 2022-08-19 20:34:59 +0000 UTC","template":"{{(.T.Add .For).Format \"15:04:05\"}} {{.T.Sub .T}} {{(.T.AddDate 0 1 -3).Format \"Jan _2\"}} {{.T.Before .T}} {{.T.Equal .T}} {{.T.Compare .T}} {{(.T.Truncate .For)}} {{.T.Round 1000000000}}","tree":"{{(.T.Add .For).Format \"15:04:05\"}} {{.T.Sub .T}} {{(.T.AddDate 0 1 -3).Format \"Jan _2\"}} {{.T.Before .T}} {{.T.Equal .T}} {{.T.Compare .T}} {{(.T.Truncate .For)}} {{.T.Round 1000000000}}"}
+{"err":"template: :1:4: executing \"\" at <.T.Clock>: function Clock has 3 return values; should be 1 or 2","template":"{{.T.Clock}}","tree":"{{.T.Clock}}"}
+{"err":"template: :1:4: executing \"\" at <.T.Date>: function Date has 3 return values; should be 1 or 2","template":"{{.T.Date}}","tree":"{{.T.Date}}"}
+{"err":"template: :1:4: executing \"\" at <.T.ISOWeek>: invalid function signature for ISOWeek: second return value should be error; is int","template":"{{.T.ISOWeek}}","tree":"{{.T.ISOWeek}}"}
+{"err":"template: :1:4: executing \"\" at <.T.Zone>: invalid function signature for Zone: second return value should be error; is int","template":"{{.T.Zone}}","tree":"{{.T.Zone}}"}
+{"err":"template: :1:4: executing \"\" at <.T.Foo>: can't evaluate field Foo in type time.Time","template":"{{.T.Foo}}","tree":"{{.T.Foo}}"}
+{"err":"template: :1:4: executing \"\" at <.T.Add>: wrong number of args for Add: want 1 got 2","template":"{{.T.Add 5 6}}","tree":"{{.T.Add 5 6}}"}
+{"err":"template: :1:9: executing \"\" at <\"x\">: expected integer; found \"x\"","template":"{{.T.Add \"x\"}}","tree":"{{.T.Add \"x\"}}"}
+{"err":"template: :1:9: executing \"\" at <1.5>: expected integer; found 1.5","template":"{{.T.Add 1.5}}","tree":"{{.T.Add 1.5}}"}
+{"err":"template: :1:12: executing \"\" at <5>: expected string; found 5","template":"{{.T.Format 5}}","tree":"{{.T.Format 5}}"}
+{"err":"template: :1:9: executing \"\" at <5>: can't handle 5 for arg of type time.Time","template":"{{.T.Sub 5}}","tree":"{{.T.Sub 5}}"}
+{"err":"template: :1:9: executing \"\" at <nil>: cannot assign nil to time.Time","template":"{{.T.Sub nil}}","tree":"{{.T.Sub nil}}"}
+{"err":"template: :1:4: executing \"\" at <.T.In>: error calling In: time: missing Location in call to Time.In","template":"{{.T.In nil}}","tree":"{{.T.In nil}}"}
+{"out":"2022-08-19 20:34:58.651387237 +0000 UTC","template":"{{.T.In .T.Location}}","tree":"{{.T.In .T.Location}}"}
+{"out":"90 1.5 0.025 90000 1m30s 1m30s 2m0s 90000000000 60.0","template":"{{.For.Seconds}} {{.For.Minutes}} {{.For.Hours}} {{.For.Milliseconds}} {{.For.String}} {{.For.Abs}} {{.For.Round 60000000000}} {{.For.Nanoseconds}} {{(.For.Truncate 60000000000).Seconds | printf \"%.1f\"}}","tree":"{{.For.Seconds}} {{.For.Minutes}} {{.For.Hours}} {{.For.Milliseconds}} {{.For.String}} {{.For.Abs}} {{.For.Round 60000000000}} {{.For.Nanoseconds}} {{(.For.Truncate 60000000000).Seconds | printf \"%.1f\"}}"}
+{"err":"template: :1:6: executing \"\" at <.For.Seconds.Foo>: can't evaluate field Foo in type float64","template":"{{.For.Seconds.Foo}}","tree":"{{.For.Seconds.Foo}}"}
+{"out":"August 8 %!s(MISSING)","template":"{{.T.Month.String}} {{.T.Month | printf \"%d %s\"}}","tree":"{{.T.Month.String}} {{.T.Month | printf \"%d %s\"}}"}
+{"err":"template: :1:4: executing \"\" at <.N.Foo>: can't evaluate field Foo in type int","template":"{{.N.Foo}}","tree":"{{.N.Foo}}"}
+{"err":"template: :1:9: executing \"\" at <.Labels.job>: job is not a method but has arguments","template":"{{.Labels.job 5}}","tree":"{{.Labels.job 5}}"}
+{"err":"template: :1:2: executing \"\" at <.N>: N has arguments but cannot be invoked as function","template":"{{.N 5}}","tree":"{{.N 5}}"}
+{"err":"template: :1:6: executing \"\" at <.N>: N has arguments but cannot be invoked as function","template":"{{5 | .N}}","tree":"{{5 | .N}}"}
+{"err":"template: :1:15: executing \"\" at <.Labels.job>: job is not a method but has arguments","template":"{{\"x\" | .Labels.job}}","tree":"{{\"x\" | .Labels.job}}"}
+{"err":"template: :1:2: executing \"\" at <5>: can't give argument to non-function 5","template":"{{5 6}}","tree":"{{5 6}}"}
+{"err":"template: :1: non executable command in pipeline stage 2","template":"{{.N | 5}}"}
+{"err":"template: :1:95: executing \"\" at <0>: can't evaluate field Nope in type main.item","template":"{{(1)}} {{(print 1 2) | print}} {{(.Any.m).x}} {{(index .Items 0).Labels.foo}} {{(index .Items 0).Nope}}","tree":"{{(1)}} {{(print 1 2) | print}} {{(.Any.m).x}} {{(index .Items 0).Labels.foo}} {{(index .Items 0).Nope}}"}
+{"out":"12 003","template":"{{print (print 1) (len \"ab\")}} {{len (printf \"%d\" 100) | printf \"%03d\"}}","tree":"{{print (print 1) (len \"ab\")}} {{len (printf \"%d\" 100) | printf \"%03d\"}}"}
+{"err":"template: :1: undefined variable \"$x\"","template":"{{$x}}"}
+{"out":"213","template":"{{$x := 1}}{{if true}}{{$x := 2}}{{$x}}{{end}}{{$x}}{{if true}}{{$x = 3}}{{end}}{{$x}}","tree":"{{$x := 1}}{{if true}}{{$x := 2}}{{$x}}{{end}}{{$x}}{{if true}}{{$x = 3}}{{end}}{{$x}}"}
+{"err":"template: :1: undefined variable \"$y\"","template":"{{if $y := .N}}{{$y}}{{end}}{{$y}}"}
+{"out":"a<b>&\"'a<b>&\"'7","template":"{{with $y := .Labels}}{{$y.job}}{{.job}}{{$.N}}{{end}}","tree":"{{with $y := .Labels}}{{$y.job}}{{.job}}{{$.N}}{{end}}"}
+{"out":"a<b>&\"' {{vlogs 1m30s} map[instance:host:1 job:a<b>&\"' é:ü] map[f:2.5 m:map[x:y] n:5 nil:<nil> s:str] 1.234567891e+06 7 3 2022-08-19 20:34:58.651387237 +0000 UTC [{map[foo:bar] 1} {map[foo:baz] 2.5}] [] <b> +Inf}","template":"{{$.Labels.job}} {{$}}","tree":"{{$.Labels.job}} {{$}}"}
+{"err":"template: :1: function \"foo\" not defined","template":"{{foo}}"}
+{"err":"template: :1: function \"foo\" not defined","template":"{{foo.bar}}"}
+{"err":"template: :1:2: executing \"\" at <print>: can't evaluate field x in type string","template":"{{print.x}}","tree":"{{print.x}}"}
+{"err":"template: :1:3: executing \"\" at <print>: can't evaluate field x in type string","template":"{{(print).x}}","tree":"{{(print).x}}"}
+{"err":"template: :1:3: executing \"\" at <5>: can't evaluate field x in type int","template":"{{(5).x}}","tree":"{{(5).x}}"}
+{"err":"template: :1: unexpected \".5\" in operand","template":"{{.x.5}}"}
+{"err":"template: :1: bad number syntax: \"5.x\"","template":"{{5.x}}"}
+{"err":"template: :1: unexpected . after term \"\\\"a\\\"\"","template":"{{\"a\".x}}"}
+{"err":"template: :1: unexpected . after term \"true\"","template":"{{true.x}}"}
+{"err":"template: :1: unexpected . after term \"nil\"","template":"{{nil.x}}"}
+{"err":"template: :1:3: executing \"\" at <nil>: nil is not a command","template":"{{(nil).x}}","tree":"{{(nil).x}}"}
+{"err":"template: :1: unexpected <.> in operand","template":"{{.}}{{..}}"}
+{"err":"template: :1: unexpected {{end}}","template":"{{end}}"}
+{"err":"template: :1: unexpected {{else}}","template":"{{else}}"}
+{"err":"template: :1: missing value for if","template":"{{if}}x{{end}}"}
+{"err":"template: :1: unexpected EOF","template":"{{if 1}}x"}
+{"err":"template: :1: expected end; found {{else}}","template":"{{if 1}}x{{else}}y{{else}}z{{end}}"}
+{"err":"template: :1: missing value for range","template":"{{range}}{{end}}"}
+{"err":"template: :1: unexpected \"}}\" in template clause","template":"{{template}}"}
+{"err":"template: :1: unexpected \"foo\" in template clause","template":"{{template foo}}"}
+{"err":"template: :1:11: executing \"\" at <{{template \"x\" 1 2}}>: template \"x\" not defined","template":"{{template \"x\" 1 2}}","tree":"{{template \"x\" 1 2}}"}
+{"err":"template: :1:11: executing \"\" at <{{template \"nope\" .}}>: template \"nope\" not defined","template":"{{template \"nope\" .}}","tree":"{{template \"nope\" .}}"}
+{"err":"template: :1: unexpected \"foo\" in define clause","template":"{{define foo}}{{end}}"}
+{"err":"template: :1: unexpected EOF","template":"{{define \"x\"}}"}
+{"err":"template: :1: unexpected \"5\" in define clause","template":"{{define \"x\" 5}}{{end}}"}
+{"err":"template: :1: unexpected {{else}} in define clause","template":"{{define \"x\"}}{{else}}{{end}}"}
+{"err":"template: :1: unexpected <define> in command","template":"{{if 1}}{{define \"x\"}}{{end}}{{end}}"}
+{"err":"template: :1: unclosed action","template":"{{"}
+{"err":"template: :1: unclosed action","template":"{{.N"}
+{"err":"template: :1: unterminated quoted string","template":"{{\"abc"}
+{"err":"template: :1: unterminated raw quoted string","template":"{{`abc"}
+{"err":"template: :1: unterminated character constant","template":"{{'a"}
+{"err":"template: :1: bad character U+007D '}'","template":"{{.N}"}
+{"err":"template: :1: unclosed left paren","template":"{{(.N}}"}
+{"err":"template: :1: unexpected right paren","template":"{{.N)}}"}
+{"err":"template: :1: missing value for parenthesized pipeline","template":"{{()}}"}
+{"err":"template: :1: missing value for command","template":"{{}}"}
+{"err":"template: :1: missing value for command","template":"{{ }}"}
+{"err":"template: :1: unexpected \"|\" in command","template":"{{|}}"}
+{"out":"7","template":"{{.N |}}","tree":"{{.N}}"}
+{"err":"template: :1: unexpected \"|\" in command","template":"{{| .N}}"}
+{"err":"template: :1: unexpected \",\" in operand","template":"{{.N , 5}}"}
+{"err":"template: :1: expected :=","template":"{{: }}"}
+{"err":"template: :1: unexpected \"=\" in command","template":"{{= 5}}"}
+{"err":"template: :1: too many declarations in command","template":"{{$x, $y := 5}}"}
+{"err":"template: :1: range can only initialize variables","template":"{{range $x, 5 := .Items}}{{end}}"}
+{"err":"template: :1: too many declarations in range","template":"{{range $x, $y, $z := .Items}}{{end}}"}
+{"err":"template: :1: undefined variable \"$y\"","template":"{{range $x, $y}}{{end}}"}
+{"err":"template: :1: unexpected \"@\" in command","template":"{{@}}"}
+{"err":"template: :1: function \"é\" not defined","template":"{{é}}"}
+{"err":"template: :1:2: executing \"\" at <.é>: can't evaluate field é in type main.data","template":"{{.é}} {{.Labels.é}}","tree":"{{.é}} {{.Labels.é}}"}
+{"err":"template: :1: bad character U+0025 '%'","template":"{{a%}}"}
+{"err":"template: :1: bad character U+0025 '%'","template":"{{.a%}}"}
+{"err":"template: :1: unrecognized character in action: U+263A '☺'","template":"{{☺}}"}
+{"err":"template: :3:12: executing \"\" at <.Labels.foo.bar>: can't evaluate field bar in type string","template":"{{.N}}\n{{.Value}}\n   {{.Labels.foo.bar}}","tree":"{{.N}}\n{{.Value}}\n   {{.Labels.foo.bar}}"}
+{"err":"template: :2: function \"foo\" not defined","template":"{{if .N}}\n{{foo}}\n{{end}}"}
+{"err":"template: :3: unclosed action","template":"{{if .N\n}}{{.N}}\n{{("}
+{"err":"template: :2: function \"foo\" not defined","template":"{{/* a\nb */}}{{foo}}"}
+{"out":"b-a %!d(MISSING)","template":"{{print \"a\" | printf \"%s-%s\" \"b\"}} {{\"%d\" | printf}}","tree":"{{print \"a\" | printf \"%s-%s\" \"b\"}} {{\"%d\" | printf}}"}
+{"err":"template: :1:9: executing \"\" at <5>: expected string; found 5","template":"{{printf 5}}","tree":"{{printf 5}}"}
+{"err":"template: :1:9: executing \"\" at <.N>: wrong type for value; expected string; got int","template":"{{printf .N}}","tree":"{{printf .N}}"}
+{"err":"template: :1:9: executing \"\" at <.HTML>: wrong type for value; expected string; got template.HTML","template":"{{printf .HTML}}","tree":"{{printf .HTML}}"}
+{"err":"template: :1:60: executing \"\" at <index .Labels .HTML>: error calling index: value has type template.HTML; should be string","template":"{{html .HTML}} {{print .HTML \"x\" 5 5}} {{eq .HTML \"<b>\"}} {{index .Labels .HTML}}","tree":"{{html .HTML}} {{print .HTML \"x\" 5 5}} {{eq .HTML \"<b>\"}} {{index .Labels .HTML}}"}
+{"out":"ye01234","template":"{{range .Any.m}}{{.}}{{end}}{{range .Any.nil}}{{else}}e{{end}}{{range .Any.n}}{{.}}{{end}}","tree":"{{range .Any.m}}{{.}}{{end}}{{range .Any.nil}}{{else}}e{{end}}{{range .Any.n}}{{.}}{{end}}"}
+{"out":"%!Month(0),January,February,March,April,May,June,July,","template":"{{range $m := .T.Month}}{{$m}},{{end}}","tree":"{{range $m := .T.Month}}{{$m}},{{end}}"}
+{"out":"bc2022","template":"{{if .Any.nil}}a{{else}}b{{end}}{{if not .Any.nil}}c{{end}}{{with .T}}{{.Year}}{{end}}","tree":"{{if .Any.nil}}a{{else}}b{{end}}{{if not .Any.nil}}c{{end}}{{with .T}}{{.Year}}{{end}}"}
+{"err":"template: :1:100: executing \"y\" at <.job.foo>: can't evaluate field foo in type string","template":"{{template \"x\" .}}{{define \"x\"}}{{with .Labels}}{{template \"y\" .}}{{end}}{{end}}{{define \"y\"}}{{.job.foo}}{{end}}","tree":"{{template \"x\" .}}"}
+{"out":"  ||","template":"{{define \"e\"}}  {{end}}{{template \"e\"}}|{{define \"f\"}}{{end}}{{template \"f\" 1}}|","tree":"{{template \"e\"}}|{{template \"f\" 1}}|"}

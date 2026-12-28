@@ -44,7 +44,11 @@ SCOPE = {
     "cluster": ["./app/vminsert", "./app/vmselect", "./app/vmstorage"],
 }
 # The part of the scope whose port is done, with all the dependencies.
-FINISHED = {"single": ["./app/victoria-metrics"], "cluster": ["./lib/storage"]}
+FINISHED = {
+    "single": ["./app/" + app for app in ("victoria-metrics", "vmagent", "vmalert", "vmalert-tool", "vmauth", "vmbackup",
+                                          "vmrestore", "vmctl")],
+    "cluster": ["./lib/storage"],
+}
 
 # Crates with the cluster variant of a Go package and its subpackages.
 CLUSTER_CRATES = {"vm-storage-cluster": "lib/storage"}

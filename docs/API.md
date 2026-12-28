@@ -662,3 +662,69 @@ TOOLS
 - tools/compare_responses.py --rust <binary> [--go <binary>] [--work DIR] [--skip-tsbs] [--keep]: takes about a minute. Pass the Go binary as --rust to check the masks.
 
 docs/API.md and docs/STATUS.md were not edited.
+
+## vmauth, vm-auth-lib
+CRATES
+- `vm_auth_lib::jwt`: `Token::parse(src, enforce_auth_prefix)`, `pool.verify(&token)` with `VerifierPool::new(&[PublicKey])` or `parse_jwks(&[u8])`, `parse_key(pem)`, `Claim::new(key, regex)`, `token.match_claims(&[Claim])`. ES512 is implemented here (`curve.rs`), the other algorithms by the crypto provider of TLS.
+- `vm_auth_lib::certwatcher::{SslConfig::new(ca, cert, key), run(&sc, &stop, on_update)}`. As in Go, no app uses it yet.
+- `vmauth::vmauth`: `main()`. The `Gateway` takes `Options` instead of reading flags, so tests can run several with different settings.
+
+CHANGES IN SHARED CRATES
+- vm-util: `fastjson`, `fastfloat`, `stringsutil::quote_bytes` and `slicesutil::recycle_vec` moved here from vm-protocol, which re-exports them. `timeutil::parse_go_duration` (Go's `time.ParseDuration`) moved here from vm-streamaggr. New: `timeutil::wait_or_stop(d, &stop)`, which follows the fake clock.
+- vm-http client: `Request::{body_stream: Option<BodyStream>, cancel: Option<Canceler>}`, `Client::check_redirect`, `Transport::max_idle_conns`. A response which arrives before the whole body is sent ends the upload.
+- vm-http server: `Request::{canceler(), limit_body_reads(deadline)}`, `cookie::{get, SetCookie}`, `Headers::iter_bytes`. `ResponseWriter` keeps a `Content-Length` set by the handler and closes the connection if the body is shorter. `redacted_url(&url)` and `is_secret_param` mask URLs in messages like `get_request_uri` does, and `mask_request_uri(&str)` does it for the text of a URL. Requests with an invalid `Host` get status 400. As in Go, a flushed response of unknown length is compressed even if it is small so far.
+
+## vmagent
+CRATE
+- `vmagent` is a library plus a thin `main.rs`. It doesn't link vm-app-insert, which registers the same flags with other texts and defaults; it shares the parsers and ingest servers of vm-protocol, vm-promscrape, vm-streamaggr and relabeling.
+- `persistentqueue` and `mdx` are modules of this crate, since their flags and metrics must not appear in other programs.
+
+CHANGES IN SHARED CRATES
+- vm-http: `Transport::tls_handshake_timeout` (zero means no limit), for the proxy as well as for the destination. An early end of a response is an `io::Error` of the kind `UnexpectedEof`, and a passed deadline one of the kind `TimedOut`. `httpserver::{error_logger, serve_static}`. `tenantmetrics::CounterMap`: counters per tenant.
+- vm-protocol: `prompb::marshal_write_request`, `goyaml::Value` (prints like yaml.v2), `gotime::parse_millis`, `firehose::write_success_response`, `promrelabel::fix_prom_compatible_naming`, and `HttpRequest::headers` of the OpenTSDB HTTP server.
+- vm-storage: `storage::native_block::NativeBlock::decode`, moved from vm-app-insert.
+- vm-util: `consistenthash::ConsistentHash::new(&nodes, seed).get_node_idx(hash, &excluded)`.
+
+## vm-backup, vmbackup, vmrestore
+CRATES
+- `vm_backup::actions::{Backup, Restore, RemoteBackupCopy}` with `run`, and `new_remote_fs(..)` for `fs://`, `s3://`, `gs://` and `azblob://` URLs. `common::{OriginFs, RemoteFs, Part}`; the implementations are `fsremote`, `s3remote`, `gcsremote`, `azremote` and `fsnil`. `fslocal::Fs` is the data directory.
+- `vm_backup::Context`: cancellation like Go's `context.Context`. It shuts down the sockets of running requests.
+- `vm_backup::snapshot::{create, delete}` call the snapshot API of the server.
+
+CHANGES IN SHARED CRATES
+- vm-util: `snapshotutil`, `backupnames` and the calendar helpers of `timeutil` moved here from vm-storage, which re-exports the first two.
+- vm-http: `awsapi::{SigningCredentials, sign_all_headers}`, a general signer for AWS signature v4.
+
+## vm-alert, vmalert-tool, vm-gotemplate, vm-logsql
+CRATES
+- `vm-alert`: the library and the binary `vmalert`. `config`, `datasource`, `notifier`, `remoteread`, `remotewrite`, `rule`, `templates` follow the Go packages, `vmalert` is the application. `datasource::faker::FakeQuerier` is for tests.
+- `vmalert-tool`: `unittest` runs the rules against a storage in the same process.
+- `vm-gotemplate`: the part of `text/template` and `html/template` which vmalert uses, with Go's `time.Time` and `time.Duration`.
+- `vm-logsql`: the LogsQL parser for rules of the type `vlogs`.
+
+CHANGES IN SHARED CRATES
+- vm-util: `contextutil::Context`, cancellation like Go's with children and `after_cancel` hooks. `formatutil::humanize_bytes`.
+- vm-http client: `Request::context` interrupts dialing, the handshake and the exchange at once. `Request::cancel` is for proxies: it watches the connection of a client, and doesn't interrupt dialing. vm-backup has its own `Context` with sockets.
+- vm-http: `promauth::yaml::{parse_documents, lenient_mapping}` read YAML like `yaml.Unmarshal`, `parse` like `UnmarshalStrict`.
+- vm-runtime: `gofmt::format_float` is `strconv.FormatFloat`.
+- vm-promscrape: `relabel_configs`, `discovery::{parse_config, check_interval}` for `-notifier.config`. vm-protocol: `promrelabel::expand`.
+
+## vmctl
+CRATE
+- A binary without a library. `cli` is the part of urfave/cli which vmctl uses, `pb` and `barpool` are the progress bars, `tsdb` reads Prometheus blocks (index, chunks, tombstones) and `thanos` adds aggregated chunks. The processors of the modes are in `vmctl/`.
+- `testdata/generate` has the programs which wrote the test data: `main.go` runs in the Go tree, `cli_golden.py` calls the official binary.
+
+CHANGES IN SHARED CRATES
+- vm-backup: `crc32c(data)`. vm-runtime: `procutil::wait_for_interrupt()`, which leaves SIGHUP alone and ignores further signals.
+
+TOOLS
+- tools/compare_vmctl.py <Go binary> <Rust binary> [filter]: runs both against fake servers, and compares output, exit codes, state files and requests.
+
+## vm-alloc
+- The global allocator (jemalloc) and its options, for every program: linking the crate is enough. It must not be linked into libraries, since some tests have their own allocator.
+- `heap_profile(wait)`: starts the sampling if it isn't active yet, calls `wait`, and returns a gzipped profile for pprof with the names from the symbol table of the program. Programs pass it to `vm_http::httpserver::set_heap_profiler`; without it `/debug/pprof/heap` returns 404.
+
+## Programs which link more than they use
+The crates are bigger than the Go packages. So that a program shows only the flags and metrics of its Go original:
+- `flagutil::exclude_flags(|name| ..)` before `envflag::parse` removes flags, and `metrics::exclude_metrics(|name| ..)` hides metrics. There is one call of each per program.
+- Some metrics are registered only by programs which call `metricsql::register_regexp_cache_metrics()` or `vm_http::netutil::register_rejected_conns_metrics()`. The latter don't exist in Go; other programs show them after the first rejected connection.

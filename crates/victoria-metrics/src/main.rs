@@ -11,7 +11,6 @@ use vm_promql::promql::rollup_result_cache::{IngestedRow, reset_rollup_result_ca
 use vm_runtime::flagutil::{ArrayBool, ArrayString};
 use vm_runtime::{appmetrics, buildinfo, cgroup, clock, envflag, fatalf, flag, infof, logger, procutil, warnf};
 
-mod allocator;
 mod handler;
 mod promscrape;
 mod self_scraper;
@@ -75,6 +74,7 @@ fn check_configs() {
 fn start_layers() {
     vm_promql::promql::parse_cache::register_metrics();
     metricsql::register_regexp_cache_metrics();
+    vm_http::netutil::register_rejected_conns_metrics();
     let max_concurrent_requests = *MAX_CONCURRENT_REQUESTS.get();
     // Go panics on a negative limit when it creates the channel of this size.
     let concurrency = usize::try_from(max_concurrent_requests).unwrap_or_else(|_| {
@@ -132,6 +132,7 @@ fn main() {
     let self_scraper = self_scraper::SelfScraper::start();
 
     // Register paths which could be protected by their own -*AuthKey flag.
+    httpserver::set_heap_profiler(vm_alloc::heap_profile);
     httpserver::register_auth_key_protected_paths(handler::is_auth_key_protected_path);
     httpserver::serve(
         &listen_addrs,

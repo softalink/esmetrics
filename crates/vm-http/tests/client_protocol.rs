@@ -54,6 +54,23 @@ fn gives_up_on_a_silent_tls_peer() {
     drop(listener);
 }
 
+/// As in Go, a zero timeout means that only the deadline of the request counts.
+#[test]
+fn tls_handshake_without_a_timeout_of_its_own() {
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let tls_url = format!("https://{}/", listener.local_addr().unwrap());
+    let mut transport = Transport::default();
+    transport.proxy = Proxy::None;
+    transport.tls_handshake_timeout = Duration::ZERO;
+    let mut client = Client::new(Arc::new(transport));
+    client.timeout = Some(Duration::from_millis(300));
+    let start = Instant::now();
+    let err = get(client, tls_url).unwrap_err();
+    assert!(err.contains("context deadline exceeded"), "{err}");
+    assert!(start.elapsed() >= Duration::from_millis(300), "{:?}", start.elapsed());
+    drop(listener);
+}
+
 #[test]
 fn caps_interim_responses() {
     let url = server(|mut conn| {
@@ -153,4 +170,127 @@ fn accepts_trailers_with_a_bare_lf_in_responses() {
         });
         assert_eq!(get(client(TlsConfig::default()), url).unwrap(), (200, b"hello".to_vec()), "{trailers:?}");
     }
+}
+
+/// Answers the first request of each connection with the next one of `responses`, each in one write. The connections
+/// stay open.
+fn server_of(responses: Vec<&'static [u8]>, tls: Option<&str>) -> String {
+    let config = tls.map(|name| {
+        let dir = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/tls");
+        get_server_tls_config(&format!("{dir}/{name}.pem"), &format!("{dir}/{name}.key"), "", &[]).unwrap()
+    });
+    let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+    let scheme = if tls.is_some() { "https" } else { "http" };
+    let url = format!("{scheme}://{}/", listener.local_addr().unwrap());
+    thread::spawn(move || {
+        let mut open: Vec<Box<dyn Read>> = Vec::new();
+        for response in responses {
+            let (mut conn, _) = listener.accept().unwrap();
+            if let Some(config) = &config {
+                let mut tls = rustls::StreamOwned::new(rustls::ServerConnection::new(config.clone()).unwrap(), conn);
+                let _ = tls.read(&mut [0; 4096]).unwrap();
+                tls.write_all(response).unwrap();
+                open.push(Box::new(tls));
+            } else {
+                let _ = conn.read(&mut [0; 4096]).unwrap();
+                conn.write_all(response).unwrap();
+                open.push(Box::new(conn));
+            }
+        }
+        thread::sleep(Duration::from_secs(10));
+    });
+    url
+}
+
+/// Whatever follows a response must not become the response to the next request, which may come from another
+/// client of a proxy.
+#[test]
+fn drops_connections_with_unexpected_data() {
+    // The body is longer than the read buffer, so the rest stays in the TLS layer.
+    let mut first = b"HTTP/1.1 200 OK\r\nContent-Length: 8000\r\n\r\n".to_vec();
+    first.resize(first.len() + 8000, b'a');
+    first.extend_from_slice(b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\nevil");
+    let first: &'static [u8] = first.leak();
+    let switching = b"HTTP/1.1 101 Switching Protocols\r\n\r\n";
+    let good = b"HTTP/1.1 200 OK\r\nContent-Length: 4\r\n\r\ngood";
+    for (first, tls) in [(first, Some("selfsigned")), (first, None), (&switching[..], None)] {
+        let client = client(trusting("selfsigned"));
+        let url = server_of(vec![first, good], tls);
+        let _ = client.get(&url).unwrap().bytes().unwrap();
+        assert_eq!(client.get(&url).unwrap().bytes().unwrap(), b"good", "TLS: {tls:?}");
+    }
+}
+
+/// As in Go, `Transfer-Encoding` wins, so that a proxy doesn't announce the wrong length.
+#[test]
+fn chunked_responses_have_no_content_length() {
+    let url = server(|mut conn| {
+        let head = "HTTP/1.1 200 OK\r\nTransfer-Encoding: chunked\r\nContent-Length: 2\r\n\r\n";
+        let _ = conn.write_all(format!("{head}5\r\nhello\r\n0\r\n\r\n").as_bytes());
+    });
+    let response = client(TlsConfig::default()).get(&url).unwrap();
+    assert_eq!(response.headers.get("Content-Length"), None);
+    assert_eq!(response.bytes().unwrap(), b"hello");
+}
+
+/// A server which doesn't respond in time must not get the request once more on every idle connection.
+#[test]
+fn timeouts_are_not_retried() {
+    const IDLE_CONNS: usize = 3;
+    for has_deadline in [false, true] {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let url = format!("http://{}/", listener.local_addr().unwrap());
+        let (requests, seen) = mpsc::channel();
+        thread::spawn(move || {
+            for conn in listener.incoming() {
+                let (mut conn, requests) = (conn.unwrap(), requests.clone());
+                // Answers only the first request of a connection, after all the connections were opened.
+                thread::spawn(move || {
+                    let _ = conn.read(&mut [0; 4096]);
+                    thread::sleep(Duration::from_millis(200));
+                    let _ = conn.write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 0\r\n\r\n");
+                    while conn.read(&mut [0; 4096]).is_ok_and(|n| n > 0) {
+                        let _ = requests.send(());
+                    }
+                });
+            }
+        });
+        let mut transport = Transport::default();
+        transport.proxy = Proxy::None;
+        transport.max_idle_conns_per_host = IDLE_CONNS;
+        transport.response_header_timeout = (!has_deadline).then_some(Duration::from_millis(500));
+        let mut client = Client::new(Arc::new(transport));
+        thread::scope(|s| (0..IDLE_CONNS).for_each(|_| drop(s.spawn(|| client.get(&url).unwrap()))));
+
+        client.timeout = has_deadline.then_some(Duration::from_millis(500));
+        let err = format!("{:#}", client.get(&url).unwrap_err());
+        let want = if has_deadline { "context deadline exceeded" } else { "timeout awaiting response headers" };
+        assert!(err.ends_with(want), "{err}");
+        assert_eq!(seen.try_iter().count(), 1);
+    }
+}
+
+/// The TLS layer reads more than the client asks for, so the socket doesn't tell whether there is more to read.
+#[test]
+fn uploads_over_tls_notice_early_responses() {
+    use vm_http::client::{BodyStream, Request};
+
+    let upload = |url: &str, len: usize, deadline: Option<Duration>| {
+        let mut request = Request::new("POST", url).unwrap();
+        request.body_stream = Some(BodyStream::new(std::io::repeat(b'x').take(len as u64), Some(len as u64)));
+        request.deadline = deadline.map(|d| Instant::now() + d);
+        let (tx, rx) = mpsc::channel();
+        let client = client(trusting("selfsigned"));
+        thread::spawn(move || tx.send(client.send(request).map(|r| r.status).map_err(|e| format!("{e:#}"))));
+        rx.recv_timeout(Duration::from_secs(10)).unwrap_or_else(|_| Err("test: the client hangs".to_owned()))
+    };
+    // The server doesn't read the body. The head is longer than the read buffer in one case.
+    for padding in [100, 6000] {
+        let response = format!("HTTP/1.1 413 X\r\nX: {}\r\nContent-Length: 0\r\n\r\n", "a".repeat(padding));
+        let url = server_of(vec![response.into_bytes().leak()], Some("selfsigned"));
+        assert_eq!(upload(&url, 64 << 20, None), Ok(413), "{padding}");
+    }
+    // The session tickets of the server aren't a response, for which a request with a deadline would wait.
+    let url = https_server("selfsigned");
+    assert_eq!(upload(&url, 1000, Some(Duration::from_secs(5))), Ok(200));
 }

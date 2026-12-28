@@ -22,6 +22,8 @@ mod parse;
 mod swc;
 mod targets;
 
+pub use parse::relabel_configs;
+
 pub(crate) use swc::ScrapeWorkConfig;
 #[cfg(test)]
 pub(crate) use swc::merge_labels;

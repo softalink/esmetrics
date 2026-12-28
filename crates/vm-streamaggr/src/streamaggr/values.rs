@@ -243,7 +243,7 @@ fn flush_rate(series: &mut SeriesMap<RateSeries>, cfg: &RateConfig, window: usiz
         }
         let state = &mut s.windows[window];
         if state.timestamp > 0 {
-            let d = (state.timestamp - s.prev_timestamp) as f64 / 1000.0;
+            let d = state.timestamp.wrapping_sub(s.prev_timestamp) as f64 / 1000.0;
             if d > 0.0 {
                 rate += state.increase / d;
                 count += 1;

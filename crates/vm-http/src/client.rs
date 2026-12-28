@@ -1,6 +1,7 @@
 //! A small blocking HTTP/1.1 client, standing in for Go's `net/http` client: TLS, proxies,
 //! redirects, timeouts, connection reuse and streaming response bodies.
 mod transport;
+mod upload;
 
 use std::io::{self, Read};
 use std::sync::Arc;
@@ -10,9 +11,13 @@ use anyhow::{Context, Result, anyhow, bail};
 
 pub use transport::{Proxy, Transport};
 
+use parking_lot::Mutex;
+
+use crate::cancel::Canceler;
 use crate::headers::Headers;
 use crate::url::Url;
 use vm_runtime::redact;
+use vm_util::contextutil::Context as Cancellation;
 
 /// Like Go, at most this many requests are made while following redirects.
 const MAX_REQUESTS: usize = 10;
@@ -26,8 +31,34 @@ pub struct Request {
     /// Overrides the `Host` header; empty means the host of `url`.
     pub host: String,
     pub body: Option<Arc<[u8]>>,
+    /// A body to send while it is read, instead of `body`.
+    pub body_stream: Option<BodyStream>,
     /// Bounds the whole exchange, including reading the response body.
     pub deadline: Option<Instant>,
+    /// Aborts the exchange once the request is sent, when the client of a proxy leaves.
+    pub cancel: Option<Canceler>,
+    /// Interrupts the whole exchange at once when canceled, including dialing.
+    pub context: Option<Cancellation>,
+}
+
+/// A request body which can be sent only once. Clones share the reader.
+#[derive(Clone)]
+pub struct BodyStream {
+    pub(crate) reader: Arc<Mutex<Box<dyn Read + Send>>>,
+    /// `None` if unknown.
+    pub(crate) content_length: Option<u64>,
+}
+
+impl BodyStream {
+    pub fn new(reader: impl Read + Send + 'static, content_length: Option<u64>) -> Self {
+        BodyStream { reader: Arc::new(Mutex::new(Box::new(reader))), content_length }
+    }
+}
+
+impl std::fmt::Debug for BodyStream {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("BodyStream").field("content_length", &self.content_length).finish_non_exhaustive()
+    }
 }
 
 impl Request {
@@ -42,7 +73,10 @@ impl Request {
             headers: Headers::new(),
             host: String::new(),
             body: None,
+            body_stream: None,
             deadline: None,
+            cancel: None,
+            context: None,
         }
     }
 
@@ -115,6 +149,8 @@ pub struct Client {
     pub timeout: Option<Duration>,
     /// Otherwise 3xx responses are returned to the caller.
     pub follow_redirects: bool,
+    /// Called with the next and the first URL before each redirect, which an error prevents.
+    pub check_redirect: Option<fn(&Url, &Url) -> Result<()>>,
 }
 
 impl Default for Client {
@@ -135,7 +171,7 @@ fn is_same_or_subdomain(host: &str, base: &str) -> bool {
 
 impl Client {
     pub fn new(transport: Arc<dyn RoundTripper>) -> Self {
-        Self { transport, timeout: None, follow_redirects: true }
+        Self { transport, timeout: None, follow_redirects: true, check_redirect: None }
     }
 
     pub fn get(&self, url: &str) -> Result<Response> {
@@ -158,16 +194,22 @@ impl Client {
     }
 
     fn follow(&self, mut request: Request) -> Result<Response> {
-        let origin = request.url.hostname().to_owned();
+        let first_url = request.url.clone();
+        let origin = first_url.hostname();
         for _ in 0..MAX_REQUESTS {
             let response = self.transport.round_trip(&request)?;
-            if !self.follow_redirects || !matches!(response.status, 301 | 302 | 303 | 307 | 308) {
+            // A streamed body can't be sent again.
+            let may_follow = self.follow_redirects && request.body_stream.is_none();
+            if !may_follow || !matches!(response.status, 301 | 302 | 303 | 307 | 308) {
                 return Ok(response);
             }
             let Some(location) = response.headers.get("Location") else { return Ok(response) };
             let url = resolve_reference(&request.url, location)?;
+            if let Some(check) = self.check_redirect {
+                check(&url, &first_url)?;
+            }
             // Credentials don't travel to other domains.
-            if !is_same_or_subdomain(url.hostname(), &origin) {
+            if !is_same_or_subdomain(url.hostname(), origin) {
                 for name in ["Authorization", "Cookie", "WWW-Authenticate", "Proxy-Authorization"] {
                     request.headers.remove(name);
                 }

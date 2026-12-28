@@ -1,0 +1,37 @@
+[package]
+name = "vm-alert"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[[bin]]
+name = "vmalert"
+path = "src/main.rs"
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow.workspace = true
+metricsql.workspace = true
+crossbeam-channel.workspace = true
+parking_lot.workspace = true
+regex.workspace = true
+serde.workspace = true
+serde_json = { workspace = true, features = ["raw_value"] }
+vm-alloc.workspace = true
+vm-encoding.workspace = true
+vm-gotemplate.workspace = true
+vm-graphite.workspace = true
+vm-http.workspace = true
+vm-logsql.workspace = true
+vm-promscrape.workspace = true
+vm-protocol.workspace = true
+vm-runtime.workspace = true
+vm-util.workspace = true
+xxhash-rust.workspace = true
+yaml-rust2.workspace = true
+
+[dev-dependencies]
+tempfile.workspace = true
+vm-testutil.workspace = true

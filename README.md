@@ -2,6 +2,7 @@
 
 An unofficial port of single-node [VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics) v1.159.0 to Rust: a
 time series database with the same flags, HTTP API, ingestion protocols, scraping, web interface and on-disk format.
+Some of the tools of the release are ported too, see [Programs](#programs).
 It isn't affiliated with or endorsed by the VictoriaMetrics authors.
 
 The project isn't ready for production use: see the open items in [docs/STATUS.md](docs/STATUS.md), some of which are
@@ -12,7 +13,7 @@ security-related.
 Only Linux on x86-64 is tested. A Rust toolchain with edition 2024 (1.101 is used for development) and a C compiler are needed.
 
 ```bash
-cargo build --release --locked          # target/release/victoria-metrics
+cargo build --release --locked          # the programs below, in target/release
 cargo test --workspace
 target/release/victoria-metrics -storageDataPath=victoria-metrics-data -retentionPeriod=1y
 curl -d 'foo{a="b"} 42' http://localhost:8428/api/v1/import/prometheus
@@ -22,9 +23,25 @@ curl 'http://localhost:8428/api/v1/query?query=foo'
 Run with `-help` for all the flags. The [VictoriaMetrics docs](https://docs.victoriametrics.com/victoriametrics/) apply, except
 for the differences below.
 
+## Programs
+
+| Program | Purpose |
+|---|---|
+| `victoria-metrics` | the single-node server |
+| `vmagent` | collects metrics by scraping and all the push protocols, relabels, aggregates, and sends them to remote storages |
+| `vmauth` | an HTTP proxy which authorizes, routes and balances requests |
+| `vmalert` | evaluates alerting and recording rules |
+| `vmalert-tool` | unit tests for these rules |
+| `vmctl` | migrates data from OpenTSDB, InfluxDB, Prometheus, Thanos, Mimir, remote read and VictoriaMetrics |
+| `vmbackup`, `vmrestore` | backups of snapshots to a directory, S3, GCS or Azure Blob Storage, and restoring them |
+
+They have the flags of the official programs. The cluster version isn't ported yet, see
+[docs/PLAN-FULL-RELEASE.md](docs/PLAN-FULL-RELEASE.md).
+
 ## Compatibility
 
 Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open directories written by this port. Make a backup first.
+The same holds for the on-disk queues of vmagent and for backups: each side continues and restores those of the other.
 
 ## Differences from Go
 
@@ -34,8 +51,10 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
 - **HTTP/2:** outgoing connections use HTTP/1.1 only; `-promscrape.kubernetes.useHTTP2Client` doesn't enable HTTP/2, it only
   logs a warning. The `proxy_url` of the config is used with and without it.
 - **Response compression:** gzip only. Go also sends zstd to clients which don't accept gzip.
-- **Profiling:** `/debug/pprof/` has only `cmdline`; the other profiles return 404. Use `perf` instead: the release build
-  contains line tables.
+- **Profiling:** `/debug/pprof/` has only `cmdline` and `heap`; the other profiles return 404. Use `perf` instead: the release build
+  contains line tables. The heap profile works with `go tool pprof http://host:8428/debug/pprof/heap`, but allocations are sampled only from the first request
+  for it until the program ends, so the first profile is almost empty: request another one later, or use `heap?seconds=60`, which waits before it
+  takes the profile. It shows the memory in use, not all the allocations, and `debug=1` isn't supported. `MALLOC_CONF=prof:false` turns it off.
 - **Metrics:** `/metrics` has no `go_*` metrics, as there is no Go runtime. Panels of the official dashboard which use them stay
   empty, and **the official alert `TooHighGoroutineSchedulingLatency` never fires**. Alert on CPU usage or CPU pressure of
   the process instead.
@@ -53,7 +72,8 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
 - **Client connections:** their number is limited to half of the open files limit (`ulimit -n`) and of the thread limits (`ulimit -u`,
   cgroup `pids.max`, `kernel.threads-max`, `kernel.pid_max`, a quarter of `vm.max_map_count`), over all the listeners.
   A `vmselect` connection counts as 4. The connections above the limit are closed at once, so the storage doesn't run out of
-  files and threads. `vm_rejected_conns_total` counts them, also the ones for which no thread could be started.
+  files and threads. `vm_rejected_conns_total` counts them, also the ones for which no thread could be started. The tools
+  export this metric only after the first rejected connection.
 - **Registration of metric names** (`vmselect` RPC): names with timestamps outside `1970-01-02..2262-03-31`, the range allowed for samples, are
   skipped, logged and counted in `vm_rows_ignored_total`. Go creates partitions for them, which makes it panic for extreme
   timestamps, either immediately or at the next start.
@@ -61,10 +81,46 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
   than 10 MB when compiled, such as `\pL{1000}`, repeated or numeric group names (`(?P<n>a)|(?P<n>b)`, `(?P<1st>a)`), repeated flags
   (`(?ii)a`) and surrogates (`\x{D800}`). Label filters accept them. Go also accepts some repeated strings of more than 3 MB in total,
   which are rejected here with "expression too large".
+- **vmauth:** JWT with RSA keys below 2048 bits, or with a PSS salt which isn't as long as the hash, are rejected; RFC 7518 forbids both. Request paths
+  with bytes which aren't UTF-8 reach the backend with U+FFFD in their place. With `-requestBufferSize=0` and `-maxRequestBodySizeToRetry=0`,
+  requests with a body are never sent to a second backend. `Connection: close` of a client isn't passed on to the backend. A client which leaves
+  doesn't cancel dialing a backend, which ends after 30 s at most.
+- **vmagent:** the credentials in `-remoteWrite.url` are hidden even with `-remoteWrite.showURL`. The rounding for one URL (`-remoteWrite.roundDigits`,
+  `-remoteWrite.significantFigures`) doesn't change the samples sent to the others. A series without samples whose labels exceed
+  `-remoteWrite.maxBlockSize` is dropped. The number of connections per remote storage host has no limit of its own.
+- **vmalert:** credentials in URLs and headers stay hidden with the `-*.showURL` flags too, credentials in `-external.url` are cut off, and a duration which is too
+  long is an error. Headers and params are masked by name, as in Go: a credential in a header like `X-B` is visible in the API. Texts of YAML and
+  JSON errors differ. Bytes of a response which aren't UTF-8 are replaced by U+FFFD, which changes the ID of such an alert. Unknown fields inside of `basic_auth`, `oauth2`
+  and `tls_config` of `-notifier.config` are errors. Templates don't support complex numbers, `%x` of floats and custom delimiters, and
+  `/vmalert/static/` has no directory listing. `-group.maxStartDelay=0` means no delay, while Go panics.
+- **vmalert-tool:** it takes about 5 seconds to stop after SIGINT or SIGTERM.
+- **vmbackup, vmrestore:** symlink loops and file names which aren't UTF-8 are errors. Wrong S3 settings, such as an endpoint without a scheme, are
+  reported at the start and not at the first request. Requests to the metadata services of the clouds never go through a proxy. See also
+  [Cloud storages](#cloud-storages).
+- **vmctl:** chunks which cannot be decoded, invalid regexps, retentions which divide by zero and the end of the input at a prompt stop the import with an
+  error. Go panics or skips the data silently. Credentials in addresses are masked in the output and replaced by a hash in migration state files, whose names then differ from
+  Go's, so a migration started with Go isn't resumed. Invalid headers aren't shown. The points of an OpenTSDB series are sorted by time. Flags don't accept hexadecimal floats.
 - **Binary:** it is linked dynamically with glibc (2.34 or newer), while the official binary is static.
 - **Time zones:** `-loggerTimezone` needs the zoneinfo of the system (`/usr/share/zoneinfo`), which Go embeds in its binary.
 - **Switching back to Go:** the TSID cache is persisted in another format under Go's name, so Go logs an error about
   `cache/metricName_tsid` when it opens a data directory written here. It is harmless: Go starts with an empty TSID cache.
+
+## Cloud storages
+
+vmbackup and vmrestore use the REST APIs of S3, GCS and Azure Blob Storage without the SDKs, over HTTP/1.1. They were compared with the
+official programs on local servers which imitate these APIs, and **never tested with real accounts**. These parts of the SDKs are missing:
+
+- **S3:** credentials from SSO and `aws login` sessions, roles which need an MFA token, access point ARNs as bucket names, dual-stack and FIPS endpoints,
+  S3 Express, correction of clock skew, the retry quota over all requests, and SDK settings such as `AWS_MAX_ATTEMPTS`, `AWS_RETRY_MODE`,
+  `AWS_DEFAULTS_MODE` and the `services` sections of profiles. Static keys, profiles, `credential_process`, web identity, assumed roles, and the
+  credentials of containers and instances work.
+- **GCS:** credentials files of the types `external_account`, `external_account_authorized_user`, `impersonated_service_account` and
+  `gdch_service_account`, universe domains other than `googleapis.com`, and mTLS endpoints.
+- **Azure:** of the default credentials, client certificates, username with password, Azure CLI, Azure Developer CLI, PowerShell, and the managed
+  identities of Azure Arc and Service Fabric. A client secret, workload identity, and the managed identities of App Service and VMs work. A
+  `Retry-After` with a date is ignored, and one above 2 minutes fails the request.
+
+A listing which S3 answers with status 200 but without XML is an error; the SDK takes it for an empty one.
 
 ## Performance
 
@@ -111,6 +167,9 @@ Two properties are the same as in Go, but easy to miss:
   | `tools/test_manifest.py check` | every Go test of the finished parts has a port or a written exclusion; lists the tests still to do |
   | `tools/apptest.sh <binary>` | Go's integration tests against the binary; needs Go |
   | `tools/compare_responses.py` | responses of the Go and Rust binaries to the same requests |
+  | `tools/compare_vmagent.py` | behaviour of the Go and Rust vmagent, including `-help` and metrics |
+  | `tools/compare_vmctl.py` | output, state files and requests of the Go and Rust vmctl |
+  | `tools/compare_help.py` | all the programs build in release mode, start, and have the `-help` of the official ones |
   | `tools/zstd_cross_check/run.sh` | zstd frames are readable by both Go decoders; needs Go |
   | `tools/third_party_licenses.py` | regenerates `THIRD_PARTY_LICENSES.txt` |
   | `bench/orphan_samples.py`, `bench/crash_loss.py` | what `kill -9` loses |
@@ -118,4 +177,4 @@ Two properties are the same as in Go, but easy to miss:
 ## License
 
 Apache License 2.0, see [LICENSE](LICENSE), [NOTICE](NOTICE) and [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
-Ship these files with the binary.
+Ship these files with the binaries.

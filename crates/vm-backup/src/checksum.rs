@@ -57,6 +57,11 @@ fn crc(tables: &Tables, init: u64, data: &[u8]) -> u64 {
     update(tables, init, data) ^ init
 }
 
+/// The CRC32C of `data`, i.e. the one with the polynomial of Castagnoli.
+pub fn crc32c(data: &[u8]) -> u32 {
+    crc(&CRC32C, u64::from(u32::MAX), data) as u32
+}
+
 /// A CRC32C of data which arrives in pieces.
 #[derive(Default)]
 pub(crate) struct Crc32c(u32);
