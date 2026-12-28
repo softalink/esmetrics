@@ -796,6 +796,7 @@ dependencies = [
  "anyhow",
  "crossbeam-channel",
  "metricsql",
+ "regex",
  "tempfile",
  "vm-alloc",
  "vm-app-insert",
@@ -808,6 +809,7 @@ dependencies = [
  "vm-protocol",
  "vm-runtime",
  "vm-storage",
+ "vm-util",
 ]
 
 [[package]]

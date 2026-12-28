@@ -1,2 +1,1 @@
 # tree	pkg	file	GoTest	reason
-single	app/victoria-metrics/test	parser_test.go	TestPopulateTimeTplString	PopulateTimeTplString substitutes {TIME_*} in test data. Nothing in the release calls it, neither programs nor other tests. The package is in scope only because vmalert-tool imports its types for remote write.
