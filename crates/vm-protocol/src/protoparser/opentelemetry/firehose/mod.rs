@@ -65,15 +65,6 @@ pub fn process_request_body(b: &[u8]) -> Result<Vec<u8>> {
     Ok(dst)
 }
 
-/// The JSON response body of a Firehose delivery; the `Content-Type` is `application/json`.
-pub fn response_body(request_id: &str, timestamp_ms: i64, err: Option<&str>) -> String {
-    let id = json_string(request_id);
-    match err {
-        None => format!(r#"{{"requestId": {id},"timestamp": {timestamp_ms}}}"#),
-        Some(e) => format!(r#"{{"requestId": {id},"timestamp": {timestamp_ms},"errorMessage": {}}}"#, json_string(e)),
-    }
-}
-
 /// Writes the response to a successfully processed OpenTelemetry request.
 pub fn write_success_response(w: &mut ResponseWriter, r: &Request) {
     let request_id = r.header("X-Amz-Firehose-Request-Id");
@@ -82,7 +73,7 @@ pub fn write_success_response(w: &mut ResponseWriter, r: &Request) {
         w.write_header(200);
         return;
     }
-    let body = response_body(request_id, clock::now_nanos() / 1_000_000, None);
+    let body = format!(r#"{{"requestId":{},"timestamp":{}}}"#, json_string(request_id), clock::now_millis());
     w.set_header("Content-Type", "application/json");
     w.set_header("Content-Length", &body.len().to_string());
     // A failure means the client has gone.

@@ -1,7 +1,10 @@
 #!/bin/bash
-# Runs Go's integration tests (apptest) against a single-node binary.
+# Runs Go's integration tests (apptest) against a single-node binary, or against the programs of a cluster.
 #
 # Usage: apptest.sh <binary> [test regexp, default ^Test(Single|Legacy[0-9]+Single)]
+#        apptest.sh <dir with vmstorage, vminsert, vmselect and victoria-metrics> [test regexp, default ^Test(Cluster|Mixed|Legacy[0-9]+Cluster)]
+#
+# For a cluster, VMSTORAGE_PATH, VMINSERT_PATH, VMSELECT_PATH and VMSINGLE_PATH (used by TestMixed*) replace single programs, e.g. with official ones.
 #
 # The tests run in a private copy of the Go tree, which is created on the first run. For the other apps the tests
 # need, the usual variables of apptest select the binary: VMAGENT_PATH, VMAUTH_PATH, VMCTL_PATH, VMBACKUP_PATH and
@@ -9,6 +12,8 @@
 #
 # The TestLegacy* tests need the official binaries of old releases: VMSINGLE_V1_132_0_PATH and VMSINGLE_V1_157_0_PATH,
 # by default victoria-metrics-linux-amd64-<version>/victoria-metrics-prod in $VM_RELEASES (~/esmetrics-ref/release).
+# For a cluster these are VMSTORAGE_V1_132_0_PATH and VMSTORAGE_V1_157_0_PATH, by default vmstorage-prod in
+# victoria-metrics-linux-amd64-<version>-cluster.
 #
 # Prints the binaries used and one line per top-level test, and fails if any test fails.
 # The full output is in $APPTEST_DIR.out/.
@@ -20,20 +25,31 @@ executable() {
   realpath "$1"
 }
 
-RUN=${2:-^Test(Single|Legacy[0-9]+Single)}
-VMSINGLE_PATH=$(executable "$1"); export VMSINGLE_PATH
-echo "victoria-metrics: $VMSINGLE_PATH"
+if [[ -d $1 ]]; then
+  RUN=${2:-^Test(Cluster|Mixed|Legacy[0-9]+Cluster)}
+  OLD_APP=vmstorage; SUFFIX=-cluster
+  for app in vmstorage vminsert vmselect victoria-metrics; do
+    var=${app^^}_PATH; var=${var/VICTORIA-METRICS/VMSINGLE}
+    path=$(executable "${!var:-$1/$app}"); export "$var=$path"
+    echo "$app: $path"
+  done
+else
+  RUN=${2:-^Test(Single|Legacy[0-9]+Single)}
+  OLD_APP=vmsingle; SUFFIX=
+  VMSINGLE_PATH=$(executable "$1"); export VMSINGLE_PATH
+  echo "victoria-metrics: $VMSINGLE_PATH"
+fi
 RELEASES=${VM_RELEASES:-$HOME/esmetrics-ref/release}
 if [[ $RUN == *Legacy* ]]; then
   for version in v1.132.0 v1.157.0; do
-    var=VMSINGLE_${version^^}_PATH; var=${var//./_}
-    path=${!var:-$RELEASES/victoria-metrics-linux-amd64-$version/victoria-metrics-prod}
-    path=$(executable "$path"); export "$var=$path"
-    echo "victoria-metrics $version: $path"
+    var=${OLD_APP^^}_${version^^}_PATH; var=${var//./_}
+    old=$RELEASES/victoria-metrics-linux-amd64-$version$SUFFIX/${OLD_APP/vmsingle/victoria-metrics}-prod
+    path=$(executable "${!var:-$old}"); export "$var=$path"
+    echo "$OLD_APP $version: $path"
   done
 fi
-REF=${VM_REF:-$HOME/esmetrics-ref/VictoriaMetrics}
-COPY=${APPTEST_DIR:-$HOME/esmetrics-ref/apptest-copy}
+REF=${VM_REF:-$HOME/esmetrics-ref/VictoriaMetrics$SUFFIX}
+COPY=${APPTEST_DIR:-$HOME/esmetrics-ref/apptest-copy$SUFFIX}
 OUT=$COPY.out
 START_DIR=$PWD
 export GOFLAGS=-mod=vendor GOPROXY=off

@@ -1,58 +1,12 @@
 //! `handleStaticAndSimpleRequests`: the requests which aren't limited.
-use std::io::Write as _;
+use vm_http::httpserver::{Request, ResponseWriter, redirect};
+use vm_promscrape::write_target_relabel_debug;
 
-use vm_graphite::graphite::{function_details_handler, functions_handler};
-use vm_http::httpserver::{Request, ResponseWriter, enable_cors, errorf, redirect, send_error};
-use vm_promql::promql::active_queries::write_active_queries_json;
-use vm_promscrape::{write_metric_relabel_debug, write_target_relabel_debug};
-
-use super::{State, counters, record_request_error};
-use crate::prometheus::{expand_with_exprs, prettify_query, query_stats_handler};
-use crate::vmui;
-
-/// Sends `body` as JSON. A failure means the client is gone.
-fn write_json(w: &mut ResponseWriter, body: &str) {
-    w.set_header("Content-Type", "application/json");
-    let _ = w.write_all(body.as_bytes());
-}
-
-fn handle_vmui(state: &State, w: &mut ResponseWriter, r: &mut Request, path: &str) -> bool {
-    match path {
-        "/vmui/custom-dashboards" => {
-            if let Err(err) = vmui::custom_dashboards(w, r) {
-                errorf(w, r, &err);
-            }
-        }
-        "/vmui/timezone" => {
-            enable_cors(w, r);
-            if let Err(err) = vmui::timezone(w, r) {
-                errorf(w, r, &err);
-            }
-        }
-        "/vmui/config.json" => vmui::serve_config(w, r, &state.vmui_config),
-        _ if path.starts_with("/vmui/") => {
-            // The path of a static file changes with its content, so it may be cached for long.
-            // See https://developer.chrome.com/docs/lighthouse/performance/uses-long-cache-ttl/
-            if path.starts_with("/vmui/static/") {
-                w.set_header("Cache-Control", "max-age=31536000");
-            }
-            vmui::serve(w, r, path);
-        }
-        _ => return false,
-    }
-    true
-}
-
-/// Forwards to vmalert if it is configured, and sends the placeholder otherwise.
-fn proxy_or(state: &State, w: &mut ResponseWriter, r: &mut Request, path: &str, placeholder: &str) {
-    match &state.vmalert {
-        Some(proxy) => proxy.handle(w, r, path),
-        None => write_json(w, placeholder),
-    }
-}
+use super::counters;
+use super::simple::{self, SimpleRoutes};
 
 /// Returns false if `path` isn't one of the static or simple requests.
-pub(super) fn handle(state: &State, w: &mut ResponseWriter, r: &mut Request, path: &str) -> bool {
+pub(super) fn handle(routes: &SimpleRoutes, w: &mut ResponseWriter, r: &mut Request, path: &str) -> bool {
     if path == "/vmui" || path == "/graph" {
         // The URL lacks the trailing `/`. The redirect is relative, since the host name and the
         // path prefix may differ behind vmauth or a similar proxy.
@@ -69,106 +23,32 @@ pub(super) fn handle(state: &State, w: &mut ResponseWriter, r: &mut Request, pat
     } else {
         path
     };
-    if handle_vmui(state, w, r, path) {
+    if routes.vmui(w, r, path) {
         return true;
     }
-
     if let Some(func_name) = path.strip_prefix("/functions") {
-        let func_name = func_name.strip_prefix('/').unwrap_or(func_name);
-        let (requests, errors, result) = if func_name.is_empty() {
-            let result = functions_handler(w, r);
-            (&counters::GRAPHITE_FUNCTIONS_REQUESTS, &counters::GRAPHITE_FUNCTIONS_ERRORS, result)
-        } else {
-            let result = function_details_handler(func_name, w, r);
-            (&counters::GRAPHITE_FUNCTION_DETAILS_REQUESTS, &counters::GRAPHITE_FUNCTION_DETAILS_ERRORS, result)
-        };
-        requests.inc();
-        if let Err(err) = result {
-            record_request_error(r, &err, errors);
-            send_error(w, &err);
-        }
+        simple::functions(w, r, func_name);
         return true;
     }
-
     if path == "/vmalert" {
         redirect(w, "vmalert/");
         return true;
     }
     if path.starts_with("/vmalert/") {
-        counters::VMALERT_REQUESTS.inc();
-        match &state.vmalert {
-            Some(proxy) => proxy.handle(w, r, path),
-            None => {
-                vmui::set_late_content_type(w, r);
-                w.write_header(400);
-                let _ = w.write_all(
-                    br#"{"status":"error","msg":"the '-vmalert.proxyURL' command-line must be configured; see https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#vmalert"}"#,
-                );
-            }
-        }
+        routes.vmalert(w, r, path);
         return true;
     }
-
     match path {
         "/api/v1/status/active_queries" => {
             counters::STATUS_ACTIVE_QUERIES_REQUESTS.inc();
-            enable_cors(w, r);
-            let mut body = String::new();
-            write_active_queries_json(&mut body);
-            write_json(w, &body);
+            simple::active_queries(w, r, None);
         }
-        "/api/v1/status/top_queries" => {
-            counters::TOP_QUERIES_REQUESTS.inc();
-            enable_cors(w, r);
-            if let Err(err) = query_stats_handler(w, r) {
-                record_request_error(r, &err, &counters::TOP_QUERIES_ERRORS);
-                let err = err.context("cannot query status endpoint");
-                vm_http::httpserver::send_prometheus_error(w, r, &err);
-            }
-        }
-        "/metric-relabel-debug" => {
-            counters::PROMSCRAPE_METRIC_RELABEL_DEBUG_REQUESTS.inc();
-            // A single node has no remote write rules. A failed write means the client is gone.
-            let _ = write_metric_relabel_debug(w, r, "", &[]);
-        }
+        "/api/v1/status/top_queries" => simple::top_queries(w, r, None),
         "/target-relabel-debug" => {
             counters::PROMSCRAPE_TARGET_RELABEL_DEBUG_REQUESTS.inc();
             let _ = write_target_relabel_debug(w, r);
         }
-        "/expand-with-exprs" => {
-            counters::EXPAND_WITH_EXPRS_REQUESTS.inc();
-            expand_with_exprs(w, r);
-        }
-        "/prettify-query" => {
-            counters::PRETTIFY_QUERY_REQUESTS.inc();
-            prettify_query(w, r);
-        }
-        // https://prometheus.io/docs/prometheus/latest/querying/api/#rules
-        "/api/v1/rules" | "/rules" => {
-            counters::RULES_REQUESTS.inc();
-            proxy_or(state, w, r, path, r#"{"status":"success","data":{"groups":[]}}"#);
-        }
-        // https://prometheus.io/docs/prometheus/latest/querying/api/#alerts
-        "/api/v1/alerts" | "/alerts" => {
-            counters::ALERTS_REQUESTS.inc();
-            proxy_or(state, w, r, path, r#"{"status":"success","data":{"alerts":[]}}"#);
-        }
-        "/api/v1/notifiers" | "/notifiers" => {
-            counters::NOTIFIERS_REQUESTS.inc();
-            proxy_or(state, w, r, path, r#"{"status":"success","data":{"notifiers":[]}}"#);
-        }
-        "/api/v1/status/buildinfo" => {
-            counters::BUILD_INFO_REQUESTS.inc();
-            // The Prometheus version affects which API Grafana uses for label values.
-            // See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5370
-            write_json(w, r#"{"status":"success","data":{"version":"2.24.0"}}"#);
-        }
-        // https://prometheus.io/docs/prometheus/latest/querying/api/#querying-exemplars
-        "/api/v1/query_exemplars" => {
-            counters::QUERY_EXEMPLARS_REQUESTS.inc();
-            write_json(w, r#"{"status":"success","data":[]}"#);
-        }
-        _ => return false,
+        _ => return routes.handle(w, r, path),
     }
     true
 }

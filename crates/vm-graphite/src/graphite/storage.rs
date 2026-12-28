@@ -1,6 +1,7 @@
 //! What the Graphite APIs need from `app/vmselect/netstorage` on top of [`QueryStorage`].
 
 use anyhow::Result;
+use vm_promql::product::{PartialResponse, QueryTenants};
 use vm_promql::promql::{QueryStorage, SearchQuery};
 use vm_promql::searchutil::Deadline;
 use vm_promql::storage::MetricName;
@@ -20,6 +21,12 @@ pub struct MetricNameRow {
 /// Render queries pass the graphite path as a filter with the key `__graphite__`, which the
 /// storage resolves.
 pub trait GraphiteStorage: QueryStorage {
+    /// The tenants whose data the storage returns. Queries must be made with them.
+    fn tenants(&self) -> QueryTenants;
+
+    /// Set if some data was missing in the results of the methods.
+    fn partial(&self) -> &PartialResponse;
+
     /// `netstorage.LabelValues`: sorted. Zero `max_label_values` means no limit.
     fn label_values(
         &self,

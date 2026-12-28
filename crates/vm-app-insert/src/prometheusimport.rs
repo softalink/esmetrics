@@ -8,13 +8,13 @@ use vm_protocol::prompb::Label;
 use vm_protocol::protoparser::prometheus::{Metadata, Rows, stream};
 use vm_protocol::protoparser::protoparserutil::get_timestamp;
 
-use crate::common::{InsertCtx, protocol_metrics, write_prom_metadata};
+use crate::common::{At, InsertCtx, Target, protocol_metrics, write_prom_metadata};
 use crate::relabel::Relabeler;
 use crate::request::{content_encoding, extra_labels};
 
 protocol_metrics!(METRICS, "prometheus", true);
 
-pub(crate) fn insert_handler(req: &mut Request) -> Result<()> {
+pub(crate) fn insert_handler(at: At, req: &mut Request) -> Result<()> {
     let extra_labels = extra_labels(req)?;
     let default_timestamp = get_timestamp(req.query().get("timestamp"))?;
     let encoding = content_encoding(req);
@@ -25,15 +25,15 @@ pub(crate) fn insert_handler(req: &mut Request) -> Result<()> {
         &encoding,
         true,
         prommetadata::is_enabled(),
-        move |rows, mms| insert_rows(rows, mms, &extra_labels),
+        move |rows, mms| insert_rows(at, rows, mms, &extra_labels),
         Some(err_logger),
     )
 }
 
-fn insert_rows(rows: &Rows<'_>, mms: &[Metadata<'_>], extra_labels: &[Label<'_>]) -> Result<()> {
-    let vms = vm_app_storage::storage();
+fn insert_rows(at: At, rows: &Rows<'_>, mms: &[Metadata<'_>], extra_labels: &[Label<'_>]) -> Result<()> {
+    let target = Target::current();
     let relabel = Relabeler::load();
-    let mut ctx = InsertCtx::new(&vms, &relabel);
+    let mut ctx = InsertCtx::new(&target, &relabel, at);
     let has_relabeling = relabel.has_relabeling();
     for r in rows.iter() {
         ctx.labels.clear();
@@ -49,10 +49,9 @@ fn insert_rows(rows: &Rows<'_>, mms: &[Metadata<'_>], extra_labels: &[Label<'_>]
         }
         ctx.write_series([(r.timestamp, r.value)])?;
     }
-    METRICS.add_rows(rows.len());
-    ctx.finish().context("cannot flush metric bufs")?;
+    ctx.finish(&METRICS, rows.len()).context("cannot flush metric bufs")?;
     if prommetadata::is_enabled() {
-        write_prom_metadata(mms)?;
+        write_prom_metadata(at, mms)?;
         METRICS.add_metadata(mms.len());
     }
     Ok(())

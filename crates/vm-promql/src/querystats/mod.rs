@@ -11,6 +11,7 @@ use vm_runtime::{clock, flag, gofmt, infof};
 use vm_util::stringsutil::json_string;
 
 use crate::gocompat::sort::sort_slice;
+use crate::product::{QueryOwner, Tenant};
 
 flag!(pub LAST_QUERIES_COUNT: i64, "search.queryStats.lastQueriesCount", 20000,
     "Query stats for /api/v1/status/top_queries is tracked on this number of last queries. Zero value disables query stats tracking");
@@ -28,17 +29,30 @@ pub fn enabled() -> bool {
 
 /// Registers a finished query over `time_range_msecs`, which started at `start_nanos` as
 /// returned by [`clock::monotonic_nanos`].
-pub fn register_query(query: &str, time_range_msecs: i64, start_nanos: i64, memory_usage: i64) {
-    TRACKER.register_query(query, time_range_msecs, start_nanos, memory_usage);
+pub(crate) fn register_query(
+    owner: QueryOwner,
+    query: &str,
+    time_range_msecs: i64,
+    start_nanos: i64,
+    memory_usage: i64,
+) {
+    TRACKER.register_query(owner, query, time_range_msecs, start_nanos, memory_usage);
 }
 
-/// Writes the query stats as JSON.
-pub fn write_json_query_stats(w: &mut String, top_n: usize, max_lifetime: Duration) {
-    TRACKER.write_json(w, top_n, max_lifetime);
+/// Writes the query stats as JSON, for the queries of `tenant` if it is set.
+pub fn write_json_query_stats(w: &mut String, top_n: usize, max_lifetime: Duration, tenant: Option<Tenant>) {
+    TRACKER.write_json(w, top_n, &Filter { max_lifetime, tenant });
+}
+
+/// Which queries are counted.
+struct Filter {
+    max_lifetime: Duration,
+    tenant: Option<Tenant>,
 }
 
 #[derive(Clone, Default)]
 struct Record {
+    owner: QueryOwner,
     query: String,
     time_range_secs: i64,
     register_nanos: i64,
@@ -58,6 +72,7 @@ struct QueryStatsTracker {
 
 /// The totals of the records with the same query and time range.
 struct Total {
+    owner: QueryOwner,
     query: String,
     time_range_secs: i64,
     count: i64,
@@ -83,19 +98,29 @@ impl QueryStatsTracker {
         Self::new(usize::try_from(n).unwrap_or(0))
     }
 
-    fn register_query(&self, query: &str, time_range_msecs: i64, start_nanos: i64, memory_usage: i64) {
+    fn register_query(
+        &self,
+        owner: QueryOwner,
+        query: &str,
+        time_range_msecs: i64,
+        start_nanos: i64,
+        memory_usage: i64,
+    ) {
         let register_nanos = clock::monotonic_nanos();
         let duration_nanos = register_nanos.saturating_sub(start_nanos);
         if i128::from(duration_nanos) < MIN_QUERY_DURATION.get().as_nanos() as i128 {
             return;
         }
-        if memory_usage < MIN_QUERY_MEMORY_USAGE.get().int_n() as i64 {
+        // As in Go, the memory of multi-tenant queries isn't tracked.
+        let memory_usage = if owner.is_multi_tenant() { 0 } else { memory_usage };
+        if !owner.is_multi_tenant() && memory_usage < MIN_QUERY_MEMORY_USAGE.get().int_n() as i64 {
             return;
         }
         let mut ring = self.ring.lock();
         let idx = if ring.next_idx >= ring.a.len() { 0 } else { ring.next_idx };
         ring.next_idx = idx + 1;
         let r = &mut ring.a[idx];
+        r.owner = owner;
         r.query.clear();
         r.query.push_str(query);
         r.time_range_secs = time_range_msecs / 1000;
@@ -104,17 +129,21 @@ impl QueryStatsTracker {
         r.memory_usage = memory_usage;
     }
 
-    fn totals(&self, max_lifetime: Duration) -> Vec<Total> {
+    fn totals(&self, filter: &Filter) -> Vec<Total> {
         let now = clock::monotonic_nanos();
         let mut totals: Vec<Total> = Vec::new();
         let ring = self.ring.lock();
-        let mut index: HashMap<(&str, i64), usize> = HashMap::new();
+        let mut index: HashMap<(QueryOwner, &str, i64), usize> = HashMap::new();
         for r in &ring.a {
-            if r.query.is_empty() || i128::from(now - r.register_nanos) > max_lifetime.as_nanos() as i128 {
+            if r.query.is_empty() || i128::from(now - r.register_nanos) > filter.max_lifetime.as_nanos() as i128 {
                 continue;
             }
-            let i = *index.entry((&r.query, r.time_range_secs)).or_insert_with(|| {
+            if filter.tenant.is_some_and(|t| !r.owner.is(t)) {
+                continue;
+            }
+            let i = *index.entry((r.owner, &r.query, r.time_range_secs)).or_insert_with(|| {
                 totals.push(Total {
+                    owner: r.owner,
                     query: r.query.clone(),
                     time_range_secs: r.time_range_secs,
                     count: 0,
@@ -137,11 +166,11 @@ impl QueryStatsTracker {
         w: &mut String,
         name: &str,
         top_n: usize,
-        max_lifetime: Duration,
+        filter: &Filter,
         rank: fn(&Total) -> i64,
         field: fn(&Total) -> String,
     ) {
-        let mut totals = self.totals(max_lifetime);
+        let mut totals = self.totals(filter);
         sort_slice(&mut totals, |a, b| rank(a) > rank(b));
         totals.truncate(top_n);
         // Writing to a String cannot fail.
@@ -150,9 +179,10 @@ impl QueryStatsTracker {
             if i > 0 {
                 w.push(',');
             }
+            let (ids, end) = t.owner.top_query_fields(name);
             let _ = write!(
                 w,
-                r#"{{"query":{},"timeRangeSeconds":{},{}"count":{}}}"#,
+                r#"{{{ids}"query":{},"timeRangeSeconds":{},{}"count":{}{end}}}"#,
                 json_string(&t.query),
                 t.time_range_secs,
                 field(t),
@@ -162,8 +192,8 @@ impl QueryStatsTracker {
         w.push(']');
     }
 
-    fn write_json(&self, w: &mut String, top_n: usize, max_lifetime: Duration) {
-        let _ = write!(w, r#"{{"topN":"{top_n}","maxLifetime":"{}","#, gofmt::format_duration(max_lifetime));
+    fn write_json(&self, w: &mut String, top_n: usize, filter: &Filter) {
+        let _ = write!(w, r#"{{"topN":"{top_n}","maxLifetime":"{}","#, gofmt::format_duration(filter.max_lifetime));
         let _ = write!(w, r#""search.queryStats.lastQueriesCount":{},"#, LAST_QUERIES_COUNT.get());
         let _ = write!(
             w,
@@ -175,13 +205,13 @@ impl QueryStatsTracker {
             r#""search.queryStats.minQueryMemoryUsage":"{}","#,
             MIN_QUERY_MEMORY_USAGE.get().to_flag_string()
         );
-        self.write_top(w, "topByCount", top_n, max_lifetime, |t| t.count, |_| String::new());
+        self.write_top(w, "topByCount", top_n, filter, |t| t.count, |_| String::new());
         w.push(',');
         self.write_top(
             w,
             "topByAvgDuration",
             top_n,
-            max_lifetime,
+            filter,
             |t| t.duration_nanos / t.count,
             |t| {
                 let secs = (t.duration_nanos / t.count) as f64 / 1e9;
@@ -193,7 +223,7 @@ impl QueryStatsTracker {
             w,
             "topBySumDuration",
             top_n,
-            max_lifetime,
+            filter,
             |t| t.duration_nanos,
             |t| {
                 let secs = t.duration_nanos as f64 / 1e9;
@@ -205,7 +235,7 @@ impl QueryStatsTracker {
             w,
             "topByAvgMemoryUsage",
             top_n,
-            max_lifetime,
+            filter,
             |t| t.memory_usage / t.count,
             |t| format!(r#""avgMemoryBytes":{},"#, t.memory_usage / t.count),
         );
@@ -222,14 +252,17 @@ mod tests {
     fn writes_tracked_queries_as_json() {
         let t = QueryStatsTracker::new(2);
         let start = clock::monotonic_nanos() - 2_000_000_000;
+        let owner = QueryOwner::default();
         for q in ["a", "b", "b"] {
-            t.register_query(q, 60_000, start, 4096);
+            t.register_query(owner, q, 60_000, start, 4096);
         }
-        t.register_query("too small", 0, start, 1);
+        t.register_query(owner, "too small", 0, start, 1);
         let mut w = String::new();
-        t.write_json(&mut w, 1, Duration::from_secs(3600));
+        t.write_json(&mut w, 1, &Filter { max_lifetime: Duration::from_secs(3600), tenant: None });
         assert!(w.starts_with(r#"{"topN":"1","maxLifetime":"1h0m0s","#), "{w}");
-        assert!(w.contains(r#""topByCount":[{"query":"b","timeRangeSeconds":60,"count":2}]"#), "{w}");
-        assert!(w.ends_with(r#""avgMemoryBytes":4096,"count":2}]}"#), "{w}");
+        let (ids, end) = owner.top_query_fields("topByCount");
+        let count = format!(r#""topByCount":[{{{ids}"query":"b","timeRangeSeconds":60,"count":2{end}}}]"#);
+        assert!(w.contains(&count), "{w}");
+        assert!(w.ends_with(&format!(r#""avgMemoryBytes":4096,"count":2{end}}}]}}"#)), "{w}");
     }
 }

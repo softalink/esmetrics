@@ -151,7 +151,13 @@ pub(super) fn series_by_tag(ec: &EvalConfig, fe: &Arc<FuncExpr>) -> Result<NextS
     let expressions = (0..fe.args.len())
         .map(|i| get_string(&fe.args, "tagExpressions", i).map(|s| s.to_string()))
         .collect::<Result<Vec<_>>>()?;
-    let mut sq = get_search_query_for_exprs(ec.current_time, ec.etfs.to_vec(), &expressions, max_graphite_series())?;
+    let mut sq = get_search_query_for_exprs(
+        ec.storage.tenants(),
+        ec.current_time,
+        ec.etfs.to_vec(),
+        &expressions,
+        max_graphite_series(),
+    )?;
     sq.min_timestamp = ec.start_time;
     sq.max_timestamp = ec.end_time;
     let expr = expr_of(fe);

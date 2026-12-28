@@ -2,6 +2,7 @@
 use super::histogram::{LeTimeseries, fix_broken_buckets as fix_buckets};
 use super::sort::{num_prefix, numeric_less as less};
 use super::vmrange_buckets_to_le as to_le;
+use crate::product::Tenant;
 use crate::promql::timeseries::Timeseries;
 
 const NAN: f64 = f64::NAN;
@@ -40,6 +41,7 @@ fn timeseries_to_prom_metrics(tss: &[Timeseries]) -> String {
     let mut a = Vec::new();
     for ts in tss {
         let name = ts.metric_name.to_string();
+        let name = name.strip_prefix(&Tenant::default().to_string()).unwrap();
         for (v, t) in ts.values.iter().zip(ts.timestamps.iter()) {
             a.push(format!("{name} {} {t}", vm_runtime::gofmt::format_g(*v)));
         }

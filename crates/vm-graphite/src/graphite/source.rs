@@ -200,7 +200,7 @@ pub(crate) fn search_series(
 /// Holds all the series of the search in memory once the first one is needed.
 fn search_on_caller(ec: EvalConfig, search: Search) -> Result<NextSeries> {
     let qt = Tracer::new(false, format_args!(""));
-    let mut series_set = Some(ec.storage.search(&qt, &search.sq, &ec.deadline)?);
+    let mut series_set = Some(ec.storage.search(&qt, &search.sq, &ec.deadline, ec.storage.partial())?);
     let mut found = Vec::new().into_iter();
     Ok(Box::new(move || {
         if let Some(series_set) = series_set.take() {
@@ -227,7 +227,7 @@ fn search_on_thread(ec: EvalConfig, search: Search, permit: Permit) -> Result<Ne
         .spawn(move || {
             let _permit = permit;
             let qt = Tracer::new(false, format_args!(""));
-            let series_set = match ec.storage.search(&qt, &search.sq, &ec.deadline) {
+            let series_set = match ec.storage.search(&qt, &search.sq, &ec.deadline, ec.storage.partial()) {
                 Ok(series_set) => series_set,
                 Err(e) => {
                     let _ = found_tx.send(Err(e));

@@ -3,17 +3,18 @@ use anyhow::{Context, Result};
 use vm_protocol::prommetadata;
 use vm_protocol::prompb::{Label, WriteRequest};
 
-use crate::common::{InsertCtx, ProtocolMetrics, write_metadata};
+use crate::common::{At, InsertCtx, ProtocolMetrics, Target, write_metadata};
 use crate::relabel::Relabeler;
 
 pub(crate) fn insert_write_request(
+    at: At,
     metrics: &ProtocolMetrics,
     wr: &WriteRequest<'_>,
     extra_labels: &[Label<'_>],
 ) -> Result<()> {
-    let vms = vm_app_storage::storage();
+    let target = Target::current();
     let relabel = Relabeler::load();
-    let mut ctx = InsertCtx::new(&vms, &relabel);
+    let mut ctx = InsertCtx::new(&target, &relabel, at);
     let has_relabeling = relabel.has_relabeling();
     let mut rows_total = 0;
     for ts in wr.timeseries() {
@@ -28,12 +29,11 @@ pub(crate) fn insert_write_request(
         if !ctx.try_prepare_labels(has_relabeling) {
             continue;
         }
-        ctx.write_series(ts.samples.iter().map(|s| (s.timestamp, s.value)))?;
+        ctx.write_series_with_original_names(ts.samples.iter().map(|s| (s.timestamp, s.value)))?;
     }
-    metrics.add_rows(rows_total);
-    ctx.finish().context("cannot flush metric bufs")?;
+    ctx.finish(metrics, rows_total).context("cannot flush metric bufs")?;
     if prommetadata::is_enabled() {
-        write_metadata(&wr.metadata)?;
+        write_metadata(at, &wr.metadata)?;
         metrics.add_metadata(wr.metadata.len());
     }
     Ok(())

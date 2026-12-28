@@ -40,7 +40,7 @@ mod search;
 mod snapshot;
 
 pub use hours::{HourMetricIds, NextDayMetricIds};
-pub use insert::{RowsInserter, Sample};
+pub use insert::{ReadOnlyError, RowsInserter, Sample};
 pub use legacy::{LegacyIndexDbs, legacy_set_retention_timezone_offset};
 pub use metrics::Metrics;
 pub use options::{

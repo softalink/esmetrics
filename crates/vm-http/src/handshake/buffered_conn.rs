@@ -7,7 +7,7 @@ use parking_lot::Mutex;
 use vm_encoding::zstd;
 use vm_runtime::clock;
 
-use super::conn::Conn;
+use super::conn::{Conn, timeout};
 
 const BUFFER_SIZE: usize = 64 * 1024;
 
@@ -44,13 +44,13 @@ pub struct BufferedConn {
 fn check(deadline: &AtomicI64) -> io::Result<()> {
     let deadline = deadline.load(Ordering::Acquire);
     if deadline != 0 && clock::monotonic_nanos() > deadline {
-        return Err(io::Error::new(io::ErrorKind::TimedOut, "i/o timeout"));
+        return Err(timeout());
     }
     Ok(())
 }
 
 impl BufferedConn {
-    pub(super) fn new(conn: Arc<dyn Conn>, compression_level: i32, read_compressed: bool) -> Result<Self> {
+    pub(crate) fn new(conn: Arc<dyn Conn>, compression_level: i32, read_compressed: bool) -> Result<Self> {
         let writer: Box<dyn Write + Send> = if compression_level <= 0 {
             Box::new(BufWriter::with_capacity(BUFFER_SIZE, Raw(Arc::clone(&conn))))
         } else {
@@ -71,14 +71,27 @@ impl BufferedConn {
         })
     }
 
-    pub fn set_read_deadline(&self, deadline: Option<i64>) -> io::Result<()> {
-        self.read_deadline.store(deadline.unwrap_or(0), Ordering::Release);
-        self.conn.set_deadline(deadline)
+    /// The connection without buffers.
+    pub(crate) fn raw(&self) -> &dyn Conn {
+        &*self.conn
+    }
+}
+
+/// For readers and parsers which take `std` streams.
+impl Read for &BufferedConn {
+    fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+        Conn::read(*self, buf)
+    }
+}
+
+/// See the implementation of [`Conn`].
+impl Write for &BufferedConn {
+    fn write(&mut self, buf: &[u8]) -> io::Result<usize> {
+        Conn::write(*self, buf)
     }
 
-    pub fn set_write_deadline(&self, deadline: Option<i64>) -> io::Result<()> {
-        self.write_deadline.store(deadline.unwrap_or(0), Ordering::Release);
-        self.conn.set_deadline(deadline)
+    fn flush(&mut self) -> io::Result<()> {
+        Conn::flush(*self)
     }
 }
 
@@ -98,9 +111,14 @@ impl Conn for BufferedConn {
         self.writer.lock().flush()
     }
 
-    fn set_deadline(&self, deadline: Option<i64>) -> io::Result<()> {
-        self.set_read_deadline(deadline)?;
-        self.set_write_deadline(deadline)
+    fn set_read_deadline(&self, deadline: Option<i64>) -> io::Result<()> {
+        self.read_deadline.store(deadline.unwrap_or(0), Ordering::Release);
+        self.conn.set_read_deadline(deadline)
+    }
+
+    fn set_write_deadline(&self, deadline: Option<i64>) -> io::Result<()> {
+        self.write_deadline.store(deadline.unwrap_or(0), Ordering::Release);
+        self.conn.set_write_deadline(deadline)
     }
 
     fn close(&self) {

@@ -14,6 +14,7 @@ PROGRAMS = {
     **{name: f"vmutils-linux-amd64-v1.159.0/{name}-prod"
        for name in ("vmagent", "vmalert", "vmalert-tool", "vmauth", "vmbackup", "vmctl",
                     "vmrestore")},
+    **{name: f"victoria-metrics-linux-amd64-v1.159.0-cluster/{name}-prod" for name in ("vminsert", "vmselect", "vmstorage")},
 }
 # The subcommands with their own texts.
 SUBCOMMANDS = {

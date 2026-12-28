@@ -273,8 +273,10 @@ fn marshal_bytes_fast(dst: &mut Vec<u8>, s: &[u8]) {
     dst.extend_from_slice(s);
 }
 
-/// Returns the bytes stored by [`marshal_bytes_fast`] and the rest of `src`.
-fn unmarshal_bytes_fast(src: &[u8]) -> Result<(&[u8], &[u8])> {
+/// Returns the first string of a raw metric name after its tenant, and the rest of `src`. Names and values of labels alternate.
+///
+/// An empty name stands for the metric group.
+pub fn unmarshal_bytes_fast(src: &[u8]) -> Result<(&[u8], &[u8])> {
     ensure!(src.len() >= 2, "cannot decode size form src={src:X?}; it must be at least 2 bytes");
     let n = usize::from(encoding::unmarshal_uint16(src));
     let src = &src[2..];

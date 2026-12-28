@@ -5,6 +5,7 @@ use std::sync::Arc;
 use vm_runtime::querytracer::Tracer;
 
 use super::threads::with_no_eval_threads;
+use crate::product::QueryTenants;
 use crate::promql::eval_config::EvalConfig;
 use crate::promql::exec::exec;
 use crate::promql::test_storage::{MemStorage, Stored};
@@ -13,7 +14,7 @@ use crate::storage::MetricName;
 fn eval_config() -> EvalConfig {
     let series = (0..8)
         .map(|i| {
-            let mut metric_name = MetricName { metric_group: b"c".to_vec(), tags: Vec::new() };
+            let mut metric_name = MetricName { metric_group: b"c".to_vec(), ..MetricName::default() };
             metric_name.add_tag("i", i.to_string());
             let timestamps: Vec<i64> = (0..100).map(|j| 900_000 + j * 10_000).collect();
             let values = timestamps.iter().map(|&t| (t / 10_000 * (i + 1) % 97) as f64 / 7.0).collect();
@@ -28,7 +29,7 @@ fn eval_config() -> EvalConfig {
         max_series: 1000,
         round_digits: 100,
         storage: Some(Arc::new(MemStorage::new(series, 1))),
-        ..Default::default()
+        ..EvalConfig::new(QueryTenants::for_tests())
     }
 }
 

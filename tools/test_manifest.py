@@ -15,14 +15,14 @@ Columns of go_tests.tsv: tree, package, file, Go test, state, hash of the source
 
 How tests match: a Go `TestFooBar_Success` in package lib/x maps to a Rust test whose path contains the module path of
 the package (last component) and whose name is the snake_case form.
-- Go tests with the same hash may share a Rust test. This concerns both trees and the files for different build tags.
-  Different ones need a Rust test each.
-- If a cluster test differs from the single one, the path of its Rust test must also contain a module `cluster_tree`. Such
-  Rust tests never count for the single tree.
-- The crates in CLUSTER_CRATES are ports of the cluster tree only. All their tests count as tests in a module
-  `cluster_tree`, also those in files shared with a crate of the single tree. Every cluster test of their Go packages needs
-  one of them, even if it's the same in both trees, since its Rust test in the other crate runs other code.
-  If a shared Rust test replaces a different cluster test, review that it covers the difference. The tool can't see this.
+- CRATES names the Rust crates with the port of a Go package, for each tree. Only their tests count for it, and they count for no other
+  package. This matters where files are compiled for both trees: the tests in them run once per tree, on other code each time.
+- The tests of the crates which aren't named there count for the other packages of both trees.
+- Every Rust test counts for one Go test per tree. Go tests with the same hash share it: those in files for different build tags, and
+  those of packages with the same name.
+- If a cluster test differs from the single one, its Rust test must be in a crate of the cluster, or in a module `cluster_tree`. Tests in
+  such modules never count for the single tree. If a test in a shared file replaces a different cluster test, review that it covers the
+  difference. The tool can't see this.
 
 `check` exits with 1 if a required test is missing or a Rust test is ignored. Tests in state `todo` are always listed, also
 when a Rust test matches, but only `--complete` fails on them. The port of the whole release needs `check --complete` to pass.
@@ -47,11 +47,45 @@ SCOPE = {
 FINISHED = {
     "single": ["./app/" + app for app in ("victoria-metrics", "vmagent", "vmalert", "vmalert-tool", "vmauth", "vmbackup",
                                           "vmrestore", "vmctl")],
-    "cluster": ["./lib/storage"],
+    "cluster": SCOPE["cluster"],
 }
-
-# Crates with the cluster variant of a Go package and its subpackages.
-CLUSTER_CRATES = {"vm-storage-cluster": "lib/storage"}
+# Go packages with crates of their own. An entry holds for the packages below it, too, unless they have one.
+CRATES = {
+    "single": {
+        "lib/mdx": ["vmagent"],
+        "lib/persistentqueue": ["vmagent"],
+        "lib/storage": ["vm-storage"],
+        "lib/vmselectapi": ["vm-app-select"],
+        "app/vminsert": ["vm-app-insert"],
+        "app/vmselect": ["vm-app-select"],
+        "app/vmselect/graphite": ["vm-graphite"],
+        "app/vmselect/graphiteql": ["vm-graphite"],
+        "app/vmselect/promql": ["vm-promql"],
+        "app/vmselect/searchutil": ["vm-promql"],
+        "app/vmstorage": ["vm-app-storage"],
+        "app/victoria-metrics": ["victoria-metrics"],
+        "app/vmagent": ["vmagent"],
+        "app/vmalert": ["vm-alert"],
+        "app/vmalert-tool": ["vmalert-tool"],
+        "app/vmauth": ["vmauth"],
+        "app/vmbackup": ["vmbackup"],
+        "app/vmrestore": ["vmrestore"],
+        "app/vmctl": ["vmctl"],
+    },
+    "cluster": {
+        "lib/storage": ["vm-storage-cluster"],
+        "lib/vminsertapi": ["vm-rpc"],
+        "lib/vmselectapi": ["vm-rpc"],
+        "lib/protoparser/clusternative": ["vm-rpc"],
+        "app/vminsert": ["vminsert"],
+        "app/vmselect": ["vmselect"],
+        "app/vmselect/graphite": ["vm-graphite-cluster"],
+        "app/vmselect/graphiteql": ["vm-graphite-cluster"],
+        "app/vmselect/promql": ["vm-promql-cluster"],
+        "app/vmselect/searchutil": ["vm-promql-cluster"],
+        "app/vmstorage": ["vmstorage"],
+    },
+}
 
 Test = collections.namedtuple("Test", "tree pkg file name state hash")
 
@@ -120,16 +154,16 @@ def listed_tests(out):
 
 
 def rust_tests():
-    """Returns the paths of the tests. The output of `cargo test -- --list` doesn't show their crates."""
-    crates = {f"{ROOT}/crates/{crate}/Cargo.toml" for crate in CLUSTER_CRATES}
+    """Returns the crate and the path of every test. The output of `cargo test -- --list` doesn't show the crates."""
     tests = []
     for message in map(json.loads, cargo_test("--no-run", "--message-format=json").splitlines()):
         if message["reason"] != "compiler-artifact" or not message["profile"]["test"] or not message["executable"]:
             continue
+        # The directories have the names of the crates.
+        crate = os.path.basename(os.path.dirname(message["manifest_path"]))
         cmd = [message["executable"], "--list", "--format=terse"]
-        paths = listed_tests(subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True).stdout)
-        prefix = "cluster_tree::" if message["manifest_path"] in crates else ""
-        tests += [prefix + path for path in paths]
+        out = subprocess.run(cmd, check=True, stdout=subprocess.PIPE, text=True).stdout
+        tests += [(crate, path) for path in listed_tests(out)]
     return tests
 
 
@@ -147,34 +181,68 @@ def read_exclusions(tests):
     return excluded
 
 
-def in_cluster_crate(pkg):
-    return any(pkg == p or pkg.startswith(p + "/") for p in CLUSTER_CRATES.values())
+def crates_for(tree, pkg):
+    """The crates with the port of the package, or None if any crate without an entry in CRATES may have it."""
+    path = pkg
+    while path:
+        if path in CRATES[tree]:
+            return CRATES[tree][path]
+        path = os.path.dirname(path)
+    return None
+
+
+def assign(candidates):
+    """Finds different Rust tests for as many Go tests as possible, the first ones first. Returns the indexes of those without one."""
+    owner = {}
+
+    def find(i, seen):
+        for rust in candidates[i]:
+            if rust not in seen:
+                seen.add(rust)
+                if rust not in owner or find(owner[rust], seen):
+                    owner[rust] = i
+                    return True
+        return False
+
+    return {i for i in range(len(candidates)) if not find(i, set())}
 
 
 def match(tests, rust):
     """Assigns Rust tests to Go tests. Returns the Go tests without one, and those which share one."""
     have = collections.defaultdict(list)
-    for path in rust:
+    for i, (crate, path) in enumerate(rust):
         *modules, name = path.split("::")
-        have[norm(name.removeprefix("test_"))].append({norm(m) for m in modules})
-    single = collections.defaultdict(set)
+        have[norm(name.removeprefix("test_"))].append((i, crate, {norm(m) for m in modules}))
+    hashes = collections.defaultdict(set)
     for t in tests:
-        if t.tree == "single":
-            single[t.pkg, t.name].add(t.hash)
+        hashes[t.tree, t.pkg, t.name].add(t.hash)
+    owned = {crate for crates in CRATES.values() for names in crates.values() for crate in names}
+    cluster = {crate for names in CRATES["cluster"].values() for crate in names}
 
-    # Go tests which can match the same Rust tests, by the source of the test.
+    def fits(t, crate, modules):
+        crates = crates_for(t.tree, t.pkg)
+        if norm(os.path.basename(t.pkg)) not in modules or (crate in owned if crates is None else crate not in crates):
+            return False
+        if t.tree == "single":
+            return "clustertree" not in modules
+        twins = hashes.get(("single", t.pkg, t.name))
+        return twins is None or t.hash in twins or crate in cluster or "clustertree" in modules
+
+    # Go tests which could match the same Rust tests, by what they need. Those in a list are the same test.
     groups = collections.defaultdict(lambda: collections.defaultdict(list))
     for t in tests:
-        twins = single.get((t.pkg, t.name))
-        needs_cluster = t.tree == "cluster" and (in_cluster_crate(t.pkg) or twins is not None and t.hash not in twins)
-        groups[norm(os.path.basename(t.pkg)), norm(t.name.removeprefix("Test")), needs_cluster][t.hash].append(t)
+        found = tuple(i for i, *where in have.get(norm(t.name.removeprefix("Test")), ()) if fits(t, *where))
+        groups[t.tree, norm(t.name.removeprefix("Test"))][t.hash, found].append(t)
     missing, shared = [], []
-    for (leaf, name, needs_cluster), by_hash in groups.items():
-        n_rust = sum(leaf in modules and ("clustertree" in modules) == needs_cluster for modules in have.get(name, ()))
+    for by_need in groups.values():
         # Required tests come first, so a test in state todo never takes the Rust test of a required one.
-        bodies = sorted(by_hash.values(), key=lambda ts: min(t.state for t in ts))
-        shared += [ts for ts in bodies[:n_rust] if len(ts) > 1]
-        missing += [t for ts in bodies[n_rust:] for t in ts]
+        needs = sorted(by_need.items(), key=lambda item: min(t.state for t in item[1]))
+        without = assign([found for (_, found), _ in needs])
+        for i, (_, ts) in enumerate(needs):
+            if i in without:
+                missing += ts
+            elif len(ts) > 1:
+                shared.append(ts)
     return missing, shared
 
 
@@ -197,12 +265,9 @@ def check():
     missing_required = [t for t in missing if t.state == "required"]
     report("todo", todo)
     report("missing", missing_required)
-    # Tests of the two trees share by design; within one tree it's worth a look.
     for ts in shared:
-        for tree in REFS:
-            same_tree = [f"{t.pkg}/{t.file}:{t.name}" for t in ts if t.tree == tree]
-            if len(same_tree) > 1:
-                print(f"{tree}: {len(same_tree)} Go tests with the same source share a Rust test: {', '.join(same_tree)}")
+        names = ", ".join(f"{t.pkg}/{t.file}:{t.name}" for t in ts)
+        print(f"{ts[0].tree}: {len(ts)} Go tests with the same source share a Rust test: {names}")
     for tree in REFS:
         n = [sum(t.tree == tree for t in ts) for ts in (required, missing_required, todo)]
         n_excluded = sum(key[0] == tree for key in excluded)

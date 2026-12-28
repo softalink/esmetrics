@@ -12,12 +12,11 @@ use vm_storage::storage::Storage;
 use vm_util::timeutil::add_jitter_to_duration;
 
 use crate::flags::{MAX_UNIQUE_TIMESERIES, PRECISION_BITS, SNAPSHOTS_MAX_AGE};
+use crate::write::WriteOptions;
 
 mod search;
-mod write;
 
 pub use search::{BlockIterator, SearchGuard};
-pub use write::{Inserter, ReadOnlyError, ResetCacheFn};
 
 /// How often stale snapshots are looked for, before the jitter.
 const SNAPSHOTS_CHECK_INTERVAL: Duration = Duration::from_secs(11);
@@ -35,8 +34,17 @@ pub struct VMStorage {
     /// The thread removing stale snapshots. It stops when the sender is dropped.
     stale_snapshots_remover: Mutex<Option<(Sender<()>, JoinHandle<()>)>>,
     wg: WaitGroup,
-    reset_cache_if_needed: ResetCacheFn,
-    precision_bits: u8,
+    pub(crate) write_options: WriteOptions,
+}
+
+/// Returns the checked value of `-precisionBits`.
+pub(crate) fn precision_bits() -> u8 {
+    // Go truncates the value to uint8 before the check.
+    let precision_bits = *PRECISION_BITS.get() as u8;
+    if let Err(e) = check_precision_bits(precision_bits) {
+        fatalf!("invalid -precisionBits={}: {:#}", PRECISION_BITS.get(), e);
+    }
+    precision_bits
 }
 
 /// A registered access to the storage.
@@ -63,22 +71,21 @@ impl Drop for StorageHold {
 
 impl VMStorage {
     /// Creates an instance owning `s`.
-    pub fn new(s: Arc<Storage>, vmselect_max_concurrent_requests: isize, reset_cache: ResetCacheFn) -> Self {
+    pub(crate) fn with_write_options(
+        s: Arc<Storage>,
+        vmselect_max_concurrent_requests: isize,
+        write_options: WriteOptions,
+    ) -> Self {
         let max_unique = *MAX_UNIQUE_TIMESERIES.get();
-        Self::with_max_unique_timeseries(s, max_unique, vmselect_max_concurrent_requests, reset_cache)
+        Self::with_max_unique_timeseries(s, max_unique, vmselect_max_concurrent_requests, write_options)
     }
 
     fn with_max_unique_timeseries(
         s: Arc<Storage>,
         max_unique_timeseries: i64,
         vmselect_max_concurrent_requests: isize,
-        reset_cache_if_needed: ResetCacheFn,
+        write_options: WriteOptions,
     ) -> Self {
-        let precision_bits = *PRECISION_BITS.get();
-        // Go truncates the value to uint8 before the check.
-        if let Err(e) = check_precision_bits(precision_bits as u8) {
-            fatalf!("invalid -precisionBits={}: {:#}", precision_bits, e);
-        }
         let max_unique_timeseries = usize::try_from(max_unique_timeseries).unwrap_or(0);
         let max_unique_timeseries_calculated = match max_unique_timeseries {
             0 => calculate_max_unique_timeseries(vmselect_max_concurrent_requests, memory::remaining()),
@@ -90,8 +97,7 @@ impl VMStorage {
             max_unique_timeseries_calculated,
             stale_snapshots_remover: Mutex::default(),
             wg: WaitGroup::new(),
-            reset_cache_if_needed,
-            precision_bits: precision_bits as u8,
+            write_options,
         };
         vms.init_stale_snapshots_remover();
         vms

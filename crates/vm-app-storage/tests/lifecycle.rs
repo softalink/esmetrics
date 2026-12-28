@@ -99,7 +99,7 @@ fn lifecycle() {
 
     assert_eq!(vms.label_names(&ctx, &qt, &sq, 0).unwrap().len(), 2);
     assert_eq!(vms.label_values(&ctx, &qt, &sq, b"host", 0).unwrap(), [b"a".to_vec()]);
-    assert_eq!(vms.series_count(&ctx).unwrap(), 2);
+    assert_eq!(vms.series_count(&ctx, Tenant {}).unwrap(), 2);
 
     // The API of the cluster prepends the tenant and serves only it.
     let api = api.lock().clone().unwrap();

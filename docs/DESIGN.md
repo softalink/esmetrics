@@ -49,12 +49,12 @@ test function; `tools/test_manifest.py` documents the format.
 - `required`: the port is done. `check` exits with 1 if the Rust test is missing or ignored.
 - `todo`: in scope, but not ported yet. `check` lists these tests on every run, but only `check --complete` fails on them. They stay
   `todo` even if a Rust test matches by name, until the app or library is added to `FINISHED` in the tool and `gen` is run.
-- Go tests with the same source may share a Rust test, others need their own. Helpers of the tests aren't compared. If a cluster test
-  differs from the one in the single tree, its Rust test goes into a module `cluster_tree`.
+- Every Rust test counts for one Go test per tree; Go tests with the same source share it. Helpers of the tests aren't compared. `CRATES` in the tool
+  names the crates with the port of a Go package for each tree: only their tests count for it, and for nothing else. If a cluster test differs from
+  the one in the single tree, its Rust test must be in a crate of the cluster, or in a module `cluster_tree` of a shared one.
 - Cluster tests are `required` right away only if also the code of their package is the same in both trees. For `lib/storage` and
   others it differs, so passing Rust tests of the single-node code say nothing about the cluster code.
-- `lib/storage` of the cluster is finished. Each of its Go tests needs a test in `vm-storage-cluster`, where the shared tests run with
-  real tenants. The tool tells the tests of both crates apart by the crate, as their paths are equal.
+- The tests in files which are compiled for both trees run once per tree. In the crates of the cluster they use real tenants.
 
 ## Durability
 A flush of rows to disk first stores all the index entries added before these rows (`PartitionIndex::flush_to_disk`), so a crash
@@ -112,6 +112,16 @@ observable behaviour (index contents, counters, limits, log messages, per-day in
   the time range, so other tenants are missing from its list. The port also seeks once per tenant rather than once per day.
 - `get_stats_for_tenant` of the metric name stats returns the records of the tenant, but its totals (`total_records`, `current_size_bytes`,
   `max_size_bytes`) are over all the tenants, as in Go.
+
+- App crates which serve both versions follow the same rule: `vmstorage` compiles files of `vm-app-storage`, `vm-rpc` those of `vmselectapi`, `vminsert` those of `vm-app-insert`. The storage is a
+  renamed dependency there, so these files name it `vm_storage` in both versions. They take the tenant from the query or as an argument.
+- Go tests which the cluster version skips are run there too if the code is shared (`TestGetSearchMaxMetrics`).
+- `vm-promql`, `vm-graphite` and `vm-app-select` have a `product.rs` each with what differs between the versions, and `vm-promql-cluster`, `vm-graphite-cluster` and
+  `vmselect` have their own one. In the single-node packages its types take no space. Shared files don't ask which version they are in; they use the items of `product.rs`.
+- The key of the rollup result cache contains the tenant. The key of a multi-tenant query has another type byte, so it can't be equal to the one of a single
+  tenant. It doesn't contain the tenants, but the query and the extra filters which select them.
+- `vmselect` creates a `NetStorage` for every request. It has the tenant, whether partial responses are denied, and whether some data was missing. It has the
+  methods of the single-node `NetStorage`, so the handlers are shared.
 
 ## Partial ports
 These checks of ported Go tests have no Rust counterpart. Everything else of these tests is ported.

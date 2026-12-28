@@ -8,6 +8,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Result;
+use vm_promql::product::{PartialResponse, QueryTenants};
 use vm_promql::promql::{EvalConfig, QueryStorage, SearchQuery, Series, SeriesFn, SeriesSet, exec};
 use vm_promql::searchutil::Deadline;
 use vm_promql::storage::Tag;
@@ -52,7 +53,7 @@ struct GeneratedSet {
 }
 
 impl QueryStorage for Generated {
-    fn search(&self, _: &Tracer, sq: &SearchQuery, _: &Deadline) -> Result<Box<dyn SeriesSet>> {
+    fn search(&self, _: &Tracer, sq: &SearchQuery, _: &Deadline, _: &PartialResponse) -> Result<Box<dyn SeriesSet>> {
         Ok(Box::new(GeneratedSet { min_timestamp: sq.min_timestamp, max_timestamp: sq.max_timestamp }))
     }
 
@@ -109,7 +110,7 @@ fn double_groupby_streams_series() {
         max_points_per_series: 1000,
         round_digits: 100,
         storage: Some(Arc::new(Generated)),
-        ..Default::default()
+        ..EvalConfig::new(QueryTenants::for_tests())
     };
     let qt = Tracer::new(false, format_args!(""));
     let base = LIVE.load(Ordering::Relaxed);

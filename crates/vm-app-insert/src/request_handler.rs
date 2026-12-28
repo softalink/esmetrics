@@ -11,28 +11,15 @@ use vm_runtime::metrics::{Histogram, get_or_create_histogram};
 use vm_runtime::{clock, counter, procutil};
 use vm_util::stringsutil::json_string;
 
+use crate::common::At;
 use crate::flags::{CONFIG_AUTH_KEY, RELOAD_AUTH_KEY};
 use crate::promscrape::Promscrape;
+use crate::responses::*;
 
 static REQUEST_DURATION: LazyLock<Arc<Histogram>> =
     LazyLock::new(|| get_or_create_histogram("vminsert_request_duration_seconds"));
 vm_runtime::inventory::submit! {
     vm_runtime::metrics::Init(|| { LazyLock::force(&REQUEST_DURATION); })
-}
-
-/// Declares the request counter of a route.
-macro_rules! requests {
-    ($ident:ident, $path:literal $(, $protocol:literal)?) => {
-        counter!($ident, concat!("vm_http_requests_total{path=\"", $path, "\"" $(, ", protocol=\"", $protocol, "\"")?, "}"));
-    };
-}
-
-/// Declares the request and error counters of a route.
-macro_rules! route_metrics {
-    ($requests:ident, $errors:ident, $path:literal $(, $protocol:literal)?) => {
-        requests!($requests, $path $(, $protocol)?);
-        counter!($errors, concat!("vm_http_request_errors_total{path=\"", $path, "\"" $(, ", protocol=\"", $protocol, "\"")?, "}"));
-    };
 }
 
 route_metrics!(PROM_WRITE, PROM_WRITE_ERRORS, "/api/v1/write", "promremotewrite");
@@ -72,44 +59,6 @@ pub fn request_handler(w: &mut ResponseWriter, r: &mut Request) -> bool {
     handled
 }
 
-fn reply(w: &mut ResponseWriter, body: &str) {
-    // A failure means the client has gone.
-    let _ = w.write_all(body.as_bytes());
-}
-
-fn json(w: &mut ResponseWriter, status: u16, body: &str) {
-    w.set_header("Content-Type", "application/json");
-    w.write_header(status);
-    reply(w, body);
-}
-
-/// Runs an ingestion handler; on success `ok` writes the response.
-fn ingest(
-    w: &mut ResponseWriter,
-    r: &mut Request,
-    requests: &vm_runtime::metrics::Counter,
-    errors: &vm_runtime::metrics::Counter,
-    handler: fn(&mut Request) -> anyhow::Result<()>,
-    ok: impl FnOnce(&mut ResponseWriter, &Request),
-) {
-    requests.inc();
-    match handler(r) {
-        Ok(()) => ok(w, r),
-        Err(e) => {
-            errors.inc();
-            errorf(w, r, &e);
-        }
-    }
-}
-
-fn no_content(w: &mut ResponseWriter, _: &Request) {
-    w.write_header(204);
-}
-
-fn accepted(w: &mut ResponseWriter, _: &Request) {
-    json(w, 202, r#"{"status":"ok"}"#);
-}
-
 fn route(w: &mut ResponseWriter, r: &mut Request) -> bool {
     let mut path = r.path().replace("//", "/");
     if path.starts_with("/static") {
@@ -126,7 +75,7 @@ fn route(w: &mut ResponseWriter, r: &mut Request) -> bool {
         // Pushgateway clients expect 200.
         // See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/3636
         let pushgateway = path.trim_start_matches("/prometheus").starts_with("/api/v1/import/prometheus/metrics/job/");
-        ingest(w, r, &PROMIMPORT, &PROMIMPORT_ERRORS, crate::prometheusimport::insert_handler, |w, _| {
+        ingest(At {}, w, r, &PROMIMPORT, &PROMIMPORT_ERRORS, crate::prometheusimport::insert_handler, |w, _| {
             w.write_header(if pushgateway { 200 } else { 204 })
         });
         return true;
@@ -143,28 +92,33 @@ fn route(w: &mut ResponseWriter, r: &mut Request) -> bool {
                 reply(w, body);
                 return true;
             }
-            ingest(w, r, &PROM_WRITE, &PROM_WRITE_ERRORS, crate::promremotewrite::insert_handler, no_content);
+            ingest(At {}, w, r, &PROM_WRITE, &PROM_WRITE_ERRORS, crate::promremotewrite::insert_handler, no_content);
         }
         "/prometheus/api/v1/import" | "/api/v1/import" => {
-            ingest(w, r, &VMIMPORT, &VMIMPORT_ERRORS, crate::vmimport::insert_handler, no_content);
+            ingest(At {}, w, r, &VMIMPORT, &VMIMPORT_ERRORS, crate::vmimport::insert_handler, no_content);
         }
         "/prometheus/api/v1/import/csv" | "/api/v1/import/csv" => {
-            ingest(w, r, &CSVIMPORT, &CSVIMPORT_ERRORS, crate::csvimport::insert_handler, no_content);
+            ingest(At {}, w, r, &CSVIMPORT, &CSVIMPORT_ERRORS, crate::csvimport::insert_handler, no_content);
         }
         "/prometheus/api/v1/import/native" | "/api/v1/import/native" => {
-            ingest(w, r, &NATIVE, &NATIVE_ERRORS, crate::native::insert_handler, no_content);
+            ingest(At {}, w, r, &NATIVE, &NATIVE_ERRORS, crate::native::insert_handler, no_content);
         }
         "/influx/write" | "/influx/api/v2/write" | "/write" | "/api/v2/write" => {
             add_influx_response_headers(w);
-            ingest(w, r, &INFLUX_WRITE, &INFLUX_WRITE_ERRORS, crate::influx::insert_handler_for_http, no_content);
+            ingest(
+                At {},
+                w,
+                r,
+                &INFLUX_WRITE,
+                &INFLUX_WRITE_ERRORS,
+                crate::influx::insert_handler_for_http,
+                no_content,
+            );
         }
         "/influx/query" | "/query" => {
             INFLUX_QUERY.inc();
             add_influx_response_headers(w);
-            let mut body = String::new();
-            influxutil::write_database_names(&mut body);
-            w.set_header("Content-Type", influxutil::DATABASE_NAMES_CONTENT_TYPE);
-            reply(w, &body);
+            database_names(w);
         }
         "/influx/health" => {
             INFLUX_HEALTH.inc();
@@ -178,11 +132,11 @@ fn route(w: &mut ResponseWriter, r: &mut Request) -> bool {
         }
         "/opentelemetry/api/v1/push" | "/opentelemetry/v1/metrics" => {
             let handler = crate::opentelemetry::insert_handler;
-            ingest(w, r, &OPENTELEMETRY, &OPENTELEMETRY_ERRORS, handler, firehose::write_success_response);
+            ingest(At {}, w, r, &OPENTELEMETRY, &OPENTELEMETRY_ERRORS, handler, firehose::write_success_response);
         }
         "/zabbixconnector/api/v1/history" => {
             ZABBIX.inc();
-            match crate::zabbixconnector::insert_handler(r) {
+            match crate::zabbixconnector::insert_handler(At {}, r) {
                 Ok(()) => w.write_header(200),
                 Err(e) => {
                     ZABBIX_ERRORS.inc();
@@ -199,18 +153,18 @@ fn route(w: &mut ResponseWriter, r: &mut Request) -> bool {
             json(w, 202, r#"{"payload":{"version": 1, "state": {}, "reset": "false"}}"#);
         }
         "/newrelic/infra/v2/metrics/events/bulk" => {
-            ingest(w, r, &NEWRELIC, &NEWRELIC_ERRORS, crate::newrelic::insert_handler, accepted);
+            ingest(At {}, w, r, &NEWRELIC, &NEWRELIC_ERRORS, crate::newrelic::insert_handler, accepted);
         }
         "/datadog/api/v1/series" => {
-            ingest(w, r, &DATADOG_V1, &DATADOG_V1_ERRORS, crate::datadogv1::insert_handler, accepted);
+            ingest(At {}, w, r, &DATADOG_V1, &DATADOG_V1_ERRORS, crate::datadogv1::insert_handler, accepted);
         }
         "/datadog/api/v2/series" => {
             // See https://docs.datadoghq.com/api/latest/metrics/#submit-metrics
-            ingest(w, r, &DATADOG_V2, &DATADOG_V2_ERRORS, crate::datadogv2::insert_handler, accepted);
+            ingest(At {}, w, r, &DATADOG_V2, &DATADOG_V2_ERRORS, crate::datadogv2::insert_handler, accepted);
         }
         "/datadog/api/beta/sketches" => {
             let handler = crate::datadogsketches::insert_handler;
-            ingest(w, r, &DATADOG_SKETCHES, &DATADOG_SKETCHES_ERRORS, handler, |w, _| w.write_header(202));
+            ingest(At {}, w, r, &DATADOG_SKETCHES, &DATADOG_SKETCHES_ERRORS, handler, |w, _| w.write_header(202));
         }
         "/datadog/api/v1/validate" => {
             // See https://docs.datadoghq.com/api/latest/authentication/#validate-api-key
@@ -312,10 +266,4 @@ fn config_data(scraper: Option<&dyn Promscrape>) -> Vec<u8> {
         s.write_config_data(&mut data);
     }
     data
-}
-
-fn add_influx_response_headers(w: &mut ResponseWriter) {
-    // Some clients expect the InfluxDB version.
-    // See https://github.com/ntop/ntopng/issues/5449#issuecomment-1005347597
-    w.set_header("X-Influxdb-Version", "1.8.0");
 }

@@ -1,6 +1,7 @@
 //! The storage traits of the query engines: `QueryStorage` and `GraphiteStorage`.
 use anyhow::{Context, Result};
 use vm_graphite::graphite::{GraphiteStorage, MetricNameRow};
+use vm_promql::product::{PartialResponse, QueryTenants};
 use vm_promql::promql::{QueryStorage, SearchQuery as PromqlSearchQuery, SeriesSet};
 use vm_promql::searchutil::Deadline;
 use vm_promql::storage::MetricName;
@@ -9,13 +10,13 @@ use vm_runtime::querytracer::Tracer;
 use vm_storage::storage::metric_name::marshal_metric_name_raw;
 use vm_storage::storage::time::TimeRange;
 use vm_storage::storage::{MetricRow, SearchQuery};
-use vm_storage::tenant::Tenant;
 
+use super::max_workers::max_workers;
 use super::unpack::unmarshal_metric_name;
-use super::{NetStorage, check_deadline, max_workers, new_search_query};
+use super::{NetStorage, check_deadline, new_search_query};
 
 fn to_search_query(sq: &PromqlSearchQuery) -> SearchQuery {
-    new_search_query(sq.min_timestamp, sq.max_timestamp, &sq.tag_filterss, sq.max_metrics)
+    new_search_query(&sq.tenants, sq.min_timestamp, sq.max_timestamp, &sq.tag_filterss, sq.max_metrics)
 }
 
 /// The Graphite API works with strings.
@@ -25,8 +26,14 @@ fn to_strings(values: Vec<Vec<u8>>) -> Vec<String> {
 }
 
 impl QueryStorage for NetStorage {
-    fn search(&self, qt: &Tracer, sq: &PromqlSearchQuery, deadline: &Deadline) -> Result<Box<dyn SeriesSet>> {
-        Ok(Box::new(self.process_search_query(qt, &to_search_query(sq), deadline)?))
+    fn search(
+        &self,
+        qt: &Tracer,
+        sq: &PromqlSearchQuery,
+        deadline: &Deadline,
+        partial: &PartialResponse,
+    ) -> Result<Box<dyn SeriesSet>> {
+        Ok(Box::new(self.fetch(qt, &to_search_query(sq), deadline, partial)?))
     }
 
     fn max_workers(&self) -> usize {
@@ -35,6 +42,14 @@ impl QueryStorage for NetStorage {
 }
 
 impl GraphiteStorage for NetStorage {
+    fn tenants(&self) -> QueryTenants {
+        self.graphite_tenants()
+    }
+
+    fn partial(&self) -> &PartialResponse {
+        self.partial_response()
+    }
+
     fn label_values(
         &self,
         qt: &Tracer,
@@ -51,7 +66,12 @@ impl GraphiteStorage for NetStorage {
         let message = format_args!("get graphite tags: filter={filter}, limit={limit}");
         Self::traced(qt, deadline, message, |qt, _| {
             check_deadline(deadline)?;
-            let labels = to_strings(self.label_names(qt, &new_search_query(0, 0, &[], 0), 0, deadline)?);
+            let labels = to_strings(self.label_names(
+                qt,
+                &new_search_query(&self.graphite_tenants(), 0, 0, &[], 0),
+                0,
+                deadline,
+            )?);
             filter_and_limit(substitute_name_label(labels), filter, limit)
         })
     }
@@ -68,7 +88,7 @@ impl GraphiteStorage for NetStorage {
         Self::traced(qt, deadline, message, |qt, _| {
             check_deadline(deadline)?;
             let label_name = if tag_name == "name" { "" } else { tag_name };
-            let sq = new_search_query(0, 0, &[], 0);
+            let sq = new_search_query(&self.graphite_tenants(), 0, 0, &[], 0);
             let values = NetStorage::label_values(self, qt, label_name, &sq, 0, deadline)?;
             filter_and_limit(to_strings(values), filter, limit)
         })
@@ -105,17 +125,14 @@ impl GraphiteStorage for NetStorage {
     }
 
     fn register_metric_names(&self, qt: &Tracer, rows: &[MetricNameRow], deadline: &Deadline) -> Result<()> {
-        if let Some(e) = deadline.err() {
-            return Err(e);
-        }
+        let tenant = self.graphite_tenant();
         let to_row = |row: &MetricNameRow| {
             let mut metric_name_raw = Vec::new();
             let labels = row.labels.iter().map(|(name, value)| (name.as_bytes(), value.as_bytes()));
-            marshal_metric_name_raw(&mut metric_name_raw, Tenant {}, labels);
+            marshal_metric_name_raw(&mut metric_name_raw, tenant, labels);
             MetricRow { metric_name_raw, timestamp: row.timestamp, value: 0.0 }
         };
-        self.vms.register_metric_names(qt, &rows.iter().map(to_row).collect::<Vec<_>>());
-        Ok(())
+        self.register_rows(qt, &rows.iter().map(to_row).collect::<Vec<_>>(), deadline)
     }
 }
 

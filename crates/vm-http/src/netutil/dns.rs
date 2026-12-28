@@ -208,9 +208,31 @@ fn parse_answers(msg: Arc<[u8]>, qtype: u16, name: &str) -> io::Result<Vec<(Arc<
     Ok(out)
 }
 
+/// Parses a `groupID/addrX` address into the group and the address.
+///
+/// The group is empty if `addr` has no such prefix.
+pub fn parse_group_addr(addr: &str) -> (&str, &str) {
+    if addr.starts_with("file:") {
+        return ("", addr);
+    }
+    addr.split_once('/').unwrap_or(("", addr))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn parse_group_addr() {
+        let f = |s: &str, group_id: &str, addr: &str| assert_eq!(super::parse_group_addr(s), (group_id, addr), "{s:?}");
+        f("", "", "");
+        f("foo", "", "foo");
+        f("file:/foo/bar", "", "file:/foo/bar");
+        f("foo/bar", "foo", "bar");
+        f("foo/srv+bar", "foo", "srv+bar");
+        f("foo/dns+srv:bar", "foo", "dns+srv:bar");
+        f("foo/file:/bar/baz", "foo", "file:/bar/baz");
+    }
 
     #[test]
     fn parses_srv_response() {

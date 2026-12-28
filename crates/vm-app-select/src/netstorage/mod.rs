@@ -8,52 +8,35 @@ use std::sync::Arc;
 
 use anyhow::{Context, Result};
 use vm_app_storage::VMStorage;
+use vm_promql::product::{PartialResponse, QueryTenants};
 use vm_promql::searchutil::Deadline;
 use vm_promql::storage::TagFilter;
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::querytracer::Tracer;
-use vm_runtime::{cgroup, flag};
 use vm_storage::storage::index_db::TsdbStatus;
 use vm_storage::storage::metricnamestats::StatsResult;
 use vm_storage::storage::metricsmetadata;
 use vm_storage::storage::partition::CancelCheck;
 use vm_storage::storage::time::TimeRange;
-use vm_storage::storage::{SearchQuery, SearchTagFilter};
+use vm_storage::storage::{MetricRow, SearchQuery, SearchTagFilter};
 use vm_storage::tenant::Tenant;
 
 mod block_decoder;
+mod decode_timestamps;
 mod export;
+mod found_series;
 mod graphite;
+mod max_workers;
 mod results;
 mod search;
 mod sort_blocks;
 mod tmp_blocks_file;
 mod unpack;
 
-pub use results::Results;
+pub use max_workers::max_workers;
+pub use search::Results;
 pub use tmp_blocks_file::init_tmp_blocks_dir;
 pub(crate) use unpack::unmarshal_metric_name;
-
-flag!(MAX_WORKERS_PER_QUERY: i64, "search.maxWorkersPerQuery", default_max_workers(),
-    "The maximum number of CPU cores a single query can use. The default value should work good for most cases. The flag can be set to lower values for improving performance of big number of concurrently executed queries. The flag can be set to bigger values for improving performance of heavy queries, which scan big number of time series (>10K) and/or big number of samples (>100M). There is no sense in setting this flag to values bigger than the number of CPU cores available on the system",
-    hint = "CPU cores, capped at 32");
-
-/// The number of CPU cores which can be used in parallel for processing an average query without
-/// significant impact on inter-CPU communications.
-const DEFAULT_WORKERS_LIMIT: usize = 32;
-
-fn default_max_workers() -> i64 {
-    cgroup::available_cpus().clamp(1, DEFAULT_WORKERS_LIMIT) as i64
-}
-
-/// The maximum number of concurrent workers of a query.
-pub fn max_workers() -> usize {
-    let cpus = cgroup::available_cpus().max(1);
-    match usize::try_from(*MAX_WORKERS_PER_QUERY.get()) {
-        Ok(n) if n > 0 => n.min(cpus),
-        _ => default_max_workers() as usize,
-    }
-}
 
 /// The error of a request which has to stop before it touches the storage.
 fn check_deadline(deadline: &Deadline) -> Result<()> {
@@ -64,7 +47,13 @@ fn check_deadline(deadline: &Deadline) -> Result<()> {
 }
 
 /// `storage.NewSearchQuery`. Zero `max_metrics` means no limit.
-pub fn new_search_query(start: i64, end: i64, tag_filterss: &[Vec<TagFilter>], max_metrics: usize) -> SearchQuery {
+pub fn new_search_query(
+    _: &QueryTenants,
+    start: i64,
+    end: i64,
+    tag_filterss: &[Vec<TagFilter>],
+    max_metrics: usize,
+) -> SearchQuery {
     let convert = |tf: &TagFilter| SearchTagFilter {
         key: tf.key.clone(),
         value: tf.value.clone(),
@@ -100,9 +89,71 @@ impl NetStorage {
         result
     }
 
+    /// Creates the query of a request. Zero `max_metrics` means no limit.
+    pub(crate) fn search_query(
+        &self,
+        _: &Tracer,
+        _: &Deadline,
+        (start, end): (i64, i64),
+        tag_filterss: &[Vec<TagFilter>],
+        max_metrics: usize,
+    ) -> Result<SearchQuery> {
+        Ok(new_search_query(&QueryTenants {}, start, end, tag_filterss, max_metrics))
+    }
+
+    /// Returns the tenants for a query with the given extra filters, and the rest of the filters.
+    pub(crate) fn query_tenants(
+        &self,
+        _: &Tracer,
+        _: &Deadline,
+        _: (i64, i64),
+        tag_filterss: Vec<Vec<TagFilter>>,
+        _may_cache: bool,
+    ) -> Result<(QueryTenants, Vec<Vec<TagFilter>>)> {
+        Ok((QueryTenants {}, tag_filterss))
+    }
+
+    /// Fails if the request to the API needs a single tenant, but has several ones.
+    pub(crate) fn check_single_tenant(&self, _path: &str) -> Result<()> {
+        Ok(())
+    }
+
+    /// The tenant of the Graphite APIs.
+    fn graphite_tenant(&self) -> Tenant {
+        Tenant {}
+    }
+
+    fn graphite_tenants(&self) -> QueryTenants {
+        QueryTenants {}
+    }
+
+    /// Whether some data was missing in the results of the methods.
+    pub(crate) fn partial_response(&self) -> &PartialResponse {
+        &PartialResponse {}
+    }
+
     /// Searches for the series matching `sq`. The deadline also applies to processing the result.
     pub fn process_search_query(&self, qt: &Tracer, sq: &SearchQuery, deadline: &Deadline) -> Result<Results> {
         search::process_search_query(&self.vms, qt, sq, deadline)
+    }
+
+    /// Like [`Self::process_search_query`], but the result is never incomplete.
+    pub(crate) fn process_export_query(&self, qt: &Tracer, sq: &SearchQuery, deadline: &Deadline) -> Result<Results> {
+        self.process_search_query(qt, sq, deadline)
+    }
+
+    /// `ProcessSearchQuery` for a query with its own flag for incomplete results.
+    fn fetch(&self, qt: &Tracer, sq: &SearchQuery, deadline: &Deadline, _: &PartialResponse) -> Result<Results> {
+        self.process_search_query(qt, sq, deadline)
+    }
+
+    /// Registers the names of the rows, whose values are ignored.
+    fn register_rows(&self, qt: &Tracer, rows: &[MetricRow], deadline: &Deadline) -> Result<()> {
+        if let Some(e) = deadline.err() {
+            return Err(e);
+        }
+        self.vms.register_metric_names(qt, rows);
+        Ok(())
     }
 
     /// Deletes the series matching `sq` and returns their number.
@@ -164,7 +215,7 @@ impl NetStorage {
     ) -> Result<Vec<Arc<metricsmetadata::Row>>> {
         let message = format_args!("get metrics metadata: limit={limit}, metric_name={}", Quoted(metric_name));
         Self::traced(qt, deadline, message, |qt, _| {
-            let mut metadata = self.vms.metadata_records(qt, limit, metric_name.as_bytes());
+            let mut metadata = self.vms.metadata_records(qt, None, limit, metric_name.as_bytes());
             metadata.sort_by(|a, b| a.metric_family_name.cmp(&b.metric_family_name));
             if limit > 0 {
                 metadata.truncate(limit);
@@ -191,7 +242,7 @@ impl NetStorage {
         Self::traced(qt, deadline, message, |qt, ctx| {
             check_deadline(deadline)?;
             let (key, prefix) = (tag_key.as_bytes(), tag_value_prefix.as_bytes());
-            self.vms.tag_value_suffixes(ctx, qt, tr, key, prefix, delimiter, max_suffixes).with_context(|| {
+            self.vms.tag_value_suffixes(ctx, qt, Tenant {}, tr, key, prefix, delimiter, max_suffixes).with_context(|| {
                 format!(
                     "error during search for suffixes for tagKey={}, tagValuePrefix={}, delimiter={} on time range {tr}",
                     Quoted(tag_key),
@@ -222,7 +273,7 @@ impl NetStorage {
     pub fn series_count(&self, qt: &Tracer, deadline: &Deadline) -> Result<u64> {
         Self::traced(qt, deadline, format_args!("get series count"), |_, ctx| {
             check_deadline(deadline)?;
-            self.vms.series_count(ctx).context("error during series count request")
+            self.vms.series_count(ctx, Tenant {}).context("error during series count request")
         })
     }
 
@@ -253,7 +304,7 @@ impl NetStorage {
             Quoted(match_pattern)
         );
         Self::traced(qt, deadline, message, |_, _| {
-            Ok(self.vms.metric_names_usage_stats(limit, u64::try_from(le).ok(), match_pattern))
+            Ok(self.vms.metric_names_usage_stats(None, limit, u64::try_from(le).ok(), match_pattern))
         })
     }
 

@@ -5,7 +5,13 @@ use std::io::Write as _;
 use vm_http::httpserver::{Request, ResponseWriter};
 use vm_http::url::Url;
 
-use super::files::{FILES, read};
+/// The embedded files: paths and contents, sorted by path.
+pub(crate) type Files = [(&'static str, &'static [u8])];
+
+/// The content of the file.
+pub(super) fn read(files: &Files, name: &str) -> Option<&'static [u8]> {
+    files.binary_search_by(|(path, _)| path.cmp(&name)).ok().map(|i| files[i].1)
+}
 
 /// `vm-http` compresses responses of at least this size.
 const MIN_COMPRESSED_SIZE: usize = 1024;
@@ -30,8 +36,8 @@ fn base(path: &str) -> &str {
     path.trim_end_matches('/').rsplit('/').next().unwrap_or("")
 }
 
-fn is_dir(name: &str) -> bool {
-    FILES.iter().any(|(path, _)| path.strip_prefix(name).is_some_and(|rest| rest.starts_with('/')))
+fn is_dir(files: &Files, name: &str) -> bool {
+    files.iter().any(|(path, _)| path.strip_prefix(name).is_some_and(|rest| rest.starts_with('/')))
 }
 
 fn redirect(w: &mut ResponseWriter, r: &Request, to: &str) {
@@ -128,8 +134,8 @@ fn serve_content(w: &mut ResponseWriter, r: &Request, name: &str, data: &[u8]) {
     let _ = w.write_all(data);
 }
 
-fn list_dir(w: &mut ResponseWriter, name: &str) {
-    let mut entries: Vec<String> = FILES
+fn list_dir(files: &Files, w: &mut ResponseWriter, name: &str) {
+    let mut entries: Vec<String> = files
         .iter()
         .filter_map(|(path, _)| path.strip_prefix(name)?.strip_prefix('/'))
         .map(|rest| match rest.split_once('/') {
@@ -150,26 +156,26 @@ fn list_dir(w: &mut ResponseWriter, name: &str) {
     let _ = w.write_all(body.as_bytes());
 }
 
-/// Serves `path`, which starts with `/vmui/`, from the embedded files.
-pub(crate) fn serve(w: &mut ResponseWriter, r: &Request, path: &str) {
+/// Serves `path` from the embedded files.
+pub(crate) fn serve(files: &Files, w: &mut ResponseWriter, r: &Request, path: &str) {
     if path.ends_with("/index.html") {
         redirect(w, r, "./");
         return;
     }
     let name = clean(path);
-    if is_dir(&name) {
+    if is_dir(files, &name) {
         if !path.ends_with('/') {
             redirect(w, r, &format!("{}/", base(path)));
             return;
         }
         let index = format!("{name}/index.html");
-        match read(&index) {
+        match read(files, &index) {
             Some(data) => serve_content(w, r, &index, data),
-            None => list_dir(w, &name),
+            None => list_dir(files, w, &name),
         }
         return;
     }
-    let Some(data) = read(&name) else {
+    let Some(data) = read(files, &name) else {
         w.error("404 page not found", 404);
         return;
     };

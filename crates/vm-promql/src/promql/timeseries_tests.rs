@@ -2,7 +2,7 @@ use super::*;
 
 fn mn(group: &str, tags: &[(&str, &str)]) -> MetricName {
     let tags = tags.iter().map(|(k, v)| Tag { key: (*k).into(), value: (*v).into() }).collect();
-    MetricName { metric_group: group.into(), tags }
+    MetricName { metric_group: group.into(), tags, ..MetricName::default() }
 }
 
 fn ts(metric_name: MetricName, values: &[f64], timestamps: &[i64]) -> Timeseries {

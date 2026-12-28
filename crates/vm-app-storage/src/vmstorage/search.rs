@@ -3,7 +3,6 @@ use std::ops::{Deref, DerefMut};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, anyhow, bail};
-use vm_encoding::encoding;
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::querytracer::Tracer;
 use vm_storage::storage::index_db::TsdbStatus;
@@ -52,56 +51,36 @@ impl SearchGuard<'_> {
 
 /// Iterates over the marshaled blocks found by [`VMStorage::init_search`].
 pub struct BlockIterator<'a> {
-    /// `None` gives no blocks.
-    inner: Option<BlockSearch<'a>>,
-}
-
-struct BlockSearch<'a> {
     // The search must be dropped before the guard.
     search: Search<'a>,
     mb: MetricBlock,
-    /// Set if the blocks are marshaled with a tenant.
-    tenant: Option<TenantToken>,
     _wg: WgGuard<'a>,
 }
 
 impl BlockIterator<'_> {
-    pub(crate) fn empty() -> Self {
-        Self { inner: None }
-    }
-
-    pub(crate) fn set_tenant(&mut self, tenant: TenantToken) {
-        if let Some(inner) = &mut self.inner {
-            inner.tenant = Some(tenant);
+    /// Returns the next block, whose data is marshaled already.
+    pub(crate) fn next_metric_block(&mut self, ctx: CancelCheck<'_>) -> Result<Option<&MetricBlock>> {
+        if !self.search.next_metric_block(ctx)? {
+            return Ok(None);
         }
+        self.mb.metric_name.clear();
+        self.mb.metric_name.extend_from_slice(self.search.metric_name());
+        self.search.block_ref().context("BUG: missing block")?.must_read_block(&mut self.mb.block);
+        Ok(Some(&self.mb))
     }
 
     /// Replaces `dst` with the next marshaled `MetricBlock`. Returns false if there are no more.
     pub fn next_block(&mut self, ctx: CancelCheck<'_>, dst: &mut Vec<u8>) -> Result<bool> {
-        let Some(bi) = &mut self.inner else { return Ok(false) };
-        if !bi.search.next_metric_block(ctx)? {
-            return Ok(false);
-        }
-        bi.mb.metric_name.clear();
-        bi.mb.metric_name.extend_from_slice(bi.search.metric_name());
-        bi.search.block_ref().context("BUG: missing block")?.must_read_block(&mut bi.mb.block);
+        let Some(mb) = self.next_metric_block(ctx)? else { return Ok(false) };
         dst.clear();
-        match &bi.tenant {
-            None => bi.mb.marshal(dst),
-            Some(tenant) => marshal_tenant_block(dst, tenant, &bi.mb),
-        }
+        mb.marshal(dst);
         Ok(true)
     }
 }
 
-/// Marshals the block in the format of the cluster, with the tenant in the name and the data.
-fn marshal_tenant_block(dst: &mut Vec<u8>, tenant: &TenantToken, mb: &MetricBlock) {
-    // The size of the tenant is 8 bytes.
-    encoding::marshal_var_uint64(dst, mb.metric_name.len() as u64 + 8);
-    tenant.marshal(dst);
-    dst.extend_from_slice(&mb.metric_name);
-    tenant.marshal(dst);
-    mb.block.marshal(dst);
+/// The tenant of the query. It is ignored in the single-node server.
+fn tenant_of(sq: &SearchQuery) -> Tenant {
+    TenantToken { account_id: sq.account_id, project_id: sq.project_id }.into()
 }
 
 /// `flag` if `limit` is unset or exceeds it.
@@ -138,15 +117,16 @@ impl VMStorage {
         tr: TimeRange,
         max_metrics: usize,
     ) -> Result<Vec<Arc<TagFilters>>> {
+        let tenant = tenant_of(sq);
         let mut tfss = Vec::with_capacity(sq.tag_filterss.len());
         for tag_filters in &sq.tag_filterss {
-            let mut tfs = TagFilters::new(Tenant {});
+            let mut tfs = TagFilters::new(tenant);
             for tf in tag_filters {
                 if tf.key == b"__graphite__" {
                     let query = String::from_utf8_lossy(&tf.value);
                     let qt_child =
                         qt.new_child(format_args!("searching for series matching __graphite__={}", Quoted(&query)));
-                    let paths = self.s.search_graphite_paths(ctx, &qt_child, Tenant {}, tr, &tf.value, max_metrics);
+                    let paths = self.s.search_graphite_paths(ctx, &qt_child, tenant, tr, &tf.value, max_metrics);
                     let found = paths.as_ref().map_or(0, Vec::len);
                     qt_child.donef(format_args!("found {found} series"));
                     let paths = paths.with_context(|| {
@@ -181,8 +161,7 @@ impl VMStorage {
             bail!("missing tag filters");
         }
         let search = Search::new(ctx, qt, &self.s, &tfss, tr, max_metrics)?;
-        let inner = BlockSearch { search, mb: MetricBlock::default(), tenant: None, _wg: wg };
-        Ok(BlockIterator { inner: Some(inner) })
+        Ok(BlockIterator { search, mb: MetricBlock::default(), _wg: wg })
     }
 
     /// Returns a search over the series matching `sq`, for the handlers of the single node.
@@ -233,7 +212,7 @@ impl VMStorage {
         let max_label_values = clamp_limit(max_label_values, *MAX_TAG_VALUES.get());
         let max_metrics = self.max_metrics_or_default(sq);
         let tfss = self.setup_tfss(ctx, qt, sq, tr, max_metrics)?;
-        self.s.search_label_values(ctx, qt, Tenant {}, label_name, &tfss, tr, max_label_values, max_metrics)
+        self.s.search_label_values(ctx, qt, tenant_of(sq), label_name, &tfss, tr, max_label_values, max_metrics)
     }
 
     /// Returns tag value suffixes for Graphite's `/metrics/find`.
@@ -242,6 +221,7 @@ impl VMStorage {
         &self,
         ctx: CancelCheck<'_>,
         qt: &Tracer,
+        tenant: Tenant,
         tr: TimeRange,
         tag_key: &[u8],
         tag_value_prefix: &[u8],
@@ -253,7 +233,7 @@ impl VMStorage {
         let suffixes = self.s.search_tag_value_suffixes(
             ctx,
             qt,
-            Tenant {},
+            tenant,
             tr,
             tag_key,
             tag_value_prefix,
@@ -282,17 +262,12 @@ impl VMStorage {
         let max_label_names = clamp_limit(max_label_names, *MAX_TAG_KEYS.get());
         let max_metrics = self.max_metrics_or_default(sq);
         let tfss = self.setup_tfss(ctx, qt, sq, tr, max_metrics)?;
-        self.s.search_label_names(ctx, qt, Tenant {}, &tfss, tr, max_label_names, max_metrics)
+        self.s.search_label_names(ctx, qt, tenant_of(sq), &tfss, tr, max_label_names, max_metrics)
     }
 
-    pub fn series_count(&self, ctx: CancelCheck<'_>) -> Result<u64> {
+    pub fn series_count(&self, ctx: CancelCheck<'_>, tenant: Tenant) -> Result<u64> {
         let _wg = self.enter();
-        self.s.get_series_count(ctx, Tenant {})
-    }
-
-    /// The single node has no tenants.
-    pub fn tenants(&self, _tr: TimeRange) -> Vec<String> {
-        Vec::new()
+        self.s.get_series_count(ctx, tenant)
     }
 
     /// Returns the TSDB status for the series matching `sq` on the day of its start.
@@ -309,7 +284,7 @@ impl VMStorage {
         let max_metrics = self.max_metrics_or_default(sq);
         let tfss = self.setup_tfss(ctx, qt, sq, tr, max_metrics)?;
         let date = sq.min_timestamp as u64 / (24 * 3600 * 1000);
-        self.s.get_tsdb_status(ctx, qt, Tenant {}, &tfss, date, focus_label, top_n, max_metrics)
+        self.s.get_tsdb_status(ctx, qt, tenant_of(sq), &tfss, date, focus_label, top_n, max_metrics)
     }
 
     /// Deletes the series matching `sq` and returns their number.
@@ -330,10 +305,16 @@ impl VMStorage {
         self.s.register_metric_names(qt, mrs);
     }
 
-    /// Returns usage statistics of metric names. `le` of `None` means no filtering.
-    pub fn metric_names_usage_stats(&self, limit: usize, le: Option<u64>, match_pattern: &str) -> StatsResult {
+    /// Returns usage statistics of metric names of all the tenants if `tenant` is `None`. `le` of `None` means no filtering.
+    pub fn metric_names_usage_stats(
+        &self,
+        tenant: Option<Tenant>,
+        limit: usize,
+        le: Option<u64>,
+        match_pattern: &str,
+    ) -> StatsResult {
         let _wg = self.enter();
-        self.s.get_metric_names_stats(None, limit, le, match_pattern)
+        self.s.get_metric_names_stats(tenant, limit, le, match_pattern)
     }
 
     pub fn reset_metric_names_usage_stats(&self) {
@@ -341,8 +322,15 @@ impl VMStorage {
         self.s.reset_metric_names_stats();
     }
 
-    pub fn metadata_records(&self, qt: &Tracer, limit: usize, metric_name: &[u8]) -> Vec<Arc<metricsmetadata::Row>> {
+    /// Returns the metadata of all the tenants if `tenant` is `None`.
+    pub fn metadata_records(
+        &self,
+        qt: &Tracer,
+        tenant: Option<Tenant>,
+        limit: usize,
+        metric_name: &[u8],
+    ) -> Vec<Arc<metricsmetadata::Row>> {
         let _wg = self.enter();
-        self.s.get_metadata_rows(qt, None, limit, metric_name)
+        self.s.get_metadata_rows(qt, tenant, limit, metric_name)
     }
 }

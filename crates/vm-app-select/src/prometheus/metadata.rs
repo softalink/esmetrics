@@ -5,7 +5,7 @@ use std::time::Duration;
 use anyhow::{Context, Result, bail};
 use vm_http::httpserver::{Request, ResponseWriter, invalid_param_error};
 use vm_http::httputil;
-use vm_promql::promql::rollup_result_cache::reset_rollup_result_cache;
+use vm_promql::product::Tenant;
 use vm_promql::querystats;
 use vm_promql::searchutil::{get_deadline_for_delete, get_deadline_for_labels_api, get_deadline_for_status_request};
 use vm_runtime::gofmt::Quoted;
@@ -21,7 +21,8 @@ use super::responses::{
 };
 use super::{DurationUpdater, StartTime, series_limit, with_cancel};
 use crate::metric::summary;
-use crate::netstorage::{NetStorage, new_search_query};
+use crate::netstorage::NetStorage;
+use crate::product::reset_caches_after_delete;
 
 flag!(MAX_TSDB_STATUS_SERIES: i64, "search.maxTSDBStatusSeries", 10_000_000,
     "The maximum number of unique time series the storage can process when applying filters to a request to the /api/v1/status/tsdb API. In cluster version the limit applies to each vmstorage node separately. This option allows limiting memory usage");
@@ -53,11 +54,15 @@ pub fn delete_handler(ns: &NetStorage, start: StartTime, r: &mut Request) -> Res
             "delete API does not support specific time ranges using start and end args, the series can only be deleted completely"
         );
     }
-    let sq = new_search_query(cp.start, cp.end, &cp.filterss, series_limit(*MAX_DELETE_SERIES.get()));
-    let deleted_count = with_cancel(r, &deadline, || ns.delete_series(&Tracer::default(), &sq, &deadline))
-        .context("cannot delete time series")?;
+    let qt = Tracer::default();
+    let limit = series_limit(*MAX_DELETE_SERIES.get());
+    let (sq, deleted_count) = with_cancel(r, &deadline, || {
+        let sq = ns.search_query(&qt, &deadline, (cp.start, cp.end), &cp.filterss, limit)?;
+        let deleted_count = ns.delete_series(&qt, &sq, &deadline).context("cannot delete time series")?;
+        anyhow::Ok((sq, deleted_count))
+    })?;
     if deleted_count > 0 {
-        reset_rollup_result_cache();
+        reset_caches_after_delete();
     }
     let filters: Vec<String> = sq.filters_strings().iter().map(|s| Quoted(s).to_string()).collect();
     infof!(
@@ -83,15 +88,18 @@ pub fn label_values_handler(
     let cp = get_common_params_for_labels_api(r, start, false).map_err(invalid_param_error)?;
     let deadline = get_deadline(r, start, get_deadline_for_labels_api);
     let limit = get_limit(r)?;
-    let sq = new_search_query(cp.start, cp.end, &cp.filterss, series_limit(*MAX_LABELS_API_SERIES.get()));
+    let max_series = series_limit(*MAX_LABELS_API_SERIES.get());
     // The label name may be encoded according to
     // https://github.com/prometheus/proposals/blob/main/proposals/0028-utf8.md
     let unescaped = unescape_prometheus_label_name(label_name);
     let label_name = unescaped.as_deref().unwrap_or(label_name);
-    let values = with_cancel(r, &deadline, || ns.label_values(qt, label_name, &sq, limit, &deadline))
-        .with_context(|| format!("cannot obtain values for label {}", Quoted(label_name)))?;
+    let values = with_cancel(r, &deadline, || {
+        let sq = ns.search_query(qt, &deadline, (cp.start, cp.end), &cp.filterss, max_series)?;
+        ns.label_values(qt, label_name, &sq, limit, &deadline)
+            .with_context(|| format!("cannot obtain values for label {}", Quoted(label_name)))
+    })?;
     let mut rw = Response::json(w);
-    write_strings_response(&mut rw, &values, "label values", qt);
+    write_strings_response(&mut rw, ns.partial_response(), &values, "label values", qt);
     rw.finish().context("cannot flush label values to remote client")
 }
 
@@ -109,11 +117,13 @@ pub fn labels_handler(
     let cp = get_common_params_for_labels_api(r, start, false).map_err(invalid_param_error)?;
     let deadline = get_deadline(r, start, get_deadline_for_labels_api);
     let limit = get_limit(r)?;
-    let sq = new_search_query(cp.start, cp.end, &cp.filterss, series_limit(*MAX_LABELS_API_SERIES.get()));
-    let labels =
-        with_cancel(r, &deadline, || ns.label_names(qt, &sq, limit, &deadline)).context("cannot obtain labels")?;
+    let max_series = series_limit(*MAX_LABELS_API_SERIES.get());
+    let labels = with_cancel(r, &deadline, || {
+        let sq = ns.search_query(qt, &deadline, (cp.start, cp.end), &cp.filterss, max_series)?;
+        ns.label_names(qt, &sq, limit, &deadline).context("cannot obtain labels")
+    })?;
     let mut rw = Response::json(w);
-    write_strings_response(&mut rw, &labels, "labels", qt);
+    write_strings_response(&mut rw, ns.partial_response(), &labels, "labels", qt);
     rw.finish().context("cannot send labels response to remote client")
 }
 
@@ -133,26 +143,30 @@ pub fn series_handler(
     let cp = get_common_params_for_labels_api(r, start, true).map_err(invalid_param_error)?;
     let deadline = get_deadline(r, start, get_deadline_for_labels_api);
     let limit = get_limit(r)?;
-    let sq = new_search_query(cp.start, cp.end, &cp.filterss, series_limit(*MAX_SERIES_LIMIT.get()));
-    let mut names = with_cancel(r, &deadline, || ns.search_metric_names(qt, &sq, &deadline))
-        .with_context(|| format!("cannot fetch time series for {}", Quoted(&sq.to_string())))?;
+    let max_series = series_limit(*MAX_SERIES_LIMIT.get());
+    let mut names = with_cancel(r, &deadline, || {
+        let sq = ns.search_query(qt, &deadline, (cp.start, cp.end), &cp.filterss, max_series)?;
+        ns.search_metric_names(qt, &sq, &deadline)
+            .with_context(|| format!("cannot fetch time series for {}", Quoted(&sq.to_string())))
+    })?;
     if limit > 0 {
         names.truncate(limit);
     }
     let mut rw = Response::json(w);
     let qt_done = || qt.donef(format_args!("start={}, end={}", cp.start, cp.end));
-    write_series_response(&mut rw, &names, qt, qt_done);
+    write_series_response(&mut rw, ns.partial_response(), &names, qt, qt_done);
     Ok(rw.finish()?)
 }
 
 /// Handles `/api/v1/series/count`.
 pub fn series_count_handler(ns: &NetStorage, start: StartTime, w: &mut ResponseWriter, r: &mut Request) -> Result<()> {
     let _duration = DurationUpdater(&SERIES_COUNT_DURATION, start);
+    ns.check_single_tenant("/api/v1/series/count")?;
     let deadline = get_deadline(r, start, get_deadline_for_status_request);
     let n = with_cancel(r, &deadline, || ns.series_count(&Tracer::default(), &deadline))
         .context("cannot obtain series count")?;
     let mut rw = Response::json(w);
-    write_series_count_response(&mut rw, n);
+    write_series_count_response(&mut rw, ns.partial_response(), n);
     rw.finish().context("cannot send series count response to remote client")
 }
 
@@ -172,7 +186,7 @@ pub fn metadata_handler(
     let metadata = ns.metrics_metadata(qt, limit, metric_name, &deadline).context("cannot get metadata")?;
     qt.done();
     let mut rw = Response::json(w);
-    write_metadata_response(&mut rw, &metadata, qt);
+    write_metadata_response(&mut rw, ns.partial_response(), &metadata, qt);
     rw.finish().context("cannot send metadata response to remote client")
 }
 
@@ -207,16 +221,18 @@ pub fn tsdb_status_handler(
     let focus_label = r.form_value("focusLabel").to_owned();
     let top_n = get_top_n(r)?.map_or(10, |n| n.max(1).min(*MAX_TSDB_STATUS_TOP_N_SERIES.get()));
     let (from, to) = (date * MSECS_PER_DAY, (date + 1) * MSECS_PER_DAY - 1);
-    let sq = new_search_query(from, to, &cp.filterss, series_limit(*MAX_TSDB_STATUS_SERIES.get()));
-    let status = with_cancel(r, &deadline, || ns.tsdb_status(qt, &sq, &focus_label, series_limit(top_n), &deadline))
-        .context("cannot obtain tsdb stats")?;
+    let max_series = series_limit(*MAX_TSDB_STATUS_SERIES.get());
+    let status = with_cancel(r, &deadline, || {
+        let sq = ns.search_query(qt, &deadline, (from, to), &cp.filterss, max_series)?;
+        ns.tsdb_status(qt, &sq, &focus_label, series_limit(top_n), &deadline).context("cannot obtain tsdb stats")
+    })?;
     let mut rw = Response::json(w);
-    write_tsdb_status_response(&mut rw, &status, qt);
+    write_tsdb_status_response(&mut rw, ns.partial_response(), &status, qt);
     rw.finish().context("cannot send tsdb status response to remote client")
 }
 
-/// Handles `/api/v1/status/top_queries`.
-pub fn query_stats_handler(w: &mut ResponseWriter, r: &mut Request) -> Result<()> {
+/// Handles `/api/v1/status/top_queries` for the queries of the tenant, or for all of them.
+pub fn query_stats_handler(w: &mut ResponseWriter, r: &mut Request, tenant: Option<Tenant>) -> Result<()> {
     let top_n = get_top_n(r)?.unwrap_or(20);
     let max_lifetime = httputil::get_duration(r, "maxLifetime", 10 * 60 * 1000)
         .context("cannot parse `maxLifetime` arg")
@@ -224,7 +240,7 @@ pub fn query_stats_handler(w: &mut ResponseWriter, r: &mut Request) -> Result<()
     w.set_header("Content-Type", "application/json");
     let mut body = String::new();
     let max_lifetime = Duration::from_millis(max_lifetime.unsigned_abs());
-    querystats::write_json_query_stats(&mut body, series_limit(top_n), max_lifetime);
+    querystats::write_json_query_stats(&mut body, series_limit(top_n), max_lifetime, tenant);
     w.write_all(body.as_bytes()).context("cannot send query stats response to client")
 }
 

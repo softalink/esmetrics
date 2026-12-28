@@ -4,18 +4,13 @@ use std::thread::{self, ScopedJoinHandle};
 
 use anyhow::Result;
 use parking_lot::Mutex;
-use vm_app_storage::StorageHold;
 use vm_promql::promql::{SeriesFn, SeriesSet};
-use vm_promql::searchutil::Deadline;
 use vm_runtime::counter;
 use vm_runtime::querytracer::Tracer;
-use vm_storage::storage::block_ref::PartRef;
-use vm_storage::storage::time::TimeRange;
 use vm_util::atomicutil::CachePadded;
 
-use super::max_workers;
-use super::search::FoundSeries;
-use super::tmp_blocks_file::TmpBlocksFile;
+use super::max_workers::max_workers;
+use super::search::Results;
 use super::unpack::Buffers;
 use crate::metric::histogram;
 
@@ -29,17 +24,6 @@ counter!(METRIC_ROWS_SKIPPED, r#"vm_metric_rows_skipped_total{name="vmselect"}"#
 const MIN_SAMPLES_PER_THREAD: usize = 32 * 1024;
 /// The fixed cost of processing a series, in samples.
 const SERIES_COST: usize = 256;
-
-/// The result of a search. Dropping it releases the storage.
-pub struct Results {
-    pub(super) tr: TimeRange,
-    pub(super) found: FoundSeries,
-    pub(super) tbf: TmpBlocksFile,
-    pub(super) parts: Vec<PartRef>,
-    pub(super) deadline: Deadline,
-    // It must be dropped after `parts`, since the storage cannot be closed while they are in use.
-    pub(super) _hold: StorageHold,
-}
 
 /// The state shared by the threads of [`Results::run_parallel`].
 struct Shared<'a> {

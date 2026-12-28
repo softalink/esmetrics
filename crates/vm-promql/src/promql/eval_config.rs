@@ -4,20 +4,26 @@ use std::sync::{Arc, OnceLock};
 use anyhow::{Context, Result, bail};
 use vm_runtime::panicf;
 
+use crate::product::{PartialResponse, QueryTenants};
 use crate::promql::eval::{DISABLE_CACHE, align_start_end};
 use crate::promql::query_stats::QueryStats;
 use crate::promql::series_source::QueryStorage;
 use crate::promql::timeseries::Timeseries;
 use crate::searchutil::Deadline;
-use crate::storage::{TagFilter, timestamp_to_human_readable_format};
+use crate::storage::{MetricName, TagFilter, timestamp_to_human_readable_format};
 
 /// Returns the request URI for logging.
 pub type RequestUriFn = Arc<dyn Fn() -> String + Send + Sync>;
 
-/// The configuration required for query evaluation.
-#[derive(Default)]
+/// The configuration required for query evaluation. [`EvalConfig::new`] returns the defaults.
 pub struct EvalConfig {
     pub deadline: Deadline,
+
+    /// Whose data is queried. There is no default for it.
+    pub tenants: QueryTenants,
+
+    /// Set if some data was missing. A copy of the config has its own flag, which also sets this one.
+    pub partial: PartialResponse,
 
     pub start: i64,
     pub end: i64,
@@ -66,10 +72,37 @@ pub struct EvalConfig {
 pub struct SharedTimestamps(OnceLock<Arc<[i64]>>);
 
 impl EvalConfig {
+    /// Returns the config for the data of `tenants`, where all the other fields are empty.
+    pub fn new(tenants: QueryTenants) -> EvalConfig {
+        EvalConfig {
+            deadline: Deadline::default(),
+            tenants,
+            partial: PartialResponse::default(),
+            start: 0,
+            end: 0,
+            step: 0,
+            max_series: 0,
+            max_points_per_series: 0,
+            quoted_remote_addr: String::new(),
+            may_cache: false,
+            optimize_repeated_binary_op_subexprs: false,
+            lookback_delta: 0,
+            round_digits: 0,
+            enforced_tag_filterss: Vec::new(),
+            cache_tag_filters: Vec::new(),
+            get_request_uri: None,
+            query_stats: None,
+            storage: None,
+            shared_timestamps: SharedTimestamps::default(),
+        }
+    }
+
     /// `copyEvalConfig`. The shared timestamps aren't copied, so they are generated again.
     pub fn copy(&self) -> EvalConfig {
         EvalConfig {
             deadline: self.deadline.clone(),
+            tenants: self.tenants.clone(),
+            partial: self.partial.child(),
             start: self.start,
             end: self.end,
             step: self.step,
@@ -122,11 +155,7 @@ impl EvalConfig {
 
     /// Whether the results of the query may be taken from and stored in the rollup result cache.
     pub(crate) fn may_cache(&self) -> bool {
-        if *DISABLE_CACHE.get() || !self.may_cache {
-            return false;
-        }
-        // Instant queries don't need the alignment to step.
-        self.start == self.end || (self.start % self.step == 0 && self.end % self.step == 0)
+        self.may_cache && is_cacheable_time_range(self.start, self.end, self.step)
     }
 
     pub(crate) fn time_range_string(&self) -> String {
@@ -139,6 +168,15 @@ impl EvalConfig {
 /// The minimum number of points per series for rounding the time range, which improves the
 /// cache hit ratio of frequently requested queries over big time ranges.
 const MIN_TIMESERIES_POINTS_FOR_TIME_ROUNDING: i64 = 50;
+
+/// Whether the rollup result cache may be used for queries over the time range.
+pub fn is_cacheable_time_range(start: i64, end: i64, step: i64) -> bool {
+    if *DISABLE_CACHE.get() {
+        return false;
+    }
+    // Instant queries don't need the alignment to step.
+    start == end || (start % step == 0 && end % step == 0)
+}
 
 /// Adjusts `start` and `end`, so the response may be cached.
 pub fn adjust_start_end(start: i64, end: i64, step: i64) -> (i64, i64) {
@@ -197,7 +235,8 @@ pub(crate) fn get_timestamps(start: i64, end: i64, step: i64, max_points_per_ser
 
 pub(crate) fn eval_number(ec: &EvalConfig, n: f64) -> Vec<Timeseries> {
     let timestamps = ec.get_shared_timestamps();
-    vec![Timeseries { values: vec![n; timestamps.len()], timestamps, ..Default::default() }]
+    let metric_name = MetricName { tenant: ec.tenants.of_generated_series(), ..MetricName::default() };
+    vec![Timeseries { metric_name, values: vec![n; timestamps.len()], timestamps }]
 }
 
 pub(crate) fn eval_string(ec: &EvalConfig, s: &[u8]) -> Vec<Timeseries> {
@@ -272,7 +311,7 @@ mod tests {
     #[test]
     fn query_stats_add_series_fetched() {
         let qs = Arc::new(QueryStats::default());
-        let ec = EvalConfig { query_stats: Some(qs.clone()), ..Default::default() };
+        let ec = EvalConfig { query_stats: Some(qs.clone()), ..EvalConfig::new(QueryTenants::for_tests()) };
         ec.query_stats.as_ref().unwrap().add_series_fetched(1);
         assert_eq!(qs.series_fetched.load(Ordering::Relaxed), 1);
 
