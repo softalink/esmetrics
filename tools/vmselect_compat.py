@@ -341,7 +341,7 @@ def compare_deletes(go, rust, stable):
 
 
 def main():
-    os.makedirs(WORK)
+    os.makedirs(WORK, exist_ok=True)
     s1, s2 = Storage("s1"), Storage("s2")
     ingest(insert("insert", [s1, s2]), [s1, s2])
     nodes = [s1.select, s2.select]

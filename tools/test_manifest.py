@@ -52,11 +52,16 @@ FINISHED = {
 # Go packages with crates of their own. An entry holds for the packages below it, too, unless they have one.
 CRATES = {
     "single": {
+        "lib/mdx": ["vmagent"],
+        "lib/persistentqueue": ["vmagent"],
         "lib/storage": ["vm-storage"],
+        "lib/vmselectapi": ["vm-app-select"],
         "app/vminsert": ["vm-app-insert"],
         "app/vmselect": ["vm-app-select"],
         "app/vmselect/graphite": ["vm-graphite"],
+        "app/vmselect/graphiteql": ["vm-graphite"],
         "app/vmselect/promql": ["vm-promql"],
+        "app/vmselect/searchutil": ["vm-promql"],
         "app/vmstorage": ["vm-app-storage"],
         "app/victoria-metrics": ["victoria-metrics"],
         "app/vmagent": ["vmagent"],
@@ -75,7 +80,9 @@ CRATES = {
         "app/vminsert": ["vminsert"],
         "app/vmselect": ["vmselect"],
         "app/vmselect/graphite": ["vm-graphite-cluster"],
+        "app/vmselect/graphiteql": ["vm-graphite-cluster"],
         "app/vmselect/promql": ["vm-promql-cluster"],
+        "app/vmselect/searchutil": ["vm-promql-cluster"],
         "app/vmstorage": ["vmstorage"],
     },
 }
