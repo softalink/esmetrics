@@ -686,7 +686,8 @@ NEW
 
 TOOLS
 - tools/cluster_compat.py <dir of the official cluster binaries> <Rust vmstorage> compares the responses of the official vminsert and vmselect with both kinds of vmstorage.
-- Go's cluster apptests: VM_REF=<cluster tree> APPTEST_DIR=<copy> VMSTORAGE_PATH=.. VMINSERT_PATH=.. VMSELECT_PATH=.. VMSTORAGE_V1_132_0_PATH=.. VMSTORAGE_V1_157_0_PATH=.. tools/apptest.sh <vmsingle> '^Test(Cluster|Mixed|Legacy.*Cluster)'. TestClusterTenantsToTenantsVmctlNativeProtocol fails with the official vmstorage in the same way.
+- Go's cluster apptests: tools/apptest.sh <dir with vmstorage, vminsert, vmselect and victoria-metrics>. VMSTORAGE_PATH, VMINSERT_PATH, VMSELECT_PATH and VMSINGLE_PATH replace single programs. TestClusterTenantsToTenantsVmctlNativeProtocol fails with the official binaries, too: it waits 2 s for data which a repeated search with the same filter finds only after 10 s.
+- tools/mixed_cluster.py <dir of the official cluster binaries> <dir of the Rust ones> runs clusters of both kinds of programs in every combination, with one and two levels, several tenants, replication and a dying node. ONLY=<regexp> selects some of them.
 
 ## vminsert (cluster)
 PACKAGES

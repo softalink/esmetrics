@@ -1,7 +1,9 @@
 # esmetrics
 
-An unofficial port of single-node [VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics) v1.159.0 to Rust: a
-time series database with the same flags, HTTP API, ingestion protocols, scraping, web interface and on-disk format.
+An unofficial port of [VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics) v1.159.0 to Rust: a
+time series database with the same flags, HTTP API, ingestion protocols, scraping, web interface and on-disk format. Besides the
+single-node server there are the programs of the cluster version (`vmstorage`, `vminsert`, `vmselect`), which also work together
+with the official ones.
 It isn't affiliated with or endorsed by the VictoriaMetrics authors.
 
 The project isn't ready for production use: see the open items in [docs/STATUS.md](docs/STATUS.md), some of which are
@@ -12,7 +14,7 @@ security-related.
 Only Linux on x86-64 is tested. A Rust toolchain with edition 2024 (1.101 is used for development) and a C compiler are needed.
 
 ```bash
-cargo build --release --locked          # target/release/victoria-metrics
+cargo build --release --locked          # target/release/{victoria-metrics,vmstorage,vminsert,vmselect,...}
 cargo test --workspace
 target/release/victoria-metrics -storageDataPath=victoria-metrics-data -retentionPeriod=1y
 curl -d 'foo{a="b"} 42' http://localhost:8428/api/v1/import/prometheus
@@ -66,6 +68,9 @@ Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open director
 - **Switching back to Go:** the TSID cache is persisted in another format under Go's name, so Go logs an error about
   `cache/metricName_tsid` when it opens a data directory written here. It is harmless: Go starts with an empty TSID cache.
 
+- **vminsert (cluster):**
+  - A series whose name is bigger than the buffer for a storage node, or which has a label longer than 65535 bytes, is dropped with a warning. Go panics.
+    With `-maxConcurrentInserts=1` the buffer of a request is limited to the one of a node, where Go can panic, too.
 - **vmselect (cluster):**
   - Results which lack the data of an unavailable `vmstorage` node are never cached. Go caches those of instant queries.
   - If the connection to a node breaks during a search and the search is repeated, the samples received before are dropped. Go returns them twice
@@ -99,7 +104,8 @@ Two properties are the same as in Go, but easy to miss:
   `/metrics/index.json`, `/tags`, `/tags/<tag_name>`, `/api/v1/series/count`, `/api/v1/metadata`, `/api/v1/status/active_queries`,
   `/api/v1/status/top_queries` and `/api/v1/status/metric_names_stats`. They show data or queries of all the tenants separated this way, so the
   proxy must block them.
-- `-vmselectAddr` has no authentication: whoever can connect to it can read all the data. Restrict the access to it.
+- `-vmselectAddr` has no authentication: whoever can connect to it can read all the data. Restrict the access to it. In a cluster this also
+  concerns `-vminsertAddr` and `-clusternativeListenAddr`, and the programs trust the tenant in the URL or in the headers of a request.
 
 ## Development
 
@@ -112,15 +118,16 @@ Two properties are the same as in Go, but easy to miss:
   git clone -b v1.159.0-cluster --depth 1 https://github.com/VictoriaMetrics/VictoriaMetrics ~/esmetrics-ref/VictoriaMetrics-cluster
   git clone https://github.com/VictoriaMetrics/metricsql ~/esmetrics-ref/ext/metricsql   # the version from go.mod
   # the official release binary, victoria-metrics-prod, goes to ~/esmetrics-ref/release
-  # those of v1.132.0 and v1.157.0 go to ~/esmetrics-ref/release/victoria-metrics-linux-amd64-<version>, see tools/apptest.sh
+  # those of v1.132.0 and v1.157.0 go to ~/esmetrics-ref/release/victoria-metrics-linux-amd64-<version>[-cluster], see tools/apptest.sh
   ```
 
   | Tool | Purpose |
   |---|---|
   | `tools/test_manifest.py check` | every Go test of the finished parts has a port or a written exclusion; lists the tests still to do |
-  | `tools/apptest.sh <binary>` | Go's integration tests against the binary; needs Go |
+  | `tools/apptest.sh <binary or directory>` | Go's integration tests against the single-node binary or the cluster programs; needs Go |
   | `tools/compare_responses.py` | responses of the Go and Rust binaries to the same requests |
-  | `tools/cluster_compat.py`, `tools/vmselect_compat.py` | the Rust `vmstorage` and `vmselect` answer like the official ones in a cluster of official nodes |
+  | `tools/cluster_compat.py`, `tools/vminsert_compat.py`, `tools/vmselect_compat.py` | a Rust `vmstorage`, `vminsert` or `vmselect` does the same as the official one in a cluster of official nodes |
+  | `tools/mixed_cluster.py` | clusters of official and Rust programs in every combination keep all the data of several tenants and return equal results, also when a node dies |
   | `tools/zstd_cross_check/run.sh` | zstd frames are readable by both Go decoders; needs Go |
   | `tools/third_party_licenses.py` | regenerates `THIRD_PARTY_LICENSES.txt` |
   | `bench/orphan_samples.py`, `bench/crash_loss.py` | what `kill -9` loses |

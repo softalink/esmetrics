@@ -49,8 +49,9 @@ test function; `tools/test_manifest.py` documents the format.
 - `required`: the port is done. `check` exits with 1 if the Rust test is missing or ignored.
 - `todo`: in scope, but not ported yet. `check` lists these tests on every run, but only `check --complete` fails on them. They stay
   `todo` even if a Rust test matches by name, until the app or library is added to `FINISHED` in the tool and `gen` is run.
-- Go tests with the same source may share a Rust test, others need their own. Helpers of the tests aren't compared. If a cluster test
-  differs from the one in the single tree, its Rust test goes into a module `cluster_tree`.
+- Go tests with the same source may share a Rust test, others need their own. Helpers of the tests aren't compared. The tests of the packages which
+  are compiled for one tree (`PRODUCTS` in the tool) count only for this tree. If a cluster test differs from the one in the single tree, its Rust test
+  must be in a package of the cluster, or in a module `cluster_tree` of a shared one.
 - Cluster tests are `required` right away only if also the code of their package is the same in both trees. For `lib/storage` and
   others it differs, so passing Rust tests of the single-node code say nothing about the cluster code.
 
@@ -112,8 +113,8 @@ observable behaviour (index contents, counters, limits, log messages, per-day in
 - Go tests which the cluster version skips are run there too if the code is shared (`TestGetSearchMaxMetrics`).
 - `vm-promql`, `vm-graphite` and `vm-app-select` have a `product.rs` each with what differs between the versions, and `vm-promql-cluster`, `vm-graphite-cluster` and
   `vmselect` have their own one. In the single-node packages its types take no space. Shared files don't ask which version they are in; they use the items of `product.rs`.
-- The key of the rollup result cache starts with the tenant. The key of a multi-tenant query contains all its tenants and has another type byte, so it can't
-  be equal to the one of a single tenant.
+- The key of the rollup result cache contains the tenant. The key of a multi-tenant query has another type byte, so it can't be equal to the one of a single
+  tenant. It doesn't contain the tenants, but the query and the extra filters which select them.
 - `vmselect` creates a `NetStorage` for every request. It has the tenant, whether partial responses are denied, and whether some data was missing. It has the
   methods of the single-node `NetStorage`, so the handlers are shared.
 
