@@ -1,7 +1,6 @@
 use vm_http::client::Request;
 use vm_http::url::Values;
 
-use super::utils::request_to_curl;
 use super::web::params_to_strings;
 use super::*;
 
@@ -53,14 +52,14 @@ fn rule_state_concurrent() {
 }
 
 #[test]
-fn request_to_curl_test() {
+fn request_to_curl() {
     let f = |url: &str, params: &[(&str, &str)], headers: &[(&str, &str)], want: &str| {
         let mut req = Request::new("POST", url).unwrap();
         let mut query = Values::default();
         params.iter().for_each(|(k, v)| query.add(k, v));
         req.url.raw_query = query.encode();
         headers.iter().for_each(|(k, v)| req.headers.set(k, v));
-        assert_eq!(request_to_curl(&req), want);
+        assert_eq!(utils::request_to_curl(&req), want);
     };
     let query = [("query", "up"), ("step", "10")];
 

@@ -219,10 +219,10 @@ fn debug_client_push() {
 }
 
 #[test]
-fn init_test() {
+fn init() {
     let _lock = lock_globals();
     let _flag = ADDR.change("http://localhost:8428".to_owned());
-    init(&Context::new()).unwrap().unwrap().close().unwrap();
+    super::init(&Context::new()).unwrap().unwrap().close().unwrap();
 }
 
 /// Groups may write the results of the last evaluation between the cancellation of the context and the close.

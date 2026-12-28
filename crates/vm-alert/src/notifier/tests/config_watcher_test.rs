@@ -9,7 +9,7 @@ use vm_protocol::promutil::Labels;
 use vm_runtime::flagutil::all_flags;
 
 use super::super::config::{Config, parse_config, parse_labels};
-use super::super::config_watcher::{ConfigWatcher, merge_http_client_configs};
+use super::super::config_watcher::{self, ConfigWatcher};
 use super::*;
 use crate::testutil::{TestServer, lock_globals};
 
@@ -230,7 +230,7 @@ fn new_fake_consul_server() -> TestServer {
 }
 
 #[test]
-fn merge_http_client_configs_test() {
+fn merge_http_client_configs() {
     let parent = HttpClientConfig { headers: vec!["Header:Foo".to_owned()], ..HttpClientConfig::default() };
     let basic_auth = BasicAuthConfig {
         username: "foo".to_owned(),
@@ -238,7 +238,7 @@ fn merge_http_client_configs_test() {
         ..BasicAuthConfig::default()
     };
     let child = HttpClientConfig { basic_auth: Some(basic_auth), ..HttpClientConfig::default() };
-    let merged = merge_http_client_configs(&parent, &child);
+    let merged = config_watcher::merge_http_client_configs(&parent, &child);
     assert!(!merged.headers.is_empty());
     assert!(merged.basic_auth.is_some());
 }

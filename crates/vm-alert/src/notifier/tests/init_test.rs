@@ -17,10 +17,10 @@ fn array(items: &[&str]) -> ArrayString {
 }
 
 #[test]
-fn init_test() {
+fn init() {
     let _lock = lock_globals();
     let _flag = ADDRS.change(array(&["127.0.0.1", "127.0.0.2"]));
-    init(BTreeMap::new(), "").unwrap();
+    super::super::init(BTreeMap::new(), "").unwrap();
     assert_eq!(active_notifiers().unwrap().len(), 2);
     let targets = get_targets().unwrap();
     let addrs: Vec<String> = targets[&TargetType::Static].iter().map(|t| t.notifier.addr()).collect();
@@ -35,7 +35,7 @@ fn init_negative() {
         let _path = CONFIG_PATH.change(path.to_owned());
         let _addrs = ADDRS.change(array(addrs));
         let _black_hole = BLACK_HOLE.change(black_hole);
-        assert!(init(BTreeMap::new(), "").is_err(), "{path} {addrs:?} {black_hole}");
+        assert!(super::super::init(BTreeMap::new(), "").is_err(), "{path} {addrs:?} {black_hole}");
     };
 
     // *configPath, *addrs and *blackhole are mutually exclusive
@@ -51,7 +51,7 @@ fn init_negative() {
 fn black_hole() {
     let _lock = lock_globals();
     let _flag = BLACK_HOLE.change(true);
-    init(BTreeMap::new(), "").unwrap();
+    super::super::init(BTreeMap::new(), "").unwrap();
     assert_eq!(active_notifiers().unwrap().len(), 1);
     let targets = get_targets().unwrap();
     let targets = &targets[&TargetType::Static];
@@ -107,7 +107,7 @@ alert_relabel_configs:
 "#;
     std::fs::write(file.path(), config.replace("URL", &format!("{}{ALERT_MANAGER_PATH}", srv.url))).unwrap();
     let _flag = CONFIG_PATH.change(file.path().to_str().unwrap().to_owned());
-    init(BTreeMap::new(), "").unwrap();
+    super::super::init(BTreeMap::new(), "").unwrap();
 
     let alert = |name: &str, l: &[(&str, &str)]| Alert { name: name.into(), labels: strings(l), ..Alert::default() };
     let alerts = [alert("alert1", &[("a", "baz")]), alert("alert2", &[])];

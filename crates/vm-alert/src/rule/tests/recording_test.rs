@@ -1,5 +1,5 @@
 use super::alerting_test::check_new_rule;
-use super::recording::{marshal_labels_fast, set_interval_as_time_filter, unmarshal_labels_fast};
+use super::recording::{marshal_labels_fast, unmarshal_labels_fast};
 use super::*;
 use crate::testutil::expect_error;
 
@@ -95,8 +95,10 @@ fn marshal_unmarshal_labels_fast() {
 }
 
 #[test]
-fn set_interval_as_time_filter_test() {
-    let f = |expr: &str, kind: &str, want: bool| assert_eq!(set_interval_as_time_filter(kind, expr), want, "{expr}");
+fn set_interval_as_time_filter() {
+    let f = |expr: &str, kind: &str, want: bool| {
+        assert_eq!(recording::set_interval_as_time_filter(kind, expr), want, "{expr}")
+    };
 
     f("* | count()", "prometheus", false);
 

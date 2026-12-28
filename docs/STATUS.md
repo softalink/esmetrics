@@ -186,7 +186,7 @@
   - One function hides flags of linked code (`flagutil::exclude_flags`), and one hides metrics (`metrics::exclude_metrics`). `tools/compare_help.py` checks
     the release build and `-help` of all the programs.
   - DECISION confirmed: the secrets rule wins over the three expected texts of `TestRequestHandler`, see DESIGN.md.
-  - HEAP PROFILES: `/debug/pprof/heap` works in all the programs, see README. jemalloc can enable profiling only at startup, so it is on
+  - HEAP PROFILES: `/debug/pprof/heap` works in all the programs with an HTTP server (not vmctl), see README. jemalloc can enable profiling only at startup, so it is on
     but inactive until the first request. Measured with TSBS cpu-only, 4000 hosts, 1 day, in pairs of runs, one after the other, since agent-2.home was busy (load
     average 13 to 180). Mean difference and its standard error:
 
@@ -205,6 +205,12 @@
   - OPEN: `Request::cancel`, `Request::context` and the `Context` of vm-backup are three ways to cancel requests. Control characters in JWT claims other
     than line breaks reach the headers for the backend, where Go answers 502. vmbackup and vmrestore lack the five `vm_cache_*` metrics of Go's regexp cache.
     The cloud storages weren't tested with real accounts.
-  - Checks: fmt, clippy, `cargo test --workspace --release` (1958 passed, 0 failed, 0 ignored), apptest `TestSingle*` 47/47 with all the Rust programs, and
-    `TestClusterBackupRestore` and `TestClusterVMAgentForwardMetricsMetadata` with the official cluster binaries. `compare_responses.py`: equal except for the
-    order of series in 1 response. `compare_vmagent.py`: 1230 checks equal, 0 differ. `compare_help.py`: all equal.
+  - vmctl (wave 8e) is merged as well. It has a version now, so `--version` works, which its tests skipped. All the tools are required in the manifest.
+    The one exclusion is new: `TestPopulateTimeTplString` tests a function which nothing in the release calls, see docs/tests/exclusions.tsv.
+  - The apptest `TestClusterTenantsToTenantsVmctlNativeProtocol` fails with Go's vmctl, too, if the official cluster binaries are used: the test calls the
+    forced flush of vmstorage right after vmctl has ended, and waits only 2 s for the data. The likely cause is that vminsert still holds a part of the rows then.
+    With a pause of 1 s after vmctl it passes 3 of 3 times with both the Go and the Rust vmctl, and fails 3 of 3 times with each of them without it.
+  - Checks at the merge of vmctl: fmt, clippy, `cargo test --workspace --release` (2046 passed, 0 failed, 0 ignored), `test_manifest.py check` (single tree: 1246 of 1247 ported, 1 excluded; cluster: 385 todo).
+    apptest with all the Rust tools: 59 of 60 pass (`TestSingle*`, `TestLegacy*Single*`, and the cluster tests of vmagent, vmctl and the backups with the official
+    cluster binaries); the other one is the test above. `compare_responses.py`: equal except for the order of series in 1 response.
+    `compare_vmagent.py`: 1230 checks equal, 0 differ. `compare_vmctl.py`: 66 equal. `compare_help.py`: all equal.

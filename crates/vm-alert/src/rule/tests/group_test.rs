@@ -3,7 +3,7 @@ use std::time::Instant;
 use vm_gotemplate::time::{RFC3339, parse_rfc3339};
 use vm_testutil::with_go_timeout;
 
-use super::eval::{Executor, get_resolve_duration};
+use super::eval::{self, Executor};
 use super::flags::RULE_STRIP_FILE_PATH;
 use super::group::delay_before_start;
 use super::replay::RangeIterator;
@@ -263,10 +263,10 @@ fn group_start() {
 }
 
 #[test]
-fn get_resolve_duration_test() {
+fn get_resolve_duration() {
     let f = |interval: i64, max: i64, resend_delay: i64, want: i64| {
         let minutes = |n: i64| Duration(n * Duration::MINUTE.0);
-        assert_eq!(get_resolve_duration(minutes(interval), minutes(resend_delay), minutes(max)), minutes(want));
+        assert_eq!(eval::get_resolve_duration(minutes(interval), minutes(resend_delay), minutes(max)), minutes(want));
     };
 
     f(0, 0, 0, 0);

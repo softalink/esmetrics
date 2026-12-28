@@ -14,54 +14,59 @@ fn run(args: &[&str]) -> Output {
         .unwrap()
 }
 
-#[test]
-fn unit_test_failure() {
-    let f = |file: &str| {
-        let output = run(&["unittest", &format!("--files=./{file}")]);
-        let stderr = String::from_utf8_lossy(&output.stderr);
-        assert_eq!(output.status.code(), Some(1), "{file}: {stderr}");
-        assert!(stderr.trim_end().ends_with("unittest failed"), "{file}: {stderr}");
-    };
+/// The tests of Go, in a module with the name of their package.
+mod unittest {
+    use super::run;
 
-    f("failed-test-with-missing-rulefile.yaml");
+    #[test]
+    fn unit_test_failure() {
+        let f = |file: &str| {
+            let output = run(&["unittest", &format!("--files=./{file}")]);
+            let stderr = String::from_utf8_lossy(&output.stderr);
+            assert_eq!(output.status.code(), Some(1), "{file}: {stderr}");
+            assert!(stderr.trim_end().ends_with("unittest failed"), "{file}: {stderr}");
+        };
 
-    f("failed-test.yaml");
+        f("failed-test-with-missing-rulefile.yaml");
 
-    // start_timestamp on 1970-01-01
-    f("failed-start-timestamp.yaml");
+        f("failed-test.yaml");
 
-    // start_timestamp with unsupported format
-    f("failed-start-timestamp-format.yaml");
-}
+        // start_timestamp on 1970-01-01
+        f("failed-start-timestamp.yaml");
 
-#[test]
-fn unit_test_success() {
-    let f = |args: &[&str]| {
-        let output = run(&[&["unittest"], args].concat());
-        let stdout = String::from_utf8_lossy(&output.stdout);
-        assert!(output.status.success(), "{args:?}: {stdout}\n{}", String::from_utf8_lossy(&output.stderr));
-    };
-    let labels = ["--external.label=cluster=prod", "--external.url=http://grafana:3000"];
+        // start_timestamp with unsupported format
+        f("failed-start-timestamp-format.yaml");
+    }
 
-    // run multi files with random http port
-    f(&["--files=./test1.yaml", "--files=./test2.yaml", labels[0], labels[1]]);
+    #[test]
+    fn unit_test_success() {
+        let f = |args: &[&str]| {
+            let output = run(&[&["unittest"], args].concat());
+            let stdout = String::from_utf8_lossy(&output.stdout);
+            assert!(output.status.success(), "{args:?}: {stdout}\n{}", String::from_utf8_lossy(&output.stderr));
+        };
+        let labels = ["--external.label=cluster=prod", "--external.url=http://grafana:3000"];
 
-    // every rule group is evaluated on its own interval
-    f(&["--files=./group-interval-test.yaml", "--respectGroupInterval"]);
+        // run multi files with random http port
+        f(&["--files=./test1.yaml", "--files=./test2.yaml", labels[0], labels[1]]);
 
-    // every rule group is evaluated on its own interval from start_timestamp
-    f(&["--files=./start-timestamp-group-interval.yaml", "--respectGroupInterval"]);
+        // every rule group is evaluated on its own interval
+        f(&["--files=./group-interval-test.yaml", "--respectGroupInterval"]);
 
-    // every rule group is evaluated on the evaluation_interval
-    f(&["--files=./group-interval-default-test.yaml"]);
+        // every rule group is evaluated on its own interval from start_timestamp
+        f(&["--files=./start-timestamp-group-interval.yaml", "--respectGroupInterval"]);
 
-    // disable group label
-    // template with null external values
-    // specify httpListenAddr
-    f(&["--files=./disable-group-label.yaml", "--disableAlertgroupLabel", "--httpListenPort=8880"]);
+        // every rule group is evaluated on the evaluation_interval
+        f(&["--files=./group-interval-default-test.yaml"]);
 
-    // custom start_timestamp
-    f(&["--files=./start-timestamp.yaml", labels[0], labels[1]]);
+        // disable group label
+        // template with null external values
+        // specify httpListenAddr
+        f(&["--files=./disable-group-label.yaml", "--disableAlertgroupLabel", "--httpListenPort=8880"]);
+
+        // custom start_timestamp
+        f(&["--files=./start-timestamp.yaml", labels[0], labels[1]]);
+    }
 }
 
 /// Compares the output with that of the official binary, where versions, times and places in the source are replaced.
