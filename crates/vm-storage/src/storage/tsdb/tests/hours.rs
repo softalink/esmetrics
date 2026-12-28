@@ -6,7 +6,7 @@ use super::*;
 use crate::storage::metric_row::split_metric_name_raw;
 use crate::storage::time::MSEC_PER_HOUR;
 use crate::storage::tsdb::insert::Sample;
-use crate::tenant::TenantSets;
+use crate::tenant::{Tenant, TenantSets};
 
 fn set(metric_ids: &[u64]) -> Set {
     let mut s = Set::default();
@@ -14,9 +14,18 @@ fn set(metric_ids: &[u64]) -> Set {
     s
 }
 
+/// The tenants of [`PENDING`] in the cluster version of the Go test. The other ids have another one.
+fn tenant_of(metric_id: u64) -> Tenant {
+    match metric_id {
+        343 | 32424 => tenant_with_ids(123, 431),
+        8293432 => tenant_with_ids(1, 2),
+        _ => tenant(),
+    }
+}
+
 fn hour_metric_ids(metric_ids: &[u64], hour: u64) -> HourMetricIds {
     let mut by_tenant = TenantSets::default();
-    metric_ids.iter().for_each(|&metric_id| by_tenant.add(tenant(), metric_id));
+    metric_ids.iter().for_each(|&metric_id| by_tenant.add(tenant_of(metric_id), metric_id));
     HourMetricIds { metric_ids: set(metric_ids), by_tenant, hour, idb_id: 0 }
 }
 
@@ -82,10 +91,14 @@ fn hour_metric_ids_survive_restart() {
     new_storage(dir.path(), &[12], &hm).must_close();
     let path = dir.path().join("cache").join(CURR_HOUR_METRIC_IDS_FILENAME);
     // The format is the same as in Go.
-    let mut want = [hour, 4, 12, 343, 32424, 8293432].map(u64::to_be_bytes).concat();
+    let metric_ids = [hour, 4, 12, 343, 32424, 8293432].map(u64::to_be_bytes).concat();
     let by_tenant = hour_metric_ids(&[12, 343, 32424, 8293432], hour).by_tenant;
-    by_tenant.marshal(&mut want);
-    assert_eq!(std::fs::read(&path).unwrap(), want);
+    let mut want = std::fs::read(&path).unwrap();
+    let (got, tenants) = want.split_at(metric_ids.len());
+    assert_eq!(got, metric_ids);
+    // The order of the tenants is arbitrary.
+    let (tenants, tail) = TenantSets::unmarshal(tenants).unwrap();
+    assert_eq!((&tenants, tail), (&by_tenant, &b""[..]));
     let load = |hour| {
         let s = open(&dir.path().join("other"));
         let hm = HourMetricIds::must_load(s.table(), hour, &path);
