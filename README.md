@@ -152,9 +152,11 @@ The results depend on the workload. With other data, load CPU is about 0.55-0.7x
 
 ## Security
 
-There was no complete security review yet. Don't expose the server to untrusted clients.
+The code was reviewed for access to data, credentials, injection and unsafe code by AI agents, which read the code without running it. The findings are fixed. No
+human has reviewed it, and **crashes caused by hostile input weren't reviewed**: a panic ends the whole process. Don't expose the programs to
+untrusted clients.
 
-Two properties are the same as in Go, but easy to miss:
+These properties are the same as in Go, but easy to miss:
 
 - `extra_label` and `extra_filters[]`, which a proxy in front may add to enforce filters, are ignored by `/metrics/find`, `/metrics/expand`,
   `/metrics/index.json`, `/tags`, `/tags/<tag_name>`, `/api/v1/series/count`, `/api/v1/metadata`, `/api/v1/status/active_queries`,
@@ -162,6 +164,10 @@ Two properties are the same as in Go, but easy to miss:
   proxy must block them.
 - `-vmselectAddr` has no authentication: whoever can connect to it can read all the data. Restrict the access to it. In a cluster this also
   concerns `-vminsertAddr` and `-clusternativeListenAddr`, and the programs trust the tenant in the URL or in the headers of a request.
+- In the multitenant mode of vmselect, several `extra_filters[]` are split into their tenants and their other filters. So "tenant 1 with team a, or
+  tenant 2 with team b" also allows tenant 1 with team b. A proxy should enforce the filters of one tenant per request.
+- Tenant `0:0` sees the texts of multitenant queries in its active and top queries. The status pages without a tenant in the path, `/admin/tenants` and the proxy
+  to vmalert show the data of all the tenants, so the proxy in front must restrict them.
 
 ## Development
 

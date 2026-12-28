@@ -260,4 +260,6 @@
   - `compare_vmagent.py`: 1229 equal, 1 differs: 1s aggregates of the program which is started second. Go against Go shows it in 5 of 12 runs, Rust in 3 of 12.
   - apptest with Rust programs only: 51/51 single, 57/58 cluster. `TestClusterTenantsToTenantsVmctlNativeProtocol` fails always, `TestMixedGraphiteQueries` sometimes (1 of 5 runs of the suite),
     and both do so equally often with only official programs. The latter flushes a single node without waiting for the data sent over TCP.
-  - OPEN: the cluster programs had no security review, and there is no benchmark of the merged state (wave 10).
+  - The security review and the benchmarks of the merged state follow below.
+- 2026-12-28: SECURITY REVIEW of the cluster programs by reading (no crashes, no denial of service): no finding of MEDIUM or above, and no path between tenants outside of the
+  multitenant mode. Three properties inherited from Go are in README. Not reviewed again: the code shared with the single-node server, and the JavaScript of vmui.
