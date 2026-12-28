@@ -85,6 +85,9 @@ class Server:
                 if attempt:
                     return 0, {}, repr(e).encode()
 
+    def write_url(self):
+        return f"http://{self.addr['http']}/write"
+
     def flush(self):
         self.request("/internal/force_flush", method="POST")
 
@@ -213,7 +216,7 @@ def run_tsbs(pair, a):
     def load(s):
         # One worker, so both servers create the series in the same order.
         subprocess.run([f"{a.tools}/tsbs_load_victoriametrics", f"--file={a.dataset}/load.influx", "--workers=1",
-                        f"--urls=http://{s.addr['http']}/write", "--batch-size=10000", "--reporting-period=0"],
+                        f"--urls={s.write_url()}", "--batch-size=10000", "--reporting-period=0"],
                        check=True, capture_output=True)
         s.flush()
     pair.both(load)

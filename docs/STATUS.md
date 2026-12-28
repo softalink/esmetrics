@@ -244,7 +244,7 @@
     load CPU 116.0 -> 117.0 s (+0.9%), query CPU 358.6 -> 361.5 s (+0.8%), peak RSS 596 -> 603 MB, equal latencies and storage. The ranges of the CPU times don't overlap,
     but the differences are within what the placement of the code changes (up to 3%, see PLAN-FULL-RELEASE.md): of the 1975 functions of the storage, the query engine and the
     insert handlers, 1865 have the same size as before, and the bigger ones aren't in the hot path of queries. `RowsInserter::add_samples` grew by 3.6%.
-  - OPEN: the speed and memory of the cluster programs weren't measured (wave 10), and neither was the 3-day benchmark repeated. The new code had no security review (wave 10).
+  - Left for wave 10 and done there, see below: the benchmarks of the cluster, the repeated 3-day benchmark, the security review of the new code.
     `THIRD_PARTY_LICENSES.txt` needs no change, since the cluster programs link no other third-party crates than the single-node server.
 - 2026-12-28: Cluster programs merged with main (all the tools). Production code of the checks: 972e509.
   - Contradictions which merged without a textual conflict, all fixed: vmagent got the cluster version's texts for invalid tokens; vmselect named the tenant in errors where Go
@@ -263,7 +263,7 @@
   - The security review and the benchmarks of the merged state follow below.
 - 2026-12-28: SECURITY REVIEW of the cluster programs by reading (no crashes, no denial of service): no finding of MEDIUM or above, and no path between tenants outside of the
   multitenant mode. Three properties inherited from Go are in README. Not reviewed again: the code shared with the single-node server, and the JavaScript of vmui.
-- 2026-12-28: FINAL RESULTS OF THE WHOLE RELEASE (binaries built from c309823; later commits change only docs), TSBS cpu-only, 4000 hosts, 3 days, 3 alternating runs per side
+- 2026-12-28: FINAL RESULTS OF THE WHOLE RELEASE (binaries built from c309823; later commits change only docs and scripts), TSBS cpu-only, 4000 hosts, 3 days, 3 alternating runs per side
   on agent-2.home, results `f2-*` (single-node) and `f2c-*` (cluster) in `~/esmetrics-ref/work`. Medians Go -> Rust. All 12 runs stored 1036800000 samples and settled.
 
   | | Single-node | Cluster |
@@ -278,3 +278,6 @@
   | Mean latency of the 11 query types | 0.43x-0.75x | 0.43x-0.99x |
 
   The ranges of the runs overlap only for `single-groupby-1-8-1` in the cluster (Go 1.83-2.1 ms, Rust 1.86-1.89 ms), which is therefore level.
+  - Guard rail for the cluster: `tools/compare_cluster_tsbs.py`, 4000 hosts, 1 day (345600000 rows on both sides): all 8300 TSBS query responses and 10 exports equal Go's byte for byte, all with
+    status 200, complete and not empty. The same with 100 hosts. It wasn't done with the 3 days of data.
+  - The load averages at the start (Go up to 8.2, Rust up to 4.2) come from the run before. `f2-go-1` started on an idle host and gave the same numbers as the other Go runs. No cluster run started idle.

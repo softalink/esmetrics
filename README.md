@@ -189,6 +189,7 @@ These properties are the same as in Go, but easy to miss:
   | `tools/test_manifest.py check` | every Go test of the finished parts has a port or a written exclusion; lists the tests still to do |
   | `tools/apptest.sh <binary or directory>` | Go's integration tests against the single-node binary or the cluster programs; needs Go |
   | `tools/compare_responses.py` | responses of the Go and Rust binaries to the same requests |
+  | `tools/compare_cluster_tsbs.py` | the same for the TSBS queries to a Go and a Rust cluster |
   | `tools/compare_vmagent.py` | behaviour of the Go and Rust vmagent, including `-help` and metrics |
   | `tools/compare_vmctl.py` | output, state files and requests of the Go and Rust vmctl |
   | `tools/compare_help.py` | all the programs build in release mode, start, and have the `-help` of the official ones |
