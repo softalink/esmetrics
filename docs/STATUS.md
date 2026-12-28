@@ -8,7 +8,7 @@
 | 3 | Breadth: other protocols, relabel, promscrape + discovery, streamaggr, graphite, UI | done |
 | 4 | apptest suite, Go/Rust response and on-disk equivalence | done |
 | 5 | Tuning until every benchmark metric beats Go; final 3-day confirmation | done |
-| 6-10 | The rest of the release, see docs/PLAN-FULL-RELEASE.md | 6, 9a-9c done; see the log |
+| 6-10 | The rest of the release, see docs/PLAN-FULL-RELEASE.md | 9a-9c done; the other waves in progress |
 
 ## Log
 - 2026-12-26: Go baseline run go-1 (`~/esmetrics-ref/work/result-go-1.json`). Still to do: 2 more Go runs, alternating with Rust.
