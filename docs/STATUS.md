@@ -246,3 +246,18 @@
     insert handlers, 1865 have the same size as before, and the bigger ones aren't in the hot path of queries. `RowsInserter::add_samples` grew by 3.6%.
   - OPEN: the speed and memory of the cluster programs weren't measured (wave 10), and neither was the 3-day benchmark repeated. The new code had no security review (wave 10).
     `THIRD_PARTY_LICENSES.txt` needs no change, since the cluster programs link no other third-party crates than the single-node server.
+- 2026-12-28: Cluster programs merged with main (all the tools). Production code of the checks: 972e509.
+  - Contradictions which merged without a textual conflict, all fixed: vmagent got the cluster version's texts for invalid tokens; vmselect named the tenant in errors where Go
+    prints 0:0 (`SearchQuery::new` fills the ids since the review of the storage); the native block decoder and the response to Firehose existed twice.
+  - The manifest tool names the crates of every ported Go package (`CRATES`) and counts a Rust test once per tree. This showed that the test of vmselect's netstorage was found only
+    through the one of vminsert. `check --complete` passes: 1247/1247 single, 947/947 cluster, 0 excluded, 0 ignored.
+  - `cargo test --workspace --release`: 2678 passed, 0 failed, 0 ignored. New: `registerMetricNames` through vmselect, with two storage nodes and tenants.
+  - `RowsInserter::add_samples`: 2878 instructions before the tenants (d38a414), 2941 at ae6711b, 3063 now. The loop over known series has 151, 151 and 150, and the other loops differ by
+    at most 2. The rest are slow paths which the compiler inlines now (cardinality limiter, `Once`, locks), so there was nothing to remove. This is from the machine code, not measured.
+  - agent-2.home, release builds: `compare_help.py` equal for all 11 programs; `cluster_compat.py` 689, `vmselect_compat.py` 5312 and `mixed_cluster.py` 26784 responses,
+    `vminsert_compat.py` 14 scenarios, `compare_vmctl.py`: no differences. `compare_responses.py`: the order of series in 1 response differs, as before. Names, labels and metadata on
+    `/metrics` of the cluster programs equal Go's, heap profiles work and need `-pprofAuthKey`.
+  - `compare_vmagent.py`: 1229 equal, 1 differs: 1s aggregates of the program which is started second. Go against Go shows it in 5 of 12 runs, Rust in 3 of 12.
+  - apptest with Rust programs only: 51/51 single, 57/58 cluster. `TestClusterTenantsToTenantsVmctlNativeProtocol` fails always, `TestMixedGraphiteQueries` sometimes (1 of 5 runs of the suite),
+    and both do so equally often with only official programs. The latter flushes a single node without waiting for the data sent over TCP.
+  - OPEN: the cluster programs had no security review, and there is no benchmark of the merged state (wave 10).

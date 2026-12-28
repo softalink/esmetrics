@@ -726,7 +726,7 @@ TOOLS
 
 ## Programs which link more than they use
 The crates are bigger than the Go packages. So that a program shows only the flags and metrics of its Go original:
-- `flagutil::exclude_flags(|name| ..)` before `envflag::parse` removes flags, and `metrics::exclude_metrics(|name| ..)` hides metrics. There is one call of each per program.
+- `flagutil::exclude_flags(|name| ..)` before `envflag::parse` removes flags, and `metrics::exclude_metrics(|series| ..)` hides metrics by their name with the labels. There is one call of each per program.
 - Some metrics are registered only by programs which call `metricsql::register_regexp_cache_metrics()` or `vm_http::netutil::register_rejected_conns_metrics()`. The latter don't exist in Go; other programs show them after the first rejected connection.
 
 ## vm-rpc, vmstorage (cluster)
@@ -748,7 +748,7 @@ CHANGED
 
 NEW
 - vm_http::netutil::{ConnPool, TcpDialer, init_concurrent_dial_limit, parse_group_addr}. ConnPool::get and dial take a cancel check instead of a context. put() a connection only if it is healthy, else close() it.
-- vm_runtime::memory::Limiter. vm_http::tenantmetrics::CounterMap (the same file as in the branch of vmagent).
+- vm_runtime::memory::Limiter. vm_http::tenantmetrics::CounterMap.
 
 TOOLS
 - tools/cluster_compat.py <dir of the official cluster binaries> <Rust vmstorage> compares the responses of the official vminsert and vmselect with both kinds of vmstorage.
@@ -771,7 +771,7 @@ DIFFERENCES FROM GO
 CHANGED
 - vm_app_insert: check_relabel_config is at the root; relabel is private.
 - vm_storage: the text of ReadOnlyError is in tenant.rs. In the cluster version it is a part of the protocol.
-- NEW: vm_util::consistenthash (the same file as in the branch of vmagent), writeconcurrencylimiter::get_max_concurrent_inserts, vm_http::httpserver::parse_tenant_path (ParsePath with the texts of the cluster version).
+- NEW: writeconcurrencylimiter::get_max_concurrent_inserts, vm_http::httpserver::parse_tenant_path (ParsePath with the texts of the cluster version).
 
 TOOLS
 - tools/vminsert_compat.py <dir of the official cluster binaries> <Rust vminsert> [dir with a legacy vmstorage-prod] sends the same requests through both vminsert programs to three official vmstorage nodes, and compares the responses, the metrics and the contents of every node. ONLY=<scenario> runs one scenario.
@@ -785,7 +785,7 @@ PACKAGES
 CHANGED
 - vm_promql: EvalConfig::new(tenants) instead of Default; it has the fields tenants and partial. SearchQuery::new(tenants, ..). QueryStorage::search(qt, sq, deadline, &PartialResponse). An implementation must call set() if data is missing, and the engine doesn't cache the results then.
 - vm_graphite: GraphiteStorage has tenants() and partial().
-- vm_http: Token::new reports the token in its error (Go's NewToken), Token::parse doesn't (ParseToken). ConnPool returns Go's texts of dial errors. parse_tenant_path and parse_path_and_headers return Path.
+- vm_http: Token::new and new_possible_multitenant report the token in their errors, like the cluster version; parse and parse_possible_multitenant don't, like the single-node version, which vmagent and the scraper follow. ConnPool returns Go's texts of dial errors. parse_tenant_path and parse_path_and_headers return Path.
 - vm_util::timeutil::{start_of_day, end_of_day}. vm_rpc::vmselectapi::Context::time_left is public.
 
 NETSTORAGE
