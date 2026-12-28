@@ -26,6 +26,16 @@ Opponent: official `victoria-metrics-prod` v1.159.0 linux-amd64 release binary
 - Default flags on both sides, no Rust-only tuning flags, and no weaker durability
   (fsync behaviour, flush intervals, retention, precision).
 
+## Cluster (defined on 2026-12-28, before any Rust numbers of the cluster existed)
+
+`run_cluster.py`: one vminsert, two vmstorage and one vmselect on the same machine, all with default flags, against the official
+v1.159.0-cluster binaries. Tenant 0, no replication. Data, queries, CPU pinning, number of runs, metrics and guard rails are those above, with
+these definitions for several processes:
+
+- CPU: the sum over the four processes. Memory: the sum of their peak RSS, and the peak of the sum of their anonymous RSS.
+- Storage: both data directories and the cache directory of vmselect; "without cache" leaves out the latter.
+- The final result is for 3 days, like for the single-node server, with 3 alternating runs per side.
+
 ## Notes on the results
 
 The definitions above are fixed. This section only explains what the results do and don't show.
