@@ -1,7 +1,7 @@
 //! Ingestion: the `vminsertapi.API` side of [`VMStorage`] and the shared-prefix API.
 use std::sync::Arc;
 
-use vm_storage::storage::metric_name::marshal_metric_name_raw;
+use vm_storage::storage::metric_name::marshal_metric_group_raw;
 use vm_storage::storage::metricsmetadata;
 use vm_storage::storage::{MetricRow, RowsInserter, Sample};
 
@@ -43,7 +43,7 @@ pub struct Inserter<'a> {
 impl Inserter<'_> {
     /// Adds `samples` of the series with the given `labels`.
     ///
-    /// `labels` is the result of [`marshal_metric_name_raw`] without the metric group, which is
+    /// `labels` is the result of `marshal_metric_name_raw` without the metric group, which is
     /// a field of every sample.
     pub fn add(&mut self, labels: &[u8], samples: &[Sample<'_>]) {
         for sample in samples {
@@ -52,7 +52,7 @@ impl Inserter<'_> {
                 self.oldest_value = sample.value;
                 self.oldest_name.clear();
                 self.oldest_name.extend_from_slice(labels);
-                marshal_metric_name_raw(&mut self.oldest_name, [(&b"__name__"[..], sample.metric_group)]);
+                marshal_metric_group_raw(&mut self.oldest_name, sample.metric_group);
             }
         }
         self.ins.add(labels, samples);

@@ -4,6 +4,7 @@ use vm_app_storage::{Sample, VMStorage};
 use vm_protocol::prompb::Label;
 use vm_protocol::protoparser::rows::Rows;
 use vm_storage::storage::metric_name::marshal_metric_name_raw;
+use vm_storage::tenant::Tenant;
 use vm_storage::timeserieslimits;
 use vm_util::pool::Pool;
 
@@ -81,7 +82,7 @@ impl<'a, 's> InsertCtx<'a, 's> {
         let group_at = self.labels.iter().rposition(|l| is_name(l) && !l.value.is_empty());
         let rest = self.labels.iter().enumerate().filter(|(i, _)| Some(*i) != group_at);
         self.name.clear();
-        marshal_metric_name_raw(&mut self.name, rest.map(|(_, l)| (l.name.as_ref(), l.value.as_ref())));
+        marshal_metric_name_raw(&mut self.name, Tenant {}, rest.map(|(_, l)| (l.name.as_ref(), l.value.as_ref())));
         let metric_group = group_at.map_or(&[][..], |i| self.labels[i].value.as_ref());
 
         let mut chunk = [Sample { metric_group, timestamp: 0, value: 0.0 }; SAMPLES_CHUNK];

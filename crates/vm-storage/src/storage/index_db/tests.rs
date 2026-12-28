@@ -1,4 +1,4 @@
-use std::collections::BTreeSet;
+use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Deref;
 use std::path::PathBuf;
 
@@ -13,6 +13,7 @@ use crate::storage::metric_name::MetricName;
 use crate::storage::tag_filters::{TagFilters, quote_meta};
 use crate::storage::time::{MSEC_PER_HOUR, parse_compact_date_time};
 use crate::storage::tsid::Tsid;
+use crate::testutil::{tenant, tenant_with_ids};
 
 pub(in crate::storage) const NO_DEADLINE: CancelCheck<'static> = &|| Ok(());
 
@@ -97,10 +98,14 @@ pub(super) fn register_test_series(
     dates: impl Iterator<Item = u64>,
     metric_group: impl Fn(u64) -> String,
 ) -> Vec<Vec<(MetricName, u64)>> {
-    let mut is = db.index_search();
+    let mut is = db.index_search(tenant());
     let register = |(day, date)| {
         let metrics = (0..METRICS_PER_DAY).map(|metric| {
-            let mut mn = MetricName { metric_group: metric_group(metric).into_bytes(), ..MetricName::default() };
+            let mut mn = MetricName {
+                tenant: tenant(),
+                metric_group: metric_group(metric).into_bytes(),
+                ..MetricName::default()
+            };
             mn.add_tag("constant", "const");
             mn.add_tag("day", format!("{day}"));
             mn.add_tag("UniqueId", format!("{metric}"));
@@ -121,7 +126,11 @@ pub(super) fn register_test_series(
 pub(in crate::storage) type Filter<'a> = (&'a [u8], &'a [u8], bool, bool);
 
 pub(in crate::storage) fn new_tfs(filters: &[Filter<'_>]) -> Arc<TagFilters> {
-    let mut tfs = TagFilters::new();
+    new_tenant_tfs(tenant(), filters)
+}
+
+fn new_tenant_tfs(tenant: Tenant, filters: &[Filter<'_>]) -> Arc<TagFilters> {
+    let mut tfs = TagFilters::new(tenant);
     for &(key, value, is_negative, is_regexp) in filters {
         tfs.add(key, value, is_negative, is_regexp).unwrap();
     }
@@ -173,11 +182,15 @@ fn check_index_db(dir: &TempDir, concurrency: usize, disable_per_day_index: bool
 
 fn get_or_create_tsids_by_name(db: &IndexDb, date: u64) -> Vec<(MetricName, Tsid)> {
     const METRIC_GROUPS: usize = 10;
+    const ACCOUNTS_COUNT: u32 = 3;
+    const PROJECTS_COUNT: u32 = 2;
     let mut r = Rand::new(1);
-    let mut is = db.index_search();
+    // The search by name doesn't use the tenant of the search.
+    let mut is = db.index_search(tenant());
     let mut series = Vec::new();
     for i in 0..401 {
         let mut mn = MetricName {
+            tenant: tenant_with_ids((i as u32 + 2) % ACCOUNTS_COUNT, (i as u32 + 1) % PROJECTS_COUNT),
             metric_group: format!("metricGroup.{}\x00\x01\x02", i % METRIC_GROUPS).into_bytes(),
             ..MetricName::default()
         };
@@ -202,15 +215,17 @@ fn check_tsids_by_name(
     is_concurrent: bool,
 ) -> Result<()> {
     let qt = no_trace();
-    let mut all_label_names = BTreeSet::new();
-    let mut metric_ids = BTreeSet::new();
-    let label_values =
-        |label_name: &[u8]| db.search_label_values(NO_DEADLINE, &qt, label_name, &[], tr, 100_000, 1_000_000_000);
+    let mut all_label_names: BTreeMap<Tenant, BTreeSet<_>> = BTreeMap::new();
+    let mut metric_ids: BTreeMap<Tenant, BTreeSet<_>> = BTreeMap::new();
+    let label_values = |tenant, label_name: &[u8]| {
+        db.search_label_values(NO_DEADLINE, &qt, tenant, label_name, &[], tr, 100_000, 1_000_000_000)
+    };
     for (i, (mn, tsid)) in series.iter().enumerate() {
-        metric_ids.insert(tsid.metric_id);
+        ensure!(tsid.tenant == mn.tenant, "unexpected tenant of {tsid:?} for {mn}");
+        metric_ids.entry(mn.tenant).or_default().insert(tsid.metric_id);
         let metric_name = marshal(mn);
         let mut got = db
-            .index_search()
+            .index_search(tenant())
             .get_tsid_by_metric_name(&metric_name, date)
             .with_context(|| format!("cannot obtain tsid #{i} for mn {mn}"))?;
         if is_concurrent {
@@ -221,34 +236,49 @@ fn check_tsids_by_name(
 
         // Search for metric name for the given metric id.
         let mut got = Vec::new();
-        ensure!(db.search_metric_name(&mut got, date, tsid.metric_id, false), "cannot find the name of {tsid:?}");
+        ensure!(
+            db.search_metric_name(&mut got, mn.tenant, date, tsid.metric_id, false),
+            "cannot find the name of {tsid:?}"
+        );
         ensure!(got == metric_name, "unexpected name for {tsid:?}; got {got:?}; want {metric_name:?}");
 
         // Try searching metric name for non-existent metric id.
         got.clear();
-        ensure!(!db.search_metric_name(&mut got, date, 1, false), "unexpected name for non-existing id: {got:?}");
+        ensure!(
+            !db.search_metric_name(&mut got, mn.tenant, date, 1, false),
+            "unexpected name for non-existing id: {got:?}"
+        );
         ensure!(got.is_empty(), "expecting empty name for non-existent metric id; got {got:?}");
 
-        let lvs = label_values(b"__name__")?;
+        let lvs = label_values(mn.tenant, b"__name__")?;
         ensure!(lvs.contains(&mn.metric_group), "couldn't find {:?} in {lvs:?}", mn.metric_group);
         for tag in &mn.tags {
-            let lvs = label_values(&tag.key)?;
+            let lvs = label_values(mn.tenant, &tag.key)?;
             ensure!(lvs.contains(&tag.value), "couldn't find {tag:?} in {lvs:?}");
-            all_label_names.insert(&tag.key);
+            all_label_names.entry(mn.tenant).or_default().insert(&tag.key);
         }
     }
 
     // Test label names (empty filter)
-    let lns = db.search_label_names(NO_DEADLINE, &qt, &[], tr, 100_000, 1_000_000_000)?;
-    ensure!(lns.contains(&b"__name__"[..]), "cannot find __name__ in {lns:?}");
-    for name in all_label_names {
-        ensure!(lns.contains(name), "cannot find {name:?} in {lns:?}");
+    let tenants: BTreeSet<_> = all_label_names.keys().copied().collect();
+    for (tenant, label_names) in all_label_names {
+        let lns = db.search_label_names(NO_DEADLINE, &qt, tenant, &[], tr, 100_000, 1_000_000_000)?;
+        ensure!(lns.contains(&b"__name__"[..]), "cannot find __name__ in {lns:?}");
+        for name in label_names {
+            ensure!(lns.contains(name), "cannot find {name:?} in {lns:?}");
+        }
     }
+
+    // Test tenants
+    let got: BTreeSet<_> = db.search_tenants(NO_DEADLINE, &qt, tr)?.into_iter().collect();
+    ensure!(got == tenants, "unexpected tenants: got {got:?}; want {tenants:?}");
 
     // Check the number of series only for serial test. Concurrent test may create duplicate series.
     if !is_concurrent {
-        let n = db.get_series_count(NO_DEADLINE)?;
-        ensure!(n == metric_ids.len() as u64, "unexpected series count: got {n}; want {}", metric_ids.len());
+        for (tenant, metric_ids) in metric_ids {
+            let n = db.get_series_count(NO_DEADLINE, tenant)?;
+            ensure!(n == metric_ids.len() as u64, "unexpected series count: got {n}; want {}", metric_ids.len());
+        }
     }
 
     // Try tag filters.
@@ -261,9 +291,13 @@ fn check_tsids_by_name(
 fn check_tag_filters(db: &IndexDb, mn: &MetricName, tsid: &Tsid, tr: TimeRange, is_concurrent: bool) -> Result<()> {
     let qt = no_trace();
     let group = &mn.metric_group[..];
-    let search = |tfss: &[Arc<TagFilters>]| db.search_tsids(NO_DEADLINE, &qt, tfss, tr, 100_000);
+    let search = |tfss: &[Arc<TagFilters>]| -> Result<Vec<Tsid>> {
+        let tsids = db.search_tsids(NO_DEADLINE, &qt, tfss, tr, 100_000)?;
+        ensure!(tsids.iter().all(|tsid| tsid.tenant == mn.tenant), "got series of other tenants: {tsids:?}");
+        Ok(tsids)
+    };
     let check = |what: &str, filters: &[Filter<'_>], is_expected: bool| -> Result<Vec<Tsid>> {
-        let tfs = new_tfs(filters);
+        let tfs = new_tenant_tfs(mn.tenant, filters);
         let tsids = search(&[Arc::clone(&tfs)]).with_context(|| format!("cannot search by {what}"))?;
         ensure!(tsids.contains(tsid) == is_expected, "{what}: want {is_expected}; tfs={tfs}; got {tsids:?}");
         Ok(tsids)
@@ -329,13 +363,23 @@ fn check_tag_filters(db: &IndexDb, mn: &MetricName, tsid: &Tsid, tr: TimeRange, 
     // Search with empty filter. It should match all the results.
     check("common prefix", &[], true)?;
 
+    // Search only with negative filters.
+    let tag = &mn.tags[0];
+    check("negative filter for a missing tag", &[(b"non-existing-key", b"foobar", true, false)], true)?;
+    check("negative filter for another name", &[(b"", b"foobar", true, false)], true)?;
+    check("negative filter for the tag", &[(&tag.key, &tag.value, true, false)], false)?;
+
+    // Search by the name and a tag.
+    let found = check("name and tag", &[(b"", group, false, false), (&tag.key, &tag.value, false, false)], true)?;
+    ensure!(found == [*tsid], "unexpected ids found by name and tag: {found:?}");
+
     // Search with empty metric group. It should match zero results.
     let empty_group: Filter<'_> = (b"", b"", false, false);
     let found = check("empty metric group", &[empty_group], false)?;
     ensure!(found.is_empty(), "unexpected ids found for empty metric group: {found:?}");
 
     // Search with multiple tfss
-    let found = search(&[new_tfs(&[empty_group]), new_tfs(&[by_name])])?;
+    let found = search(&[new_tenant_tfs(mn.tenant, &[empty_group]), new_tenant_tfs(mn.tenant, &[by_name])])?;
     ensure!(found.contains(tsid), "missing id when searching for multiple tfss; got {found:?}");
 
     // Verify empty tfss
@@ -355,7 +399,7 @@ fn index_db_contains_time_range() {
             let want = want.map(|(min_timestamp, max_timestamp)| {
                 if disable_per_day_index { GLOBAL_INDEX_TIME_RANGE } else { TimeRange { min_timestamp, max_timestamp } }
             });
-            assert_eq!(db.contains_time_range(tr), want, "{tr}");
+            assert_eq!(db.contains_time_range(tenant(), tr), want, "{tr}");
         };
         let d = date_timestamp;
         let last = d("20260201") - 1;
@@ -403,7 +447,8 @@ fn index_db_search_tsids() {
         let series = register_test_series(&db, dates.clone(), |_| "testMetric".to_owned());
 
         let assert_metric_ids = |date, max_metrics: u64, series: &[Vec<(MetricName, u64)>]| {
-            let got = db.index_search().get_metric_ids_for_date(NO_DEADLINE, date, max_metrics as usize).unwrap();
+            let got =
+                db.index_search(tenant()).get_metric_ids_for_date(NO_DEADLINE, date, max_metrics as usize).unwrap();
             let mut want = Set::default();
             series.iter().flatten().for_each(|(_, metric_id)| want.add(*metric_id));
             assert_eq!(got.len(), want.len());
@@ -487,8 +532,8 @@ fn metrics_and_snapshot() {
     let dir = tempfile::tempdir().unwrap();
     let db = TestIndexDb::open(&dir, TIMESTAMP, new_test_env(false));
     register_test_series(&db, BASE_DATE - 4..=BASE_DATE, |_| "testMetric".to_owned());
-    let mut is = db.index_search();
-    let mut mn = MetricName { metric_group: b"testMetric".to_vec(), ..MetricName::default() };
+    let mut is = db.index_search(tenant());
+    let mut mn = MetricName { tenant: tenant(), metric_group: b"testMetric".to_vec(), ..MetricName::default() };
     mn.add_tag("missing", "tag");
     let tsid = get_or_create_tsid(&mut is, &mn, BASE_DATE);
     assert!(is.has_date_metric_id(BASE_DATE, tsid.metric_id), "the entry must be cached before it becomes searchable");
@@ -506,8 +551,8 @@ fn metrics_and_snapshot() {
     assert!(db.create_snapshot_at(&|| anyhow::bail!("canceled"), &dir.path().join("canceled")).is_err());
     db.create_snapshot_at(NO_DEADLINE, &snapshot).unwrap();
     let db = IndexDb::must_open(1, db.tr, "snapshot", &snapshot, Arc::new(new_test_env(false)), false);
-    assert_eq!(db.get_series_count(NO_DEADLINE).unwrap(), DAYS * METRICS_PER_DAY + 1);
-    let mut is = db.index_search();
+    assert_eq!(db.get_series_count(NO_DEADLINE, tenant()).unwrap(), DAYS * METRICS_PER_DAY + 1);
+    let mut is = db.index_search(tenant());
     assert!(is.has_date_metric_id(BASE_DATE, tsid.metric_id));
     assert_eq!(is.search_tsid(BASE_DATE, tsid.metric_id), Some(tsid));
     drop(is);
@@ -530,9 +575,9 @@ fn partition_with_index() {
     let pt = Partition::must_create(TIMESTAMP, &paths[0], &paths[1], &paths[2], Arc::clone(&env), opener());
     assert_eq!((pt.idb().id(), pt.idb().name()), (pt.time_range().min_timestamp as u64, "2019_10"));
     for i in 0..10 {
-        let mut mn = MetricName { metric_group: b"metric".to_vec(), ..MetricName::default() };
+        let mut mn = MetricName { tenant: tenant(), metric_group: b"metric".to_vec(), ..MetricName::default() };
         mn.add_tag("i", format!("{i}"));
-        let tsid = get_or_create_tsid(&mut pt.idb().index_search(), &mn, BASE_DATE);
+        let tsid = get_or_create_tsid(&mut pt.idb().index_search(tenant()), &mn, BASE_DATE);
         pt.add_rows(&[RawRow { tsid, timestamp: TIMESTAMP, value: 1.0, precision_bits: 64 }]);
     }
     pt.debug_flush();
@@ -582,7 +627,7 @@ fn ids_are_cached_after_adding_their_entries() {
         assert!(result.is_err());
         assert!(!is_cached(), "disable_per_day_index={disable_per_day_index}");
 
-        let mn = MetricName { metric_group: b"metric".to_vec(), ..MetricName::default() };
+        let mn = MetricName { tenant: tenant(), metric_group: b"metric".to_vec(), ..MetricName::default() };
         let mut metric_name = Vec::new();
         mn.marshal(&mut metric_name);
         create(&metric_name);

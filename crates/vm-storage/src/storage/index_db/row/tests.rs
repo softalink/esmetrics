@@ -1,8 +1,11 @@
 use super::*;
+use crate::storage::index_key::marshal_common_prefix;
 use crate::storage::metric_name::Tag;
+use crate::testutil::tenant;
 
 fn row(ns_prefix: u8, key: &str, value: &str, metric_ids: &[u64]) -> Vec<u8> {
-    let mut dst = vec![ns_prefix];
+    let mut dst = Vec::new();
+    marshal_common_prefix(&mut dst, ns_prefix, tenant());
     if ns_prefix == NS_PREFIX_DATE_TAG_TO_METRIC_IDS {
         dst.extend_from_slice(&1_234_567_901_233_u64.to_be_bytes());
     }
@@ -260,13 +263,18 @@ fn remove_duplicate_metric_ids() {
 fn invalid_rows_are_rejected() {
     let ns = NS_PREFIX_TAG_TO_METRIC_IDS;
     let err = |row: &[u8], ns_prefix| TagRow::new(row, ns_prefix).err().map(|e| e.to_string()).unwrap_or_default();
+    let prefixed = |ns_prefix, tail: &[u8]| {
+        let mut row = Vec::new();
+        marshal_common_prefix(&mut row, ns_prefix, tenant());
+        [&row, tail].concat()
+    };
     assert!(err(b"", ns).starts_with("invalid tag->metricIDs row"));
     assert!(err(&y("a", "b", &[1]), ns).starts_with("invalid prefix"));
     assert!(
-        err(&[NS_PREFIX_DATE_TAG_TO_METRIC_IDS, 0], NS_PREFIX_DATE_TAG_TO_METRIC_IDS)
+        err(&prefixed(NS_PREFIX_DATE_TAG_TO_METRIC_IDS, &[0]), NS_PREFIX_DATE_TAG_TO_METRIC_IDS)
             .starts_with("cannot unmarshal date")
     );
-    assert!(err(&[ns, b'a', 1], ns).starts_with("cannot unmarshal tag"));
+    assert!(err(&prefixed(ns, &[b'a', 1]), ns).starts_with("cannot unmarshal tag"));
     assert!(err(&x("a", "b", &[]), ns).starts_with("missing metricID"));
     assert!(err(&[&x("a", "b", &[1])[..], b"z"].concat(), ns).starts_with("invalid tail length"));
 }

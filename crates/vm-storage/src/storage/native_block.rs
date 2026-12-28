@@ -1,4 +1,4 @@
-//! The blocks of `/api/v1/export/native`. Go decodes them in `lib/protoparser/native/stream`.
+//! The blocks of `/api/v1/export/native`, which contain no tenant. Go decodes them in `lib/protoparser/native/stream`.
 use anyhow::{Context, Result, bail};
 
 use super::block::Block;
@@ -18,7 +18,7 @@ impl NativeBlock {
     pub fn decode(metric_name: &[u8], data: &[u8], tr: TimeRange) -> Result<Self> {
         let mut d = Self::default();
         d.metric_name
-            .unmarshal(metric_name)
+            .unmarshal_without_tenant(metric_name)
             .with_context(|| format!("cannot unmarshal metricName from {} bytes", metric_name.len()))?;
         let mut block = Block::default();
         let tail = block

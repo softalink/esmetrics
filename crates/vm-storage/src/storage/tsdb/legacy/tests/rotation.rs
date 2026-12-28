@@ -1,5 +1,6 @@
 //! Rotation of legacy indexes must not break concurrently running operations.
 use super::*;
+use crate::testutil::tenant;
 
 /// Runs `op` in 100 threads concurrently with the rotation. The operation must finish successfully.
 fn check_rotation(mrs: &[MetricRow], op: impl Fn(&Storage) + Sync) {
@@ -91,14 +92,14 @@ fn legacy_storage_rotate_index_db_search_graphite_paths() {
 
 #[test]
 fn legacy_storage_rotate_index_db_get_series_count() {
-    check_rotation(&rows("metric"), |s| _ = s.get_series_count(NO_DEADLINE).unwrap());
+    check_rotation(&rows("metric"), |s| _ = s.get_series_count(NO_DEADLINE, tenant()).unwrap());
 }
 
 #[test]
 fn legacy_storage_rotate_index_db_get_tsdb_status() {
     let date = (tr().min_timestamp / MSEC_PER_DAY) as u64;
     check_rotation(&rows("metric"), |s| {
-        s.get_tsdb_status(NO_DEADLINE, &no_trace(), &[], date, b"", 10, 1_000_000).unwrap();
+        s.get_tsdb_status(NO_DEADLINE, &no_trace(), tenant(), &[], date, b"", 10, 1_000_000).unwrap();
     });
 }
 

@@ -72,7 +72,7 @@ fn storage_get_tsdb_status_without_index() {
     let new_row = |day, row, timestamp| metric_row(&format!("metric_{}", ROWS * day + row), &[], timestamp, 1.0);
     SearchWithoutIndex::new(new_row, |_| ROWS as u64, (DAYS * ROWS) as u64, 0).check(|s, tr| {
         let date = (tr.min_timestamp / MSEC_PER_DAY) as u64;
-        s.get_tsdb_status(NO_DEADLINE, &no_trace(), &[], date, b"", 10, 1_000_000).unwrap().total_series
+        s.get_tsdb_status(NO_DEADLINE, &no_trace(), tenant(), &[], date, b"", 10, 1_000_000).unwrap().total_series
     });
 }
 

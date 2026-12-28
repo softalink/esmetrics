@@ -14,6 +14,8 @@ use super::table_search::TableSearch;
 use super::tag_filters::TagFilters;
 use super::time::{MSEC_PER_DAY, TimeRange};
 use super::tsdb::{IndexRef, Storage};
+use super::tsid::Tsid;
+use crate::tenant::Tenant;
 
 /// The number of blocks between checks for cancellation.
 const BLOCKS_PER_CANCEL_CHECK: u32 = 1 << 12;
@@ -107,7 +109,7 @@ impl<'a> Search<'a> {
             self.iterations = self.iterations.wrapping_add(1);
             let Some(br) = self.ts.block_ref() else { break };
             let bh = br.header();
-            let metric_id = bh.tsid.metric_id;
+            let Tsid { tenant, metric_id, .. } = bh.tsid;
             if self.metric_id == Some(metric_id) {
                 return Ok(true);
             }
@@ -120,16 +122,18 @@ impl<'a> Search<'a> {
             let date = (bh.min_timestamp / MSEC_PER_DAY) as u64;
             self.metric_id = None;
             self.metric_name.clear();
-            if !self.metric_names.search(&mut self.metric_name, date, metric_id) {
+            if !self.metric_names.search(&mut self.metric_name, tenant, date, metric_id) {
                 // Skip missing metric name. It should be automatically fixed.
                 continue;
             }
             if let Some(tracker) = self.storage.metrics_tracker() {
-                // The marshaled name starts with the metric group.
+                // The marshaled name starts with the tenant and the metric group.
                 self.metric_group.clear();
-                unmarshal_tag_value(&mut self.metric_group, &self.metric_name)
+                Tenant::split_name(&self.metric_name)
+                    .and_then(|(_, tail)| unmarshal_tag_value(&mut self.metric_group, tail))
                     .context("cannot unmarshal metricGroup from MetricBlockRef.MetricName")?;
-                tracker.register_query_request(0, 0, &self.metric_group);
+                let (account_id, project_id) = tenant.ids();
+                tracker.register_query_request(account_id, project_id, &self.metric_group);
             }
             self.metric_id = Some(metric_id);
             return Ok(true);

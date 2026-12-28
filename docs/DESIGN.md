@@ -53,6 +53,8 @@ test function; `tools/test_manifest.py` documents the format.
   differs from the one in the single tree, its Rust test goes into a module `cluster_tree`.
 - Cluster tests are `required` right away only if also the code of their package is the same in both trees. For `lib/storage` and
   others it differs, so passing Rust tests of the single-node code say nothing about the cluster code.
+- `lib/storage` of the cluster is finished. Each of its Go tests needs a test in `vm-storage-cluster`, where the shared tests run with
+  real tenants. The tool tells the tests of both crates apart by the crate, as their paths are equal.
 
 ## Durability
 A flush of rows to disk first stores all the index entries added before these rows (`PartitionIndex::flush_to_disk`), so a crash
@@ -94,6 +96,22 @@ observable behaviour (index contents, counters, limits, log messages, per-day in
    timestamps blocks that are not adjacent), check the offset validation in Go's `blockStreamReader`.
 6. **Query path.** `search` -> packed blocks -> unpack -> rollup without boxing. Reuse per-worker buffers, share the decoded
    timestamps when consecutive blocks point to the same timestamps block, and bound the number of unpacked series in memory.
+
+## Tenants in the storage
+`vm-storage-cluster` compiles the files of `vm-storage` with its own `tenant.rs`, so a change of the storage always applies to both.
+- `Tenant` takes no space in `vm-storage`; a compile-time check guards this. The single-node code writes it as `Tenant {}`.
+- The tenant is an argument of every search. There is no default. Keys of index entries and of caches contain it, except for keys by metric
+  id, since these ids are unique among all the tenants. The set of ids for the next day has only such ids, as in Go's file.
+- When an item is compared with a prefix, the prefix must contain the tenant. The first byte alone also matches the entries of the next tenant.
+- Shared tests get the tenant from `testutil::tenant()`, so they run with the tenant 12:34 in the cluster package. Tests which need several
+  tenants are in `vm-storage-cluster/src/cluster_tests`. `HAS_TENANTS` marks the checks which Go has only in its cluster version.
+- `tools/tenant_format/run.sh` compares the encodings with Go, `tools/tenant_format/exchange.py` passes data dirs between the official
+  binaries and the port.
+- Arguments with different tenants, such as filters of another tenant, are errors of the storage. Go uses the first tenant.
+- `search_tenants` finds all the tenants of legacy indexes. Go skips such an index if the tenant 0:0 has no series there since the start of
+  the time range, so other tenants are missing from its list. The port also seeks once per tenant rather than once per day.
+- `get_stats_for_tenant` of the metric name stats returns the records of the tenant, but its totals (`total_records`, `current_size_bytes`,
+  `max_size_bytes`) are over all the tenants, as in Go.
 
 ## Partial ports
 These checks of ported Go tests have no Rust counterpart. Everything else of these tests is ported.

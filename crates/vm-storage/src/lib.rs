@@ -2,6 +2,7 @@
 mod parallel;
 mod periodic;
 pub mod storage;
+pub mod tenant;
 pub mod timeserieslimits;
 pub use vm_util::{backupnames, snapshotutil};
 

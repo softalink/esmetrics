@@ -13,6 +13,7 @@ use vm_storage::storage::partition::CancelCheck;
 use vm_storage::storage::tag_filters::TagFilters;
 use vm_storage::storage::time::TimeRange;
 use vm_storage::storage::{MetricBlock, MetricRow, Search, SearchQuery, TenantToken};
+use vm_storage::tenant::Tenant;
 
 use super::{StorageHold, VMStorage, WgGuard};
 use crate::flags::{MAX_TAG_KEYS, MAX_TAG_VALUE_SUFFIXES_PER_SEARCH, MAX_TAG_VALUES};
@@ -139,13 +140,13 @@ impl VMStorage {
     ) -> Result<Vec<Arc<TagFilters>>> {
         let mut tfss = Vec::with_capacity(sq.tag_filterss.len());
         for tag_filters in &sq.tag_filterss {
-            let mut tfs = TagFilters::new();
+            let mut tfs = TagFilters::new(Tenant {});
             for tf in tag_filters {
                 if tf.key == b"__graphite__" {
                     let query = String::from_utf8_lossy(&tf.value);
                     let qt_child =
                         qt.new_child(format_args!("searching for series matching __graphite__={}", Quoted(&query)));
-                    let paths = self.s.search_graphite_paths(ctx, &qt_child, tr, &tf.value, max_metrics);
+                    let paths = self.s.search_graphite_paths(ctx, &qt_child, Tenant {}, tr, &tf.value, max_metrics);
                     let found = paths.as_ref().map_or(0, Vec::len);
                     qt_child.donef(format_args!("found {found} series"));
                     let paths = paths.with_context(|| {
@@ -232,7 +233,7 @@ impl VMStorage {
         let max_label_values = clamp_limit(max_label_values, *MAX_TAG_VALUES.get());
         let max_metrics = self.max_metrics_or_default(sq);
         let tfss = self.setup_tfss(ctx, qt, sq, tr, max_metrics)?;
-        self.s.search_label_values(ctx, qt, label_name, &tfss, tr, max_label_values, max_metrics)
+        self.s.search_label_values(ctx, qt, Tenant {}, label_name, &tfss, tr, max_label_values, max_metrics)
     }
 
     /// Returns tag value suffixes for Graphite's `/metrics/find`.
@@ -249,8 +250,16 @@ impl VMStorage {
     ) -> Result<Vec<Vec<u8>>> {
         let _wg = self.enter();
         let max_suffixes = clamp_limit(max_suffixes, *MAX_TAG_VALUE_SUFFIXES_PER_SEARCH.get());
-        let suffixes =
-            self.s.search_tag_value_suffixes(ctx, qt, tr, tag_key, tag_value_prefix, delimiter, max_suffixes)?;
+        let suffixes = self.s.search_tag_value_suffixes(
+            ctx,
+            qt,
+            Tenant {},
+            tr,
+            tag_key,
+            tag_value_prefix,
+            delimiter,
+            max_suffixes,
+        )?;
         if suffixes.len() >= max_suffixes {
             return Err(anyhow!(
                 "more than -search.maxTagValueSuffixesPerSearch={max_suffixes} suffixes returned; \
@@ -273,12 +282,12 @@ impl VMStorage {
         let max_label_names = clamp_limit(max_label_names, *MAX_TAG_KEYS.get());
         let max_metrics = self.max_metrics_or_default(sq);
         let tfss = self.setup_tfss(ctx, qt, sq, tr, max_metrics)?;
-        self.s.search_label_names(ctx, qt, &tfss, tr, max_label_names, max_metrics)
+        self.s.search_label_names(ctx, qt, Tenant {}, &tfss, tr, max_label_names, max_metrics)
     }
 
     pub fn series_count(&self, ctx: CancelCheck<'_>) -> Result<u64> {
         let _wg = self.enter();
-        self.s.get_series_count(ctx)
+        self.s.get_series_count(ctx, Tenant {})
     }
 
     /// The single node has no tenants.
@@ -300,7 +309,7 @@ impl VMStorage {
         let max_metrics = self.max_metrics_or_default(sq);
         let tfss = self.setup_tfss(ctx, qt, sq, tr, max_metrics)?;
         let date = sq.min_timestamp as u64 / (24 * 3600 * 1000);
-        self.s.get_tsdb_status(ctx, qt, &tfss, date, focus_label, top_n, max_metrics)
+        self.s.get_tsdb_status(ctx, qt, Tenant {}, &tfss, date, focus_label, top_n, max_metrics)
     }
 
     /// Deletes the series matching `sq` and returns their number.
@@ -324,7 +333,7 @@ impl VMStorage {
     /// Returns usage statistics of metric names. `le` of `None` means no filtering.
     pub fn metric_names_usage_stats(&self, limit: usize, le: Option<u64>, match_pattern: &str) -> StatsResult {
         let _wg = self.enter();
-        self.s.get_metric_names_stats(limit, le, match_pattern)
+        self.s.get_metric_names_stats(None, limit, le, match_pattern)
     }
 
     pub fn reset_metric_names_usage_stats(&self) {
@@ -334,6 +343,6 @@ impl VMStorage {
 
     pub fn metadata_records(&self, qt: &Tracer, limit: usize, metric_name: &[u8]) -> Vec<Arc<metricsmetadata::Row>> {
         let _wg = self.enter();
-        self.s.get_metadata_rows(qt, limit, metric_name)
+        self.s.get_metadata_rows(qt, None, limit, metric_name)
     }
 }

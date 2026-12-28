@@ -5,6 +5,7 @@ use vm_runtime::clock;
 use vm_runtime::querytracer::Tracer;
 use vm_storage::storage::metric_name::marshal_metric_name_raw;
 use vm_storage::storage::{MetricRow, OpenOptions, SearchQuery, SearchTagFilter, Storage};
+use vm_storage::tenant::Tenant;
 
 use super::*;
 
@@ -70,7 +71,7 @@ fn get_search_max_metrics() {
         .iter()
         .map(|name| {
             let mut metric_name_raw = Vec::new();
-            marshal_metric_name_raw(&mut metric_name_raw, [(&b"__name__"[..], name.as_bytes())]);
+            marshal_metric_name_raw(&mut metric_name_raw, Tenant {}, [(&b"__name__"[..], name.as_bytes())]);
             MetricRow { metric_name_raw, timestamp, value: 1.0 }
         })
         .collect();
@@ -96,7 +97,7 @@ fn get_search_max_metrics() {
 
     // 3 matching series exceed the storage limit.
     let filter = SearchTagFilter { value: b"metric.*".to_vec(), is_regexp: true, ..Default::default() };
-    let mut sq = SearchQuery::new(timestamp - 1000, timestamp + 1000, vec![vec![filter]], 1000);
+    let mut sq = SearchQuery::new(Tenant {}, timestamp - 1000, timestamp + 1000, vec![vec![filter]], 1000);
     f(&sq, 0, true);
 
     // An unset request limit falls back to the storage limit.

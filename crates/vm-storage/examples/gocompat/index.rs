@@ -16,6 +16,7 @@ use vm_storage::storage::metric_name::MetricName;
 use vm_storage::storage::partition::{CancelCheck, PartitionIndex};
 use vm_storage::storage::tag_filters::TagFilters;
 use vm_storage::storage::time::{MSEC_PER_DAY, TimeRange};
+use vm_storage::tenant::Tenant;
 
 use crate::data::START;
 
@@ -26,6 +27,7 @@ const START_DATE: u64 = (START / MSEC_PER_DAY) as u64;
 
 fn metric_name(i: usize) -> MetricName {
     let mut mn = MetricName {
+        tenant: Tenant {},
         metric_group: match i % 5 {
             0 => format!("servers.host{}.cpu.{}", i % 50, i % 7),
             1 => format!("special\x00\x01\x02.{}", i % 3),
@@ -59,7 +61,7 @@ fn open(path: &Path, disable_per_day_index: bool) -> IndexDb {
 type Filter<'a> = (&'a [u8], &'a [u8], bool, bool);
 
 fn new_filters(filters: &[Filter<'_>]) -> Arc<TagFilters> {
-    let mut tfs = TagFilters::new();
+    let mut tfs = TagFilters::new(Tenant {});
     for &(key, value, is_negative, is_regexp) in filters {
         tfs.add(key, value, is_negative, is_regexp).unwrap();
     }
@@ -153,7 +155,7 @@ fn dump(db: &IndexDb, dump_path: &Path) {
             writeln!(w, "{name} {}", hex(&s)).unwrap();
         }
     };
-    writeln!(w, "series {}", db.get_series_count(NO_DEADLINE).unwrap()).unwrap();
+    writeln!(w, "series {}", db.get_series_count(NO_DEADLINE, Tenant {}).unwrap()).unwrap();
     for (min_timestamp, max_timestamp) in [(START, START), (START, START + 2 * MSEC_PER_DAY), (0, i64::MAX)] {
         let tr = TimeRange { min_timestamp, max_timestamp };
         for (i, tfss) in filters().iter().enumerate() {
@@ -166,12 +168,12 @@ fn dump(db: &IndexDb, dump_path: &Path) {
             for name in names {
                 writeln!(w, "name {}", hex(&name)).unwrap();
             }
-            dump_set(&mut w, "label", db.search_label_names(NO_DEADLINE, qt, tfss, tr, max, max).unwrap());
+            dump_set(&mut w, "label", db.search_label_names(NO_DEADLINE, qt, Tenant {}, tfss, tr, max, max).unwrap());
             for label in [&b"__name__"[..], b"job", b"tag\x01\xff"] {
-                let values = db.search_label_values(NO_DEADLINE, qt, label, tfss, tr, max, max).unwrap();
+                let values = db.search_label_values(NO_DEADLINE, qt, Tenant {}, label, tfss, tr, max, max).unwrap();
                 dump_set(&mut w, "value", values);
             }
-            let status = db.get_tsdb_status(NO_DEADLINE, qt, tfss, START_DATE, b"job", 7, max).unwrap();
+            let status = db.get_tsdb_status(NO_DEADLINE, qt, Tenant {}, tfss, START_DATE, b"job", 7, max).unwrap();
             writeln!(w, "status {} {}", status.total_series, status.total_label_value_pairs).unwrap();
             for e in [
                 status.series_count_by_metric_name,
@@ -186,7 +188,8 @@ fn dump(db: &IndexDb, dump_path: &Path) {
                 writeln!(w, "top {} {}", hex(&e.name), e.count).unwrap();
             }
         }
-        let paths = db.search_graphite_paths(NO_DEADLINE, qt, tr, b"", b"servers.host{1,2}*.*.[1-3]", max).unwrap();
+        let paths =
+            db.search_graphite_paths(NO_DEADLINE, qt, Tenant {}, tr, b"", b"servers.host{1,2}*.*.[1-3]", max).unwrap();
         dump_set(&mut w, "path", paths);
     }
     w.flush().unwrap();
@@ -206,7 +209,11 @@ pub fn read(dir: &Path) {
 const BENCH_SERIES: usize = 100_000;
 
 fn bench_metric_name(i: usize) -> MetricName {
-    let mut mn = MetricName { metric_group: format!("cpu_usage_{}", i % 10).into_bytes(), ..MetricName::default() };
+    let mut mn = MetricName {
+        tenant: Tenant {},
+        metric_group: format!("cpu_usage_{}", i % 10).into_bytes(),
+        ..MetricName::default()
+    };
     let host = i / 10;
     mn.add_tag("hostname", format!("host_{host}"));
     mn.add_tag("region", format!("region-{}", host % 9));
@@ -264,7 +271,7 @@ pub fn bench(dir: &Path) {
         });
         print(name, durations.min().unwrap_or_default().as_nanos() as f64 / ops as f64);
     };
-    let mut is = db.index_search();
+    let mut is = db.index_search(Tenant {});
     measure("TSID by metric name", BENCH_SERIES, &mut |_| {
         for (name, tsid) in &series {
             assert_eq!(is.get_tsid_by_metric_name(name, START_DATE), Some(*tsid));
@@ -285,10 +292,10 @@ pub fn bench(dir: &Path) {
         });
     }
     measure("label names", 1, &mut |_| {
-        db.search_label_names(NO_DEADLINE, qt, &[], tr, 1_000_000, 1_000_000).unwrap();
+        db.search_label_names(NO_DEADLINE, qt, Tenant {}, &[], tr, 1_000_000, 1_000_000).unwrap();
     });
     measure("TSDB status", 1, &mut |_| {
-        db.get_tsdb_status(NO_DEADLINE, qt, &[], START_DATE, b"", 10, 1_000_000).unwrap();
+        db.get_tsdb_status(NO_DEADLINE, qt, Tenant {}, &[], START_DATE, b"", 10, 1_000_000).unwrap();
     });
     db.must_close();
 }

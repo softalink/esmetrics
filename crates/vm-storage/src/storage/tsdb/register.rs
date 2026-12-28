@@ -5,6 +5,7 @@ use vm_runtime::querytracer::Tracer;
 use vm_runtime::warnf;
 
 use super::Storage;
+use super::insert::SearchedPartition;
 use crate::storage::index_db::{Span, generate_tsid};
 use crate::storage::metric_name::MetricName;
 use crate::storage::metric_row::{MetricRow, split_metric_name_raw, user_readable_metric_name};
@@ -54,9 +55,8 @@ impl Storage {
             let (partition_rows, tail) = mrs.split_at(n);
             mrs = tail;
 
-            let idb = ptw.idb();
-            let mut is = idb.index_search();
-            let deleted_metric_ids = idb.deleted_metric_ids();
+            let deleted_metric_ids = ptw.idb().deleted_metric_ids();
+            let mut pt = SearchedPartition::new(ptw);
             let mut mn = MetricName::default();
             let mut metric_name = Vec::new();
             for mr in partition_rows {
@@ -70,7 +70,9 @@ impl Storage {
                 let h = tsid_cache::hash(labels);
                 let cached = self.tsid_cache.get(h, labels, metric_group, |series| series.tsid);
                 let cached = cached.filter(|tsid| !deleted_metric_ids.has(tsid.metric_id));
-                if cached.is_some_and(|tsid| is.has_series(date, tsid.metric_id)) {
+                if let Some(tsid) = cached
+                    && pt.with_search(tsid.tenant, |is| is.has_series(date, tsid.metric_id))
+                {
                     // Fast path - the series is already registered.
                     continue;
                 }
@@ -87,15 +89,16 @@ impl Storage {
                 mn.marshal(&mut metric_name);
                 if let Some(tsid) = cached {
                     // Only the enabled index is updated.
-                    idb.create_all_indexes(date, &tsid, &metric_name);
+                    pt.ptw.idb().create_all_indexes(date, &tsid, &metric_name);
                     repopulated_count += 1;
                     continue;
                 }
 
                 // Slow path - search for the series in the index, and create it if it isn't found.
-                let tsid = is.get_tsid_by_metric_name(&metric_name, date).unwrap_or_else(|| {
+                let found = pt.with_search(mn.tenant, |is| is.get_tsid_by_metric_name(&metric_name, date));
+                let tsid = found.unwrap_or_else(|| {
                     let tsid = generate_tsid(&mn);
-                    idb.create_all_indexes(date, &tsid, &metric_name);
+                    pt.ptw.idb().create_all_indexes(date, &tsid, &metric_name);
                     new_series_count += 1;
                     tsid
                 });

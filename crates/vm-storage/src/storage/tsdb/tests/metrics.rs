@@ -14,7 +14,7 @@ fn storage_metric_tracker() {
     s.add_rows(&mrs, DEFAULT_PRECISION_BITS);
     s.debug_flush();
     metrics(&s);
-    let records_count = |s: &Storage, le| s.get_metric_names_stats(10_000, Some(le), "").records.len();
+    let records_count = |s: &Storage, le| s.get_metric_names_stats(None, 10_000, Some(le), "").records.len();
 
     // check stats for metrics with 0 requests count
     assert_eq!(records_count(&s, 0), NUM_ROWS);

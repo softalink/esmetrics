@@ -2,9 +2,10 @@
 //!
 //! It maps tags, metric names and metric ids to each other. The entries are stored in a mergeset.
 //! They must be the same as in Go, since both implementations must be able to read data of each other.
+use std::collections::HashMap;
 use std::path::Path;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicI64, AtomicU64, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use anyhow::Result;
@@ -19,6 +20,7 @@ use super::metric_id_cache::MetricIdCache;
 use super::partition::{CancelCheck, IndexArgs, PartitionIndex, data_flush_interval};
 use super::quote::quote_bytes;
 use super::time::{GLOBAL_INDEX_DATE, GLOBAL_INDEX_TIME_RANGE, MSEC_PER_DAY, TimeRange};
+use crate::tenant::Tenant;
 
 mod delete;
 mod env;
@@ -26,14 +28,15 @@ mod filters;
 mod graphite;
 mod items;
 mod labels;
-mod match_name;
+pub(crate) mod match_name;
 mod metric_ids;
 mod metrics;
 mod per_day;
-mod row;
+pub(crate) mod row;
 mod search;
 mod series;
 mod tag_filter;
+mod tenants;
 mod tsdb_status;
 
 pub use env::IndexDbEnv;
@@ -81,9 +84,9 @@ pub struct IndexDb {
     /// unclean shutdown. The index must be automatically recovered after that.
     missing_metric_names_for_metric_id: AtomicU64,
 
-    /// The minimum timestamp which is known to be missing in the index. It is used only for legacy indexes, since they
-    /// are read-only. Indexes of partitions may receive data with bigger timestamps at any time.
-    pub(super) legacy_min_missing_timestamp: AtomicI64,
+    /// The minimum timestamps which are known to be missing in the index. They are used only for legacy indexes, since
+    /// these are read-only. Indexes of partitions may receive data with bigger timestamps at any time.
+    pub(super) legacy_min_missing_timestamps: Mutex<HashMap<Tenant, i64>>,
 
     /// Cache for fast TagFilters -> MetricIDs lookup.
     tag_filters_to_metric_ids_cache: Arc<lrucache::Cache<Set>>,
@@ -132,7 +135,7 @@ impl IndexDb {
             global_search_calls: AtomicU64::new(0),
             missing_tsids_for_metric_id: AtomicU64::new(0),
             missing_metric_names_for_metric_id: AtomicU64::new(0),
-            legacy_min_missing_timestamp: AtomicI64::new(i64::MAX),
+            legacy_min_missing_timestamps: Mutex::default(),
             tag_filters_to_metric_ids_cache: tag_filters_cache,
             loops_per_date_tag_filter_cache: workingsetcache::Cache::new(memory::allowed() / 128),
             metric_id_cache: MetricIdCache::new(),
@@ -184,15 +187,20 @@ impl IndexDb {
     /// Checks whether the index might have entries within the given time range.
     ///
     /// Returns the part of the time range it might have entries for, or `None` if there are no such entries.
-    pub fn contains_time_range(&self, mut tr: TimeRange) -> Option<TimeRange> {
+    pub fn contains_time_range(&self, tenant: Tenant, tr: TimeRange) -> Option<TimeRange> {
+        let adjusted = self.clamp_time_range(tr)?;
+        // The global index has no dates.
+        let is_found = self.env.disable_per_day_index || self.legacy_contains_time_range(tenant, tr);
+        is_found.then_some(adjusted)
+    }
+
+    /// Like [`Self::contains_time_range`], but doesn't check whether there are entries of a tenant in the index.
+    fn clamp_time_range(&self, mut tr: TimeRange) -> Option<TimeRange> {
         if tr.min_timestamp > tr.max_timestamp || !self.tr.overlaps_with(tr) {
             return None;
         }
         if self.env.disable_per_day_index {
             return Some(GLOBAL_INDEX_TIME_RANGE);
-        }
-        if !self.legacy_contains_time_range(tr) {
-            return None;
         }
         tr.min_timestamp = tr.min_timestamp.max(self.tr.min_timestamp);
         tr.max_timestamp = tr.max_timestamp.min(self.tr.max_timestamp);
@@ -202,10 +210,10 @@ impl IndexDb {
     /// Checks whether the index might have entries for the given date.
     ///
     /// Returns the date adjusted based on whether per-day index is disabled, or `None` if there are no such entries.
-    fn contains_date(&self, date: u64) -> Option<u64> {
+    fn contains_date(&self, tenant: Tenant, date: u64) -> Option<u64> {
         let min_timestamp = (date as i64).saturating_mul(MSEC_PER_DAY);
         let tr = TimeRange { min_timestamp, max_timestamp: min_timestamp.saturating_add(MSEC_PER_DAY - 1) };
-        let tr = self.contains_time_range(tr)?;
+        let tr = self.contains_time_range(tenant, tr)?;
         Some(if tr == GLOBAL_INDEX_TIME_RANGE { GLOBAL_INDEX_DATE } else { date })
     }
 

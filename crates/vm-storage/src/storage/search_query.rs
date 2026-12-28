@@ -6,6 +6,7 @@ use vm_util::stringsutil::limit_string_len;
 use super::block::Block;
 use super::quote::quote_bytes;
 use super::time::{TimeRange, timestamp_to_human_readable_format};
+use crate::tenant::{DEFAULT_MAX_METRICS, Tenant};
 
 /// A query for time series.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -105,15 +106,45 @@ fn unmarshal_uint32<'a>(src: &'a [u8], name: &str) -> Result<(u32, &'a [u8])> {
 }
 
 impl SearchQuery {
-    /// Creates new search query for the given args. Zero `max_metrics` means no limit.
-    pub fn new(start: i64, end: i64, tag_filterss: Vec<Vec<SearchTagFilter>>, max_metrics: usize) -> Self {
-        const MAX_METRICS: usize = 2_000_000_000;
+    /// Creates new search query for the given args. Zero `max_metrics` means [`DEFAULT_MAX_METRICS`].
+    ///
+    /// Go stores the tenant only in `tenant_tokens` and leaves the ids at 0:0. Here they are always the same.
+    pub fn new(
+        tenant: Tenant,
+        start: i64,
+        end: i64,
+        tag_filterss: Vec<Vec<SearchTagFilter>>,
+        max_metrics: usize,
+    ) -> Self {
+        let (account_id, project_id) = tenant.ids();
         Self {
             // This is needed for https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5553
             min_timestamp: start.max(0),
             max_timestamp: end,
             tag_filterss,
-            max_metrics: if max_metrics == 0 { MAX_METRICS } else { max_metrics },
+            max_metrics: if max_metrics == 0 { DEFAULT_MAX_METRICS } else { max_metrics },
+            account_id,
+            project_id,
+            tenant_tokens: vec![tenant.token()],
+            is_multi_tenant: false,
+        }
+    }
+
+    /// Creates a query for multiple tenants.
+    pub fn new_multi_tenant(
+        tenants: Vec<TenantToken>,
+        start: i64,
+        end: i64,
+        tag_filterss: Vec<Vec<SearchTagFilter>>,
+        max_metrics: usize,
+    ) -> Self {
+        Self {
+            tenant_tokens: tenants,
+            is_multi_tenant: true,
+            min_timestamp: start.max(0),
+            max_timestamp: end,
+            tag_filterss,
+            max_metrics,
             ..Self::default()
         }
     }
@@ -230,6 +261,7 @@ mod tests {
     use super::*;
     use crate::go_rand::Rand;
     use crate::storage::tsid::Tsid;
+    use crate::testutil::{HAS_TENANTS, tenant};
 
     /// Go generates random queries with testing/quick.
     fn random_query(rng: &mut Rand) -> SearchQuery {
@@ -287,11 +319,12 @@ mod tests {
         };
         let tag_filterss =
             vec![vec![tf("", "foo", false, false), tf("a", "b\"", true, true)], vec![tf("c", "d", true, false)]];
-        let mut sq = SearchQuery::new(-1, 1000, tag_filterss, 0);
-        assert_eq!((sq.min_timestamp, sq.max_metrics), (0, 2_000_000_000));
+        let mut sq = SearchQuery::new(tenant(), -1, 1000, tag_filterss, 0);
+        assert_eq!((sq.min_timestamp, sq.max_metrics), (0, if HAS_TENANTS { 0 } else { 2_000_000_000 }));
         let filters = r#"filters=[{__name__="foo",a!~"b\""} {c!="d"}]"#;
         let tr = "timeRange=[1970-01-01T00:00:00Z..1970-01-01T00:00:01Z]";
-        assert_eq!(sq.to_string(), format!("accountID=0, projectID=0, {filters}, {tr}"));
+        let (account_id, project_id) = tenant().ids();
+        assert_eq!(sq.to_string(), format!("accountID={account_id}, projectID={project_id}, {filters}, {tr}"));
         sq.is_multi_tenant = true;
         sq.tenant_tokens = vec![TenantToken { account_id: 1, project_id: 2 }, TenantToken::default()];
         assert_eq!(

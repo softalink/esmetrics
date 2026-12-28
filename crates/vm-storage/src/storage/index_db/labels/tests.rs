@@ -5,6 +5,7 @@ use crate::storage::index_db::tests::{
 };
 use crate::storage::metric_name::MetricName;
 use crate::storage::time::{MSEC_PER_DAY, MSEC_PER_HOUR};
+use crate::testutil::tenant;
 
 fn sorted(set: StringSet) -> Vec<String> {
     let mut items: Vec<_> = set.into_iter().map(|s| String::from_utf8(s).unwrap()).collect();
@@ -13,7 +14,7 @@ fn sorted(set: StringSet) -> Vec<String> {
 }
 
 fn label_names(db: &IndexDb, tfss: &[Arc<TagFilters>], tr: TimeRange, max: usize, max_metrics: usize) -> Vec<String> {
-    sorted(db.search_label_names(NO_DEADLINE, &no_trace(), tfss, tr, max, max_metrics).unwrap())
+    sorted(db.search_label_names(NO_DEADLINE, &no_trace(), tenant(), tfss, tr, max, max_metrics).unwrap())
 }
 
 #[test]
@@ -51,9 +52,13 @@ fn index_db_search_label_names_metrics_without_labels() {
         let tr = TimeRange { min_timestamp, max_timestamp: min_timestamp + MSEC_PER_DAY - 1 };
         let dir = tempfile::tempdir().unwrap();
         let db = TestIndexDb::open(&dir, min_timestamp, new_test_env(disable_per_day_index));
-        let mut is = db.index_search();
+        let mut is = db.index_search(tenant());
         for i in 0..NUM_METRICS {
-            let mn = MetricName { metric_group: format!("metric_{i}").into_bytes(), ..MetricName::default() };
+            let mn = MetricName {
+                tenant: tenant(),
+                metric_group: format!("metric_{i}").into_bytes(),
+                ..MetricName::default()
+            };
             get_or_create_tsid(&mut is, &mn, tr.date_range().0);
         }
         drop(is);
@@ -96,9 +101,13 @@ fn check_search_label_values(disable_per_day_index: bool) {
 
     let dir = tempfile::tempdir().unwrap();
     let mut db = TestIndexDb::open(&dir, min_timestamp, new_test_env(disable_per_day_index));
-    let mut is = db.index_search();
+    let mut is = db.index_search(tenant());
     for (day, metric) in (0..NUM_DAYS).flat_map(|day| (0..METRICS_PER_DAY).map(move |metric| (day, metric))) {
-        let mut mn = MetricName { metric_group: format!("metric_{metric:04}").into_bytes(), ..MetricName::default() };
+        let mut mn = MetricName {
+            tenant: tenant(),
+            metric_group: format!("metric_{metric:04}").into_bytes(),
+            ..MetricName::default()
+        };
         mn.add_tag("day", format!("{day}"));
         mn.add_tag("uniq", format!("{:04}", day * METRICS_PER_DAY + metric));
         mn.sort_tags();
@@ -116,7 +125,8 @@ fn check_search_label_values(disable_per_day_index: bool) {
 
     let assert_label_values = |db: &IndexDb, label_name: &str, tfss: &[Arc<TagFilters>], tr, want: &[String]| {
         let name = label_name.as_bytes();
-        let got = db.search_label_values(NO_DEADLINE, &no_trace(), name, tfss, tr, 10_000, 1_000_000_000).unwrap();
+        let got =
+            db.search_label_values(NO_DEADLINE, &no_trace(), tenant(), name, tfss, tr, 10_000, 1_000_000_000).unwrap();
         assert_eq!(sorted(got), want, "{label_name:?}, {}, {tr}", Filters(tfss));
     };
     // Checks values of the `uniq` label for a day and for two days.
@@ -177,7 +187,7 @@ fn filter_label_values() {
     let f = |re: &str, want: StringSet| {
         let tfs = new_tfs(&[(b"key", re.as_bytes(), false, true)]);
         let mut got = StringSet::from_iter(all());
-        super::filter_label_values(&mut got, &tfs.tfs[0], b"key");
+        super::filter_label_values(tenant(), &mut got, &tfs.tfs[0], b"key");
         assert_eq!(got, want, "{re}");
     };
     f("value_.*", StringSet::from_iter(all()));
@@ -189,14 +199,14 @@ fn filter_label_values() {
 fn labels_with_special_chars() {
     let dir = tempfile::tempdir().unwrap();
     let mut db = TestIndexDb::open(&dir, TIMESTAMP, new_test_env(false));
-    let mut mn = MetricName { metric_group: b"na\x00me\x01.x\x02".to_vec(), ..MetricName::default() };
+    let mut mn = MetricName { tenant: tenant(), metric_group: b"na\x00me\x01.x\x02".to_vec(), ..MetricName::default() };
     let mut want_names = StringSet::from_iter([METRIC_GROUP_TAG_KEY.to_vec()]);
     for (key, value) in [(&b"a\x01"[..], &b"x\x00y"[..]), (b"\xff\x02", b"\x01"), (b"z", b"\xfe\x00\x01\x02")] {
         mn.add_tag(key, value);
         want_names.insert(key.to_vec());
     }
     mn.sort_tags();
-    get_or_create_tsid(&mut db.index_search(), &mn, BASE_DATE);
+    get_or_create_tsid(&mut db.index_search(tenant()), &mn, BASE_DATE);
     db.debug_flush();
     let tr = TimeRange { min_timestamp: TIMESTAMP, max_timestamp: TIMESTAMP };
     let by_name = new_tfs(&[(b"", &mn.metric_group, false, false)]);
@@ -206,16 +216,18 @@ fn labels_with_special_chars() {
         env.max_metric_ids_for_direct_labels_lookup = max_direct_lookup;
         db = db.reopen(env);
         for tfss in [&[][..], &[Arc::clone(&by_name)], &[Arc::clone(&by_tag)]] {
-            let names = db.search_label_names(NO_DEADLINE, &no_trace(), tfss, tr, 100, 100).unwrap();
+            let names = db.search_label_names(NO_DEADLINE, &no_trace(), tenant(), tfss, tr, 100, 100).unwrap();
             assert_eq!(names, want_names, "{}", Filters(tfss));
             let tags = mn.tags.iter().map(|tag| (&tag.key[..], &tag.value));
             for (key, value) in tags.chain([(METRIC_GROUP_TAG_KEY, &mn.metric_group)]) {
-                let values = db.search_label_values(NO_DEADLINE, &no_trace(), key, tfss, tr, 100, 100).unwrap();
+                let values =
+                    db.search_label_values(NO_DEADLINE, &no_trace(), tenant(), key, tfss, tr, 100, 100).unwrap();
                 assert_eq!(values, StringSet::from_iter([value.clone()]), "{key:?}, {}", Filters(tfss));
             }
         }
     }
-    let suffixes = db.search_tag_value_suffixes(NO_DEADLINE, &no_trace(), tr, b"", b"na\x00", b'.', 10).unwrap();
+    let suffixes =
+        db.search_tag_value_suffixes(NO_DEADLINE, &no_trace(), tenant(), tr, b"", b"na\x00", b'.', 10).unwrap();
     assert_eq!(suffixes, StringSet::from_iter([b"me\x01.".to_vec()]));
 }
 
@@ -223,17 +235,20 @@ fn labels_with_special_chars() {
 fn graphite_searches() {
     let dir = tempfile::tempdir().unwrap();
     let db = TestIndexDb::open(&dir, TIMESTAMP, new_test_env(false));
-    let mut is = db.index_search();
+    let mut is = db.index_search(tenant());
     let names = ["a.b.c", "a.b.d", "a.bb.c", "a.x", "b", "a"];
     for (i, name) in names.iter().enumerate() {
-        let mn = MetricName { metric_group: name.as_bytes().to_vec(), ..MetricName::default() };
+        let mn = MetricName { tenant: tenant(), metric_group: name.as_bytes().to_vec(), ..MetricName::default() };
         get_or_create_tsid(&mut is, &mn, BASE_DATE - i as u64 % 2);
     }
     drop(is);
     db.debug_flush();
     let tr = TimeRange { min_timestamp: TIMESTAMP - MSEC_PER_DAY, max_timestamp: TIMESTAMP };
     let suffixes = |prefix: &str| {
-        sorted(db.search_tag_value_suffixes(NO_DEADLINE, &no_trace(), tr, b"", prefix.as_bytes(), b'.', 10).unwrap())
+        sorted(
+            db.search_tag_value_suffixes(NO_DEADLINE, &no_trace(), tenant(), tr, b"", prefix.as_bytes(), b'.', 10)
+                .unwrap(),
+        )
     };
     assert_eq!(suffixes(""), ["a", "a.", "b"]);
     assert_eq!(suffixes("a."), ["b.", "bb.", "x"]);
@@ -241,7 +256,7 @@ fn graphite_searches() {
     assert_eq!(suffixes("missing"), [""; 0]);
 
     let search = |query: &str, max_paths| {
-        db.search_graphite_paths(NO_DEADLINE, &no_trace(), tr, b"", query.as_bytes(), max_paths).map(sorted)
+        db.search_graphite_paths(NO_DEADLINE, &no_trace(), tenant(), tr, b"", query.as_bytes(), max_paths).map(sorted)
     };
     let paths = |query| search(query, 100).unwrap();
     assert_eq!(paths("*"), ["a", "b"]);

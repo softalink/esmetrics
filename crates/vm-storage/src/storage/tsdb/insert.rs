@@ -17,6 +17,7 @@ use crate::storage::raw_row::RawRow;
 use crate::storage::time::{MSEC_PER_DAY, MSEC_PER_HOUR};
 use crate::storage::tsid::Tsid;
 use crate::storage::tsid_cache;
+use crate::tenant::Tenant;
 
 mod batch;
 mod limits;
@@ -25,6 +26,7 @@ mod prefill;
 #[cfg(test)]
 mod tests;
 
+pub(super) use batch::SearchedPartition;
 use batch::{Batch, Name};
 
 /// The maximum number of rows processed at once. It limits memory usage.
@@ -92,16 +94,24 @@ impl RowsInserter<'_> {
     /// Adds `samples` with the same labels.
     ///
     /// `labels` must be marshaled with [`marshal_metric_name_raw`](crate::storage::metric_name::marshal_metric_name_raw)
-    /// and mustn't contain the metric group.
+    /// and mustn't contain the metric group. They start with the tenant even if there are no labels.
     pub fn add(&mut self, labels: &[u8], samples: &[Sample<'_>]) {
-        if !labels.is_empty() {
+        let Some((_, tail)) = labels.split_at_checked(Tenant::SIZE) else {
+            // Skip the metric group, since its bytes mustn't be taken for the tenant. Such a name is always rejected.
+            for &sample in samples {
+                self.add_samples(labels, &[Sample { metric_group: &[], ..sample }]);
+            }
+            return;
+        };
+        if !tail.is_empty() {
             self.add_samples(labels, samples);
             return;
         }
-        // Metrics without labels have nothing in common, so do not put all of them to the same cache entry.
+        // Metrics without labels have only the tenant in common, so do not put all of them to the same cache entry.
         let mut name = Vec::new();
         for &sample in samples {
             name.clear();
+            name.extend_from_slice(labels);
             marshal_metric_group_raw(&mut name, sample.metric_group);
             self.add_samples(&name, &[Sample { metric_group: &[], ..sample }]);
         }
@@ -275,7 +285,7 @@ fn add_sample(
     let tsid = match prev {
         Some((_, tsid)) => {
             batch.last_created_metric_id = 0;
-            if s.disable_per_day_index && !batch.with_search(|is| is.has_metric_id(tsid.metric_id)) {
+            if s.disable_per_day_index && !batch.with_search(tsid.tenant, |is| is.has_metric_id(tsid.metric_id)) {
                 // The series isn't registered in the index of the current partition.
                 batch.parse_name(name)?;
                 batch.idb().create_global_indexes(&tsid, &batch.metric_name);
@@ -285,7 +295,7 @@ fn add_sample(
         None => {
             batch.last_created_metric_id = 0;
             let tsid = find_or_create_series(s, batch, name, date)?;
-            batch.add_to_pending_hour_entries(hour, tsid.metric_id);
+            batch.add_to_pending_hour_entries(hour, &tsid);
             tsid
         }
     };
@@ -305,7 +315,7 @@ fn find_or_create_series(s: &Storage, batch: &mut Batch, name: Name<'_>, date: u
     let Name { labels, labels_hash, metric_group } = name;
     let cached = s.tsid_cache.get(labels_hash, labels, metric_group, |series| series.tsid);
     if let Some(tsid) = cached.filter(|tsid| !batch.is_deleted(tsid.metric_id)) {
-        if s.disable_per_day_index && !batch.with_search(|is| is.has_metric_id(tsid.metric_id)) {
+        if s.disable_per_day_index && !batch.with_search(tsid.tenant, |is| is.has_metric_id(tsid.metric_id)) {
             // The found series is from the index of another partition. Create it in the current one.
             // The per-day index is updated later in update_per_date_data.
             batch.parse_name(name)?;
@@ -323,11 +333,12 @@ fn find_or_create_series(s: &Storage, batch: &mut Batch, name: Name<'_>, date: u
     // Register metric name on the cache miss. This allows to track metric names since last cache reset
     // and skip index scan to fill metrics tracker.
     if let Some(tracker) = &s.metrics_tracker {
-        tracker.register_ingest_request(0, 0, &batch.mn.metric_group);
+        let (account_id, project_id) = batch.mn.tenant.ids();
+        tracker.register_ingest_request(account_id, project_id, &batch.mn.metric_group);
     }
 
     let metric_name = std::mem::take(&mut batch.metric_name);
-    let found = batch.with_search(|is| is.get_tsid_by_metric_name(&metric_name, date));
+    let found = batch.with_search(batch.mn.tenant, |is| is.get_tsid_by_metric_name(&metric_name, date));
     batch.metric_name = metric_name;
     let tsid = found.unwrap_or_else(|| {
         // Slowest path - the series isn't found in the index. Create it.

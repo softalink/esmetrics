@@ -9,6 +9,7 @@ use vm_runtime::querytracer::Tracer;
 use vm_storage::storage::metric_name::marshal_metric_name_raw;
 use vm_storage::storage::time::TimeRange;
 use vm_storage::storage::{MetricRow, SearchQuery};
+use vm_storage::tenant::Tenant;
 
 use super::unpack::unmarshal_metric_name;
 use super::{NetStorage, check_deadline, max_workers, new_search_query};
@@ -110,7 +111,7 @@ impl GraphiteStorage for NetStorage {
         let to_row = |row: &MetricNameRow| {
             let mut metric_name_raw = Vec::new();
             let labels = row.labels.iter().map(|(name, value)| (name.as_bytes(), value.as_bytes()));
-            marshal_metric_name_raw(&mut metric_name_raw, labels);
+            marshal_metric_name_raw(&mut metric_name_raw, Tenant {}, labels);
             MetricRow { metric_name_raw, timestamp: row.timestamp, value: 0.0 }
         };
         self.vms.register_metric_names(qt, &rows.iter().map(to_row).collect::<Vec<_>>());

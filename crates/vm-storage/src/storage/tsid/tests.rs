@@ -1,5 +1,6 @@
 use super::*;
 use crate::go_rand::Rand;
+use crate::testutil::{HAS_TENANTS, tenant, tenant_with_ids};
 
 #[test]
 fn marshaled_tsid_size() {
@@ -8,7 +9,7 @@ fn marshaled_tsid_size() {
     // so it may become incompatible with the previously written data.
     let mut dst = Vec::new();
     Tsid::default().marshal(&mut dst);
-    assert_eq!((dst.len(), MARSHALED_TSID_SIZE), (24, 24));
+    assert_eq!((dst.len(), MARSHALED_TSID_SIZE), (Tenant::SIZE + 24, Tenant::SIZE + 24));
 }
 
 #[test]
@@ -43,7 +44,10 @@ fn tsid_less() {
 
 /// Go generates random ids via `testing/quick`.
 pub(in crate::storage) fn random_tsid(rng: &mut Rand) -> Tsid {
+    // The sequence of random numbers stays the same without tenants.
+    let tenant = if HAS_TENANTS { tenant_with_ids(rng.int63() as u32, rng.int63() as u32) } else { tenant() };
     Tsid {
+        tenant,
         metric_group_id: (rng.int63() << 1 ^ rng.int63()) as u64,
         job_id: rng.int63() as u32,
         instance_id: rng.int63() as u32,
