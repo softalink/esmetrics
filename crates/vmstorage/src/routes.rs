@@ -76,8 +76,7 @@ fn insert(vms: &VMStorage, w: &mut ResponseWriter, r: &mut Request) -> bool {
         let _ = w.write_all(body.as_bytes());
         return true;
     }
-    let token = Token::new_possible_multitenant(&path.auth_token)
-        .with_context(|| format!("auth error: cannot parse authToken {}", Quoted(&path.auth_token)));
+    let token = Token::new_possible_multitenant(&path.auth_token).context("auth error");
     let at = match token {
         Ok(at) => at,
         Err(e) => {
@@ -94,4 +93,33 @@ fn insert(vms: &VMStorage, w: &mut ResponseWriter, r: &mut Request) -> bool {
         }
     }
     true
+}
+
+#[cfg(test)]
+mod tests {
+    use vm_storage::storage::{OpenOptions, Storage};
+
+    use super::*;
+
+    #[test]
+    fn errors_of_the_ingestion_api() {
+        let dir = tempfile::tempdir().unwrap();
+        let vms = VMStorage::new(Storage::must_open(dir.path(), OpenOptions::default()), 1);
+        for (path, want) in [
+            (
+                "/insert/a:b/prometheus/api/v1/write",
+                r#"auth error: cannot parse authToken "a:b": cannot parse accountID from "a": strconv.ParseUint: parsing "a": invalid syntax"#,
+            ),
+            (
+                "/insert/1:2:3/prometheus",
+                r#"auth error: cannot parse authToken "1:2:3": unexpected number of items in authToken "1:2:3"; got 3; want 1 or 2"#,
+            ),
+        ] {
+            let mut w = ResponseWriter::recorder();
+            assert!(insert(&vms, &mut w, &mut Request::new("POST", path).unwrap()));
+            let body = String::from_utf8_lossy(w.body()).into_owned();
+            assert_eq!((w.status(), body.trim_end()), (400, want));
+        }
+        vms.stop();
+    }
 }

@@ -1,5 +1,6 @@
 //! `/{prefix}/{tenantID}/{suffix}` paths.
 use anyhow::{Result, anyhow, bail};
+use vm_runtime::gofmt::Quoted;
 
 use crate::headers::Headers;
 
@@ -20,21 +21,23 @@ fn split_segment(s: &str) -> Option<(&str, &str)> {
 
 /// Parses `/{prefix}/{authToken}/{suffix}`.
 pub fn parse_path(path: &str) -> Result<Path> {
+    let quoted = Quoted(path);
     let Some((prefix, rest)) = split_segment(path) else {
-        bail!("cannot find {{prefix}} in {path:?}; expecting /{{prefix}}/{{authToken}}/{{suffix}} format");
+        bail!("cannot find {{prefix}} in {quoted}; expecting /{{prefix}}/{{authToken}}/{{suffix}} format");
     };
     let Some((auth_token, suffix)) = split_segment(rest) else {
-        bail!("cannot find {{authToken}} in {path:?}; expecting /{{prefix}}/{{authToken}}/{{suffix}} format");
+        bail!("cannot find {{authToken}} in {quoted}; expecting /{{prefix}}/{{authToken}}/{{suffix}} format");
     };
     Ok(Path { prefix: prefix.to_owned(), auth_token: auth_token.to_owned(), suffix: suffix.replace("//", "/") })
 }
 
 /// [`parse_path`] with the error texts of the cluster version.
 pub fn parse_tenant_path(path: &str) -> Result<Path> {
+    let quoted = Quoted(path);
     parse_path(path).map_err(|_| {
         let missing = if split_segment(path).is_none() { "prefix" } else { "tenantID" };
         anyhow!(
-            "cannot find {{{missing}}} in {path:?}; expecting /{{prefix}}/{{tenantID}}/{{suffix}} format; {URL_FORMAT}"
+            "cannot find {{{missing}}} in {quoted}; expecting /{{prefix}}/{{tenantID}}/{{suffix}} format; {URL_FORMAT}"
         )
     })
 }
@@ -42,14 +45,15 @@ pub fn parse_tenant_path(path: &str) -> Result<Path> {
 /// Like [`parse_path`], but the tenant may be omitted from the path and given by the
 /// `AccountID` and `ProjectID` headers instead; it defaults to `0:0`.
 pub fn parse_path_and_headers(path: &str, headers: &Headers) -> Result<Path> {
+    let quoted = Quoted(path);
     let Some((prefix, tail)) = split_segment(path) else {
         bail!(
-            "cannot find {{prefix}} in {path:?}; expecting /{{prefix}}/{{suffix}} or /{{prefix}}/{{tenantID}}/{{suffix}} format; {URL_FORMAT}"
+            "cannot find {{prefix}} in {quoted}; expecting /{{prefix}}/{{suffix}} or /{{prefix}}/{{tenantID}}/{{suffix}} format; {URL_FORMAT}"
         );
     };
     if tail.is_empty() {
         bail!(
-            "cannot find {{suffix}} in {path:?}; expecting /{{prefix}}/{{suffix}} or /{{prefix}}/{{tenantID}}/{{suffix}} format; {URL_FORMAT}"
+            "cannot find {{suffix}} in {quoted}; expecting /{{prefix}}/{{suffix}} or /{{prefix}}/{{tenantID}}/{{suffix}} format; {URL_FORMAT}"
         );
     }
     let (auth_token, suffix) = match tail.split_once('/') {

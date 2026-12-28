@@ -21,8 +21,7 @@ pub(crate) fn insert_handler(req: &mut HttpRequest<'_>) -> Result<()> {
         // This is not our link.
         bail!("unexpected path requested on HTTP OpenTSDB server: {}", Quoted(&path));
     }
-    let at = Token::new_possible_multitenant(&p.auth_token)
-        .with_context(|| format!("auth error: cannot parse authToken {}", Quoted(&p.auth_token)))?;
+    let at = Token::new_possible_multitenant(&p.auth_token).context("auth error")?;
     match p.suffix.as_str() {
         "api/put" | "opentsdb/api/put" => {
             let extra_labels = get_extra_labels(&path, &args)?;

@@ -82,9 +82,7 @@ fn handle(w: &mut ResponseWriter, r: &mut Request) -> bool {
         // This is not our link.
         return false;
     }
-    let at = Token::new_possible_multitenant(&path.auth_token)
-        .with_context(|| format!("auth error: cannot parse authToken {}", Quoted(&path.auth_token)));
-    match at {
+    match Token::new_possible_multitenant(&path.auth_token).context("auth error") {
         Ok(at) => route(at, w, r, &path.suffix),
         Err(e) => {
             errorf(w, r, &e);

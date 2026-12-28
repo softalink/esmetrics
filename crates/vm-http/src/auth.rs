@@ -1,5 +1,6 @@
 //! `lib/auth`: tenant tokens.
 use anyhow::{Context, Result, anyhow, bail};
+use vm_runtime::gofmt::Quoted;
 
 /// The tenant of a request.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Hash)]
@@ -24,7 +25,7 @@ pub fn token_string(token: Option<&Token>) -> String {
 }
 
 fn parse_id(s: &str, what: &str) -> Result<u32> {
-    let err = |why: &str| anyhow!("cannot parse {what} from {s:?}: strconv.ParseUint: parsing {s:?}: {why}");
+    let err = |why: &str| anyhow!("cannot parse {what} from {s}: strconv.ParseUint: parsing {s}: {why}", s = Quoted(s));
     if s.is_empty() || !s.bytes().all(|b| b.is_ascii_digit()) {
         return Err(err("invalid syntax"));
     }
@@ -32,16 +33,16 @@ fn parse_id(s: &str, what: &str) -> Result<u32> {
 }
 
 impl Token {
-    /// `NewToken`: parses `accountID[:projectID]`.
+    /// `NewToken` of the cluster version: parses `accountID[:projectID]`.
     pub fn new(auth_token: &str) -> Result<Token> {
-        Self::parse(auth_token).with_context(|| format!("cannot parse authToken {auth_token:?}"))
+        Self::parse(auth_token).with_context(|| format!("cannot parse authToken {}", Quoted(auth_token)))
     }
 
-    /// `ParseToken`: like [`new`](Self::new), but the error doesn't start with the token.
+    /// `ParseToken`: like [`new`](Self::new), but the error doesn't start with the token. This is `NewToken` of the single-node version.
     pub fn parse(auth_token: &str) -> Result<Token> {
         let items: Vec<&str> = auth_token.split(':').collect();
         if items.len() > 2 {
-            bail!("unexpected number of items in authToken {auth_token:?}; got {}; want 1 or 2", items.len());
+            bail!("unexpected number of items in authToken {}; got {}; want 1 or 2", Quoted(auth_token), items.len());
         }
         Ok(Token {
             account_id: parse_id(items[0], "accountID")?,
@@ -95,6 +96,12 @@ mod tests {
         let err = Token::new("a:b").unwrap_err();
         let want = "cannot parse authToken \"a:b\": cannot parse accountID from \"a\": strconv.ParseUint: parsing \"a\": invalid syntax";
         assert_eq!(format!("{err:#}"), want);
+        // Go escapes control characters in another way than Rust.
+        let err = Token::parse("\u{1}").unwrap_err();
+        assert_eq!(
+            format!("{err:#}"),
+            r#"cannot parse accountID from "\x01": strconv.ParseUint: parsing "\x01": invalid syntax"#
+        );
     }
 
     #[test]

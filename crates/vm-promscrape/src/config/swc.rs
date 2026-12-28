@@ -298,7 +298,7 @@ impl ScrapeWorkConfig {
         let auth_token = if tenant_id.is_empty() {
             None
         } else {
-            Some(Token::new(&tenant_id).with_context(|| {
+            Some(Token::parse(&tenant_id).with_context(|| {
                 format!("cannot parse __tenant_id__={} for job={}", Quoted(&tenant_id), Quoted(&self.job_name))
             })?)
         };
