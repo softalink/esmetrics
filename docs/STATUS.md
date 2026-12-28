@@ -263,7 +263,7 @@
   - The security review and the benchmarks of the merged state follow below.
 - 2026-12-28: SECURITY REVIEW of the cluster programs by reading (no crashes, no denial of service): no finding of MEDIUM or above, and no path between tenants outside of the
   multitenant mode. Three properties inherited from Go are in README. Not reviewed again: the code shared with the single-node server, and the JavaScript of vmui.
-- 2026-12-28: FINAL RESULTS OF THE WHOLE RELEASE (binaries built from c309823; later commits change only docs and scripts), TSBS cpu-only, 4000 hosts, 3 days, 3 alternating runs per side
+- 2026-12-28: Results of the whole release at c309823 (superseded by the last entry), TSBS cpu-only, 4000 hosts, 3 days, 3 alternating runs per side
   on agent-2.home, results `f2-*` (single-node) and `f2c-*` (cluster) in `~/esmetrics-ref/work`. Medians Go -> Rust. All 12 runs stored 1036800000 samples and settled.
 
   | | Single-node | Cluster |
@@ -281,3 +281,28 @@
   - Guard rail for the cluster: `tools/compare_cluster_tsbs.py`, 4000 hosts, 1 day (345600000 rows on both sides): all 8300 TSBS query responses and 10 exports equal Go's byte for byte, all with
     status 200, complete and not empty. The same with 100 hosts. It wasn't done with the 3 days of data.
   - The load averages at the start (Go up to 8.2, Rust up to 4.2) come from the run before. `f2-go-1` started on an idle host and gave the same numbers as the other Go runs. No cluster run started idle.
+- 2026-12-28: ALL OF GO'S INTEGRATION TESTS PASS with Rust programs (4fd64cc), 58/58 cluster and 51/51 single: 20 and 3 runs in a row.
+  - `TestClusterTenantsToTenantsVmctlNativeProtocol` and `TestMixedGraphiteQueries` flush the storage before the data has arrived, and the empty result stays cached for 10 s. The former still fails
+    always with official programs. Here vminsert answers a native import after the storage nodes have the rows, and `/internal/force_flush` waits up to 200 ms for received data (`vm_protocol::pending`).
+    Both passed 40 of 40 extra runs. The changes were reviewed in a fresh context; its five findings are fixed.
+  - `TestClusterBackupRestore` and `TestLegacy132ClusterBackupRestore` fail now and then when they run in parallel, since both start vmbackup on port 8420. Go's vmbackup exits with the same error when the
+    port is in use. `tools/apptest.sh` runs the tests of backups one after the other, and removes the data which failed tests leave behind.
+  - The append cases of `TestAppendPartsToMerge` are ported. 4 partial ports remain in DESIGN.md: they check values or functions which don't exist in Rust.
+  - Checks at 4fd64cc: 2679 Rust tests passed, 0 failed, 0 ignored; manifest complete; `cluster_compat`, `vminsert_compat`, `vmselect_compat`, `mixed_cluster`: no differences;
+    `compare_responses` as before; `compare_cluster_tsbs` equal with 100 hosts (4000 hosts were compared at c309823).
+- 2026-12-28: FINAL RESULTS (binaries built from 4fd64cc; later commits change only docs and `tools/apptest.sh`), TSBS cpu-only, 4000 hosts, 3 days, 3 alternating runs per side on agent-2.home,
+  results `f3-*` (single-node) and `f3c-*` (cluster) in `~/esmetrics-ref/work`. Medians Go -> Rust. All 12 runs stored 1036800000 samples and settled.
+
+  | | Single-node | Cluster |
+  |---|---|---|
+  | CPU load, s | 2087 -> 355.2 | 2526 -> 1438 |
+  | CPU queries, s | 886.7 -> 373.9 | 1026 -> 464.9 |
+  | Peak RSS, MB | 1149 -> 888.3 | 2920 -> 1843 |
+  | Peak anonymous RSS, MB | 1121 -> 530.6 | 1779 -> 902.6 |
+  | Storage settled, with / without cache, MB | 427.1 -> 362.3 / 401.1 -> 341.3 | 454.4 -> 358.9 / 440.1 -> 344.6 |
+  | Storage merged, with / without cache, MB | 378 -> 312 / 378 -> 311.7 | 393 -> 328.4 / 378.7 -> 314.1 |
+  | Ingest, M samples/s | 1.963 -> 11.53 | 1.641 -> 2.506 |
+  | Mean latency of the 11 query types | 0.42x-0.73x | 0.45x-1.00x |
+
+  The ranges of the primary metrics never overlap. `single-groupby-1-8-1` in the cluster is level (1.86 ms on both sides, Go 1.81-2.05, Rust 1.85-1.87); `compare.py` marks it as worse, since the
+  medians are equal to 3 digits. The load averages at the start come from the run before; only `f3-go-1` started on an idle host.

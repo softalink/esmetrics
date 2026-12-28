@@ -146,10 +146,10 @@ two vmstorage and one vmselect on one machine, and its numbers are sums over the
 
 | | Single-node: Go | Rust | Cluster: Go | Rust |
 |---|---|---|---|---|
-| CPU, load | 2101 s | 361 s | 2521 s | 1439 s |
-| CPU, queries | 849 s | 376 s | 1049 s | 464 s |
-| Peak RSS | 1142 MB | 850 MB | 2867 MB | 1838 MB |
-| Storage, settled / merged | 442 / 378 MB | 348 / 312 MB | 458 / 393 MB | 354 / 329 MB |
+| CPU, load | 2087 s | 355 s | 2526 s | 1438 s |
+| CPU, queries | 887 s | 374 s | 1026 s | 465 s |
+| Peak RSS | 1149 MB | 888 MB | 2920 MB | 1843 MB |
+| Storage, settled / merged | 427 / 378 MB | 362 / 312 MB | 454 / 393 MB | 359 / 328 MB |
 
 The results depend on the workload. With other data, load CPU is about 0.55-0.7x of Go's and the storage size is about the same.
 [bench/README.md](bench/README.md) defines the comparison and lists other workloads.
