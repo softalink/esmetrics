@@ -8,6 +8,7 @@ use metricsql::compile_regexp_anchored;
 use parking_lot::Mutex;
 use vm_runtime::querytracer::Tracer;
 
+use crate::product::PartialResponse;
 use crate::promql::series_source::{QueryStorage, SearchQuery, Series, SeriesFn, SeriesSet};
 use crate::searchutil::Deadline;
 use crate::storage::{MetricName, TagFilter};
@@ -16,7 +17,7 @@ use crate::storage::{MetricName, TagFilter};
 pub(crate) struct NoStorage;
 
 impl QueryStorage for NoStorage {
-    fn search(&self, _: &Tracer, sq: &SearchQuery, _: &Deadline) -> Result<Box<dyn SeriesSet>> {
+    fn search(&self, _: &Tracer, sq: &SearchQuery, _: &Deadline, _: &PartialResponse) -> Result<Box<dyn SeriesSet>> {
         panic!("unexpected storage search: {sq:?}")
     }
 
@@ -65,7 +66,7 @@ struct MemSeriesSet {
 }
 
 impl QueryStorage for MemStorage {
-    fn search(&self, _: &Tracer, sq: &SearchQuery, _: &Deadline) -> Result<Box<dyn SeriesSet>> {
+    fn search(&self, _: &Tracer, sq: &SearchQuery, _: &Deadline, _: &PartialResponse) -> Result<Box<dyn SeriesSet>> {
         self.queries.lock().push(sq.clone());
         let found = (0..self.series.len())
             .filter(|&i| {

@@ -11,6 +11,7 @@ use vm_runtime::querytracer::Tracer;
 use vm_runtime::{flag, gofmt};
 
 use super::{cannot_evaluate, eval_expr, is_constant, rollup, spawn_eval};
+use crate::product::OPTIMIZE_ONLY_CACHEABLE_TIME_RANGES;
 use crate::promql::aggr_incremental::get_incremental_aggr_func_callbacks;
 use crate::promql::binary_op::{BinaryOpFuncArg, get_binary_op_func};
 use crate::promql::eval_config::EvalConfig;
@@ -113,7 +114,8 @@ fn exec_binary_op_args(qt: &Tracer, ec: &EvalConfig, be: &BinaryOpExpr) -> Resul
 }
 
 pub(super) fn should_optimize_repeated_binary_op_subexprs(ec: &EvalConfig, first: &Expr, second: &Expr) -> bool {
-    if !ec.optimize_repeated_binary_op_subexprs || ec.start == ec.end || !ec.may_cache() {
+    let may_cache = if OPTIMIZE_ONLY_CACHEABLE_TIME_RANGES { ec.may_cache() } else { ec.may_cache };
+    if !ec.optimize_repeated_binary_op_subexprs || ec.start == ec.end || !may_cache {
         return false;
     }
     let mut candidates_first = HashSet::new();

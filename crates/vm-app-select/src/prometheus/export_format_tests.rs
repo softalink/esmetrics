@@ -4,7 +4,7 @@ use super::*;
 
 fn metric_name(group: &[u8], tags: &[(&[u8], &[u8])]) -> MetricName {
     let tags = tags.iter().map(|&(key, value)| Tag { key: key.to_vec(), value: value.to_vec() }).collect();
-    MetricName { metric_group: group.to_vec(), tags }
+    MetricName { metric_group: group.to_vec(), tags, ..MetricName::default() }
 }
 
 fn csv_header(field_names: &[&str]) -> String {

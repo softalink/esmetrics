@@ -6,9 +6,8 @@ use vm_app_select::netstorage::{NetStorage, init_tmp_blocks_dir};
 use vm_app_select::prometheus::{StartTime, query_handler};
 use vm_fs::fs;
 use vm_http::httpserver::{self, Request, ResponseWriter, ServeOptions, errorf};
-use vm_promql::promql::rollup_result_cache::{
-    IngestedRow, init_rollup_result_cache, reset_rollup_result_cache_if_needed, stop_rollup_result_cache,
-};
+use vm_promql::cache_reset::{IngestedRow, reset_rollup_result_cache_if_needed};
+use vm_promql::promql::rollup_result_cache::{init_rollup_result_cache, stop_rollup_result_cache};
 use vm_runtime::querytracer::Tracer;
 use vm_runtime::{fatalf, flagutil, panicf};
 

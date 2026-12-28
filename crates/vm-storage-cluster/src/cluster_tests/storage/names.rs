@@ -161,12 +161,19 @@ fn metric_rows_marshal_unmarshal() {
     let mut data = Vec::new();
     rows.iter().for_each(|r| marshal_metric_row(&mut data, &r.metric_name_raw, r.timestamp, r.value));
 
-    let mut got = Vec::new();
-    let tail = unmarshal_metric_rows(&mut got, &data, 2).unwrap();
-    assert_eq!(got, rows[..2]);
-    assert!(unmarshal_metric_rows(&mut got, tail, 100).unwrap().is_empty());
-    assert_eq!(got, rows);
-    assert!(unmarshal_metric_rows(&mut Vec::new(), &data[..data.len() - 1], 100).is_err());
+    let refs: Vec<_> = rows.iter().map(MetricRow::as_ref).collect();
+    let (mut got, mut src) = (Vec::new(), &data[..]);
+    unmarshal_metric_rows(&mut got, &mut src, 2).unwrap();
+    assert_eq!(got, refs[..2]);
+    unmarshal_metric_rows(&mut got, &mut src, 100).unwrap();
+    assert_eq!(got, refs);
+    assert!(src.is_empty());
+
+    // The valid rows precede the broken one.
+    let (mut got, mut src) = (Vec::new(), &data[..data.len() - 1]);
+    assert!(unmarshal_metric_rows(&mut got, &mut src, 100).is_err());
+    assert_eq!(got, refs[..2]);
+    assert_eq!(src.len(), data.len() / 3 - 1);
 }
 
 /// The format of `byTenant` in the files with metric ids of an hour.

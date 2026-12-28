@@ -21,12 +21,16 @@ mod prompb_insert;
 pub mod prompush;
 mod promremotewrite;
 mod promscrape;
-pub mod relabel;
+mod relabel;
+mod relabel_reload;
 mod request;
 mod request_handler;
+mod responses;
+mod servers;
 mod vmimport;
 mod zabbixconnector;
 
 pub use lifecycle::{InitOptions, StartPromscrape, init, stop};
 pub use promscrape::Promscrape;
+pub use relabel_reload::check_relabel_config;
 pub use request_handler::request_handler;

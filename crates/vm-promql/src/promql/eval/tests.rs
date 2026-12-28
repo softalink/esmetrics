@@ -3,6 +3,7 @@
 use metricsql::{BinaryOpExpr, Expr};
 
 use super::binary::should_optimize_repeated_binary_op_subexprs;
+use crate::product::{OPTIMIZE_ONLY_CACHEABLE_TIME_RANGES, QueryTenants};
 use crate::promql::eval_config::EvalConfig;
 use crate::storage::Tag;
 
@@ -121,14 +122,17 @@ fn should_optimize_repeated_binary_op_subexprs_gate() {
         step: 1000,
         may_cache,
         optimize_repeated_binary_op_subexprs: optimize,
-        ..Default::default()
+        ..EvalConfig::new(QueryTenants::for_tests())
     };
 
     f("disabled optimization", config(1000, false, false, 2000), false);
     f("disabled cache", config(1000, false, true, 2000), false);
     f("instant query", config(1000, true, true, 1000), false);
     f("repeated cacheable aggregate subexpression", config(1000, true, true, 2000), true);
-    f("unaligned range query", config(1001, true, true, 2000), false);
+    f("unaligned range query", config(1001, true, true, 2000), !OPTIMIZE_ONLY_CACHEABLE_TIME_RANGES);
+    // The rows of the cluster version.
+    f("disabled optimization", config(1000, true, false, 2000), false);
+    f("instant query", config(1000, false, true, 1000), false);
 }
 
 #[test]
@@ -141,7 +145,7 @@ fn should_optimize_repeated_binary_op_subexprs_expressions() {
             step: 1000,
             may_cache: true,
             optimize_repeated_binary_op_subexprs: true,
-            ..Default::default()
+            ..EvalConfig::new(QueryTenants::for_tests())
         };
         let result = should_optimize_repeated_binary_op_subexprs(&ec, &be.left, &be.right);
         assert_eq!(result, expected, "unexpected result for {name:?}; query: {q:?}");

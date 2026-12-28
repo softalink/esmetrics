@@ -3,7 +3,7 @@ use vm_protocol::prommetadata;
 use vm_protocol::prompb::{TimeSeries, WriteRequest};
 use vm_runtime::errorf;
 
-use crate::common::{InsertCtx, protocol_metrics, write_metadata};
+use crate::common::{At, InsertCtx, Target, protocol_metrics, write_metadata};
 use crate::relabel::Relabeler;
 
 protocol_metrics!(METRICS, "promscrape", true);
@@ -28,7 +28,7 @@ pub fn push(wr: &WriteRequest<'_>) {
         push_block(&block);
     }
     if prommetadata::is_enabled() {
-        match write_metadata(&wr.metadata) {
+        match write_metadata(At {}, &wr.metadata) {
             Ok(()) => METRICS.add_metadata(wr.metadata.len()),
             Err(e) => errorf!("cannot write promscrape metrics metadata to storage: {:#}", e),
         }
@@ -36,9 +36,9 @@ pub fn push(wr: &WriteRequest<'_>) {
 }
 
 fn push_block(tss: &[TimeSeries<'_, '_>]) {
-    let vms = vm_app_storage::storage();
+    let target = Target::current();
     let relabel = Relabeler::load();
-    let mut ctx = InsertCtx::new(&vms, &relabel);
+    let mut ctx = InsertCtx::new(&target, &relabel, At {});
     let has_relabeling = relabel.has_relabeling();
     let mut rows_total = 0;
     for ts in tss {
@@ -55,8 +55,7 @@ fn push_block(tss: &[TimeSeries<'_, '_>]) {
             return;
         }
     }
-    METRICS.add_rows(rows_total);
-    if let Err(e) = ctx.finish() {
+    if let Err(e) = ctx.finish(&METRICS, rows_total) {
         errorf!("cannot flush promscrape data to storage: {:#}", e);
     }
 }

@@ -5,6 +5,7 @@ use std::sync::{Arc, Mutex};
 use std::thread::ThreadId;
 
 use anyhow::Result;
+use vm_promql::product::{PartialResponse, QueryTenants};
 use vm_promql::promql::{QueryStorage, SearchQuery, Series, SeriesFn, SeriesSet};
 use vm_promql::searchutil::Deadline;
 use vm_promql::storage::MetricName;
@@ -22,6 +23,7 @@ pub(crate) struct TestStorage {
     pub search_threads: Mutex<HashSet<ThreadId>>,
     /// The stack which `search` and the series callbacks need, like a real storage.
     pub stack_pad: bool,
+    pub partial: PartialResponse,
 }
 
 /// Fails with a stack overflow unless there is this much stack left.
@@ -84,7 +86,7 @@ impl SeriesSet for Found {
 }
 
 impl QueryStorage for TestStorage {
-    fn search(&self, _: &Tracer, sq: &SearchQuery, _: &Deadline) -> Result<Box<dyn SeriesSet>> {
+    fn search(&self, _: &Tracer, sq: &SearchQuery, _: &Deadline, _: &PartialResponse) -> Result<Box<dyn SeriesSet>> {
         let filters: Vec<String> = sq.tag_filterss.iter().flatten().map(ToString::to_string).collect();
         self.search_threads.lock().expect("lock").insert(std::thread::current().id());
         self.record(format!("search {}", filters.join(",")));
@@ -100,6 +102,14 @@ impl QueryStorage for TestStorage {
 }
 
 impl GraphiteStorage for TestStorage {
+    fn tenants(&self) -> QueryTenants {
+        QueryTenants::for_tests()
+    }
+
+    fn partial(&self) -> &PartialResponse {
+        &self.partial
+    }
+
     fn label_values(&self, _: &Tracer, label: &str, _: &SearchQuery, _: usize, _: &Deadline) -> Result<Vec<String>> {
         self.record(format!("label_values {label}"));
         let mut names: Vec<String> = self.metric_groups().collect();

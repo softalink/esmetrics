@@ -6,17 +6,14 @@ use std::io::Read;
 use std::sync::Arc;
 
 use anyhow::Result;
-use vm_app_storage::Sample;
 use vm_http::httpserver::Request;
 use vm_protocol::prompb::Label;
 use vm_protocol::protoparser::influx::{Row, Rows, stream};
 use vm_runtime::flag;
-use vm_storage::storage::metric_name::marshal_metric_name_raw;
-use vm_storage::tenant::Tenant;
 use vm_storage::timeserieslimits;
 use vm_util::pool::Pool;
 
-use crate::common::{InsertCtx, protocol_metrics, recycle_vec, sort_labels_if_needed};
+use crate::common::{At, InsertCtx, Sample, Target, protocol_metrics, recycle_vec, sort_labels_if_needed};
 use crate::relabel::Relabeler;
 use crate::request::{content_encoding, extra_labels};
 
@@ -64,12 +61,12 @@ struct Scratch {
 static SCRATCH: Pool<Scratch> = Pool::new(16);
 
 /// Inserts the data of a TCP connection or of a UDP packet.
-pub(crate) fn insert_handler_for_reader(r: &mut dyn Read) -> Result<()> {
-    stream::parse(r, "", true, "", "", |db, rows| insert_rows(db, rows, &[]))
+pub(crate) fn insert_handler_for_reader(at: At, r: &mut dyn Read) -> Result<()> {
+    stream::parse(r, "", true, "", "", move |db, rows| insert_rows(at, db, rows, &[]))
 }
 
 /// Handles `/write` and the other InfluxDB write paths.
-pub(crate) fn insert_handler_for_http(req: &mut Request) -> Result<()> {
+pub(crate) fn insert_handler_for_http(at: At, req: &mut Request) -> Result<()> {
     let extra_labels = Arc::new(extra_labels(req)?);
     let q = req.query();
     let precision = q.get("precision").to_owned();
@@ -78,17 +75,16 @@ pub(crate) fn insert_handler_for_http(req: &mut Request) -> Result<()> {
     let encoding = content_encoding(req);
     let is_stream_mode = req.header("Stream-Mode") == "1";
     stream::parse(&mut req.body, &encoding, is_stream_mode, &precision, &db, move |db, rows| {
-        insert_rows(db, rows, &extra_labels)
+        insert_rows(at, db, rows, &extra_labels)
     })
 }
 
-fn insert_rows(db: &str, rows: &Rows<'_>, extra_labels: &[Label<'static>]) -> Result<()> {
+fn insert_rows(at: At, db: &str, rows: &Rows<'_>, extra_labels: &[Label<'static>]) -> Result<()> {
     let relabel = Relabeler::load();
-    let vms = vm_app_storage::storage();
-    let mut ctx = InsertCtx::new(&vms, &relabel);
+    let target = Target::current();
+    let mut ctx = InsertCtx::new(&target, &relabel, at);
     let rows_total = insert_into(&mut ctx, &Options::from_flags(), db, rows, extra_labels)?;
-    METRICS.add_rows(rows_total);
-    ctx.finish()
+    ctx.finish(&METRICS, rows_total)
 }
 
 /// Appends the metric name of the field `key`.
@@ -146,12 +142,7 @@ fn insert_into<'a>(
         {
             continue;
         }
-        ctx.name.clear();
-        marshal_metric_name_raw(
-            &mut ctx.name,
-            Tenant {},
-            ctx.labels.iter().map(|l| (l.name.as_ref(), l.value.as_ref())),
-        );
+        ctx.prepare_fields();
 
         scratch.groups.clear();
         for f in r.fields {
@@ -170,12 +161,12 @@ fn insert_into<'a>(
                 continue;
             }
             // A series without any label can't be stored.
-            if ctx.name.is_empty() && metric_group.is_empty() {
+            if metric_group.is_empty() && !ctx.has_shared_labels() {
                 continue;
             }
             samples.push(Sample { metric_group, timestamp: r.timestamp, value: f.value });
         }
-        ctx.writer.write(&ctx.name, &samples)?;
+        ctx.write_fields(&samples)?;
         // The vector is reused for the next line.
         scratch.samples = recycle_vec(samples);
     }

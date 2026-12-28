@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
 use vm_http::httpserver::ResponseWriter;
+use vm_promql::product::PartialResponse;
 use vm_promql::promql::{QueryStats, Timeseries};
 use vm_promql::storage::MetricName;
 use vm_protocol::prompb::MetricType;
@@ -21,6 +22,7 @@ use super::json::{
 };
 use super::scalable_writer::{Writer, buffered};
 use crate::netstorage::unmarshal_metric_name;
+use crate::product::{BROKEN_NAME_PREFIX, success_prefix};
 
 /// Writers send the buffer when it reaches this size.
 const FLUSH_SIZE: usize = 48 * 1024;
@@ -69,8 +71,15 @@ impl<'a> Response<'a> {
 }
 
 /// `LabelsResponse` and `LabelValuesResponse`. `what` describes the values for the trace.
-pub(super) fn write_strings_response(rw: &mut Response, values: &[Vec<u8>], what: &str, qt: &Tracer) {
-    rw.push(r#"{"status":"success","data":["#);
+pub(super) fn write_strings_response(
+    rw: &mut Response,
+    partial: &PartialResponse,
+    values: &[Vec<u8>],
+    what: &str,
+    qt: &Tracer,
+) {
+    rw.push(success_prefix(partial));
+    rw.push("[");
     rw.list(values, |dst, value| append_json_string(dst, value));
     rw.push("]");
     qt.printf(format_args!("generate response for {} {what}", values.len()));
@@ -80,8 +89,14 @@ pub(super) fn write_strings_response(rw: &mut Response, values: &[Vec<u8>], what
 }
 
 /// `MetadataResponse`
-pub(super) fn write_metadata_response(rw: &mut Response, rows: &[Arc<metricsmetadata::Row>], qt: &Tracer) {
-    rw.push(r#"{"status":"success","data": {"#);
+pub(super) fn write_metadata_response(
+    rw: &mut Response,
+    partial: &PartialResponse,
+    rows: &[Arc<metricsmetadata::Row>],
+    qt: &Tracer,
+) {
+    rw.push(success_prefix(partial));
+    rw.push(" {");
     rw.list(rows, |dst, row| {
         append_json_string(dst, &row.metric_family_name);
         dst.extend_from_slice(br#": [{"type":"#);
@@ -102,19 +117,27 @@ pub(super) fn write_metadata_response(rw: &mut Response, rows: &[Arc<metricsmeta
 }
 
 /// `SeriesCountResponse`
-pub(super) fn write_series_count_response(rw: &mut Response, n: u64) {
-    rw.push(r#"{"status":"success","data":["#);
+pub(super) fn write_series_count_response(rw: &mut Response, partial: &PartialResponse, n: u64) {
+    rw.push(success_prefix(partial));
+    rw.push("[");
     append_int(&mut rw.dst, n as i64);
     rw.push("]}");
 }
 
 /// `SeriesResponse`. `metric_names` are marshaled.
-pub(super) fn write_series_response(rw: &mut Response, metric_names: &[Vec<u8>], qt: &Tracer, qt_done: impl FnOnce()) {
-    rw.push(r#"{"status":"success","data":["#);
+pub(super) fn write_series_response(
+    rw: &mut Response,
+    partial: &PartialResponse,
+    metric_names: &[Vec<u8>],
+    qt: &Tracer,
+    qt_done: impl FnOnce(),
+) {
+    rw.push(success_prefix(partial));
+    rw.push("[");
     let mut mn = MetricName::default();
     rw.list(metric_names, |dst, name| match unmarshal_metric_name(&mut mn, name) {
         Ok(()) => append_metric_name_object(dst, &mn),
-        Err(e) => append_json_string(dst, format!("{e:#}").as_bytes()),
+        Err(e) => append_json_string(dst, format!("{BROKEN_NAME_PREFIX}{e:#}").as_bytes()),
     });
     rw.push("]");
     qt.printf(format_args!("generate response: series={}", metric_names.len()));
@@ -136,12 +159,14 @@ fn append_query_stats(rw: &mut Response, qs: &QueryStats) {
 /// `QueryRangeResponse`
 pub(super) fn write_query_range_response(
     rw: &mut Response,
+    partial: &PartialResponse,
     series: &[Timeseries],
     qt: &Tracer,
     qt_done: impl FnOnce(),
     qs: &QueryStats,
 ) {
-    rw.push(r#"{"status":"success","data":{"resultType":"matrix","result":["#);
+    rw.push(success_prefix(partial));
+    rw.push(r#"{"resultType":"matrix","result":["#);
     rw.list(series, |dst, ts| {
         dst.extend_from_slice(br#"{"metric":"#);
         append_metric_name_object(dst, &ts.metric_name);
@@ -161,12 +186,14 @@ pub(super) fn write_query_range_response(
 /// `QueryResponse`. Every series has at least one point.
 pub(super) fn write_query_response(
     rw: &mut Response,
+    partial: &PartialResponse,
     series: &[Timeseries],
     qt: &Tracer,
     qt_done: impl FnOnce(),
     qs: &QueryStats,
 ) {
-    rw.push(r#"{"status":"success","data":{"resultType":"vector","result":["#);
+    rw.push(success_prefix(partial));
+    rw.push(r#"{"resultType":"vector","result":["#);
     rw.list(series, |dst, ts| {
         dst.extend_from_slice(br#"{"metric":"#);
         append_metric_name_object(dst, &ts.metric_name);
@@ -183,8 +210,14 @@ pub(super) fn write_query_response(
 }
 
 /// `TSDBStatusResponse`
-pub(super) fn write_tsdb_status_response(rw: &mut Response, status: &TsdbStatus, qt: &Tracer) {
-    rw.push(r#"{"status":"success","data":{"totalSeries":"#);
+pub(super) fn write_tsdb_status_response(
+    rw: &mut Response,
+    partial: &PartialResponse,
+    status: &TsdbStatus,
+    qt: &Tracer,
+) {
+    rw.push(success_prefix(partial));
+    rw.push(r#"{"totalSeries":"#);
     append_uint(&mut rw.dst, status.total_series);
     rw.push(r#","totalLabelValuePairs":"#);
     append_uint(&mut rw.dst, status.total_label_value_pairs);

@@ -16,6 +16,7 @@ use vm_util::atomicutil::CachePadded;
 use super::instant::eval_instant_rollup;
 use super::rollup::{ROWS_SCANNED_PER_QUERY, Rollup, SeriesByWorker, get_keep_metric_names};
 use crate::gocompat::strconv::format_g;
+use crate::product::ROLLUP_MEMORY_DIVISOR;
 use crate::promql::aggr_incremental::IncrementalAggrFuncContext;
 use crate::promql::errors::user_readable;
 use crate::promql::eval_config::{EvalConfig, eval_number, get_timestamps, mul_no_overflow, sum_no_overflow};
@@ -39,7 +40,7 @@ flag!(pub NO_STALE_MARKERS: bool, "search.noStaleMarkers", false,
 counter!(MEMORY_INTENSIVE_QUERIES, "vm_memory_intensive_queries_total");
 
 static ROLLUP_MEMORY_LIMITER: LazyLock<MemoryLimiter> =
-    LazyLock::new(|| MemoryLimiter::new(memory::allowed() as u64 / 4));
+    LazyLock::new(|| MemoryLimiter::new((memory::allowed() / ROLLUP_MEMORY_DIVISOR) as u64));
 
 /// The reserved memory, returned on drop.
 struct Reserved(u64);
@@ -118,22 +119,26 @@ pub(super) fn eval_rollup_func_with_metric_expr(
 
     // Fetch the results which aren't cached yet. The series which are both cached and fetched
     // are counted twice in the query stats, which is acceptable for an informational value.
-    let tss = if start == ec.start {
-        eval_with_config(ec)?
-    } else {
-        let mut ec_new = ec.copy();
-        ec_new.start = start;
-        eval_with_config(&ec_new)?
-    };
+    let mut ec_new = None;
+    if start != ec.start {
+        let mut ec = ec.copy();
+        ec.start = start;
+        ec_new = Some(ec);
+    }
+    let mut ec_fetched = ec_new.as_ref().unwrap_or(ec);
+    let tss = eval_with_config(ec_fetched)?;
 
     let mut rvs = match merge_series(qt, tss_cached, tss, start, ec) {
         Some(rvs) => rvs,
         None => {
             qt.printf(format_args!("fall back to non-caching querying"));
+            ec_fetched = ec;
             eval_with_config(ec)?
         }
     };
-    cache.put_series(qt, ec, expr, window, &mut rvs);
+    if !ec_fetched.partial.is_set() {
+        cache.put_series(qt, ec, expr, window, &mut rvs);
+    }
     Ok(rvs)
 }
 
@@ -202,8 +207,8 @@ fn fetch_and_rollup(
         min_timestamp = min_timestamp.wrapping_sub(max_silence_interval());
     }
     min_timestamp = min_timestamp.wrapping_sub(window.max(ec.step));
-    let sq = SearchQuery::new(min_timestamp, ec.end, tag_filterss, ec.max_series);
-    let rss = ec.storage()?.search(qt, &sq, &ec.deadline)?;
+    let sq = SearchQuery::new(ec.tenants.clone(), min_timestamp, ec.end, tag_filterss, ec.max_series);
+    let rss = ec.storage()?.search(qt, &sq, &ec.deadline, &ec.partial)?;
     let rss_len = rss.len();
     if rss_len == 0 {
         return Ok(Vec::new());

@@ -1,9 +1,11 @@
-//! The flags of `app/vmstorage`.
+//! The flags of `app/vmstorage` which the single-node and the cluster version have in common.
 use std::time::Duration;
 
 use vm_runtime::flag;
 use vm_runtime::flagutil::{Bytes, FlagValue, Password, RetentionDuration};
 use vm_runtime::gofmt::format_duration;
+
+use crate::product_flags::{STORAGE_DATA_PATH, VMSELECT_ADDR};
 
 /// A `time.Duration` flag which accepts negative values.
 #[derive(Clone, Debug, Default, PartialEq)]
@@ -39,8 +41,6 @@ impl FlagValue for SignedDuration {
     }
 }
 
-flag!(pub(crate) STORAGE_DATA_PATH: String, "storageDataPath", "victoria-metrics-data".to_owned(),
-    "Path to storage data");
 flag!(pub(crate) RETENTION_PERIOD: RetentionDuration, "retentionPeriod", RetentionDuration::new("1M"),
     "Data with timestamps outside the retentionPeriod is automatically deleted. The minimum retentionPeriod is 24h or 1d. \
      See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#retention. See also -retentionFilter");
@@ -53,11 +53,6 @@ flag!(pub(crate) MAX_BACKFILL_AGE: RetentionDuration, "maxBackfillAge", Retentio
      By default, or when set to 0, -maxBackfillAge equals to -retentionPeriod, e.g. it is unlimited within the configured retention. \
      This can be useful for limiting ingestion of historical samples, for example, when older data has been moved to another storage tier. \
      See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#retention");
-flag!(pub(crate) VMSELECT_ADDR: String, "vmselectAddr", String::new(),
-    "TCP address to listen for incoming connections from vmselect. \
-     When set, the node will be able to accept cluster-native vmselect RPC requests as if it were vmstorage. \
-     The tenant ID assigned to this node's data is controlled by -accountID and -projectID flags. \
-     See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#multi-tenancy");
 flag!(pub(crate) RPC_DISABLE_COMPRESSION: bool, "rpc.disableCompression", false,
     "Whether to disable compression of the data sent from vmstorage to vmselect. \
      This reduces CPU usage at the cost of higher network bandwidth usage");
@@ -178,15 +173,12 @@ flag!(pub(crate) MAX_TAG_VALUE_SUFFIXES_PER_SEARCH: i64, "search.maxTagValueSuff
 flag!(pub(crate) SNAPSHOTS_MAX_AGE: RetentionDuration, "snapshotsMaxAge", RetentionDuration::new("3d"),
     "Automatically delete snapshots older than -snapshotsMaxAge if it is set to non-zero duration. Make sure that backup process has enough time to finish the backup before the corresponding snapshot is automatically deleted");
 
-flag!(pub(crate) ACCOUNT_ID: u64, "accountID", 0, "The accountID of the stored data");
-flag!(pub(crate) PROJECT_ID: u64, "projectID", 0, "The projectID of the stored data");
-
 /// The value of `-storageDataPath`.
 pub fn data_path() -> &'static str {
     STORAGE_DATA_PATH.get()
 }
 
-/// The value of `-vmselectAddr`. The server isn't started if it is empty.
+/// The value of `-vmselectAddr`.
 pub fn vmselect_addr() -> &'static str {
     VMSELECT_ADDR.get()
 }

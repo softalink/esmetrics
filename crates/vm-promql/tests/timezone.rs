@@ -2,6 +2,7 @@
 //!
 //! A test binary of its own with a single test, since it changes the environment.
 
+use vm_promql::product::QueryTenants;
 use vm_promql::promql::{EvalConfig, exec};
 use vm_runtime::querytracer::Tracer;
 
@@ -14,7 +15,7 @@ fn offset(name: &str) -> Result<f64, String> {
         max_points_per_series: 10_000,
         max_series: 1000,
         round_digits: 100,
-        ..Default::default()
+        ..EvalConfig::new(QueryTenants::for_tests())
     };
     let q = format!("timezone_offset(\"{name}\")");
     let rv = exec(&Tracer::new(false, format_args!("test")), &ec, &q, false).map_err(|err| format!("{err:#}"))?;

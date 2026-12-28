@@ -25,7 +25,7 @@ use super::params::{CommonParams, get_common_params, get_deadline};
 use super::scalable_writer::{PerWorker, ScalableWriter};
 use super::{DurationUpdater, StartTime, series_limit, with_cancel};
 use crate::metric::summary;
-use crate::netstorage::{NetStorage, new_search_query, unmarshal_metric_name};
+use crate::netstorage::{NetStorage, unmarshal_metric_name};
 
 flag!(MAX_EXPORT_SERIES: i64, "search.maxExportSeries", 10_000_000,
     "The maximum number of unique time series the storage can return for a request to the /api/v1/export* APIs. In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value `-search.maxUniqueTimeseries` on vmstorage or vmsingle side. This option allows limiting memory usage");
@@ -43,8 +43,9 @@ pub(super) fn ignore_trivial_network_error(result: Result<()>) -> Result<()> {
     }
 }
 
-fn export_search_query(cp: &CommonParams) -> SearchQuery {
-    new_search_query(cp.start, cp.end, &cp.filterss, series_limit(*MAX_EXPORT_SERIES.get()))
+fn export_search_query(ns: &NetStorage, qt: &Tracer, deadline: &Deadline, cp: &CommonParams) -> Result<SearchQuery> {
+    ns.search_query(qt, deadline, (cp.start, cp.end), &cp.filterss, series_limit(*MAX_EXPORT_SERIES.get()))
+        .context("cannot obtain search query")
 }
 
 /// A source of exported samples with its args.
@@ -79,7 +80,7 @@ impl Export<'_> {
         }
         let rss = self
             .ns
-            .process_search_query(qt, &self.sq, self.deadline)
+            .process_export_query(qt, &self.sq, self.deadline)
             .with_context(|| format!("cannot fetch data for {}", Quoted(&self.sq.to_string())))?;
         let qt = qt.new_child(format_args!("background export format={format}"));
         let export = |rs: &mut Series, worker_id: usize| {
@@ -124,9 +125,10 @@ pub fn export_csv_handler(ns: &NetStorage, start: StartTime, w: &mut ResponseWri
     }
     let field_names: Vec<&str> = format.split(',').collect();
     let reduce_mem_usage = httputil::get_bool(r, "reduce_mem_usage");
-    let export = Export { ns, deadline: &deadline, sq: export_search_query(&cp), reduce_mem_usage };
-    w.set_header("Content-Type", "text/csv; charset=utf-8");
     with_cancel(r, &deadline, || {
+        let sq = export_search_query(ns, &Tracer::default(), &deadline, &cp)?;
+        let export = Export { ns, deadline: &deadline, sq, reduce_mem_usage };
+        w.set_header("Content-Type", "text/csv; charset=utf-8");
         let sw = ScalableWriter::new(w);
         let mut header = Vec::new();
         append_csv_header(&mut header, &field_names);
@@ -144,9 +146,9 @@ pub fn export_native_handler(ns: &NetStorage, start: StartTime, w: &mut Response
     let _duration = DurationUpdater(&EXPORT_NATIVE_DURATION, start);
     let cp = get_common_params(r, start, true)?;
     let deadline = get_deadline(r, start, get_deadline_for_export);
-    let sq = export_search_query(&cp);
-    w.set_header("Content-Type", "VictoriaMetrics/native");
     with_cancel(r, &deadline, || {
+        let sq = export_search_query(ns, &Tracer::default(), &deadline, &cp)?;
+        w.set_header("Content-Type", "VictoriaMetrics/native");
         let sw = ScalableWriter::new(w);
         let mut tr = Vec::with_capacity(16);
         encoding::marshal_int64(&mut tr, cp.start);
@@ -211,6 +213,7 @@ pub(super) fn export(
 ) -> Result<()> {
     const CONTEXT: &str = "cannot send data to remote client";
     let is_prom_api = args.format == "promapi";
+    let sq = export_search_query(ns, qt, deadline, cp)?;
     w.set_header(
         "Content-Type",
         if args.format == "prometheus" {
@@ -250,7 +253,7 @@ pub(super) fn export(
         let mut chunks = xb.timestamps.chunks(max_rows).zip(xb.values.chunks(max_rows));
         chunks.try_for_each(|(timestamps, values)| write_line(ExportBlock { timestamps, values, ..xb }, worker_id))
     };
-    let export = Export { ns, deadline, sq: export_search_query(cp), reduce_mem_usage: args.reduce_mem_usage };
+    let export = Export { ns, deadline, sq, reduce_mem_usage: args.reduce_mem_usage };
     export.run(qt, &args.format, CONTEXT, &write)?;
     let finish = || {
         sw.flush_buffers()?;

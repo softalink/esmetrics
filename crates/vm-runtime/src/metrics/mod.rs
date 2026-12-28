@@ -96,21 +96,43 @@ pub fn unregister_metric(name: &str) -> bool {
     DEFAULT_SET.unregister_metric(name)
 }
 
-/// Tells by the name of a metric whether to leave it out.
+/// Tells by the name of a time series, including its labels, whether to leave it out.
 pub type IsExcluded = fn(&str) -> bool;
 
 static EXCLUDED: Mutex<Option<IsExcluded>> = Mutex::new(None);
 
-/// Leaves the metrics of the default set for which `is_excluded` returns true out of [`write_prometheus`]. It gets the
-/// names without labels. See [`exclude_flags`](crate::flagutil::exclude_flags).
+/// Leaves the time series of the default set for which `is_excluded` returns true out of [`write_prometheus`]. The metadata
+/// is left out if no other series of the metric is written. See [`exclude_flags`](crate::flagutil::exclude_flags).
 pub fn exclude_metrics(is_excluded: IsExcluded) {
     *EXCLUDED.lock() = Some(is_excluded);
 }
 
-/// The name of the metric in a line of the output, which may be a comment with metadata.
-fn metric_name(line: &str) -> &str {
-    let line = line.strip_prefix("# HELP ").or_else(|| line.strip_prefix("# TYPE ")).unwrap_or(line);
-    line.split(['{', ' ', '\n']).next().unwrap_or(line)
+/// Appends `metrics` without the excluded time series.
+fn write_without_excluded(out: &mut String, metrics: &str, is_excluded: IsExcluded) {
+    // The metadata of the current metric until a series of it is written.
+    let mut metadata = String::new();
+    let mut has_excluded = false;
+    for line in metrics.split_inclusive('\n') {
+        if line.starts_with("# HELP ") {
+            if !has_excluded {
+                out.push_str(&metadata);
+            }
+            metadata.clear();
+            has_excluded = false;
+        }
+        if line.starts_with('#') {
+            metadata.push_str(line);
+        } else if is_excluded(line.rsplit_once(' ').map_or(line, |(series, _)| series)) {
+            has_excluded = true;
+        } else {
+            out.push_str(&metadata);
+            metadata.clear();
+            out.push_str(line);
+        }
+    }
+    if !has_excluded {
+        out.push_str(&metadata);
+    }
 }
 
 /// Appends the metrics of the default set and of all the registered sets in Prometheus text format.
@@ -123,7 +145,7 @@ pub fn write_prometheus(out: &mut String) {
         Some(is_excluded) => {
             let mut all = String::new();
             DEFAULT_SET.write_prometheus(&mut all);
-            out.extend(all.split_inclusive('\n').filter(|line| !is_excluded(metric_name(line))));
+            write_without_excluded(out, &all, is_excluded);
         }
     }
     let sets = SETS.lock().clone();

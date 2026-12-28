@@ -10,6 +10,7 @@ mod file_server;
 mod files;
 
 pub(crate) use file_server::serve;
+pub(crate) use files::FILES;
 
 flag!(VMUI_CUSTOM_DASHBOARDS_PATH: String, "vmui.customDashboardsPath", String::new(),
     "Optional path to vmui dashboards. See https://github.com/VictoriaMetrics/VictoriaMetrics/tree/master/app/vmui/packages/vmui/public/dashboards");
@@ -18,7 +19,7 @@ flag!(VMUI_DEFAULT_TIMEZONE: String, "vmui.defaultTimezone", String::new(),
 
 /// The response of `/vmui/config.json`.
 pub(crate) fn config(vmalert_enabled: bool) -> String {
-    let data = files::read("vmui/config.json").unwrap_or_default();
+    let data = file_server::read(files::FILES, "vmui/config.json").unwrap_or_default();
     let cfg: serde_json::Value = serde_json::from_slice(data).unwrap_or_default();
     let license = cfg["license"]["type"].as_str().unwrap_or("");
     // The short version is empty for builds without tags.

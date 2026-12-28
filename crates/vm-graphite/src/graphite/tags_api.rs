@@ -9,6 +9,7 @@ use std::sync::Arc;
 use anyhow::{Context, Result, anyhow, bail};
 use vm_http::httpserver::{Request, ResponseWriter};
 use vm_http::httputil::get_int;
+use vm_promql::product::QueryTenants;
 use vm_promql::promql::SearchQuery;
 use vm_promql::searchutil::{Deadline, get_extra_tag_filters, join_tag_filterss};
 use vm_promql::storage::{MetricName, TagFilter};
@@ -22,6 +23,7 @@ use super::request::Args;
 use super::series::max_graphite_series;
 use super::source::search_query_string;
 use super::storage::{GraphiteStorage, MetricNameRow};
+use crate::product::partial_field;
 
 flag!(MAX_GRAPHITE_TAG_KEYS: i64, "search.maxGraphiteTagKeys", 100_000,
     "The maximum number of tag keys returned from Graphite API, which returns tags. \
@@ -82,7 +84,7 @@ pub fn tags_del_series_handler(
             value: v.into_bytes(),
             ..Default::default()
         }));
-        let sq = SearchQuery::new(0, now, join_tag_filterss(vec![tfs], etfs.clone()), 0);
+        let sq = SearchQuery::new(storage.tenants(), 0, now, join_tag_filterss(vec![tfs], etfs.clone()), 0);
         total_deleted += storage
             .delete_series(&tracer(), &sq, deadline)
             .with_context(|| format!("cannot delete series for {}", gofmt::quote(&search_query_string(&sq))))?;
@@ -180,7 +182,7 @@ fn search_by_exprs(
     exprs: &[String],
     max_metrics: usize,
 ) -> Result<Vec<MetricName>> {
-    let sq = get_search_query_for_exprs(start_nanos / 1_000_000, etfs, exprs, max_metrics)?;
+    let sq = get_search_query_for_exprs(storage.tenants(), start_nanos / 1_000_000, etfs, exprs, max_metrics)?;
     storage
         .search_metric_names(&tracer(), &sq, deadline)
         .with_context(|| format!("cannot fetch metric names for {}", gofmt::quote(&search_query_string(&sq))))
@@ -315,7 +317,8 @@ pub fn tag_values_handler(
     let mut values = storage.graphite_tag_values(&tracer(), tag_name, filter, max, deadline)?;
     truncate_to(&mut values, limit);
     let values: Vec<String> = values.iter().map(|v| format!("{{\"count\":1,\"value\":{}}}", json_string(v))).collect();
-    let body = format!("{{\"tag\":{},\"values\":[{}]}}", json_string(tag_name), values.join(","));
+    let partial = partial_field(storage.partial());
+    let body = format!("{{\"tag\":{},{partial}\"values\":[{}]}}", json_string(tag_name), values.join(","));
     write_response(w, "", &body)?;
     TAG_VALUES_DURATION.update_duration(start_nanos);
     Ok(())
@@ -342,6 +345,7 @@ pub fn tags_handler(
 
 /// The query for the series matching all the `tag=value` expressions up to `now`.
 pub(crate) fn get_search_query_for_exprs(
+    tenants: QueryTenants,
     now: i64,
     etfs: Vec<Vec<TagFilter>>,
     exprs: &[String],
@@ -352,7 +356,7 @@ pub(crate) fn get_search_query_for_exprs(
         .map(|e| parse_filter_expr(e))
         .collect::<Result<Vec<_>>>()
         .context("cannot parse `expr` query arg")?;
-    Ok(SearchQuery::new(0, now, join_tag_filterss(vec![tfs], etfs), max_metrics))
+    Ok(SearchQuery::new(tenants, 0, now, join_tag_filterss(vec![tfs], etfs), max_metrics))
 }
 
 fn parse_filter_expr(s: &str) -> Result<TagFilter> {

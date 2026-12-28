@@ -5,9 +5,11 @@ use std::time::Duration;
 use anyhow::{Context, Result, anyhow};
 use vm_http::httpserver::{self, Request, ResponseWriter, invalid_param_error};
 use vm_http::httputil;
+use vm_promql::product::PartialResponse;
 use vm_promql::promql::parser::{RollupParts, is_metric_selector_with_rollup, is_rollup};
 use vm_promql::promql::{
-    EvalConfig, QueryStats, QueryStorage, Timeseries, adjust_start_end, exec, validate_max_points_per_series,
+    EvalConfig, QueryStats, QueryStorage, Timeseries, adjust_start_end, exec, is_cacheable_time_range,
+    validate_max_points_per_series,
 };
 use vm_promql::searchutil::{Deadline, get_deadline_for_export, get_deadline_for_query, join_tag_filterss};
 use vm_promql::storage::TagFilter;
@@ -26,6 +28,7 @@ use super::responses::{Response, write_query_range_response, write_query_respons
 use super::{DEFAULT_STEP, DurationUpdater, StartTime, series_limit, with_cancel};
 use crate::metric::summary;
 use crate::netstorage::NetStorage;
+use crate::product::max_series_per_query;
 
 flag!(MAX_STEP_FOR_POINTS_ADJUSTMENT: Duration, "search.maxStepForPointsAdjustment", Duration::from_secs(60),
     "The maximum step when /api/v1/query_range handler adjusts points with timestamps closer than -search.latencyOffset to the current time. The adjustment is needed because such points may contain incomplete data");
@@ -58,49 +61,86 @@ fn get_query(r: &mut Request) -> Result<String> {
     Ok(query)
 }
 
+/// What [`EvalConfig`] takes from the request.
+struct QueryArgs {
+    request_uri: String,
+    quoted_remote_addr: String,
+    may_cache: bool,
+    optimize_repeated_binary_op_subexprs: bool,
+    round_digits: i32,
+}
+
+impl QueryArgs {
+    fn new(r: &mut Request) -> Self {
+        Self {
+            request_uri: httpserver::get_request_uri(r),
+            quoted_remote_addr: httpserver::get_quoted_remote_addr(r),
+            may_cache: !httputil::get_bool(r, "nocache"),
+            optimize_repeated_binary_op_subexprs: false,
+            round_digits: get_round_digits(r),
+        }
+    }
+}
+
+/// Finds the tenants to query, which may take requests to the storage.
 fn new_eval_config(
-    ns: &Arc<NetStorage>,
-    r: &mut Request,
+    ctx: &QueryContext,
+    args: QueryArgs,
     deadline: &Deadline,
     grid: &Grid,
     etfs: Vec<Vec<TagFilter>>,
-) -> EvalConfig {
-    let request_uri = httpserver::get_request_uri(r);
-    EvalConfig {
+) -> Result<EvalConfig> {
+    let may_cache = args.may_cache && is_cacheable_time_range(grid.start, grid.end, grid.step);
+    let (tenants, enforced_tag_filterss) =
+        ctx.ns.query_tenants(ctx.qt, deadline, (grid.start, grid.end), etfs.clone(), may_cache)?;
+    Ok(EvalConfig {
         deadline: deadline.clone(),
         start: grid.start,
         end: grid.end,
         step: grid.step,
-        // Let the storage use -search.maxUniqueTimeseries by default.
-        max_series: 0,
+        max_series: max_series_per_query(),
         max_points_per_series: series_limit(*MAX_POINTS_PER_TIMESERIES.get()),
-        quoted_remote_addr: httpserver::get_quoted_remote_addr(r),
-        may_cache: !httputil::get_bool(r, "nocache"),
-        optimize_repeated_binary_op_subexprs: false,
+        quoted_remote_addr: args.quoted_remote_addr,
+        may_cache: args.may_cache,
+        optimize_repeated_binary_op_subexprs: args.optimize_repeated_binary_op_subexprs,
         lookback_delta: grid.lookback_delta,
-        round_digits: get_round_digits(r),
-        enforced_tag_filterss: etfs.clone(),
+        round_digits: args.round_digits,
+        enforced_tag_filterss,
         cache_tag_filters: etfs,
-        get_request_uri: Some(Arc::new(move || request_uri.clone())),
+        get_request_uri: Some(Arc::new(move || args.request_uri.clone())),
         query_stats: None,
-        storage: Some(Arc::clone(ns) as Arc<dyn QueryStorage>),
-        ..EvalConfig::default()
-    }
+        storage: Some(Arc::clone(ctx.ns) as Arc<dyn QueryStorage>),
+        ..EvalConfig::new(tenants)
+    })
 }
 
-/// Executes the query, stopping it if the client disconnects.
+/// The result of a query with what the response tells about it.
+struct QueryResult {
+    series: Vec<Timeseries>,
+    stats: Arc<QueryStats>,
+    partial: PartialResponse,
+}
+
+/// Executes the query, stopping it if the client disconnects. `context` describes the errors of the execution.
+#[expect(clippy::too_many_arguments, reason = "the arguments of the two callers")]
 fn exec_query(
-    qt: &Tracer,
-    ec: &mut EvalConfig,
+    ctx: &QueryContext,
+    args: QueryArgs,
+    grid: &Grid,
+    etfs: Vec<Vec<TagFilter>>,
     query: &str,
     is_first_point_only: bool,
     r: &mut Request,
-) -> Result<(Vec<Timeseries>, Arc<QueryStats>)> {
-    let qs = Arc::new(QueryStats::new(query, ec));
-    ec.query_stats = Some(Arc::clone(&qs));
-    let deadline = ec.deadline.clone();
-    let result = with_cancel(r, &deadline, || exec(qt, ec, query, is_first_point_only));
-    Ok((result.map_err(to_http_error)?, qs))
+    context: impl FnOnce(anyhow::Error) -> anyhow::Error,
+) -> Result<QueryResult> {
+    let deadline = get_deadline(r, ctx.start_time, get_deadline_for_query);
+    with_cancel(r, &deadline, || {
+        let mut ec = new_eval_config(ctx, args, &deadline, grid, etfs)?;
+        let stats = Arc::new(QueryStats::new(query, &ec));
+        ec.query_stats = Some(Arc::clone(&stats));
+        let series = exec(ctx.qt, &ec, query, is_first_point_only);
+        Ok(QueryResult { series: series.map_err(|e| context(to_http_error(e)))?, stats, partial: ec.partial })
+    })
 }
 
 /// Handles `/api/v1/query`.
@@ -223,20 +263,22 @@ fn instant_query(
     }
     grid.end = grid.start;
     let (start, step) = (grid.start, grid.step);
-    let deadline = get_deadline(r, ctx.start_time, get_deadline_for_query);
-    let mut ec = new_eval_config(ctx.ns, r, &deadline, &grid, etfs);
-    let (mut result, qs) = exec_query(ctx.qt, &mut ec, query, true, r)
-        .with_context(|| format!("error when executing query={} for (time={start}, step={step})", Quoted(query)))?;
+    let context = |e: anyhow::Error| {
+        e.context(format!("error when executing query={} for (time={start}, step={step})", Quoted(query)))
+    };
+    let args = QueryArgs::new(r);
+    let mut result = exec_query(ctx, args, &grid, etfs, query, true, r, context)?;
+    let series = &mut result.series;
     if query_offset > 0
-        && let Some(first) = result.first()
+        && let Some(first) = series.first()
     {
         // All the series have the same single timestamp.
         let timestamps: Arc<[i64]> = first.timestamps.iter().map(|ts| ts + query_offset).collect();
-        result.iter_mut().for_each(|ts| ts.timestamps = Arc::clone(&timestamps));
+        series.iter_mut().for_each(|ts| ts.timestamps = Arc::clone(&timestamps));
     }
     let mut rw = Response::json(w);
-    let qt_done = || ctx.qt.donef(format_args!("query={query}, time={start}: series={}", result.len()));
-    write_query_response(&mut rw, &result, ctx.qt, qt_done, &qs);
+    let qt_done = || ctx.qt.donef(format_args!("query={query}, time={start}: series={}", result.series.len()));
+    write_query_response(&mut rw, &result.partial, &result.series, ctx.qt, qt_done, &result.stats);
     rw.finish().context("cannot flush query response to remote client")
 }
 
@@ -278,7 +320,6 @@ fn range_query(
     etfs: Vec<Vec<TagFilter>>,
 ) -> Result<()> {
     let ct = ctx.start_time.millis();
-    let deadline = get_deadline(r, ctx.start_time, get_deadline_for_query);
     if grid.start > grid.end {
         grid.end = grid.start.wrapping_add(DEFAULT_STEP);
     }
@@ -289,28 +330,28 @@ fn range_query(
         (grid.start, grid.end) = adjust_start_end(grid.start, grid.end, grid.step);
     }
     let Grid { start, end, step, .. } = grid;
-    let mut ec = new_eval_config(ctx.ns, r, &deadline, &grid, etfs);
-    ec.optimize_repeated_binary_op_subexprs = httputil::get_bool(r, "optimize_repeated_binary_op_subexprs");
-    let (mut result, qs) = exec_query(ctx.qt, &mut ec, query, false, r)?;
+    let optimize_repeated_binary_op_subexprs = httputil::get_bool(r, "optimize_repeated_binary_op_subexprs");
+    let args = QueryArgs { optimize_repeated_binary_op_subexprs, ..QueryArgs::new(r) };
+    let mut result = exec_query(ctx, args, &grid, etfs, query, false, r, |e| e)?;
     if i128::from(step) < MAX_STEP_FOR_POINTS_ADJUSTMENT.get().as_millis() as i128 {
         let query_offset = get_latency_offset_milliseconds(r).map_err(invalid_param_error)?;
         if ct - query_offset < end {
-            adjust_last_points(&mut result, ct - query_offset, ct + step);
+            adjust_last_points(&mut result.series, ct - query_offset, ct + step);
         }
     }
     // Remove NaN values as Prometheus does.
     // See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/153
-    remove_empty_values_and_timeseries(&mut result);
+    remove_empty_values_and_timeseries(&mut result.series);
 
     let mut rw = Response::json(w);
     let qt_done = || {
         ctx.qt.donef(format_args!(
             "start={start}, end={end}, step={step}, query={}: series={}",
             Quoted(query),
-            result.len()
+            result.series.len()
         ));
     };
-    write_query_range_response(&mut rw, &result, ctx.qt, qt_done, &qs);
+    write_query_range_response(&mut rw, &result.partial, &result.series, ctx.qt, qt_done, &result.stats);
     rw.finish().context("cannot send query range response to remote client")
 }
 

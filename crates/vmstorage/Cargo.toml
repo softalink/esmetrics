@@ -1,0 +1,30 @@
+# The storage node of the cluster version. It compiles files of vm-app-storage with the storage with tenants, see src/lib.rs.
+[package]
+name = "vmstorage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+crossbeam-channel = { workspace = true }
+libc = { workspace = true }
+metricsql = { workspace = true }
+parking_lot = { workspace = true }
+vm-encoding = { workspace = true }
+vm-fs = { workspace = true }
+vm-alloc = { workspace = true }
+vm-http = { workspace = true }
+vm-mergeset = { workspace = true }
+vm-protocol = { workspace = true }
+vm-rpc = { path = "../vm-rpc" }
+vm-runtime = { workspace = true }
+# The shared files name the storage `vm_storage` in both versions.
+vm-storage = { package = "vm-storage-cluster", path = "../vm-storage-cluster" }
+vm-util = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

@@ -1,8 +1,9 @@
 # esmetrics
 
-An unofficial port of single-node [VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics) v1.159.0 to Rust: a
-time series database with the same flags, HTTP API, ingestion protocols, scraping, web interface and on-disk format.
-Some of the tools of the release are ported too, see [Programs](#programs).
+An unofficial port of [VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics) v1.159.0 to Rust: a
+time series database with the same flags, HTTP API, ingestion protocols, scraping, web interface and on-disk format. Besides the
+single-node server there are the programs of the cluster version (`vmstorage`, `vminsert`, `vmselect`), which also work together
+with the official ones, and the tools of the release, see [Programs](#programs).
 It isn't affiliated with or endorsed by the VictoriaMetrics authors.
 
 The project isn't ready for production use: see the open items in [docs/STATUS.md](docs/STATUS.md), some of which are
@@ -28,6 +29,7 @@ for the differences below.
 | Program | Purpose |
 |---|---|
 | `victoria-metrics` | the single-node server |
+| `vmstorage`, `vminsert`, `vmselect` | the cluster version: storing the data, distributing the ingested data among the storage nodes, and querying them |
 | `vmagent` | collects metrics by scraping and all the push protocols, relabels, aggregates, and sends them to remote storages |
 | `vmauth` | an HTTP proxy which authorizes, routes and balances requests |
 | `vmalert` | evaluates alerting and recording rules |
@@ -35,8 +37,7 @@ for the differences below.
 | `vmctl` | migrates data from OpenTSDB, InfluxDB, Prometheus, Thanos, Mimir, remote read and VictoriaMetrics |
 | `vmbackup`, `vmrestore` | backups of snapshots to a directory, S3, GCS or Azure Blob Storage, and restoring them |
 
-They have the flags of the official programs. The cluster version isn't ported yet, see
-[docs/PLAN-FULL-RELEASE.md](docs/PLAN-FULL-RELEASE.md).
+They have the flags of the official programs. Official and ported programs can be mixed in a cluster.
 
 ## Compatibility
 
@@ -106,6 +107,17 @@ The same holds for the on-disk queues of vmagent and for backups: each side cont
 - **Time zones:** `-loggerTimezone` needs the zoneinfo of the system (`/usr/share/zoneinfo`), which Go embeds in its binary.
 - **Switching back to Go:** the TSID cache is persisted in another format under Go's name, so Go logs an error about
   `cache/metricName_tsid` when it opens a data directory written here. It is harmless: Go starts with an empty TSID cache.
+- **vminsert (cluster):**
+  - A series whose name is bigger than the buffer for a storage node, or which has a label longer than 65535 bytes, is dropped with a warning. Go panics.
+    With `-maxConcurrentInserts=1` the buffer of a request is limited to the one of a node, where Go can panic, too.
+- **vmselect (cluster):**
+  - Results which lack the data of an unavailable `vmstorage` node are never cached. Go caches those of instant queries.
+  - If the connection to a node breaks during a search and the search is repeated, the samples received before are dropped. Go returns them twice
+    unless deduplication is enabled.
+  - A block with an inconsistent header received from a node is an error. Go panics on it in `/api/v1/export/native`.
+  - Names of labels, tenants in error texts and series of equal rank are sorted, where Go returns them in random order.
+  - Multi-tenant queries are listed in `/api/v1/status/top_queries` under the tenant `0:0`. Go shows the tenant of an older query there.
+  - Errors of timed out requests to the nodes show the timeout in seconds, without the fraction.
 
 ## Cloud storages
 
@@ -148,7 +160,8 @@ Two properties are the same as in Go, but easy to miss:
   `/metrics/index.json`, `/tags`, `/tags/<tag_name>`, `/api/v1/series/count`, `/api/v1/metadata`, `/api/v1/status/active_queries`,
   `/api/v1/status/top_queries` and `/api/v1/status/metric_names_stats`. They show data or queries of all the tenants separated this way, so the
   proxy must block them.
-- `-vmselectAddr` has no authentication: whoever can connect to it can read all the data. Restrict the access to it.
+- `-vmselectAddr` has no authentication: whoever can connect to it can read all the data. Restrict the access to it. In a cluster this also
+  concerns `-vminsertAddr` and `-clusternativeListenAddr`, and the programs trust the tenant in the URL or in the headers of a request.
 
 ## Development
 
@@ -161,17 +174,19 @@ Two properties are the same as in Go, but easy to miss:
   git clone -b v1.159.0-cluster --depth 1 https://github.com/VictoriaMetrics/VictoriaMetrics ~/esmetrics-ref/VictoriaMetrics-cluster
   git clone https://github.com/VictoriaMetrics/metricsql ~/esmetrics-ref/ext/metricsql   # the version from go.mod
   # the official release binary, victoria-metrics-prod, goes to ~/esmetrics-ref/release
-  # those of v1.132.0 and v1.157.0 go to ~/esmetrics-ref/release/victoria-metrics-linux-amd64-<version>, see tools/apptest.sh
+  # those of v1.132.0 and v1.157.0 go to ~/esmetrics-ref/release/victoria-metrics-linux-amd64-<version>[-cluster], see tools/apptest.sh
   ```
 
   | Tool | Purpose |
   |---|---|
   | `tools/test_manifest.py check` | every Go test of the finished parts has a port or a written exclusion; lists the tests still to do |
-  | `tools/apptest.sh <binary>` | Go's integration tests against the binary; needs Go |
+  | `tools/apptest.sh <binary or directory>` | Go's integration tests against the single-node binary or the cluster programs; needs Go |
   | `tools/compare_responses.py` | responses of the Go and Rust binaries to the same requests |
   | `tools/compare_vmagent.py` | behaviour of the Go and Rust vmagent, including `-help` and metrics |
   | `tools/compare_vmctl.py` | output, state files and requests of the Go and Rust vmctl |
   | `tools/compare_help.py` | all the programs build in release mode, start, and have the `-help` of the official ones |
+  | `tools/cluster_compat.py`, `tools/vminsert_compat.py`, `tools/vmselect_compat.py` | a Rust `vmstorage`, `vminsert` or `vmselect` does the same as the official one in a cluster of official nodes |
+  | `tools/mixed_cluster.py` | clusters of official and Rust programs in every combination keep all the data of several tenants and return equal results, also when a node dies |
   | `tools/zstd_cross_check/run.sh` | zstd frames are readable by both Go decoders; needs Go |
   | `tools/third_party_licenses.py` | regenerates `THIRD_PARTY_LICENSES.txt` |
   | `bench/orphan_samples.py`, `bench/crash_loss.py` | what `kill -9` loses |

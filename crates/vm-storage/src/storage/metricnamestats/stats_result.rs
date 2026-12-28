@@ -44,7 +44,7 @@ impl StatsResult {
         self.records.dedup_by(|next, prev| {
             let is_duplicate = next.metric_name == prev.metric_name;
             if is_duplicate {
-                prev.requests_count += next.requests_count;
+                prev.requests_count = prev.requests_count.wrapping_add(next.requests_count);
                 prev.last_request_ts = prev.last_request_ts.max(next.last_request_ts);
             }
             is_duplicate
@@ -56,12 +56,12 @@ impl StatsResult {
         self.records.sort_by(|a, b| (a.requests_count, &a.metric_name).cmp(&(b.requests_count, &b.metric_name)));
     }
 
-    /// Adds records from `src`.
+    /// Adds records from `src`. The sums overflow for the values of a broken node, as in Go.
     pub fn merge(&mut self, src: &StatsResult) {
         self.collected_since_ts = self.collected_since_ts.max(src.collected_since_ts);
-        self.total_records += src.total_records;
-        self.current_size_bytes += src.current_size_bytes;
-        self.max_size_bytes += src.max_size_bytes;
+        self.total_records = self.total_records.wrapping_add(src.total_records);
+        self.current_size_bytes = self.current_size_bytes.wrapping_add(src.current_size_bytes);
+        self.max_size_bytes = self.max_size_bytes.wrapping_add(src.max_size_bytes);
 
         let needs_dedup = !self.records.is_empty() && !src.records.is_empty();
         self.records.extend_from_slice(&src.records);

@@ -2,6 +2,7 @@
 use std::sync::Arc;
 
 use anyhow::Result;
+use vm_encoding::encoding;
 use vm_runtime::fatalf;
 use vm_runtime::querytracer::Tracer;
 use vm_storage::storage::index_db::TsdbStatus;
@@ -9,9 +10,10 @@ use vm_storage::storage::metricnamestats::StatsResult;
 use vm_storage::storage::metricsmetadata;
 use vm_storage::storage::partition::CancelCheck;
 use vm_storage::storage::time::TimeRange;
-use vm_storage::storage::{MetricRow, SearchQuery, TenantToken};
+use vm_storage::storage::{MetricBlock, MetricRow, SearchQuery, TenantToken};
+use vm_storage::tenant::Tenant;
 
-use crate::flags::{ACCOUNT_ID, PROJECT_ID};
+use crate::product_flags::{ACCOUNT_ID, PROJECT_ID};
 use crate::vmstorage::{BlockIterator, VMStorage};
 
 /// A wrapper of [`VMStorage`] for requests with a tenant, which must be `-accountID:-projectID`.
@@ -22,6 +24,34 @@ use crate::vmstorage::{BlockIterator, VMStorage};
 pub struct VMStorageWithTenantID {
     vms: Arc<VMStorage>,
     tenant: TenantToken,
+}
+
+/// Iterates over the marshaled blocks found by [`VMStorageWithTenantID::init_search`].
+pub struct TenantBlockIterator<'a> {
+    /// `None` gives no blocks.
+    inner: Option<BlockIterator<'a>>,
+    tenant: TenantToken,
+}
+
+impl TenantBlockIterator<'_> {
+    /// Replaces `dst` with the next marshaled `MetricBlock`. Returns false if there are no more.
+    pub fn next_block(&mut self, ctx: CancelCheck<'_>, dst: &mut Vec<u8>) -> Result<bool> {
+        let Some(bi) = &mut self.inner else { return Ok(false) };
+        let Some(mb) = bi.next_metric_block(ctx)? else { return Ok(false) };
+        dst.clear();
+        marshal_tenant_block(dst, &self.tenant, mb);
+        Ok(true)
+    }
+}
+
+/// Marshals the block in the format of the cluster, with the tenant in the name and the data.
+fn marshal_tenant_block(dst: &mut Vec<u8>, tenant: &TenantToken, mb: &MetricBlock) {
+    // The size of the tenant is 8 bytes.
+    encoding::marshal_var_uint64(dst, mb.metric_name.len() as u64 + 8);
+    tenant.marshal(dst);
+    dst.extend_from_slice(&mb.metric_name);
+    tenant.marshal(dst);
+    mb.block.marshal(dst);
 }
 
 impl VMStorageWithTenantID {
@@ -49,13 +79,10 @@ impl VMStorageWithTenantID {
         self.tenant == TenantToken { account_id, project_id }
     }
 
-    pub fn init_search(&self, ctx: CancelCheck<'_>, qt: &Tracer, sq: &SearchQuery) -> Result<BlockIterator<'_>> {
-        if !self.has_valid_tenant_id(sq) {
-            return Ok(BlockIterator::empty());
-        }
-        let mut bi = self.vms.init_search(ctx, qt, sq)?;
-        bi.set_tenant(self.tenant);
-        Ok(bi)
+    pub fn init_search(&self, ctx: CancelCheck<'_>, qt: &Tracer, sq: &SearchQuery) -> Result<TenantBlockIterator<'_>> {
+        let is_valid = self.has_valid_tenant_id(sq);
+        let inner = is_valid.then(|| self.vms.init_search(ctx, qt, sq)).transpose()?;
+        Ok(TenantBlockIterator { inner, tenant: self.tenant })
     }
 
     pub fn search_metric_names(&self, ctx: CancelCheck<'_>, qt: &Tracer, sq: &SearchQuery) -> Result<Vec<Vec<u8>>> {
@@ -101,7 +128,7 @@ impl VMStorageWithTenantID {
         if !self.is_valid_tenant_id(account_id, project_id) {
             return Ok(Vec::new());
         }
-        self.vms.tag_value_suffixes(ctx, qt, tr, tag_key, tag_value_prefix, delimiter, max_suffixes)
+        self.vms.tag_value_suffixes(ctx, qt, Tenant {}, tr, tag_key, tag_value_prefix, delimiter, max_suffixes)
     }
 
     pub fn label_names(
@@ -122,7 +149,7 @@ impl VMStorageWithTenantID {
         if !self.is_valid_tenant_id(account_id, project_id) {
             return Ok(0);
         }
-        self.vms.series_count(ctx)
+        self.vms.series_count(ctx, Tenant {})
     }
 
     pub fn tenants(&self, _tr: TimeRange) -> Vec<String> {
@@ -164,7 +191,7 @@ impl VMStorageWithTenantID {
         if !self.is_valid_tenant_token(tt) {
             return StatsResult::default();
         }
-        self.vms.metric_names_usage_stats(limit, le, match_pattern)
+        self.vms.metric_names_usage_stats(None, limit, le, match_pattern)
     }
 
     pub fn reset_metric_names_usage_stats(&self) {
@@ -181,6 +208,6 @@ impl VMStorageWithTenantID {
         if !self.is_valid_tenant_token(tt) {
             return Vec::new();
         }
-        self.vms.metadata_records(qt, limit, metric_name)
+        self.vms.metadata_records(qt, None, limit, metric_name)
     }
 }

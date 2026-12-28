@@ -6,11 +6,15 @@ use vm_http::httpserver::{Request, ResponseWriter};
 use vm_promql::searchutil::get_deadline_for_status_request;
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::querytracer::Tracer;
+use vm_runtime::{flag, flagutil};
 use vm_storage::storage::metricnamestats::StatsResult;
 use vm_util::regexutil::syntax;
 
 use crate::netstorage::NetStorage;
 use crate::prometheus::{Args, StartTime, append_json_string, append_query_trace, atoi, with_cancel};
+
+flag!(pub(crate) METRIC_NAMES_STATS_RESET_AUTH_KEY: flagutil::Password, "metricNamesStatsResetAuthKey", flagutil::Password::new("metricNamesStatsResetAuthKey"),
+    "authKey for resetting metric names usage cache via /api/v1/admin/status/metric_names_stats/reset. It overrides -httpAuth.*. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#track-ingested-metrics-usage");
 
 /// The number of the returned records if `limit` isn't set.
 const DEFAULT_LIMIT: usize = 1000;

@@ -15,14 +15,17 @@ pub struct MetricRow {
     pub value: f64,
 }
 
-impl MetricRow {
-    /// Appends marshaled `self` to `dst`.
-    pub fn marshal(&self, dst: &mut Vec<u8>) {
-        marshal_metric_row(dst, &self.metric_name_raw, self.timestamp, self.value);
-    }
+/// A [`MetricRow`] which refers to its name, for example to a part of a received block.
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct MetricRowRef<'a> {
+    pub metric_name_raw: &'a [u8],
+    pub timestamp: i64,
+    pub value: f64,
+}
 
+impl<'a> MetricRowRef<'a> {
     /// Unmarshals a row from `src` and returns it with the rest of `src`.
-    pub fn unmarshal(src: &[u8]) -> Result<(Self, &[u8])> {
+    pub fn unmarshal(src: &'a [u8]) -> Result<(Self, &'a [u8])> {
         let (metric_name_raw, n) = encoding::unmarshal_bytes(src).context("cannot unmarshal MetricName")?;
         let tail = &src[n..];
         ensure!(tail.len() >= 8, "cannot unmarshal Timestamp: want 8 bytes; have {} bytes", tail.len());
@@ -30,7 +33,27 @@ impl MetricRow {
         let tail = &tail[8..];
         ensure!(tail.len() >= 8, "cannot unmarshal Value: want 8 bytes; have {} bytes", tail.len());
         let value = f64::from_bits(encoding::unmarshal_uint64(tail));
-        Ok((Self { metric_name_raw: metric_name_raw.to_vec(), timestamp, value }, &tail[8..]))
+        Ok((Self { metric_name_raw, timestamp, value }, &tail[8..]))
+    }
+
+    pub fn to_row(self) -> MetricRow {
+        MetricRow { metric_name_raw: self.metric_name_raw.to_vec(), timestamp: self.timestamp, value: self.value }
+    }
+}
+
+impl MetricRow {
+    pub fn as_ref(&self) -> MetricRowRef<'_> {
+        MetricRowRef { metric_name_raw: &self.metric_name_raw, timestamp: self.timestamp, value: self.value }
+    }
+
+    /// Appends marshaled `self` to `dst`.
+    pub fn marshal(&self, dst: &mut Vec<u8>) {
+        marshal_metric_row(dst, &self.metric_name_raw, self.timestamp, self.value);
+    }
+
+    /// Unmarshals a row from `src` and returns it with the rest of `src`.
+    pub fn unmarshal(src: &[u8]) -> Result<(Self, &[u8])> {
+        MetricRowRef::unmarshal(src).map(|(row, tail)| (row.to_row(), tail))
     }
 }
 
@@ -41,17 +64,19 @@ pub fn marshal_metric_row(dst: &mut Vec<u8>, metric_name_raw: &[u8], timestamp: 
     encoding::marshal_uint64(dst, value.to_bits());
 }
 
-/// Appends up to `max_rows` rows unmarshaled from `src` to `dst`, and returns the rest of `src`.
-pub fn unmarshal_metric_rows<'a>(dst: &mut Vec<MetricRow>, mut src: &'a [u8], max_rows: usize) -> Result<&'a [u8]> {
+/// Appends up to `max_rows` rows unmarshaled from `src` to `dst`, and leaves the rest in `src`.
+///
+/// `src` starts with the broken row on error.
+pub fn unmarshal_metric_rows<'a>(dst: &mut Vec<MetricRowRef<'a>>, src: &mut &'a [u8], max_rows: usize) -> Result<()> {
     for _ in 0..max_rows {
         if src.is_empty() {
             break;
         }
-        let (row, tail) = MetricRow::unmarshal(src)?;
+        let (row, tail) = MetricRowRef::unmarshal(src)?;
         dst.push(row);
-        src = tail;
+        *src = tail;
     }
-    Ok(src)
+    Ok(())
 }
 
 impl std::fmt::Display for MetricRow {

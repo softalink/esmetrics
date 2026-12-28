@@ -1023,6 +1023,27 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-graphite-cluster"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "inventory",
+ "libc",
+ "metricsql",
+ "parking_lot",
+ "rand",
+ "regex",
+ "serde_json",
+ "vm-http",
+ "vm-promql-cluster",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-util",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "vm-http"
 version = "0.1.0"
 dependencies = [
@@ -1093,6 +1114,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-promql-cluster"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "metricsql",
+ "parking_lot",
+ "serde_json",
+ "vm-cache",
+ "vm-encoding",
+ "vm-fs",
+ "vm-runtime",
+ "vm-util",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "vm-promscrape"
 version = "0.1.0"
 dependencies = [
@@ -1141,6 +1178,22 @@ dependencies = [
  "vm-util",
  "xxhash-rust",
  "yaml-rust2",
+]
+
+[[package]]
+name = "vm-rpc"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "libc",
+ "parking_lot",
+ "vm-encoding",
+ "vm-http",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-storage-cluster",
+ "vm-util",
 ]
 
 [[package]]
@@ -1351,6 +1404,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "vminsert"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "metricsql",
+ "parking_lot",
+ "vm-alloc",
+ "vm-encoding",
+ "vm-http",
+ "vm-protocol",
+ "vm-rpc",
+ "vm-runtime",
+ "vm-storage-cluster",
+ "vm-util",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "vmrestore"
 version = "0.1.0"
 dependencies = [
@@ -1359,6 +1431,55 @@ dependencies = [
  "vm-backup",
  "vm-http",
  "vm-runtime",
+ "vm-util",
+]
+
+[[package]]
+name = "vmselect"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "libc",
+ "metricsql",
+ "parking_lot",
+ "rand",
+ "serde_json",
+ "tempfile",
+ "vm-alloc",
+ "vm-encoding",
+ "vm-fs",
+ "vm-graphite-cluster",
+ "vm-http",
+ "vm-promql-cluster",
+ "vm-promscrape",
+ "vm-protocol",
+ "vm-rpc",
+ "vm-runtime",
+ "vm-storage-cluster",
+ "vm-util",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "vmstorage"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "libc",
+ "metricsql",
+ "parking_lot",
+ "tempfile",
+ "vm-alloc",
+ "vm-encoding",
+ "vm-fs",
+ "vm-http",
+ "vm-mergeset",
+ "vm-protocol",
+ "vm-rpc",
+ "vm-runtime",
+ "vm-storage-cluster",
  "vm-util",
 ]
 

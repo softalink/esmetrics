@@ -11,6 +11,7 @@ use vm_runtime::{clock, flag, gofmt, panicf};
 
 use super::eval_expr;
 use super::fetch::eval_rollup_func_no_cache;
+use crate::product::CACHE_TIMESTAMP_OFFSET;
 use crate::promql::aggr_incremental::IncrementalAggrFuncContext;
 use crate::promql::eval_config::EvalConfig;
 use crate::promql::rollup::RollupFunc;
@@ -98,7 +99,7 @@ impl InstantRollup<'_> {
             let Some(cached_timestamp) = tss_cached.first().map(|ts| ts.timestamps[0]) else {
                 metrics.misses.inc();
                 // Re-populate the missing data.
-                let cache_timestamp_offset = *rollup_result_cache::CACHE_TIMESTAMP_OFFSET.get();
+                let cache_timestamp_offset = *CACHE_TIMESTAMP_OFFSET.get();
                 let mut start = (clock::now_secs() * 1000) as i64 - cache_timestamp_offset.as_millis() as i64;
                 let mut offset = timestamp.wrapping_sub(start);
                 if offset < 0 {
@@ -124,7 +125,10 @@ impl InstantRollup<'_> {
                     ));
                     return Ok((self.eval_without_cache(qt)?, 0));
                 }
-                cache.put_instant_values(qt, ec, expr, window, &mut tss);
+                // Go caches incomplete values here, and then takes them for complete ones.
+                if !ec.partial.is_set() {
+                    cache.put_instant_values(qt, ec, expr, window, &mut tss);
+                }
                 return Ok((tss, offset));
             };
             // Verify whether it is OK to use the cached data.

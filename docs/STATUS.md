@@ -8,7 +8,7 @@
 | 3 | Breadth: other protocols, relabel, promscrape + discovery, streamaggr, graphite, UI | done |
 | 4 | apptest suite, Go/Rust response and on-disk equivalence | done |
 | 5 | Tuning until every benchmark metric beats Go; final 3-day confirmation | done |
-| 6-10 | The rest of the release, see docs/PLAN-FULL-RELEASE.md | waves 6, 7 and 8 done, 9 in progress |
+| 6-10 | The rest of the release, see docs/PLAN-FULL-RELEASE.md | waves 6 to 9 done, 10 open |
 
 ## Log
 - 2026-12-26: Go baseline run go-1 (`~/esmetrics-ref/work/result-go-1.json`). Still to do: 2 more Go runs, alternating with Rust.
@@ -226,3 +226,23 @@
   - Go reads too: 0.62..0.69 ms, 1600-1900 reads (3 runs, 1 day, evicted).
   - Ruled out during the batch, 20 runs: merges, major faults, direct reclaim, compaction, page migration, huge pages (all zero), work of background threads (2-4 ms of CPU).
   - So this query type measures the disk after the 3-day load. OPEN: why the disk is slower in some runs.
+- 2026-12-27: Waves 9b and 9c ported on three branches: `vmstorage` with the RPC (vm-rpc), `vminsert`, and `vmselect` (vm-promql-cluster, vm-graphite-cluster).
+- 2026-12-28: Waves 9b and 9c merged and verified in a fresh context. All the checks used the release binaries of the merged branch and the official ones on agent-2.home.
+  - Fixed: the branches of vminsert and vmselect had both added the token to the error for an invalid tenant, so it was shown twice, and errors of `__tenant_id__` in the
+    single-node server got the text of the cluster version. `TestUpdateCurrHourMetricIDs` used one tenant where Go's cluster version has several.
+  - `tools/test_manifest.py` checks the cluster tree by package now: 947/947 cluster and 978/978 single-node tests ported, 0 excluded, 0 ignored. The other 269 tests are those of
+    the tools (`todo`). `cargo test --workspace` (dev profile): 2256 passed. The tests weren't run with the release profile.
+  - `tools/mixed_cluster.py`: all 12 combinations of Go and Rust for vminsert, vmselect and vmstorage (Go, Rust or both kinds of nodes) and 6 clusters with two levels, each with
+    replication 2, 3 storage nodes, `kill -9` of a node during ingestion, its return, deletes and a restart: every tenant has exactly the samples sent for it, 26784 responses
+    equal. 4 combinations with v1.157.0 are equal, too.
+  - Go's cluster apptests: 57 of 58 pass. TestClusterTenantsToTenantsVmctlNativeProtocol fails with official binaries only, too, see docs/API.md.
+  - `cluster_compat.py`, `vminsert_compat.py`, `vmselect_compat.py`: no differences. Authentication, auth keys and limits: 197 responses equal, except for times; no secret in logs, metrics or responses.
+    A paused storage node gives the same responses after about the same time as with Go. With a slow storage node rows are re-routed, and none is lost.
+  - A proxy between the programs changed about 4300 pieces of the RPC traffic, 5 runs on all the connections of a two-level cluster: no panic, the data was served afterwards.
+  - Single-node server: `compare_responses.py` as before (the order of series in 1 response differs), apptest 51/51.
+    TSBS, 4000 hosts, 1 day, medians of 3 alternating runs against main before the merge (4c04290):
+    load CPU 116.0 -> 117.0 s (+0.9%), query CPU 358.6 -> 361.5 s (+0.8%), peak RSS 596 -> 603 MB, equal latencies and storage. The ranges of the CPU times don't overlap,
+    but the differences are within what the placement of the code changes (up to 3%, see PLAN-FULL-RELEASE.md): of the 1975 functions of the storage, the query engine and the
+    insert handlers, 1865 have the same size as before, and the bigger ones aren't in the hot path of queries. `RowsInserter::add_samples` grew by 3.6%.
+  - OPEN: the speed and memory of the cluster programs weren't measured (wave 10), and neither was the 3-day benchmark repeated. The new code had no security review (wave 10).
+    `THIRD_PARTY_LICENSES.txt` needs no change, since the cluster programs link no other third-party crates than the single-node server.

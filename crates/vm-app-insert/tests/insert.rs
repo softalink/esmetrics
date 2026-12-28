@@ -158,6 +158,13 @@ fn insert() {
     let res = send("POST", "/opentelemetry/v1/metrics", &[("Content-Type", "application/json")], b"{}".to_vec());
     assert_eq!(res.status, 400);
     assert!(res.body.contains("json encoding isn't supported"), "{}", res.body);
+    let headers = [
+        ("Content-Type", "application/json"),
+        ("X-Amz-Firehose-Protocol-Version", "1.0"),
+        ("X-Amz-Firehose-Request-Id", "a\"b"),
+    ];
+    let res = send("POST", "/opentelemetry/v1/metrics", &headers, br#"{"requestId":"a","records":[]}"#.to_vec());
+    assert!(res.body.starts_with(r#"{"requestId":"a\"b","timestamp":1"#), "{}", res.body);
     assert_eq!(post("/-/reload?authKey=wrong", "").status, 401);
 
     // Static files.

@@ -7,12 +7,14 @@
 use anyhow::Result;
 use vm_runtime::querytracer::Tracer;
 
+use crate::product::{PartialResponse, QueryTenants};
 use crate::searchutil::Deadline;
 use crate::storage::{MetricName, TagFilter};
 
 /// The series to search for (`storage.SearchQuery`).
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct SearchQuery {
+    pub tenants: QueryTenants,
     pub min_timestamp: i64,
     pub max_timestamp: i64,
     /// Series matching any of the filter sets are returned.
@@ -27,9 +29,15 @@ const DEFAULT_MAX_METRICS: usize = 2_000_000_000;
 impl SearchQuery {
     /// `storage.NewSearchQuery`: a negative start is clamped to 0 and a zero `max_metrics`
     /// means the default.
-    pub fn new(min_timestamp: i64, max_timestamp: i64, tag_filterss: Vec<Vec<TagFilter>>, max_metrics: usize) -> Self {
+    pub fn new(
+        tenants: QueryTenants,
+        min_timestamp: i64,
+        max_timestamp: i64,
+        tag_filterss: Vec<Vec<TagFilter>>,
+        max_metrics: usize,
+    ) -> Self {
         let max_metrics = if max_metrics == 0 { DEFAULT_MAX_METRICS } else { max_metrics };
-        Self { min_timestamp: min_timestamp.max(0), max_timestamp, tag_filterss, max_metrics }
+        Self { tenants, min_timestamp: min_timestamp.max(0), max_timestamp, tag_filterss, max_metrics }
     }
 }
 
@@ -73,7 +81,14 @@ pub trait SeriesSet {
 pub trait QueryStorage: Send + Sync {
     /// Searches the series of `sq` (`netstorage.ProcessSearchQuery`). The deadline also
     /// applies to the following [`SeriesSet::run_parallel`].
-    fn search(&self, qt: &Tracer, sq: &SearchQuery, deadline: &Deadline) -> Result<Box<dyn SeriesSet>>;
+    /// `partial` is set if the found series may be incomplete.
+    fn search(
+        &self,
+        qt: &Tracer,
+        sq: &SearchQuery,
+        deadline: &Deadline,
+        partial: &PartialResponse,
+    ) -> Result<Box<dyn SeriesSet>>;
 
     /// `netstorage.MaxWorkers()`: the number of threads a single query may use. Must be positive.
     fn max_workers(&self) -> usize;

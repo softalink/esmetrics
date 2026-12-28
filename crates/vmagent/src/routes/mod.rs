@@ -159,7 +159,7 @@ fn handle_multitenant(w: &mut ResponseWriter, r: &mut Request, path: &str) -> bo
         // This is called for all the unknown paths.
         return false;
     }
-    let at = match Token::new_possible_multitenant(&p.auth_token) {
+    let at = match Token::parse_possible_multitenant(&p.auth_token) {
         Ok(at) => at,
         Err(e) => {
             errorf(w, r, &e.context("cannot obtain auth token"));
@@ -204,12 +204,19 @@ fn get_auth_token_from_path(path: &str, headers: &Headers) -> Result<Option<Toke
     if p.suffix != "opentsdb/api/put" {
         bail!("unsupported path requested: {}; expecting 'opentsdb/api/put'", Quoted(&p.suffix));
     }
-    Token::new_possible_multitenant(&p.auth_token)
+    Token::parse_possible_multitenant(&p.auth_token)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn invalid_token_is_reported_like_in_the_single_node_version() {
+        let err = get_auth_token_from_path("/insert/a:b/opentsdb/api/put", &Headers::default()).unwrap_err();
+        let want = r#"cannot parse accountID from "a": strconv.ParseUint: parsing "a": invalid syntax"#;
+        assert_eq!(format!("{err:#}"), want);
+    }
 
     #[test]
     fn index_page_is_served_for_get_only() {

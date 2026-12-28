@@ -21,7 +21,7 @@ pub(super) struct ServerConn {
     wake_rx: UnixStream,
     wake_tx: UnixStream,
     interrupted: AtomicBool,
-    /// On `clock::monotonic_nanos`; 0 stands for none. Writes have no deadline after the handshake.
+    /// On `clock::monotonic_nanos`; 0 stands for none.
     read_deadline: AtomicI64,
 }
 
@@ -109,8 +109,13 @@ impl Conn for ServerConn {
         self.stream.lock().flush()
     }
 
-    fn set_deadline(&self, deadline: Option<i64>) -> io::Result<()> {
+    fn set_read_deadline(&self, deadline: Option<i64>) -> io::Result<()> {
         self.read_deadline.store(deadline.unwrap_or(0), Ordering::Release);
+        Ok(())
+    }
+
+    /// Writes have no deadline.
+    fn set_write_deadline(&self, _deadline: Option<i64>) -> io::Result<()> {
         Ok(())
     }
 

@@ -380,3 +380,18 @@ fn encoded_urls_are_masked_in_address_labels() {
     let shown = c.marshal();
     assert!(!shown.contains("SK"), "{shown}");
 }
+
+#[test]
+fn invalid_tenant_id_is_reported_like_in_go() {
+    let data =
+        "scrape_configs:\n- job_name: j\n  static_configs:\n  - targets: ['h:1']\n    labels: {__tenant_id__: 'a:b'}\n";
+    let mut cfg = Config::default();
+    cfg.parse_data(data.as_bytes(), "scrape.yml").unwrap();
+    let swc = cfg.scrape_configs[0].swc.clone().unwrap();
+    let mut labels = vm_protocol::promutil::Labels::new(1);
+    labels.add("__tenant_id__", "a:b");
+    let err = swc.get_scrape_work("h:1", None, Some(&labels)).err().unwrap();
+    // `NewToken` of the cluster version has a longer text.
+    let want = r#"cannot parse __tenant_id__="a:b" for job="j": cannot parse accountID from "a": strconv.ParseUint: parsing "a": invalid syntax"#;
+    assert_eq!(format!("{err:#}"), want);
+}

@@ -1,4 +1,4 @@
-//! `vmstorage_test.go`.
+//! `vmstorage_test.go`. The cluster version of Go skips `TestGetSearchMaxMetrics`, since only the single-node server uses that method.
 use std::sync::Arc;
 
 use vm_runtime::clock;
@@ -8,10 +8,6 @@ use vm_storage::storage::{MetricRow, OpenOptions, SearchQuery, SearchTagFilter, 
 use vm_storage::tenant::Tenant;
 
 use super::*;
-
-fn no_reset() -> ResetCacheFn {
-    Arc::new(|_, _| {})
-}
 
 #[test]
 fn calculate_max_metrics_limit_by_resource() {
@@ -49,7 +45,7 @@ fn get_max_metrics() {
             s,
             storage_max_unique_timeseries,
             max_concurrent_requests,
-            no_reset(),
+            WriteOptions::for_tests(),
         );
         let max_metrics = vms.get_max_metrics(search_query_limit);
         vms.stop();
@@ -65,17 +61,18 @@ fn get_max_metrics() {
 fn get_search_max_metrics() {
     let dir = tempfile::tempdir().unwrap();
     let s = Storage::must_open(dir.path(), OpenOptions::default());
-    let vms = Arc::new(VMStorage::with_max_unique_timeseries(s, 2, 1, no_reset()));
+    let vms = Arc::new(VMStorage::with_max_unique_timeseries(s, 2, 1, WriteOptions::for_tests()));
+    let tenant = Tenant::default();
     let timestamp = clock::now_millis();
     let rows: Vec<MetricRow> = ["metric1", "metric2", "metric3"]
         .iter()
         .map(|name| {
             let mut metric_name_raw = Vec::new();
-            marshal_metric_name_raw(&mut metric_name_raw, Tenant {}, [(&b"__name__"[..], name.as_bytes())]);
+            marshal_metric_name_raw(&mut metric_name_raw, tenant, [(&b"__name__"[..], name.as_bytes())]);
             MetricRow { metric_name_raw, timestamp, value: 1.0 }
         })
         .collect();
-    vms.write_rows(&rows).unwrap();
+    vms.s.add_rows(&rows, 64);
     vms.debug_flush();
 
     let f = |sq: &SearchQuery, want_count: usize, want_error: bool| {
@@ -97,7 +94,7 @@ fn get_search_max_metrics() {
 
     // 3 matching series exceed the storage limit.
     let filter = SearchTagFilter { value: b"metric.*".to_vec(), is_regexp: true, ..Default::default() };
-    let mut sq = SearchQuery::new(Tenant {}, timestamp - 1000, timestamp + 1000, vec![vec![filter]], 1000);
+    let mut sq = SearchQuery::new(tenant, timestamp - 1000, timestamp + 1000, vec![vec![filter]], 1000);
     f(&sq, 0, true);
 
     // An unset request limit falls back to the storage limit.
