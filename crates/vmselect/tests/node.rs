@@ -3,11 +3,11 @@
 //! `VMSELECT_PATH` may name another binary, such as a release build, where panics abort the process.
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
-use std::net::{SocketAddr, TcpListener, TcpStream};
+use std::net::{Ipv4Addr, SocketAddr, TcpListener, TcpStream};
 use std::path::PathBuf;
 use std::process::{Child, Command};
-use std::sync::atomic::{AtomicUsize, Ordering};
-use std::sync::{Arc, Mutex};
+use std::sync::atomic::{AtomicU16, AtomicUsize, Ordering};
+use std::sync::{Arc, LazyLock, Mutex};
 use std::time::Duration;
 
 use vm_encoding::encoding::marshal_bytes;
@@ -63,9 +63,10 @@ fn read_args(bc: &BufferedConn, format: &str) -> io::Result<Vec<Vec<u8>>> {
     format.chars().map(read).collect()
 }
 
-/// The timestamps of the samples, which are old enough for the cache of results.
+/// The timestamps of the samples, which are old enough for the cache of results. They stay the same when the next minute begins.
 fn timestamps() -> Vec<i64> {
-    let end = clock::now_millis() / 60_000 * 60_000 - 3_600_000;
+    static END: LazyLock<i64> = LazyLock::new(|| clock::now_millis() / 60_000 * 60_000 - 3_600_000);
+    let end = *END;
     (0..10).map(|i| end - (9 - i) * 60_000).collect()
 }
 
@@ -201,6 +202,15 @@ impl Storage {
     }
 }
 
+/// An address for a listener of a node. Every test process has its own loopback address, and the ports are below those which the system
+/// chooses. Binding a socket to find a free port isn't reliable: processes started by other tests inherit it until they execute their
+/// binary, and anything can take the port after it is closed.
+fn unused_addr() -> SocketAddr {
+    static NEXT_PORT: AtomicU16 = AtomicU16::new(20_000);
+    let [_, a, b, c] = std::process::id().to_be_bytes();
+    (Ipv4Addr::new(127, a, b, c), NEXT_PORT.fetch_add(1, Ordering::Relaxed)).into()
+}
+
 struct Node {
     process: Child,
     http: SocketAddr,
@@ -216,7 +226,7 @@ impl Drop for Node {
 
 impl Node {
     fn start(dir: &std::path::Path, storage: SocketAddr, args: &[&str]) -> Self {
-        let http = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+        let http = unused_addr();
         let binary = std::env::var("VMSELECT_PATH").unwrap_or_else(|_| env!("CARGO_BIN_EXE_vmselect").to_owned());
         let log = dir.join("log");
         let process = Command::new(binary)
@@ -313,7 +323,7 @@ fn registers_metric_names_for_other_nodes() {
     const TIMEOUT_SECS: u32 = 20;
     let dir = tempfile::tempdir().unwrap();
     let storages = [Storage::start(), Storage::start()];
-    let listen_addr = TcpListener::bind("127.0.0.1:0").unwrap().local_addr().unwrap();
+    let listen_addr = unused_addr();
     let args = [format!("-storageNode={}", storages[1].1), format!("-clusternativeListenAddr={listen_addr}")];
     let node = Node::start(dir.path(), storages[0].1, &args.each_ref().map(String::as_str));
     let conn = TcpStream::connect(listen_addr).unwrap();
