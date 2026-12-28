@@ -4,6 +4,7 @@
   test_manifest.py gen                rewrite docs/tests/go_tests.tsv from the Go sources
   test_manifest.py check [-v]         compare it with `cargo test -- --list` and docs/tests/exclusions.tsv
   test_manifest.py check --complete   the same, but fail if any test is still "todo"
+  test_manifest.py check --debug      the same, but list the tests of a debug build
 
 Columns of go_tests.tsv: tree, package, file, Go test, state, hash of the source of the test function.
 
@@ -17,15 +18,18 @@ How tests match: a Go `TestFooBar_Success` in package lib/x maps to a Rust test 
 the package (last component) and whose name is the snake_case form.
 - Go tests with the same hash may share a Rust test. This concerns both trees and the files for different build tags.
   Different ones need a Rust test each.
-- If a cluster test differs from the single one, the path of its Rust test must also contain a module `cluster_tree`. Such
-  Rust tests never count for the single tree.
+- The packages in PRODUCTS belong to one tree, and their tests count only for it. Several of them compile the same files, so a test
+  in such a file runs once for each tree. The tests of all the other packages count for both trees.
+- If a cluster test differs from the single one, its Rust test must be in a package of the cluster, or in a module `cluster_tree`.
+  Tests in such modules never count for the single tree.
+- The name of an integration test counts as a module.
 
 `check` exits with 1 if a required test is missing or a Rust test is ignored. Tests in state `todo` are always listed, also
 when a Rust test matches, but only `--complete` fails on them. The port of the whole release needs `check --complete` to pass.
 
 Exclusions need a written reason: <tree>\t<pkg>\t<file>\t<GoTest>\t<reason>.
 """
-import collections, os, re, subprocess, sys
+import collections, json, os, re, subprocess, sys
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REF = os.path.expanduser(os.environ.get("VM_REF", "~/esmetrics-ref/VictoriaMetrics"))
@@ -40,7 +44,12 @@ SCOPE = {
     "cluster": ["./app/vminsert", "./app/vmselect", "./app/vmstorage"],
 }
 # The part of the scope whose port is done, with all the dependencies.
-FINISHED = {"single": ["./app/victoria-metrics"], "cluster": []}
+FINISHED = {"single": ["./app/victoria-metrics"], "cluster": SCOPE["cluster"]}
+# The Rust packages which are compiled for one of the trees only.
+PRODUCTS = {
+    "single": {"vm-storage", "vm-promql", "vm-graphite", "vm-app-storage", "vm-app-select", "vm-app-insert", "victoria-metrics"},
+    "cluster": {"vm-storage-cluster", "vm-promql-cluster", "vm-graphite-cluster", "vm-rpc", "vmstorage", "vminsert", "vmselect"},
+}
 
 Test = collections.namedtuple("Test", "tree pkg file name state hash")
 
@@ -98,11 +107,23 @@ def gen():
 
 
 def rust_tests(*args):
-    out = subprocess.run(["cargo", "test", "--workspace", "--release", "--", "--list", "--format=terse", *args], cwd=ROOT,
-                         capture_output=True, text=True)
+    """Returns the package and the path of every test."""
+    profile = [] if "--debug" in sys.argv else ["--release"]
+    cargo = ["cargo", "test", "--workspace", *profile, "--no-run", "--message-format=json-render-diagnostics"]
+    out = subprocess.run(cargo, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
     if out.returncode:
         sys.exit(out.stderr[-4000:])
-    return [l.rsplit(": ", 1)[0] for l in out.stdout.splitlines() if l.endswith(": test")]
+    tests = []
+    for message in map(json.loads, out.stdout.splitlines()):
+        if not message.get("executable") or not message["profile"]["test"]:
+            continue
+        # The manifest is <package>/Cargo.toml, and the directories have the names of the packages.
+        package, target = os.path.basename(os.path.dirname(message["manifest_path"])), message["target"]
+        prefix = target["name"] + "::" if "test" in target["kind"] else ""
+        listed = subprocess.run([message["executable"], "--list", "--format=terse", *args], cwd=os.path.dirname(message["manifest_path"]),
+                                check=True, stdout=subprocess.PIPE, text=True).stdout
+        tests += [(package, prefix + l.rsplit(": ", 1)[0]) for l in listed.splitlines() if l.endswith(": test")]
+    return tests
 
 
 def read_exclusions(tests):
@@ -122,23 +143,29 @@ def read_exclusions(tests):
 def match(tests, rust):
     """Assigns Rust tests to Go tests. Returns the Go tests without one, and those which share one."""
     have = collections.defaultdict(list)
-    for path in rust:
+    for package, path in rust:
         *modules, name = path.split("::")
-        have[norm(name.removeprefix("test_"))].append({norm(m) for m in modules})
+        have[norm(name.removeprefix("test_"))].append((package, {norm(m) for m in modules}))
     single = collections.defaultdict(set)
     for t in tests:
         if t.tree == "single":
             single[t.pkg, t.name].add(t.hash)
 
+    def fits(leaf, tree, differs, package, modules):
+        if leaf not in modules or package in PRODUCTS["cluster" if tree == "single" else "single"]:
+            return False
+        is_for_cluster = package in PRODUCTS["cluster"] or "clustertree" in modules
+        return is_for_cluster if differs else "clustertree" not in modules or tree == "cluster"
+
     # Go tests which can match the same Rust tests, by the source of the test.
     groups = collections.defaultdict(lambda: collections.defaultdict(list))
     for t in tests:
         twins = single.get((t.pkg, t.name))
-        needs_cluster = t.tree == "cluster" and twins is not None and t.hash not in twins
-        groups[norm(os.path.basename(t.pkg)), norm(t.name.removeprefix("Test")), needs_cluster][t.hash].append(t)
+        differs = t.tree == "cluster" and twins is not None and t.hash not in twins
+        groups[norm(os.path.basename(t.pkg)), norm(t.name.removeprefix("Test")), t.tree, differs][t.hash].append(t)
     missing, shared = [], []
-    for (leaf, name, needs_cluster), by_hash in groups.items():
-        n_rust = sum(leaf in modules and ("clustertree" in modules) == needs_cluster for modules in have.get(name, ()))
+    for (leaf, name, tree, differs), by_hash in groups.items():
+        n_rust = sum(fits(leaf, tree, differs, *found) for found in have.get(name, ()))
         # Required tests come first, so a test in state todo never takes the Rust test of a required one.
         bodies = sorted(by_hash.values(), key=lambda ts: min(t.state for t in ts))
         shared += [ts for ts in bodies[:n_rust] if len(ts) > 1]
@@ -165,12 +192,8 @@ def check():
     missing_required = [t for t in missing if t.state == "required"]
     report("todo", todo)
     report("missing", missing_required)
-    # Tests of the two trees share by design; within one tree it's worth a look.
     for ts in shared:
-        for tree in REFS:
-            same_tree = [f"{t.pkg}/{t.file}:{t.name}" for t in ts if t.tree == tree]
-            if len(same_tree) > 1:
-                print(f"{tree}: {len(same_tree)} Go tests with the same source share a Rust test: {', '.join(same_tree)}")
+        print(f"{ts[0].tree}: {len(ts)} Go tests with the same source share a Rust test: {', '.join(f'{t.pkg}/{t.file}:{t.name}' for t in ts)}")
     for tree in REFS:
         n = [sum(t.tree == tree for t in ts) for ts in (required, missing_required, todo)]
         n_excluded = sum(key[0] == tree for key in excluded)
@@ -182,6 +205,6 @@ def check():
 
 if __name__ == "__main__":
     commands = {"gen": gen, "check": check}
-    if len(sys.argv) < 2 or sys.argv[1] not in commands or set(sys.argv[2:]) - {"-v", "--complete"}:
+    if len(sys.argv) < 2 or sys.argv[1] not in commands or set(sys.argv[2:]) - {"-v", "--complete", "--debug"}:
         sys.exit(__doc__)
     commands[sys.argv[1]]()
