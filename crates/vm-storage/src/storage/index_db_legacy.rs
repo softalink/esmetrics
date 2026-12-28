@@ -9,6 +9,7 @@ use vm_runtime::{clock, fatalf, infof, panicf};
 use super::index_db::{IndexDb, IndexDbEnv, IndexDbMetrics};
 use super::partition::PartitionIndex;
 use super::time::{MSEC_PER_DAY, TimeRange};
+use crate::tenant::Tenant;
 
 /// A legacy index. It is closed when the last reference is dropped.
 pub struct LegacyIndexDb {
@@ -81,7 +82,7 @@ impl Drop for LegacyIndexDb {
 
 impl IndexDb {
     /// Returns false if a legacy index contains no entries for `tr` and for later dates.
-    pub(super) fn legacy_contains_time_range(&self, tr: TimeRange) -> bool {
+    pub(super) fn legacy_contains_time_range(&self, tenant: Tenant, tr: TimeRange) -> bool {
         if !self.is_registration_disabled() {
             // The index could register new time series - it is not safe to cache the minimum missing timestamp.
             // This is the case for indexes of partitions.
@@ -89,7 +90,8 @@ impl IndexDb {
         }
 
         // At this point, we know it is a legacy index.
-        if tr.min_timestamp >= self.legacy_min_missing_timestamp.load(Ordering::Relaxed) {
+        let min_missing = self.legacy_min_missing_timestamps.lock().get(&tenant).copied();
+        if min_missing.is_some_and(|min_missing| tr.min_timestamp >= min_missing) {
             // Fast path.
             return false;
         }
@@ -99,12 +101,14 @@ impl IndexDb {
         // before it aren't encountered too much in practice. The main practical case is skipping the previous index
         // when the requested time range is located above the maximum date stored there.
         let min_date = tr.date_range().0;
-        match self.index_search().has_dates_since(min_date) {
+        match self.index_search(tenant).has_dates_since(min_date) {
             Ok(true) => return true,
             Ok(false) => {}
             Err(e) => panicf!("FATAL: error when searching for minDate={min_date}: {e:#}"),
         }
-        self.legacy_min_missing_timestamp.fetch_min(tr.min_timestamp, Ordering::Relaxed);
+        let mut min_missing = self.legacy_min_missing_timestamps.lock();
+        let min_missing = min_missing.entry(tenant).or_insert(i64::MAX);
+        *min_missing = tr.min_timestamp.min(*min_missing);
         false
     }
 }

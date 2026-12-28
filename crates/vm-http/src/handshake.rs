@@ -56,7 +56,8 @@ fn io_errors(err: &anyhow::Error) -> impl Iterator<Item = &io::Error> {
     err.chain().filter_map(|e| e.downcast_ref::<io::Error>())
 }
 
-fn is_eof(err: &anyhow::Error) -> bool {
+/// Whether the peer closed the connection between two messages. This is `errors.Is(err, io.EOF)`.
+pub fn is_eof(err: &anyhow::Error) -> bool {
     io_errors(err).any(|e| e.get_ref().is_some_and(|inner| inner.is::<Eof>()))
 }
 
@@ -85,22 +86,35 @@ fn write_message(c: &dyn Conn, msg: &[u8]) -> Result<()> {
     c.flush().with_context(|| format!("cannot flush {text:?} to server"))
 }
 
-fn read_data(c: &dyn Conn, len: usize) -> Result<Vec<u8>> {
-    let mut data = vec![0; len];
+/// `io.ReadFull`: fills `buf`, or returns the error and the number of bytes read before it.
+///
+/// [`is_eof`] tells whether the stream ended before the first byte.
+pub fn read_full(r: &mut (impl io::Read + ?Sized), buf: &mut [u8]) -> Result<(), (usize, io::Error)> {
     let mut n = 0;
-    let error = loop {
-        if n == len {
-            return Ok(data);
-        }
-        match c.read(&mut data[n..]) {
-            Ok(0) if n == 0 => break io::Error::new(io::ErrorKind::UnexpectedEof, Eof),
-            Ok(0) => break io::Error::new(io::ErrorKind::UnexpectedEof, "unexpected EOF"),
+    while n < buf.len() {
+        match r.read(&mut buf[n..]) {
+            Ok(0) if n == 0 => return Err((0, io::Error::new(io::ErrorKind::UnexpectedEof, Eof))),
+            Ok(0) => return Err((n, io::Error::new(io::ErrorKind::UnexpectedEof, "unexpected EOF"))),
             Ok(read) => n += read,
             Err(e) if e.kind() == io::ErrorKind::Interrupted => {}
-            Err(e) => break e,
+            Err(e) => return Err((n, e)),
         }
-    };
-    Err(anyhow::Error::new(error).context(format!("cannot read message with size {len}; read only {n} bytes")))
+    }
+    Ok(())
+}
+
+fn read_data(c: &dyn Conn, len: usize) -> Result<Vec<u8>> {
+    struct Reader<'a>(&'a dyn Conn);
+    impl io::Read for Reader<'_> {
+        fn read(&mut self, buf: &mut [u8]) -> io::Result<usize> {
+            self.0.read(buf)
+        }
+    }
+    let mut data = vec![0; len];
+    read_full(&mut Reader(c), &mut data).map_err(|(n, e)| {
+        anyhow::Error::new(e).context(format!("cannot read message with size {len}; read only {n} bytes"))
+    })?;
+    Ok(data)
 }
 
 #[doc(hidden)]
@@ -124,6 +138,9 @@ fn set_handshake_deadline(c: &dyn Conn) -> Result<()> {
     let timeout = i64::try_from(RPC_HANDSHAKE_TIMEOUT.get().as_nanos()).unwrap_or(i64::MAX);
     c.set_deadline(Some(clock::monotonic_nanos().saturating_add(timeout))).context("cannot set deadline")
 }
+
+/// A handshake on the given connection with the given compression level.
+pub type Func = fn(Arc<dyn Conn>, i32) -> Result<BufferedConn>;
 
 fn generic_client(c: Arc<dyn Conn>, msg: &str, compression_level: i32) -> Result<BufferedConn> {
     set_handshake_deadline(&*c)?;

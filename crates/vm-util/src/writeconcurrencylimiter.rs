@@ -35,6 +35,11 @@ vm_runtime::inventory::submit! {
     })
 }
 
+/// The value of `-maxConcurrentInserts`.
+pub fn get_max_concurrent_inserts() -> i64 {
+    *MAX_CONCURRENT_INSERTS.get()
+}
+
 /// Obtains a concurrency token. It must be returned with [`dec_concurrency`].
 pub fn inc_concurrency() -> Result<(), ErrorWithStatusCode> {
     let tx = &LIMIT_CH.0;

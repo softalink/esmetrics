@@ -1,20 +1,26 @@
 //! `lib/netutil`: listeners, dialers, proxy protocol and server TLS config.
+mod conn_pool;
 mod connslots;
 pub mod dns;
 mod proxyprotocol;
 mod statconn;
 mod statdial;
 mod stream;
+mod tcpdialer;
 mod tcplistener;
 pub mod tls;
 mod unixlistener;
 
+pub use conn_pool::{ConnPool, init_concurrent_dial_limit};
 pub use connslots::report_conn_without_thread;
+pub use dns::parse_group_addr;
 pub use proxyprotocol::{ProxyProtocolConn, read_proxy_proto};
+pub(crate) use statconn::ConnStats;
 pub use statconn::{ConnMetrics, StatStream};
 pub use statdial::{DialError, DialFunc, dial_maybe_srv, dial_tcp, is_unix_socket_dial_error, new_stat_dial_func};
 pub use stream::{BoxStream, Stream};
 pub use stream::{shutdown_fd, shutdown_write};
+pub use tcpdialer::TcpDialer;
 pub use tcplistener::{Accepted, TcpListener, enable_ipv6, listen_udp, tcp_network, tcp6_enabled, udp_network};
 pub use unixlistener::UnixListener;
 

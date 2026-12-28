@@ -73,7 +73,7 @@ fn convert_to_composite_tag_filters(tfs: &TagFilters) -> Option<Vec<Arc<TagFilte
 /// Returns `None` if there are no composite filters in the result.
 fn create_composite_tag_filters(tfs: &TagFilters, name_prefix: &[u8], name: &[u8]) -> Option<TagFilters> {
     let mut has_composite_filters = false;
-    let mut result = TagFilters::new();
+    let mut result = TagFilters::new(tfs.tenant);
     for tf in &tfs.tfs {
         if tf.key.is_empty() {
             // Skip the filter if it is used as a prefix in composite filters. Leave the others as is:

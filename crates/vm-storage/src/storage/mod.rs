@@ -46,7 +46,7 @@ pub mod tsdb;
 pub mod tsid;
 mod tsid_cache;
 
-pub use metric_row::MetricRow;
+pub use metric_row::{MetricRow, MetricRowRef, marshal_metric_row, unmarshal_metric_rows};
 pub use search::Search;
 pub use search_query::{MetricBlock, SearchQuery, SearchTagFilter, TenantToken};
-pub use tsdb::{Metrics, OpenOptions, RowsInserter, Sample, Storage};
+pub use tsdb::{Metrics, OpenOptions, ReadOnlyError, RowsInserter, Sample, Storage};

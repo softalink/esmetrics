@@ -12,7 +12,7 @@ use vm_util::pool::Pool;
 use super::Storage;
 use crate::storage::index_db::generate_tsid;
 use crate::storage::metric_name::marshal_metric_group_raw;
-use crate::storage::metric_row::{MetricRow, split_metric_name_raw, user_readable_metric_name};
+use crate::storage::metric_row::{MetricRow, MetricRowRef, split_metric_name_raw, user_readable_metric_name};
 use crate::storage::raw_row::RawRow;
 use crate::storage::time::{MSEC_PER_DAY, MSEC_PER_HOUR};
 use crate::storage::tsid::Tsid;
@@ -25,6 +25,7 @@ mod prefill;
 #[cfg(test)]
 mod tests;
 
+pub(super) use batch::SearchedPartition;
 use batch::{Batch, Name};
 
 /// The maximum number of rows processed at once. It limits memory usage.
@@ -35,6 +36,18 @@ static ADD_ROWS_LOGGER: LazyLock<Arc<LogThrottler>> =
 
 /// Buffers for a block of rows. Their size is limited by [`MAX_METRIC_ROWS_PER_BLOCK`].
 static ROWS_POOL: Pool<Vec<RawRow>> = Pool::new(16);
+
+/// The error of writes to a storage without free disk space. The callers of the storage check for this.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct ReadOnlyError;
+
+impl std::fmt::Display for ReadOnlyError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.write_str(crate::tenant::READ_ONLY_ERROR)
+    }
+}
+
+impl std::error::Error for ReadOnlyError {}
 
 /// A sample from a group of samples with the same labels.
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -73,15 +86,27 @@ impl Storage {
     ///
     /// Prefer [`Self::rows_inserter`] if samples with the same labels are located next to each other.
     pub fn add_rows(&self, mrs: &[MetricRow], precision_bits: u8) {
+        self.add_rows_by(mrs, MetricRow::as_ref, precision_bits);
+    }
+
+    /// See [`Self::add_rows`].
+    pub fn add_row_refs(&self, mrs: &[MetricRowRef<'_>], precision_bits: u8) {
+        self.add_rows_by(mrs, |mr| *mr, precision_bits);
+    }
+
+    fn add_rows_by<R>(&self, mrs: &[R], row: impl Fn(&R) -> MetricRowRef<'_>, precision_bits: u8) {
         const MAX_SAMPLES: usize = 1000;
         let mut inserter = self.rows_inserter(precision_bits);
         let mut samples = Vec::new();
         // Multiple adjacent rows for the same series are usual for bulk imports.
-        for mrs in mrs.chunk_by(|a, b| a.metric_name_raw == b.metric_name_raw) {
-            let (labels, metric_group) = split_metric_name_raw(&mrs[0].metric_name_raw);
+        for mrs in mrs.chunk_by(|a, b| row(a).metric_name_raw == row(b).metric_name_raw) {
+            let (labels, metric_group) = split_metric_name_raw(row(&mrs[0]).metric_name_raw);
             for mrs in mrs.chunks(MAX_SAMPLES) {
                 samples.clear();
-                samples.extend(mrs.iter().map(|mr| Sample { metric_group, timestamp: mr.timestamp, value: mr.value }));
+                samples.extend(mrs.iter().map(|mr| {
+                    let MetricRowRef { timestamp, value, .. } = row(mr);
+                    Sample { metric_group, timestamp, value }
+                }));
                 inserter.add(labels, &samples);
             }
         }
@@ -275,7 +300,7 @@ fn add_sample(
     let tsid = match prev {
         Some((_, tsid)) => {
             batch.last_created_metric_id = 0;
-            if s.disable_per_day_index && !batch.with_search(|is| is.has_metric_id(tsid.metric_id)) {
+            if s.disable_per_day_index && !batch.with_search(tsid.tenant, |is| is.has_metric_id(tsid.metric_id)) {
                 // The series isn't registered in the index of the current partition.
                 batch.parse_name(name)?;
                 batch.idb().create_global_indexes(&tsid, &batch.metric_name);
@@ -285,7 +310,7 @@ fn add_sample(
         None => {
             batch.last_created_metric_id = 0;
             let tsid = find_or_create_series(s, batch, name, date)?;
-            batch.add_to_pending_hour_entries(hour, tsid.metric_id);
+            batch.add_to_pending_hour_entries(hour, &tsid);
             tsid
         }
     };
@@ -305,7 +330,7 @@ fn find_or_create_series(s: &Storage, batch: &mut Batch, name: Name<'_>, date: u
     let Name { labels, labels_hash, metric_group } = name;
     let cached = s.tsid_cache.get(labels_hash, labels, metric_group, |series| series.tsid);
     if let Some(tsid) = cached.filter(|tsid| !batch.is_deleted(tsid.metric_id)) {
-        if s.disable_per_day_index && !batch.with_search(|is| is.has_metric_id(tsid.metric_id)) {
+        if s.disable_per_day_index && !batch.with_search(tsid.tenant, |is| is.has_metric_id(tsid.metric_id)) {
             // The found series is from the index of another partition. Create it in the current one.
             // The per-day index is updated later in update_per_date_data.
             batch.parse_name(name)?;
@@ -323,11 +348,12 @@ fn find_or_create_series(s: &Storage, batch: &mut Batch, name: Name<'_>, date: u
     // Register metric name on the cache miss. This allows to track metric names since last cache reset
     // and skip index scan to fill metrics tracker.
     if let Some(tracker) = &s.metrics_tracker {
-        tracker.register_ingest_request(0, 0, &batch.mn.metric_group);
+        let (account_id, project_id) = batch.mn.tenant.ids();
+        tracker.register_ingest_request(account_id, project_id, &batch.mn.metric_group);
     }
 
     let metric_name = std::mem::take(&mut batch.metric_name);
-    let found = batch.with_search(|is| is.get_tsid_by_metric_name(&metric_name, date));
+    let found = batch.with_search(batch.mn.tenant, |is| is.get_tsid_by_metric_name(&metric_name, date));
     batch.metric_name = metric_name;
     let tsid = found.unwrap_or_else(|| {
         // Slowest path - the series isn't found in the index. Create it.

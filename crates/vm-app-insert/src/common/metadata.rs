@@ -6,6 +6,8 @@ use vm_storage::storage::metricsmetadata::Row;
 use vm_storage::timeserieslimits;
 use vm_util::httperror::ErrorWithStatusCode;
 
+use super::At;
+
 fn store(rows: &[Row], what: &str) -> Result<()> {
     vm_app_storage::storage()
         .write_metadata(rows)
@@ -13,7 +15,7 @@ fn store(rows: &[Row], what: &str) -> Result<()> {
 }
 
 /// Writes the metadata of a remote write or OpenTelemetry request.
-pub fn write_metadata(mms: &[MetricMetadata<'_>]) -> Result<()> {
+pub fn write_metadata(_: At, mms: &[MetricMetadata<'_>]) -> Result<()> {
     if mms.is_empty() {
         return Ok(());
     }
@@ -32,7 +34,7 @@ pub fn write_metadata(mms: &[MetricMetadata<'_>]) -> Result<()> {
 }
 
 /// Writes the metadata of the Prometheus text format.
-pub fn write_prom_metadata(mms: &[Metadata<'_>]) -> Result<()> {
+pub fn write_prom_metadata(_: At, mms: &[Metadata<'_>]) -> Result<()> {
     if mms.is_empty() {
         return Ok(());
     }

@@ -135,11 +135,14 @@ fn row_marshal_unmarshal() {
     let mut data = Vec::new();
     rows.iter().for_each(|row| row.marshal_to(&mut data).unwrap());
     let mut got = Vec::new();
-    assert!(unmarshal_rows(&mut got, &data, 10).unwrap().is_empty());
+    let mut src = &data[..];
+    unmarshal_rows(&mut got, &mut src, 10).unwrap();
+    assert!(src.is_empty());
     assert_eq!(got, rows);
 
     got.clear();
-    let tail = unmarshal_rows(&mut got, &data, 1).unwrap();
+    let mut tail = &data[..];
+    unmarshal_rows(&mut got, &mut tail, 1).unwrap();
     assert_eq!(got, rows[..1]);
     assert_eq!(Row::unmarshal(tail).unwrap(), (rows[1].clone(), &[][..]));
     for n in 0..tail.len() {

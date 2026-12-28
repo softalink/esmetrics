@@ -95,6 +95,22 @@ observable behaviour (index contents, counters, limits, log messages, per-day in
 6. **Query path.** `search` -> packed blocks -> unpack -> rollup without boxing. Reuse per-worker buffers, share the decoded
    timestamps when consecutive blocks point to the same timestamps block, and bound the number of unpacked series in memory.
 
+## Tenants in the storage
+`vm-storage-cluster` compiles the files of `vm-storage` with its own `tenant.rs`, so a change of the storage always applies to both.
+- `Tenant` takes no space in `vm-storage`; a compile-time check guards this. The single-node code writes it as `Tenant {}`.
+- The tenant is an argument of every search. There is no default. Keys of index entries and of caches contain it, except for keys by metric
+  id, since these ids are unique among all the tenants. The set of ids for the next day has only such ids, as in Go's file.
+- When an item is compared with a prefix, the prefix must contain the tenant. The first byte alone also matches the entries of the next tenant.
+- Shared tests get the tenant from `testutil::tenant()`, so they run with the tenant 12:34 in the cluster package. Tests which need several
+  tenants are in `vm-storage-cluster/src/cluster_tests`. `HAS_TENANTS` marks the checks which Go has only in its cluster version.
+- `tools/tenant_format/run.sh` compares the encodings with Go, `tools/tenant_format/exchange.py` passes data dirs between the official
+  binaries and the port.
+- As in Go, `search_tenants` skips a legacy index if the tenant 0:0 has no series there since the start of the time range.
+
+- App crates which serve both versions follow the same rule: `vmstorage` compiles files of `vm-app-storage`, `vm-rpc` those of `vmselectapi`, `vminsert` those of `vm-app-insert`. The storage is a
+  renamed dependency there, so these files name it `vm_storage` in both versions. They take the tenant from the query or as an argument.
+- Go tests which the cluster version skips are run there too if the code is shared (`TestGetSearchMaxMetrics`).
+
 ## Partial ports
 These checks of ported Go tests have no Rust counterpart. Everything else of these tests is ported.
 

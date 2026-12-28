@@ -3,6 +3,8 @@ use std::sync::Arc;
 
 use vm_runtime::metrics::{Counter, Histogram, get_or_create_counter, get_or_create_histogram};
 
+use super::At;
+
 /// `vm_rows_inserted_total`, `vm_rows_per_insert` and `vm_metadata_rows_inserted_total` of a protocol.
 pub(crate) struct ProtocolMetrics {
     rows_inserted: Arc<Counter>,
@@ -23,6 +25,11 @@ impl ProtocolMetrics {
     pub(crate) fn add_rows(&self, n: usize) {
         self.rows_inserted.add(n as u64);
         self.rows_per_insert.update(n as f64);
+    }
+
+    /// Counts the rows of a block before they are written, see `InsertCtx::finish_block`.
+    pub(crate) fn add_block(&self, _: At, n: usize) {
+        self.add_rows(n);
     }
 
     pub(crate) fn add_metadata(&self, n: usize) {

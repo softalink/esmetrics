@@ -44,7 +44,7 @@ fn storage_get_tsdb_status() {
     s.add_rows(&mrs, DEFAULT_PRECISION_BITS);
     s.debug_flush();
     let status = |date, focus_label: &str| {
-        s.get_tsdb_status(NO_DEADLINE, &no_trace(), &[], date, focus_label.as_bytes(), 6, NO_LIMIT).unwrap()
+        s.get_tsdb_status(NO_DEADLINE, &no_trace(), tenant(), &[], date, focus_label.as_bytes(), 6, NO_LIMIT).unwrap()
     };
 
     // Check the date on which there is no data.

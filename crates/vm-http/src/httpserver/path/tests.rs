@@ -82,3 +82,19 @@ fn parse_path_and_headers_failure() {
     f("/select/");
     f("/select//");
 }
+
+#[test]
+fn parse_tenant_path_errors() {
+    let f = |path: &str, missing: &str| {
+        let err = parse_tenant_path(path).unwrap_err().to_string();
+        assert!(
+            err.starts_with(&format!("cannot find {missing} in {path:?}; expecting /{{prefix}}/{{tenantID}}/")),
+            "{err}"
+        );
+    };
+    f("/", "{prefix}");
+    f("/insert", "{prefix}");
+    f("//insert/12", "{tenantID}");
+    let p = parse_tenant_path("//insert//12//a//b").unwrap();
+    assert_eq!((p.prefix.as_str(), p.auth_token.as_str(), p.suffix.as_str()), ("insert", "12", "a/b"));
+}

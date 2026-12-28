@@ -8,10 +8,10 @@ use vm_protocol::prompb::Label;
 use vm_protocol::promrelabel::{self, ParsedConfigs};
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::metrics::{Counter, get_or_create_counter, get_or_create_gauge};
-use vm_runtime::{counter, errorf, fatalf, flag, infof, procutil, redact};
+use vm_runtime::{counter, errorf, fatalf, flag, redact};
 use vm_util::fasttime;
 
-flag!(RELABEL_CONFIG: String, "relabelConfig", String::new(),
+flag!(pub(crate) RELABEL_CONFIG: String, "relabelConfig", String::new(),
     "Optional path to a file with relabeling rules, which are applied to all the ingested metrics. \
      The path can point either to local file or to http url. \
      See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#relabeling for details. The config is reloaded on SIGHUP signal");
@@ -90,7 +90,7 @@ fn sanitize(labels: &mut [Label<'_>]) {
     }
 }
 
-fn load_config() -> Result<Option<Arc<ParsedConfigs>>> {
+pub(crate) fn load_config() -> Result<Option<Arc<ParsedConfigs>>> {
     let path = RELABEL_CONFIG.get();
     if path.is_empty() {
         return Ok(None);
@@ -104,57 +104,57 @@ fn load_config() -> Result<Option<Arc<ParsedConfigs>>> {
     }
 }
 
-/// Checks the config at `-relabelConfig`.
-pub fn check_relabel_config() -> Result<()> {
-    load_config().map(drop)
+/// The metrics about reloading `-relabelConfig`. They exist only if the flag is set.
+pub(crate) struct ReloadMetrics {
+    pub(crate) reloads: Arc<Counter>,
+    errors: Arc<Counter>,
+    success: Arc<AtomicBool>,
+    timestamp: Arc<Counter>,
 }
 
-/// Loads `-relabelConfig` and reloads it on SIGHUP.
-pub fn init() {
-    // Registered before the first load, so a signal arriving during it isn't lost.
-    let sighup = procutil::new_sighup_chan();
-    let pcs = match load_config() {
+impl ReloadMetrics {
+    pub(crate) fn register() -> Self {
+        let success = Arc::new(AtomicBool::new(false));
+        let gauge_value = Arc::clone(&success);
+        get_or_create_gauge("vm_relabel_config_last_reload_successful", move || {
+            f64::from(u8::from(gauge_value.load(Ordering::Relaxed)))
+        });
+        Self {
+            reloads: get_or_create_counter("vm_relabel_config_reloads_total"),
+            errors: get_or_create_counter("vm_relabel_config_reloads_errors_total"),
+            success,
+            timestamp: get_or_create_counter("vm_relabel_config_last_reload_success_timestamp_seconds"),
+        }
+    }
+
+    pub(crate) fn set_success(&self) {
+        self.success.store(true, Ordering::Relaxed);
+    }
+
+    /// Puts the loaded config in force.
+    pub(crate) fn apply(&self, pcs: Option<Arc<ParsedConfigs>>) {
+        *CONFIGS.write() = pcs;
+        self.set_success();
+        self.timestamp.set(fasttime::unix_timestamp());
+    }
+
+    pub(crate) fn failed(&self, err: &anyhow::Error) {
+        self.errors.inc();
+        self.success.store(false, Ordering::Relaxed);
+        errorf!("cannot load the updated relabelConfig: {:#}; preserving the previous config", err);
+    }
+}
+
+/// The path at `-relabelConfig` as shown in messages, without credentials.
+pub(crate) fn shown_path() -> String {
+    redact::url(RELABEL_CONFIG.get()).into_owned()
+}
+
+/// Loads the config at start.
+pub(crate) fn must_load_config() -> Option<Arc<ParsedConfigs>> {
+    match load_config() {
         Ok(pcs) => pcs,
         Err(e) => fatalf!("cannot load relabelConfig: {:#}", e),
-    };
-    if RELABEL_CONFIG.get().is_empty() {
-        return;
-    }
-    let reloads = get_or_create_counter("vm_relabel_config_reloads_total");
-    let reload_errors = get_or_create_counter("vm_relabel_config_reloads_errors_total");
-    let success = Arc::new(AtomicBool::new(false));
-    let gauge_value = Arc::clone(&success);
-    get_or_create_gauge("vm_relabel_config_last_reload_successful", move || {
-        f64::from(u8::from(gauge_value.load(Ordering::Relaxed)))
-    });
-    let timestamp: Arc<Counter> = get_or_create_counter("vm_relabel_config_last_reload_success_timestamp_seconds");
-
-    *CONFIGS.write() = pcs;
-    success.store(true, Ordering::Relaxed);
-    timestamp.set(fasttime::unix_timestamp());
-
-    let reloader = std::thread::Builder::new().name("relabel-reload".to_owned()).spawn(move || {
-        let shown = redact::url(RELABEL_CONFIG.get()).into_owned();
-        for _ in sighup {
-            reloads.inc();
-            infof!("received SIGHUP; reloading -relabelConfig={}...", Quoted(&shown));
-            match load_config() {
-                Ok(pcs) => {
-                    *CONFIGS.write() = pcs;
-                    success.store(true, Ordering::Relaxed);
-                    timestamp.set(fasttime::unix_timestamp());
-                    infof!("successfully reloaded -relabelConfig={}", Quoted(&shown));
-                }
-                Err(e) => {
-                    reload_errors.inc();
-                    success.store(false, Ordering::Relaxed);
-                    errorf!("cannot load the updated relabelConfig: {:#}; preserving the previous config", e);
-                }
-            }
-        }
-    });
-    if let Err(e) = reloader {
-        fatalf!("cannot start the reloader of -relabelConfig: {}", e);
     }
 }
 

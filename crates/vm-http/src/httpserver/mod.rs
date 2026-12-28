@@ -27,7 +27,7 @@ pub use errors::{
 };
 pub use framing::BodyFraming;
 pub use healthcheck::check_health;
-pub use path::{Path, parse_path, parse_path_and_headers};
+pub use path::{Path, parse_path, parse_path_and_headers, parse_tenant_path};
 pub use prometheus::{UserReadableError, invalid_param_error, send_prometheus_error, write_prometheus_error_response};
 pub use request::{Body, ConnBody, Request};
 pub use response::{ResponseWriter, status_text};

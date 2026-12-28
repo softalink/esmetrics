@@ -1,9 +1,11 @@
 //! `insert_ctx.go`: the labels of the current series and its way to the storage.
+use std::sync::Arc;
+
 use anyhow::Result;
 use vm_app_storage::{Sample, VMStorage};
 use vm_protocol::prompb::Label;
-use vm_protocol::protoparser::rows::Rows;
 use vm_storage::storage::metric_name::marshal_metric_name_raw;
+use vm_storage::tenant::Tenant;
 use vm_storage::timeserieslimits;
 use vm_util::pool::Pool;
 
@@ -19,6 +21,21 @@ const MAX_POOLED_NAME_BYTES: usize = 64 * 1024;
 
 static BUFFERS: Pool<(Vec<Label<'static>>, Vec<u8>)> = Pool::new(16);
 
+/// The tenant of a request. The single-node server has no tenants, so it takes no space here.
+///
+/// Handlers which are compiled for the cluster version, too, pass it to [`InsertCtx`].
+#[derive(Clone, Copy, Debug)]
+pub struct At {}
+
+/// Where the series are written: the storage.
+pub struct Target(Arc<VMStorage>);
+
+impl Target {
+    pub fn current() -> Self {
+        Self(vm_app_storage::storage())
+    }
+}
+
 /// Prepares series and writes them.
 ///
 /// Fill [`Self::labels`] with [`Self::add_label`], then call [`Self::try_prepare_labels`] and
@@ -28,14 +45,14 @@ pub struct InsertCtx<'a, 's> {
     pub labels: Vec<Label<'a>>,
     pub(crate) relabel: &'a Relabeler,
     /// The marshaled labels of the current series, without the metric name.
-    pub(crate) name: Vec<u8>,
-    pub(crate) writer: Writer<'s>,
+    name: Vec<u8>,
+    writer: Writer<'s>,
 }
 
 impl<'a, 's> InsertCtx<'a, 's> {
-    pub fn new(vms: &'s VMStorage, relabel: &'a Relabeler) -> Self {
+    pub fn new(target: &'s Target, relabel: &'a Relabeler, _: At) -> Self {
         let (labels, name) = BUFFERS.get_or(Default::default);
-        Self { labels, relabel, name, writer: Writer::new(vms) }
+        Self { labels, relabel, name, writer: Writer::new(&target.0) }
     }
 
     /// Adds a label. Labels without values are skipped, since they have no sense. An empty name
@@ -81,7 +98,7 @@ impl<'a, 's> InsertCtx<'a, 's> {
         let group_at = self.labels.iter().rposition(|l| is_name(l) && !l.value.is_empty());
         let rest = self.labels.iter().enumerate().filter(|(i, _)| Some(*i) != group_at);
         self.name.clear();
-        marshal_metric_name_raw(&mut self.name, rest.map(|(_, l)| (l.name.as_ref(), l.value.as_ref())));
+        marshal_metric_name_raw(&mut self.name, Tenant {}, rest.map(|(_, l)| (l.name.as_ref(), l.value.as_ref())));
         let metric_group = group_at.map_or(&[][..], |i| self.labels[i].value.as_ref());
 
         let mut chunk = [Sample { metric_group, timestamp: 0, value: 0.0 }; SAMPLES_CHUNK];
@@ -100,8 +117,45 @@ impl<'a, 's> InsertCtx<'a, 's> {
         Ok(())
     }
 
-    /// Flushes the written series. It fails if the storage is in read-only mode.
-    pub fn finish(self) -> Result<()> {
+    /// [`Self::write_series`] for the protocols where the cluster version of Go chooses the node by the names of the labels
+    /// as sent by the client. There is no difference in the single-node server.
+    #[inline]
+    pub fn write_series_with_original_names(&mut self, samples: impl IntoIterator<Item = (i64, f64)>) -> Result<()> {
+        self.write_series(samples)
+    }
+
+    /// Marshals the current labels, which [`Self::write_fields`] shares among series.
+    #[inline]
+    pub(crate) fn prepare_fields(&mut self) {
+        self.name.clear();
+        let labels = self.labels.iter().map(|l| (l.name.as_ref(), l.value.as_ref()));
+        marshal_metric_name_raw(&mut self.name, Tenant {}, labels);
+    }
+
+    /// Whether [`Self::prepare_fields`] has got any labels.
+    #[inline]
+    pub(crate) fn has_shared_labels(&self) -> bool {
+        !self.name.is_empty()
+    }
+
+    /// Writes samples of the series with the labels marshaled by [`Self::prepare_fields`] and the metric groups of the samples.
+    #[inline]
+    pub(crate) fn write_fields(&mut self, samples: &[Sample<'_>]) -> Result<()> {
+        self.writer.write(&self.name, samples)
+    }
+
+    /// Counts the `rows` of the request and flushes the written series. It fails if the storage is in read-only mode.
+    pub(crate) fn finish(self, metrics: &ProtocolMetrics, rows: usize) -> Result<()> {
+        metrics.add_rows(rows);
+        self.flush()
+    }
+
+    /// [`Self::finish`] for rows counted by [`ProtocolMetrics::add_block`].
+    pub(crate) fn finish_block(self, _: &ProtocolMetrics) -> Result<()> {
+        self.flush()
+    }
+
+    fn flush(self) -> Result<()> {
         let Self { labels, mut name, writer, .. } = self;
         if labels.capacity() <= MAX_POOLED_LABELS && name.capacity() <= MAX_POOLED_NAME_BYTES {
             name.clear();
@@ -109,28 +163,4 @@ impl<'a, 's> InsertCtx<'a, 's> {
         }
         writer.finish()
     }
-}
-
-/// Inserts the rows of the protocols with one sample per row: graphite, OpenTSDB and CSV.
-pub(crate) fn insert_rows(metrics: &ProtocolMetrics, rows: &Rows<'_>, extra_labels: &[Label<'_>]) -> Result<()> {
-    let vms = vm_app_storage::storage();
-    let relabel = Relabeler::load();
-    let mut ctx = InsertCtx::new(&vms, &relabel);
-    let has_relabeling = relabel.has_relabeling();
-    for r in rows.iter() {
-        ctx.labels.clear();
-        ctx.add_label("", r.metric);
-        for tag in r.tags {
-            ctx.add_label(&tag.name, &tag.value);
-        }
-        for label in extra_labels {
-            ctx.add_label(&label.name, &label.value);
-        }
-        if !ctx.try_prepare_labels(has_relabeling) {
-            continue;
-        }
-        ctx.write_series([(r.timestamp, r.value)])?;
-    }
-    metrics.add_rows(rows.len());
-    ctx.finish()
 }

@@ -1012,7 +1012,6 @@ dependencies = [
  "vm-encoding",
  "vm-fs",
  "vm-runtime",
- "vm-storage",
  "vm-util",
  "xxhash-rust",
 ]
@@ -1069,6 +1068,22 @@ dependencies = [
 ]
 
 [[package]]
+name = "vm-rpc"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "libc",
+ "parking_lot",
+ "vm-encoding",
+ "vm-http",
+ "vm-protocol",
+ "vm-runtime",
+ "vm-storage-cluster",
+ "vm-util",
+]
+
+[[package]]
 name = "vm-runtime"
 version = "0.1.0"
 dependencies = [
@@ -1084,6 +1099,27 @@ dependencies = [
 
 [[package]]
 name = "vm-storage"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "flate2",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "vm-cache",
+ "vm-encoding",
+ "vm-fs",
+ "vm-mergeset",
+ "vm-runtime",
+ "vm-testutil",
+ "vm-util",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "vm-storage-cluster"
 version = "0.1.0"
 dependencies = [
  "anyhow",
@@ -1150,6 +1186,25 @@ dependencies = [
 ]
 
 [[package]]
+name = "vminsert"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "metricsql",
+ "parking_lot",
+ "tikv-jemallocator",
+ "vm-encoding",
+ "vm-http",
+ "vm-protocol",
+ "vm-rpc",
+ "vm-runtime",
+ "vm-storage-cluster",
+ "vm-util",
+ "xxhash-rust",
+]
+
+[[package]]
 name = "vmrestore"
 version = "0.1.0"
 dependencies = [
@@ -1157,6 +1212,28 @@ dependencies = [
  "vm-backup",
  "vm-http",
  "vm-runtime",
+ "vm-util",
+]
+
+[[package]]
+name = "vmstorage"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "libc",
+ "metricsql",
+ "parking_lot",
+ "tempfile",
+ "tikv-jemallocator",
+ "vm-encoding",
+ "vm-fs",
+ "vm-http",
+ "vm-mergeset",
+ "vm-protocol",
+ "vm-rpc",
+ "vm-runtime",
+ "vm-storage-cluster",
  "vm-util",
 ]
 

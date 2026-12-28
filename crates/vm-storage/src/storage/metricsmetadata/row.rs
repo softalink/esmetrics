@@ -104,15 +104,17 @@ impl std::fmt::Display for Row {
     }
 }
 
-/// Appends up to `max_rows` rows from `src` to `dst` and returns the rest of `src`.
-pub fn unmarshal_rows<'a>(dst: &mut Vec<Row>, mut src: &'a [u8], max_rows: usize) -> Result<&'a [u8]> {
+/// Appends up to `max_rows` rows from `src` to `dst`, and leaves the rest in `src`.
+///
+/// `src` starts with the broken row on error.
+pub fn unmarshal_rows(dst: &mut Vec<Row>, src: &mut &[u8], max_rows: usize) -> Result<()> {
     for _ in 0..max_rows {
         if src.is_empty() {
             break;
         }
         let (row, tail) = Row::unmarshal(src)?;
         dst.push(row);
-        src = tail;
+        *src = tail;
     }
-    Ok(src)
+    Ok(())
 }

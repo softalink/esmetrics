@@ -1,11 +1,11 @@
 //! Ingestion: the `vminsertapi.API` side of [`VMStorage`] and the shared-prefix API.
 use std::sync::Arc;
 
-use vm_storage::storage::metric_name::marshal_metric_name_raw;
+use vm_storage::storage::metric_name::marshal_metric_group_raw;
 use vm_storage::storage::metricsmetadata;
-use vm_storage::storage::{MetricRow, RowsInserter, Sample};
+use vm_storage::storage::{MetricRow, ReadOnlyError, RowsInserter, Sample, Storage};
 
-use super::{VMStorage, WgGuard};
+use crate::vmstorage::{VMStorage, WgGuard, precision_bits};
 
 /// Resets the response cache if needed for added samples. It is called once per batch.
 ///
@@ -13,17 +13,18 @@ use super::{VMStorage, WgGuard};
 /// sample like Go's `MetricRow.String`, for the log message.
 pub type ResetCacheFn = Arc<dyn Fn(i64, &dyn Fn() -> String) + Send + Sync>;
 
-/// The error of writes to a storage without free disk space.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub struct ReadOnlyError;
-
-impl std::fmt::Display for ReadOnlyError {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("the storage is in read-only mode; check -storage.minFreeDiskSpaceBytes command-line flag value")
-    }
+/// How rows are written.
+pub(crate) struct WriteOptions {
+    reset_cache_if_needed: ResetCacheFn,
+    precision_bits: u8,
 }
 
-impl std::error::Error for ReadOnlyError {}
+impl WriteOptions {
+    #[cfg(test)]
+    pub(crate) fn for_tests() -> Self {
+        Self { reset_cache_if_needed: Arc::new(|_, _| {}), precision_bits: 64 }
+    }
+}
 
 /// Adds samples with shared labels, see [`RowsInserter`].
 ///
@@ -43,7 +44,7 @@ pub struct Inserter<'a> {
 impl Inserter<'_> {
     /// Adds `samples` of the series with the given `labels`.
     ///
-    /// `labels` is the result of [`marshal_metric_name_raw`] without the metric group, which is
+    /// `labels` is the result of `marshal_metric_name_raw` without the metric group, which is
     /// a field of every sample.
     pub fn add(&mut self, labels: &[u8], samples: &[Sample<'_>]) {
         for sample in samples {
@@ -52,7 +53,7 @@ impl Inserter<'_> {
                 self.oldest_value = sample.value;
                 self.oldest_name.clear();
                 self.oldest_name.extend_from_slice(labels);
-                marshal_metric_name_raw(&mut self.oldest_name, [(&b"__name__"[..], sample.metric_group)]);
+                marshal_metric_group_raw(&mut self.oldest_name, sample.metric_group);
             }
         }
         self.ins.add(labels, samples);
@@ -65,13 +66,19 @@ impl Drop for Inserter<'_> {
             return;
         }
         let (timestamp, value) = (self.oldest_timestamp, self.oldest_value);
-        (self.vms.reset_cache_if_needed)(timestamp, &|| {
+        (self.vms.write_options.reset_cache_if_needed)(timestamp, &|| {
             MetricRow { metric_name_raw: self.oldest_name.clone(), timestamp, value }.to_string()
         });
     }
 }
 
 impl VMStorage {
+    /// Creates an instance owning `s`.
+    pub fn new(s: Arc<Storage>, vmselect_max_concurrent_requests: isize, reset_cache: ResetCacheFn) -> Self {
+        let options = WriteOptions { reset_cache_if_needed: reset_cache, precision_bits: precision_bits() };
+        Self::with_write_options(s, vmselect_max_concurrent_requests, options)
+    }
+
     /// Returns an inserter of samples, unless the storage is in read-only mode.
     ///
     /// The caller should limit the number of concurrent inserters to the number of CPU cores.
@@ -81,7 +88,7 @@ impl VMStorage {
             return Err(ReadOnlyError);
         }
         Ok(Inserter {
-            ins: self.s.rows_inserter(self.precision_bits),
+            ins: self.s.rows_inserter(self.write_options.precision_bits),
             vms: self,
             oldest_timestamp: i64::MAX,
             oldest_value: 0.0,
@@ -99,9 +106,9 @@ impl VMStorage {
             return Err(ReadOnlyError);
         }
         if let Some(oldest) = rows.iter().min_by_key(|r| r.timestamp) {
-            (self.reset_cache_if_needed)(oldest.timestamp, &|| oldest.to_string());
+            (self.write_options.reset_cache_if_needed)(oldest.timestamp, &|| oldest.to_string());
         }
-        self.s.add_rows(rows, self.precision_bits);
+        self.s.add_rows(rows, self.write_options.precision_bits);
         Ok(())
     }
 

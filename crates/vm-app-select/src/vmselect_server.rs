@@ -4,7 +4,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use anyhow::Result;
-use vm_app_storage::{StartVmselectServer, VMStorageWithTenantID, VmselectServerOptions};
+use vm_app_storage::{StartVmselectServer, TenantBlockIterator, VMStorageWithTenantID, VmselectServerOptions};
 use vm_runtime::querytracer::Tracer;
 use vm_storage::storage::index_db::TsdbStatus;
 use vm_storage::storage::metricnamestats::StatsResult;
@@ -12,11 +12,11 @@ use vm_storage::storage::metricsmetadata;
 use vm_storage::storage::time::TimeRange;
 use vm_storage::storage::{MetricRow, SearchQuery, TenantToken};
 
-use super::{Api, BlockIterator, Context, Limits, Server};
+use crate::vmselectapi::{Api, BlockIterator, Context, Limits, Server};
 
-impl BlockIterator for vm_app_storage::BlockIterator<'_> {
+impl BlockIterator for TenantBlockIterator<'_> {
     fn next_block(&mut self, ctx: &Context, dst: &mut Vec<u8>) -> Result<bool> {
-        vm_app_storage::BlockIterator::next_block(self, &|| ctx.check(), dst)
+        TenantBlockIterator::next_block(self, &|| ctx.check(), dst)
     }
 }
 

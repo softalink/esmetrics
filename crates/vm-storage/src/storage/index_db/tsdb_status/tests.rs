@@ -3,6 +3,7 @@ use crate::storage::index_db::tests::{
     BASE_DATE, DAYS, Filter, METRICS_PER_DAY, NO_DEADLINE, TIMESTAMP, TestIndexDb, new_test_env, new_tfs, no_trace,
     register_test_series,
 };
+use crate::testutil::tenant;
 
 type Entries<'a> = &'a [(&'a str, u64)];
 
@@ -17,8 +18,9 @@ struct Want<'a> {
 
 fn check(db: &IndexDb, filters: Option<&[Filter<'_>]>, focus_label: &str, want: &Want<'_>) {
     let tfss: Vec<_> = filters.map(new_tfs).into_iter().collect();
-    let status =
-        db.get_tsdb_status(NO_DEADLINE, &no_trace(), &tfss, BASE_DATE, focus_label.as_bytes(), 5, 1_000_000).unwrap();
+    let status = db
+        .get_tsdb_status(NO_DEADLINE, &no_trace(), tenant(), &tfss, BASE_DATE, focus_label.as_bytes(), 5, 1_000_000)
+        .unwrap();
     assert!(status.has_entries());
     assert_eq!(status.total_series, want.total_series);
     assert_eq!(status.total_label_value_pairs, 5 * want.total_series);

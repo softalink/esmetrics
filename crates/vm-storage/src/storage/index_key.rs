@@ -2,6 +2,8 @@
 use anyhow::{Context, Result, anyhow, bail, ensure};
 use vm_encoding::encoding;
 
+use crate::tenant::Tenant;
+
 /// Prefix for MetricName->TSID entries.
 pub const NS_PREFIX_METRIC_NAME_TO_TSID: u8 = 0;
 /// Prefix for Tag->MetricID entries.
@@ -39,8 +41,9 @@ pub(super) const ESCAPE_CHAR: u8 = 0;
 pub(super) const TAG_SEPARATOR_CHAR: u8 = 1;
 pub const KV_SEPARATOR_CHAR: u8 = 2;
 
-pub fn marshal_common_prefix(dst: &mut Vec<u8>, ns_prefix: u8) {
+pub fn marshal_common_prefix(dst: &mut Vec<u8>, ns_prefix: u8, tenant: Tenant) {
     dst.push(ns_prefix);
+    dst.extend_from_slice(&tenant.to_be_bytes());
 }
 
 /// Appends the key for the tag `key` of the metric `name` to `dst`.

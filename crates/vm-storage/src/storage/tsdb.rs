@@ -40,7 +40,7 @@ mod search;
 mod snapshot;
 
 pub use hours::{HourMetricIds, NextDayMetricIds};
-pub use insert::{RowsInserter, Sample};
+pub use insert::{ReadOnlyError, RowsInserter, Sample};
 pub use legacy::{LegacyIndexDbs, legacy_set_retention_timezone_offset};
 pub use metrics::Metrics;
 pub use options::{
@@ -49,6 +49,7 @@ pub use options::{
 };
 pub(super) use search::IndexRef;
 
+use hours::PendingHourEntries;
 use metrics::Counters;
 use schedule::Schedule;
 
@@ -100,7 +101,7 @@ pub struct Storage {
     /// Metric ids seen during the previous hour.
     prev_hour_metric_ids: RwLock<Arc<HourMetricIds>>,
     /// Metric ids to be added to `curr_hour_metric_ids`.
-    pending_hour_entries: Mutex<Set>,
+    pending_hour_entries: Mutex<PendingHourEntries>,
     /// Metric ids registered in the per-day index for the next day.
     ///
     /// This removes CPU usage spikes at 00:00 UTC due to creation of per-day index for active time series.

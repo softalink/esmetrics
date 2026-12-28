@@ -21,13 +21,8 @@ counter!(SNAPSHOTS_DELETE_ERRORS_TOTAL, r#"vm_http_request_errors_total{path="/s
 counter!(SNAPSHOTS_DELETE_ALL_TOTAL, r#"vm_http_requests_total{path="/snapshot/delete_all"}"#);
 counter!(SNAPSHOTS_DELETE_ALL_ERRORS_TOTAL, r#"vm_http_request_errors_total{path="/snapshot/delete_all"}"#);
 
-/// Handles the requests to the storage. Returns false for other paths.
-pub fn request_handler(w: &mut ResponseWriter, r: &mut Request) -> bool {
-    crate::storage().request_handler(w, r)
-}
-
 /// Writes the body of a response. A failure means the client has gone, so nobody can be told.
-fn reply(w: &mut ResponseWriter, body: std::fmt::Arguments<'_>) {
+pub(crate) fn reply(w: &mut ResponseWriter, body: std::fmt::Arguments<'_>) {
     let _ = w.write_fmt(body);
 }
 
@@ -38,7 +33,7 @@ fn json_response_error(w: &mut ResponseWriter, err: &str) {
 }
 
 impl VMStorage {
-    /// See [`request_handler`].
+    /// Handles the requests to the storage. Returns false for other paths.
     pub fn request_handler(&self, w: &mut ResponseWriter, r: &mut Request) -> bool {
         let _wg = self.enter();
 
@@ -64,17 +59,16 @@ impl VMStorage {
             }
             _ => {}
         }
-        // The Prometheus API, see https://prometheus.io/docs/prometheus/latest/querying/api/#snapshot
-        let prometheus_compatible = r.path() == "/api/v1/admin/tsdb/snapshot";
-        let path = if prometheus_compatible { "/snapshot/create" } else { r.path() };
-        let Some(action) = path.strip_prefix("/snapshot/").map(str::to_owned) else { return false };
+        let Some(action) = r.path().strip_prefix("/snapshot/").map(str::to_owned) else { return false };
         if !check_auth_flag(w, r, SNAPSHOT_AUTH_KEY.get()) {
             return true;
         }
         match action.as_str() {
             "create" => {
-                if check_csrf(w, r) {
-                    self.create_snapshot(w, r, prometheus_compatible);
+                if check_csrf(w, r)
+                    && let Some(name) = self.create_snapshot(w, r)
+                {
+                    reply(w, format_args!(r#"{{"status":"ok","snapshot":{name}}}"#));
                 }
             }
             "list" => self.list_snapshots(w),
@@ -149,7 +143,8 @@ impl VMStorage {
         reply(w, format_args!(r#"{{"status":"success","data":{{"logEndTime":{}}}}}"#, Quoted(&end_time)));
     }
 
-    fn create_snapshot(&self, w: &mut ResponseWriter, r: &mut Request, prometheus_compatible: bool) {
+    /// Returns the name of the new snapshot as a JSON string.
+    pub(crate) fn create_snapshot(&self, w: &mut ResponseWriter, r: &mut Request) -> Option<String> {
         SNAPSHOTS_CREATE_TOTAL.inc();
         w.set_header("Content-Type", "application/json");
         // The check must be shareable between threads, while the request isn't.
@@ -159,13 +154,7 @@ impl VMStorage {
             false => Ok(()),
         };
         // The storage logs the error.
-        let Ok(name) = self.s.create_snapshot(&check_canceled) else { return };
-        let name = json_string(&name);
-        if prometheus_compatible {
-            reply(w, format_args!(r#"{{"status":"success","data":{{"name":{name}}}}}"#));
-        } else {
-            reply(w, format_args!(r#"{{"status":"ok","snapshot":{name}}}"#));
-        }
+        self.s.create_snapshot(&check_canceled).ok().map(|name| json_string(&name))
     }
 
     fn list_snapshots(&self, w: &mut ResponseWriter) {

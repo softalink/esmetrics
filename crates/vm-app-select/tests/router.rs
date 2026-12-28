@@ -5,12 +5,13 @@ use std::net::{Shutdown, TcpListener, TcpStream};
 use std::sync::Arc;
 use std::time::Duration;
 
-use vm_app_select::vmselectapi::start_vmselect_server;
+use vm_app_select::start_vmselect_server;
 use vm_app_storage::{InitOptions, Sample};
 use vm_http::handshake::{self, Conn as _, SocketConn};
 use vm_http::httpserver::{self, Request, ResponseWriter, ServeOptions};
 use vm_runtime::metrics;
 use vm_storage::storage::metric_name::marshal_metric_name_raw;
+use vm_storage::tenant::Tenant;
 
 fn call(method: &str, target: &str, headers: &[(&str, &str)]) -> (bool, ResponseWriter) {
     let mut r = Request::new(method, target).unwrap();
@@ -166,7 +167,7 @@ fn check_canceled(addr: &str) {
     let vms = vm_app_storage::storage();
     for i in 0..200 {
         let mut labels = Vec::new();
-        marshal_metric_name_raw(&mut labels, [(&b"i"[..], i.to_string().as_bytes())]);
+        marshal_metric_name_raw(&mut labels, Tenant {}, [(&b"i"[..], i.to_string().as_bytes())]);
         let sample =
             |i: i64| Sample { metric_group: b"m", timestamp: 1_767_225_600_000 + i * 1000, value: i as f64 / 2.0 };
         vms.rows_inserter().unwrap().add(&labels, &(0..20_000).map(sample).collect::<Vec<_>>());

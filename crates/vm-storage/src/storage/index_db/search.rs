@@ -11,12 +11,13 @@ use crate::storage::index_key::{
     KV_SEPARATOR_CHAR, NS_PREFIX_DATE_METRIC_ID_TO_METRIC_NAME, NS_PREFIX_DATE_METRIC_ID_TO_TSID,
     NS_PREFIX_DATE_METRIC_NAME_TO_TSID, NS_PREFIX_DATE_TAG_TO_METRIC_IDS, NS_PREFIX_DATE_TO_METRIC_ID,
     NS_PREFIX_METRIC_ID_TO_METRIC_NAME, NS_PREFIX_METRIC_ID_TO_TSID, NS_PREFIX_METRIC_NAME_TO_TSID,
-    NS_PREFIX_TAG_TO_METRIC_IDS,
+    NS_PREFIX_TAG_TO_METRIC_IDS, marshal_common_prefix,
 };
 use crate::storage::partition::{CancelCheck, PartitionIndex};
 use crate::storage::quote::quote_bytes;
 use crate::storage::time::{GLOBAL_INDEX_DATE, date_to_string};
 use crate::storage::tsid::Tsid;
+use crate::tenant::Tenant;
 
 /// Checks whether the search is canceled once per a number of iterations.
 pub(super) struct PaceLimiter<'a> {
@@ -96,31 +97,41 @@ impl Drop for PooledBuffers {
 pub struct IndexSearch<'a> {
     pub(super) db: &'a IndexDb,
     pub(super) b: PooledBuffers,
+    /// Only the entries of this tenant are searched.
+    pub(super) tenant: Tenant,
 }
 
 impl IndexDb {
-    pub fn index_search(&self) -> IndexSearch<'_> {
-        self.index_search_with(false)
+    /// Returns a search among the series of `tenant`.
+    pub fn index_search(&self, tenant: Tenant) -> IndexSearch<'_> {
+        self.index_search_with(tenant, false)
     }
 
     /// Set `sparse` for searches which read many blocks without reading them again soon.
-    fn index_search_with(&self, sparse: bool) -> IndexSearch<'_> {
+    fn index_search_with(&self, tenant: Tenant, sparse: bool) -> IndexSearch<'_> {
         let mut b = PooledBuffers(BUFFERS.get_or(Buffers::default));
         b.ts.init(&self.tb, sparse);
-        IndexSearch { db: self, b }
+        IndexSearch { db: self, b, tenant }
     }
 
     /// Continues the search suspended via [`IndexSearch::detach`], or starts a new one.
-    pub(in crate::storage) fn resume_search(&self, b: Option<PooledBuffers>) -> IndexSearch<'_> {
+    pub(in crate::storage) fn resume_search(&self, tenant: Tenant, b: Option<PooledBuffers>) -> IndexSearch<'_> {
         match b {
-            Some(b) => IndexSearch { db: self, b },
-            None => self.index_search(),
+            Some(b) => IndexSearch { db: self, b, tenant },
+            None => self.index_search(tenant),
         }
     }
 
-    /// Appends the marshaled metric name for the given `date` and `metric_id` to `dst`. Returns false if it is missing.
-    pub fn search_metric_name(&self, dst: &mut Vec<u8>, date: u64, metric_id: u64, no_cache: bool) -> bool {
-        self.index_search_with(no_cache).search_metric_name(dst, date, metric_id)
+    /// Appends the marshaled metric name for the given `date` and series to `dst`. Returns false if it is missing.
+    pub fn search_metric_name(
+        &self,
+        dst: &mut Vec<u8>,
+        tenant: Tenant,
+        date: u64,
+        metric_id: u64,
+        no_cache: bool,
+    ) -> bool {
+        self.index_search_with(tenant, no_cache).search_metric_name(dst, date, metric_id)
     }
 }
 
@@ -131,8 +142,8 @@ pub(super) fn set_key(kb: &mut Vec<u8>, parts: &[&[u8]]) {
 }
 
 /// Appends the common prefix of tag->metricIDs rows for the given date to `dst`.
-pub(super) fn marshal_common_prefix_for_date(dst: &mut Vec<u8>, date: u64) {
-    dst.push(tag_ns_prefix(date));
+pub(super) fn marshal_common_prefix_for_date(dst: &mut Vec<u8>, tenant: Tenant, date: u64) {
+    marshal_common_prefix(dst, tag_ns_prefix(date), tenant);
     if date != GLOBAL_INDEX_DATE {
         dst.extend_from_slice(&date.to_be_bytes());
     }
@@ -237,29 +248,31 @@ impl IndexSearch<'_> {
         f: impl FnOnce(&[u8], &[u8]) -> R,
     ) -> Option<R> {
         let metric_id = metric_id.to_be_bytes();
+        let tenant = self.tenant.to_be_bytes();
         let mut is_found = false;
         if !self.db.env.disable_per_day_index {
-            set_key(&mut self.b.kb, &[&[date_ns_prefix], &date.to_be_bytes(), &metric_id]);
+            set_key(&mut self.b.kb, &[&[date_ns_prefix], &tenant, &date.to_be_bytes(), &metric_id]);
             is_found = self.first_item_tail("entry").is_some();
         }
         if !is_found {
             // Also search global index for backward compatibility.
-            set_key(&mut self.b.kb, &[&[global_ns_prefix], &metric_id]);
+            set_key(&mut self.b.kb, &[&[global_ns_prefix], &tenant, &metric_id]);
             self.first_item_tail("entry")?;
         }
         let Buffers { ts, kb, .. } = &*self.b;
         Some(f(kb, &ts.item()[kb.len()..]))
     }
 
-    /// Returns true if there are entries in the per-day index for `min_date` or later dates.
+    /// Returns true if there are entries of the tenant in the per-day index for `min_date` or later dates.
     pub(in crate::storage) fn has_dates_since(&mut self, min_date: u64) -> Result<bool> {
         let Buffers { ts, kb, .. } = &mut *self.b;
-        set_key(kb, &[&[NS_PREFIX_DATE_TO_METRIC_ID], &min_date.to_be_bytes()]);
+        set_key(kb, &[&[NS_PREFIX_DATE_TO_METRIC_ID], &self.tenant.to_be_bytes(), &min_date.to_be_bytes()]);
         ts.seek(kb);
-        Ok(ts.next_item()? && ts.item().first() == Some(&NS_PREFIX_DATE_TO_METRIC_ID))
+        let prefix = &kb[..1 + Tenant::SIZE];
+        Ok(ts.next_item()? && ts.item().starts_with(prefix))
     }
 
-    /// Returns true if the metric id is registered in the per-day index for the given date.
+    /// Returns true if the series is registered in the per-day index for the given date.
     pub fn has_date_metric_id(&mut self, date: u64, metric_id: u64) -> bool {
         if self.db.date_metric_id_cache.has(date, metric_id) {
             return true;
@@ -272,7 +285,15 @@ impl IndexSearch<'_> {
     }
 
     fn has_date_metric_id_slow(&mut self, date: u64, metric_id: u64) -> bool {
-        set_key(&mut self.b.kb, &[&[NS_PREFIX_DATE_TO_METRIC_ID], &date.to_be_bytes(), &metric_id.to_be_bytes()]);
+        set_key(
+            &mut self.b.kb,
+            &[
+                &[NS_PREFIX_DATE_TO_METRIC_ID],
+                &self.tenant.to_be_bytes(),
+                &date.to_be_bytes(),
+                &metric_id.to_be_bytes(),
+            ],
+        );
         let Some(tail) = self.first_item_tail("(date, metricID) entry") else { return false };
         if !tail.is_empty() {
             panicf!(
@@ -285,7 +306,7 @@ impl IndexSearch<'_> {
         true
     }
 
-    /// Returns true if the metric id is registered in the index, which is enabled: either per-day or global.
+    /// Returns true if the series is registered in the index, which is enabled: either per-day or global.
     pub(in crate::storage) fn has_series(&mut self, date: u64, metric_id: u64) -> bool {
         if self.db.env.disable_per_day_index {
             self.has_metric_id(metric_id)
@@ -294,12 +315,15 @@ impl IndexSearch<'_> {
         }
     }
 
-    /// Returns true if the metric id is registered in the global index.
+    /// Returns true if the series is registered in the global index.
     pub fn has_metric_id(&mut self, metric_id: u64) -> bool {
         if self.db.metric_id_cache.has(metric_id) {
             return true;
         }
-        set_key(&mut self.b.kb, &[&[NS_PREFIX_METRIC_ID_TO_TSID], &metric_id.to_be_bytes()]);
+        set_key(
+            &mut self.b.kb,
+            &[&[NS_PREFIX_METRIC_ID_TO_TSID], &self.tenant.to_be_bytes(), &metric_id.to_be_bytes()],
+        );
         let is_found = self.first_item_tail("metricID").is_some();
         if is_found {
             self.db.metric_id_cache.set(metric_id);

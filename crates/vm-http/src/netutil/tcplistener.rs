@@ -10,6 +10,7 @@ use vm_runtime::{flag, warnf};
 
 use super::connslots::ConnSlots;
 use super::{BoxStream, ConnMetrics, ProxyProtocolConn, StatStream, Stream, is_lone_port, is_tcp_v4_addr};
+use crate::handshake::SocketConn;
 use crate::tls::TlsStream;
 
 flag!(
@@ -147,6 +148,12 @@ impl Accepted {
     /// The address of the connection itself, which is the proxy with the proxy protocol.
     pub fn peer_addr(&self) -> SocketAddr {
         self.peer
+    }
+
+    /// Returns the connection for an RPC. Listeners for RPCs have no proxy protocol and no TLS.
+    pub fn into_socket_conn(self) -> SocketConn {
+        let (stream, stats) = self.stream.into_parts();
+        SocketConn::with_stats(stream, Some(stats))
     }
 
     /// Adds proxy protocol and TLS, returning the connection and the client address.

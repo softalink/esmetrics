@@ -1,4 +1,5 @@
 use super::*;
+use crate::tenant::Tenant;
 
 #[test]
 fn marshaled_block_header_size() {
@@ -7,7 +8,7 @@ fn marshaled_block_header_size() {
     // so it may become incompatible with the previously written data.
     let mut dst = Vec::new();
     BlockHeader::default().marshal(&mut dst);
-    assert_eq!((dst.len(), MARSHALED_BLOCK_HEADER_SIZE), (81, 81));
+    assert_eq!((dst.len(), MARSHALED_BLOCK_HEADER_SIZE), (Tenant::SIZE + 81, Tenant::SIZE + 81));
 }
 
 #[test]
@@ -31,7 +32,13 @@ fn block_header_marshal_unmarshal() {
         };
         // The fields which are zero in the Go test have to survive too.
         let filled = BlockHeader {
-            tsid: Tsid { metric_group_id: u64::MAX - i as u64, job_id: u, instance_id: !u, metric_id: 7 },
+            tsid: Tsid {
+                tenant: Default::default(),
+                metric_group_id: u64::MAX - i as u64,
+                job_id: u,
+                instance_id: !u,
+                metric_id: 7,
+            },
             first_value: i64::MIN + i,
             ..bh
         };

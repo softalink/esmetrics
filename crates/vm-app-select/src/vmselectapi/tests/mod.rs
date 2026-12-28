@@ -16,6 +16,7 @@ use vm_storage::storage::metricnamestats::StatsResult;
 use vm_storage::storage::metricsmetadata;
 use vm_storage::storage::time::TimeRange;
 use vm_storage::storage::{MetricRow, SearchQuery, SearchTagFilter, TenantToken};
+use vm_storage::tenant::Tenant;
 
 use super::{Api, BlockIterator, Context, ContextError, Limits, Server};
 
@@ -354,7 +355,7 @@ fn new_search_query() -> SearchQuery {
         vec![tf(b"", b"metric1", false, false), tf(b"label2", b"value2", true, false)],
         vec![tf(b"", b"metric3", false, true), tf(b"label4", b"value4", true, true)],
     ];
-    let mut sq = SearchQuery::new(123456789, 987654321, tfss, 1_000_000);
+    let mut sq = SearchQuery::new(Tenant::default(), 123456789, 987654321, tfss, 1_000_000);
     sq.tenant_tokens = vec![TenantToken { account_id: 12, project_id: 34 }];
     sq.account_id = 12;
     sq.project_id = 34;
