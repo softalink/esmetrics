@@ -170,6 +170,17 @@ fn applies_series_updates() {
     assert_eq!(got[&1], want(&updated.concat()));
     assert_eq!(got[&2], want(&samples(0, 2, 2.0)));
 
+    // The deadline is checked for every update, since there may be many of them for a series.
+    let mut rss = search(0, 4, "rev").unwrap();
+    rss.deadline = Deadline::new(0, std::time::Duration::from_secs(1), "");
+    let mut b = unpack::Buffers::get();
+    let updated = (0..rss.found.len()).filter(|&i| rss.unpack(i, &mut b).is_err()).count();
+    assert_eq!(updated, 0, "no update has samples there");
+    let mut rss = search(0, 5, "rev").unwrap();
+    rss.deadline = Deadline::new(0, std::time::Duration::from_secs(1), "");
+    let updated = (0..rss.found.len()).filter(|&i| rss.unpack(i, &mut b).is_err()).count();
+    assert_eq!(updated, 1);
+
     // Updates aren't applied to a series without samples on the time range.
     assert!(collect(search(10_011, 20_000, "rev").unwrap()).is_empty());
     // Without the label, or with another one, the updates are usual series.

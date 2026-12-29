@@ -78,6 +78,10 @@ impl Results {
             && !b.series.timestamps.is_empty()
         {
             for revision in updates.find(name) {
+                // `unpack_blocks` doesn't check it for the first block.
+                if let Some(e) = self.deadline.err() {
+                    return Err(e);
+                }
                 // Unpack the update to `b.series`, then exchange it with the updated series.
                 b.swap_update();
                 rows_skipped += self.unpack_segments(revision.iter().map(|u| u.segment as usize), b)?;

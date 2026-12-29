@@ -54,7 +54,7 @@ fn merge_latest_label_has_own_entries() {
         step: 200,
         max_points_per_series: 10_000,
         may_cache: true,
-        merge_latest_label: label.to_owned(),
+        merge_latest_label: label.into(),
         ..EvalConfig::new(QueryTenants::for_tests())
     };
     let qt = Tracer::new(false, format_args!(""));

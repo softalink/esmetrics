@@ -68,7 +68,7 @@ struct QueryArgs {
     may_cache: bool,
     optimize_repeated_binary_op_subexprs: bool,
     round_digits: i32,
-    merge_latest_label: String,
+    merge_latest_label: Arc<str>,
 }
 
 impl QueryArgs {
@@ -79,7 +79,7 @@ impl QueryArgs {
             may_cache: !httputil::get_bool(r, "nocache"),
             optimize_repeated_binary_op_subexprs: false,
             round_digits: get_round_digits(r),
-            merge_latest_label: r.form_value("merge_latest_label").to_owned(),
+            merge_latest_label: r.form_value("merge_latest_label").into(),
         }
     }
 }

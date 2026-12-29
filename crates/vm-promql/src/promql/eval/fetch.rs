@@ -1,6 +1,6 @@
 //! Rollups over the series of a selector, fetched from the storage.
 
-use std::sync::LazyLock;
+use std::sync::{Arc, LazyLock};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
@@ -208,7 +208,7 @@ fn fetch_and_rollup(
     }
     min_timestamp = min_timestamp.wrapping_sub(window.max(ec.step));
     let sq = SearchQuery {
-        merge_label: ec.merge_latest_label.clone(),
+        merge_label: Arc::clone(&ec.merge_latest_label),
         ..SearchQuery::new(ec.tenants.clone(), min_timestamp, ec.end, tag_filterss, ec.max_series)
     };
     let rss = ec.storage()?.search(qt, &sq, &ec.deadline, &ec.partial)?;

@@ -4,6 +4,8 @@
 //! series to a callback one at a time per worker, so the memory needed for samples is bounded
 //! by the number of workers.
 
+use std::sync::Arc;
+
 use anyhow::Result;
 use vm_runtime::querytracer::Tracer;
 
@@ -22,7 +24,7 @@ pub struct SearchQuery {
     /// The maximum number of series.
     pub max_metrics: usize,
     /// Series with this label are updates of the series without it. There are no updates if it is empty.
-    pub merge_label: String,
+    pub merge_label: Arc<str>,
 }
 
 /// The limit of a query without one.
@@ -45,7 +47,7 @@ impl SearchQuery {
             max_timestamp,
             tag_filterss,
             max_metrics,
-            merge_label: String::new(),
+            merge_label: Arc::default(),
         }
     }
 }
