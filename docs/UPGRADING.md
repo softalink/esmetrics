@@ -1,27 +1,40 @@
-# Following the releases of VictoriaMetrics
+# Following VictoriaMetrics
 
-VictoriaMetrics publishes a release about every two weeks. An upgrade ports the difference between two releases: scripts prepare the work and check the
-result, Claude Code (or you) does the port in between.
+This repository mirrors [VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics):
+
+| Here | Port of |
+|---|---|
+| `master` | the upstream branches `master` (single-node, tools) and `cluster`, which are one tree here |
+| tags `vX.Y.Z` and `vX.Y.Z-cluster`, at the same commit | the upstream tags with these names, since v1.159.0 |
+
+Not mirrored: releases before v1.159.0, and the older lines with long-term support, whose sources aren't public.
+
+The file `UPSTREAM` has the ported version and its two upstream commits. Between releases the version is the one of `git describe`: `v1.159.0-12-gdc941f10` is 12 commits after v1.159.0. Upstream's `master`
+changes on most days, so ours is a port of the commit in `UPSTREAM`, and `tools/upstream.py next` shows whether there is something newer.
 
 | Step | Tool | Result |
 |---|---|---|
-| Find | `tools/upstream.py latest` | the newest release which has all the needed files. Pre-releases and the older lines (LTS) don't count |
-| Fetch | `tools/upstream.py fetch [version]` | `~/esmetrics-ref/<version>`: both Go trees, ported modules, official programs with verified checksums |
-| Start | `tools/upstream.py begin <version>` | the new version in `UPSTREAM` and the programs, the new web interface, the new list of Go tests, and `docs/upgrades/<version>.md` |
+| Find | `tools/upstream.py next [target]` | the oldest release without a tag here, or else the head of upstream's `master`; and the commit to start from |
+| Fetch | `tools/upstream.py fetch` | `~/esmetrics-ref/<version>`: both Go trees, ported modules, official programs with verified checksums, or built from the sources between releases |
+| Start | `tools/upstream.py begin` | the new version in `UPSTREAM` and the programs, the new web interface, the new list of Go tests, and `docs/upgrades/<version>.md` |
 | Port | the skill `/upgrade-upstream` | a decision for every item of this list: ported, or a reason why there is nothing to do |
 | Check | `tools/gates.sh` | the port is complete if all the gates pass |
-| Merge | you | |
+| Accept | `tools/upstream.py accept` | `master` moves to the port, and a release gets its tags |
 
-`UPSTREAM` is the only place which defines the version. The tools take the Go side from the reference directory of this version, so `main` and the branch of an
-upgrade can be checked side by side.
+The tools take the Go side from the reference directory of the version in `UPSTREAM`, so `master`, tags and the branch of a port can be checked side by side.
+
+**Order.** Releases are ported one after the other, and each port starts from the nearest finished one before it. Usually this is `master`, which then moves along. If upstream publishes a tag after `master` passed
+it, or a point release of an older version, the port starts from an older commit and gets only its tags, as upstream does it. A new tag without its release files stops the ports for up to 7 days, so
+that `master` doesn't pass it.
 
 ## By hand
 
 In a session of Claude Code in this repository:
 
 ```
-/upgrade-upstream            # the newest release
+/upgrade-upstream            # what is next
 /upgrade-upstream v1.160.0
+/upgrade-upstream master     # upstream's head, even if a release is missing here
 ```
 
 It works on the branch `upgrade/<version>`. You can also do any of the steps yourself; `tools/upstream.py open` shows what is left.
@@ -32,26 +45,29 @@ On a host with Go, Rust, Python, a login of Claude Code, about 20 GB of free spa
 one, so set it in `~/esmetrics-ref/env.sh`, which the scripts read):
 
 ```bash
-tools/upgrade.sh                  # port the newest release now, without questions; also continues an unfinished port
-tools/upgrade.sh --install-cron   # do this every night at 01:17 if there is a new release
+tools/upgrade.sh                  # port what is next now, without questions; also continues an unfinished port
+tools/upgrade.sh --accept         # move master to the finished port, and create the tags
 tools/upgrade.sh --status
+tools/upgrade.sh --install-cron                # port every night at 01:17; you accept
+tools/upgrade.sh --install-cron --and-accept   # the same, but accept what passes the gates
 ```
 
 - It works in a worktree, `~/esmetrics-ref/upgrades/<version>`, on the branch `upgrade/<version>` of this clone. Claude ports, the gates check, and Claude gets the failed gates back
-  up to two times. The gates run outside of Claude's session, so its own report doesn't count.
-- **It never merges or pushes**, and Claude runs without access to Git remotes and GitHub. This prevents mistakes; it is no sandbox against hostile code.
-- The state is `ready` or `gates failed` at the end. `ready` means that the gates pass, not that nothing was missed. Before you merge, review the `[-]` items of the list, the entry in
-  `docs/STATUS.md`, and what changed in the checks themselves: `git diff main...upgrade/<version> -- tools docs/tests/exclusions.tsv`.
-- After `gates failed`, cron leaves the release alone. If something else stopped the upgrade, such as the network or a usage limit, it continues in the next nights, with at most 3 tries. Run
-  `tools/upgrade.sh <version>` to continue at any time.
+  up to two times. The gates run outside of Claude's session, so its own report doesn't count. If no program changed upstream, only the gates run.
+- **It never pushes**, and Claude runs without access to Git remotes and GitHub. This prevents mistakes; it is no sandbox against hostile code.
+- There is one port at a time, since the next one starts from it. While a port is `ready` and not accepted, or `gates failed`, nothing new starts. To give a port up, delete its `.status` file in
+  `~/esmetrics-ref/upgrades`, the worktree and the branch.
+- `ready` means that the gates pass, not that nothing was missed. Before you accept, review the `[-]` items of the list, the entry in `docs/STATUS.md`, and what changed in the checks themselves:
+  `git diff master...upgrade/<version> -- tools docs/tests/exclusions.tsv`. With `--and-accept` nobody does this before `master` moves and the tags are created.
+- If something else stopped a port, such as the network or a usage limit, cron continues it in the next nights, with at most 3 tries. Run `tools/upgrade.sh` to continue at any time.
 - The login must last: use `claude setup-token` for unattended jobs, and store the token as `CLAUDE_CODE_OAUTH_TOKEN` in `env.sh` (`export`, and `chmod 600` the file). Without a
   valid login nothing starts, and `~/esmetrics-ref/upgrades/cron.log` says so.
-- A port takes hours of Claude's time, and there is no limit by default: the rehearsal with a single upstream commit took over 5 hours, including benchmarks. `CLAUDE_ARGS="--model ... --max-budget-usd ..."` sets limits; in the crontab, put it in front of the command.
+- A port takes hours of Claude's time, and there is no limit by default: the first one, with a single functional commit, took over 5 hours, including benchmarks.
+  `CLAUDE_ARGS="--model ... --max-budget-usd ..."` sets limits; in the crontab, put it in front of the command.
 
-## After the merge
+## Afterwards
 
-- Remove the worktree: `git worktree remove ~/esmetrics-ref/upgrades/<version>`. The reference directory of the old version isn't needed any more, but its successor's upgrade
-  needs the one of the version in `UPSTREAM`; `begin` downloads it again if it is missing.
+- Accepting removes the worktree and the reference directories of other commits between releases. Those of older releases stay; delete them if you want, `fetch` creates them again.
 - The benchmarks in README name the version they were measured with. They aren't a gate, since they take hours on an idle machine. If hot paths changed, compare at least one run per side, better three,
   alternating, and see `bench/README.md` for the rules:
 
@@ -62,14 +78,3 @@ tools/upgrade.sh --status
   ```
 
   `bench/crash_loss.py` and `bench/orphan_samples.py` check what `kill -9` loses, if the flushing changed.
-
-## Rehearsal
-
-The tools accept any upstream commits, which shows problems before a release. Use a version number which will never exist:
-
-```bash
-UPGRADE_REFS="--single master --cluster cluster" tools/upgrade.sh v1.159.99
-```
-
-The official programs are built from the sources then. Never merge this branch or base the real upgrade on it, since its version has no tag. Start the real upgrade from `main`; you can
-cherry-pick the commits of the port, without the first one, and decide the items of the new list again. For another rehearsal, first remove the branch, its worktree and `~/esmetrics-ref/v1.159.99`.

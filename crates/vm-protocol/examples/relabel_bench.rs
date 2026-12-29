@@ -22,7 +22,7 @@ fn main() {
         format!(
             "{}/esmetrics-ref/{}/VictoriaMetrics",
             std::env::var("HOME").unwrap(),
-            include_str!("../../../UPSTREAM").trim()
+            include_str!("../../../UPSTREAM").lines().next().unwrap()
         )
     });
     let source = std::fs::read_to_string(format!("{reference}/lib/promrelabel/relabel_timing_test.go")).unwrap().leak();

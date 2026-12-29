@@ -93,7 +93,7 @@ impl Server {
 fn informational_flags() {
     let (code, stdout, stderr) = run(&["-version"]);
     assert!(
-        code == 0 && stdout.contains(include_str!("../../../UPSTREAM").trim()) && stderr.is_empty(),
+        code == 0 && stdout.contains(include_str!("../../../UPSTREAM").lines().next().unwrap()) && stderr.is_empty(),
         "{code} {stdout} {stderr}"
     );
 

@@ -16,3 +16,6 @@ The user asked for both modes and not to be asked in between, so the decisions b
 - Benchmarks aren't a gate: they take hours and need an idle machine.
 
 **Not included:** other notifications than the state file, enterprise features, upgrades to older lines.
+
+**Changed on 2026-12-29,** at the user's request: `master` is the port of upstream's `master`, and the tags are ports of the upstream tags. So versions between releases exist, `UPSTREAM` has the commits, ports are
+accepted by a tool which creates the tags, and `--and-accept` allows this without a review. Rehearsals with made-up versions aren't needed any more, since every commit can be ported.

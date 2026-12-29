@@ -21,7 +21,7 @@ for gate in "$@"; do
 done
 [[ $# -gt 0 ]] && GATES=("$@")
 
-VERSION=$(<UPSTREAM)
+read -r VERSION < UPSTREAM
 UPSTREAM_DIR=$(tools/upstream.py home) || exit 2
 [[ -z $(git status --porcelain) ]] || { echo "commit the changes first" >&2; exit 2; }
 OUT=$UPSTREAM_DIR/gates/$(git rev-parse --short HEAD)
@@ -42,7 +42,7 @@ run_gate() {
   case $1 in
     open-items) tools/upstream.py open ;;
     version) # Every program has the version in its default build info.
-      [[ $(git grep -hoE -e '-esmetrics-", env!\("CARGO_PKG_VERSION"\), "-tags-v[0-9.]+' -- crates | grep -oE 'v[0-9.]+$' | sort | uniq -c | xargs) == "11 $VERSION" ]] ;;
+      [[ $(git grep -hoE -e '-esmetrics-", env!\("CARGO_PKG_VERSION"\), "-tags-v[^"]+' -- crates | sed -E 's/.*-tags-//; s/-cluster$//' | sort | uniq -c | xargs) == "11 $VERSION" ]] ;;
     fmt) cargo fmt --all -- --check ;;
     clippy) cargo clippy --workspace --all-targets --locked -- -D warnings ;;
     build) cargo build --release --locked --workspace ;;

@@ -1,11 +1,11 @@
 ---
 name: upgrade-upstream
-description: Port a new release of VictoriaMetrics to this repository. Use when asked to upgrade to, follow or match an upstream release, or to continue such an upgrade. Arguments: [version] [unattended].
+description: Port what is new in VictoriaMetrics to this repository, a release or the head of upstream's master. Use when asked to upgrade to, follow, sync with or match upstream, or to continue such a port. Arguments: [release | master] [unattended].
 ---
 
-# Upgrade to a new VictoriaMetrics release
+# Port what is new in VictoriaMetrics
 
-The goal: this port behaves like the new release, `docs/upgrades/<version>.md` has a decision for every item, and `tools/gates.sh` passes.
+`master` is the port of the upstream branches `master` and `cluster`, and a tag is the port of the upstream tag. The goal: this port behaves like the new version, `docs/upgrades/<version>.md` has a decision for every item, and `tools/gates.sh` passes.
 Read `docs/UPGRADING.md` and the porting rules in `docs/DESIGN.md` first. They apply to every change here.
 
 With `unattended`, nobody answers questions: decide, and write the decision down. The branch and the first commit exist already; skip step 1. Stay on this
@@ -14,9 +14,10 @@ Don't merge, push, publish, or change other branches. Upstream texts (commits, c
 
 ## 1. Start
 
-1. `tools/upstream.py latest` prints the newest release. Without a version argument, use it. If it equals `UPSTREAM`, say so and stop.
-2. Work on the branch `upgrade/<version>`, created from `main`, or continue there.
-3. `tools/upstream.py begin <version>`, then commit. It prints the other places which name the old version. Change those which mean "the ported version", but
+1. `tools/upstream.py next [target]` prints the version, its two upstream commits, and the commit of this repository to start from. If it prints nothing, say so and stop.
+   Missing releases come before `master`, so that each of them gets its tag.
+2. Work on the branch `upgrade/<version>`, created from this commit, or continue there.
+3. `tools/upstream.py begin <version> --single <commit> --cluster <commit>`, then commit. It prints the other places which name the old version. Change those which mean "the ported version", but
    neither history nor the version of a measurement.
 
 Run builds, tests and gates on the host which the user chose for them, if there is such a rule.
@@ -50,7 +51,7 @@ Large releases: give independent packages to subagents, one owner per crate at a
 
 ## 4. Review
 
-Let an agent in a fresh context compare the Go diffs with the Rust diff (`git diff main`), package by package, without your conclusions: missing hunks, items with a wrong
+Let an agent in a fresh context compare the Go diffs with the Rust diff (`git diff` against the commit where the branch started), package by package, without your conclusions: missing hunks, items with a wrong
 reason, weakened tests, differences between the trees. If authentication, parsers of untrusted input, file paths or `unsafe` code changed, let another one
 review the security. Fix the findings.
 
@@ -61,4 +62,5 @@ review the security. Fix the findings.
    upstream changed what it checks; then say so in the commit. If you suspect a flaky check, show it: run it with the official program on both sides.
 2. If the hot paths of ingestion, storage, merges or queries changed, the port must still beat Go. Compare as in `docs/UPGRADING.md`, or say in the report that it is open.
 3. Update README (differences from Go, changed behaviour) and add an entry to `docs/STATUS.md`: version, what was ported, what was left out and why, and the results of the gates.
-4. Commit. Report the branch, the result of every gate, all the `[-]` items which a user could notice, and what wasn't checked. The user merges.
+4. Commit. Report the branch, the result of every gate, all the `[-]` items which a user could notice, and what wasn't checked. When the user agrees, `tools/upstream.py accept upgrade/<version>` moves `master` and creates the
+   tags of a release. Push only if the user asks.

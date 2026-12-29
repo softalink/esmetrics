@@ -176,13 +176,13 @@ These properties are the same as in Go, but easy to miss:
 ## Development
 
 - [docs/DESIGN.md](docs/DESIGN.md): goals, porting rules and design; [docs/STATUS.md](docs/STATUS.md): progress and open items.
-- [docs/UPGRADING.md](docs/UPGRADING.md): how to follow a new release of VictoriaMetrics, by hand or automatically. The ported version is in the file `UPSTREAM`.
+- [docs/UPGRADING.md](docs/UPGRADING.md): how this repository follows VictoriaMetrics, by hand or automatically. `master` is the port of its `master`, tags of its tags, and the file `UPSTREAM` has the exact commits.
 - Some tools compare with the original. `tools/upstream.py fetch` downloads the Go sources and the official programs of the ported version to
   `~/esmetrics-ref/<version>`. It needs Go, Git and about 1.2 GB. `VM_REF` selects another Go tree for some of the tools.
 
   | Tool | Purpose |
   |---|---|
-  | `tools/upstream.py` | finds, downloads and starts the port of a new release |
+  | `tools/upstream.py` | finds, downloads and starts the port of what is new upstream, and accepts it |
   | `tools/gates.sh` | runs all the checks which decide whether a port is complete, except for benchmarks |
   | `tools/test_manifest.py check` | every Go test of the finished parts has a port or a written exclusion; lists the tests still to do |
   | `tools/apptest.sh <binary or directory>` | Go's integration tests against the single-node binary or the cluster programs; needs Go |
