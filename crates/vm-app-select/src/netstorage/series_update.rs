@@ -7,6 +7,7 @@ use anyhow::{Context, Result, anyhow};
 use vm_promql::promql::Series;
 use vm_runtime::gofmt::Quoted;
 use vm_storage::storage::metric_name::MetricName;
+use vm_util::stringsutil::quote_bytes;
 use xxhash_rust::xxh64::xxh64;
 
 /// A segment with blocks of an update.
@@ -77,14 +78,14 @@ impl SeriesUpdates {
 
 /// `strconv.ParseInt(value, 10, 64)`
 fn parse_revision(value: &[u8]) -> Result<i64> {
-    let value = String::from_utf8_lossy(value);
-    value.parse::<i64>().map_err(|_| {
+    let text = String::from_utf8_lossy(value);
+    text.parse::<i64>().map_err(|_| {
         // Go parses the number without the sign as uint64 at first, and stops at the first problem.
-        let digits = value.strip_prefix(['+', '-']).unwrap_or(&value);
+        let digits = text.strip_prefix(['+', '-']).unwrap_or(&text);
         let is_out_of_range = !digits.starts_with('+')
             && digits.parse::<u64>().map_or_else(|e| *e.kind() == IntErrorKind::PosOverflow, |_| true);
         let what = if is_out_of_range { "value out of range" } else { "invalid syntax" };
-        anyhow!("strconv.ParseInt: parsing {}: {what}", Quoted(&value))
+        anyhow!("strconv.ParseInt: parsing {}: {what}", quote_bytes(value))
     })
 }
 

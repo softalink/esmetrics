@@ -102,6 +102,14 @@ fn invalid_revision() {
     f("+", "invalid syntax");
     f("++1", "invalid syntax");
     assert!(SeriesUpdates::new("").is_none());
+
+    // Invalid UTF-8 is escaped.
+    let mut mn = MetricName { metric_group: b"foo".to_vec(), ..MetricName::default() };
+    mn.add_tag("rev", b"1\xff");
+    let mut name = Vec::new();
+    mn.marshal(&mut name);
+    let err = format!("{:#}", SeriesUpdates::new("rev").unwrap().try_add(&name, 0).unwrap_err());
+    assert!(err.ends_with(r#"strconv.ParseInt: parsing "1\xff": invalid syntax"#), "{err}");
 }
 
 #[test]
