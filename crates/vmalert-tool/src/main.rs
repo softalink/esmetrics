@@ -11,7 +11,8 @@ use vm_runtime::{buildinfo, procutil};
 
 /// The version reported unless `VM_BUILD_VERSION` is set at build time. It names the VictoriaMetrics release
 /// this port follows.
-const DEFAULT_VERSION: &str = concat!("vmalert-tool-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0-12-gdc941f10");
+const DEFAULT_VERSION: &str =
+    concat!("vmalert-tool-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0-12-gdc941f10");
 
 /// `log.Printf`.
 fn log(message: &str) {
