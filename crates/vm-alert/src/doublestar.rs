@@ -2,6 +2,7 @@
 use std::path::Path;
 
 use anyhow::{Result, bail};
+use vm_util::pathutil::split_volume;
 
 const BAD_PATTERN: &str = "syntax error in pattern";
 
@@ -15,13 +16,14 @@ pub fn filepath_glob(pattern: &str) -> Result<Vec<String>> {
     let patterns = expand_alternatives(pattern)?;
     let mut paths = Vec::new();
     for p in &patterns {
+        let (volume, p) = split_volume(p);
         let components: Vec<&str> = p.split('/').filter(|c| !c.is_empty() && *c != ".").collect();
         // Report bad patterns even if no file is compared with them.
         for c in &components {
             matches(c, "")?;
         }
-        let root = if p.starts_with('/') { "/" } else { "" };
-        walk(root, &components, &mut paths)?;
+        let root = format!("{volume}{}", if p.starts_with('/') { "/" } else { "" });
+        walk(&root, &components, &mut paths)?;
     }
     if patterns.len() > 1 {
         paths.sort();

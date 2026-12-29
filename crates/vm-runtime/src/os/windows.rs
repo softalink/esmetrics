@@ -10,8 +10,8 @@ use windows_sys::Win32::Foundation::{
     ERROR_BUFFER_OVERFLOW, ERROR_MORE_DATA, ERROR_NO_DATA, FILETIME, NO_ERROR, SYSTEMTIME,
 };
 use windows_sys::Win32::NetworkManagement::IpHelper::{
-    GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_MULTICAST, GAA_FLAG_SKIP_UNICAST, GetAdaptersAddresses,
-    IP_ADAPTER_ADDRESSES_LH,
+    GAA_FLAG_INCLUDE_GATEWAYS, GAA_FLAG_SKIP_ANYCAST, GAA_FLAG_SKIP_MULTICAST, GAA_FLAG_SKIP_UNICAST,
+    GetAdaptersAddresses, IP_ADAPTER_ADDRESSES_LH,
 };
 use windows_sys::Win32::NetworkManagement::Ndis::IfOperStatusUp;
 use windows_sys::Win32::Networking::WinSock;
@@ -21,7 +21,9 @@ use windows_sys::Win32::System::SystemInformation::{
     MEMORYSTATUSEX, SYSTEM_INFO,
 };
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, GetProcessAffinityMask};
-use windows_sys::Win32::System::Time::{GetTimeZoneInformation, TIME_ZONE_ID_INVALID, TIME_ZONE_INFORMATION};
+use windows_sys::Win32::System::Time::{
+    DYNAMIC_TIME_ZONE_INFORMATION, GetDynamicTimeZoneInformation, TIME_ZONE_ID_INVALID,
+};
 
 pub use windows_sys::Win32::Networking::WinSock::{
     POLLERR, POLLHUP, POLLIN, POLLOUT, SOCKET as RawFd, WSAPOLLFD as PollFd,
@@ -104,10 +106,10 @@ pub fn local_zone(unix_secs: i64) -> Option<LocalZone> {
 
 /// The time zone of the system with the rules of this year.
 pub(crate) fn time_zone_info() -> Option<Info> {
-    // SAFETY: TIME_ZONE_INFORMATION is a plain C struct, for which all zeroes is a valid value.
-    let mut info: TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
+    // SAFETY: DYNAMIC_TIME_ZONE_INFORMATION is a plain C struct, for which all zeroes is a valid value.
+    let mut info: DYNAMIC_TIME_ZONE_INFORMATION = unsafe { std::mem::zeroed() };
     // SAFETY: `info` is a valid out pointer.
-    if unsafe { GetTimeZoneInformation(&raw mut info) } == TIME_ZONE_ID_INVALID {
+    if unsafe { GetDynamicTimeZoneInformation(&raw mut info) } == TIME_ZONE_ID_INVALID {
         return None;
     }
     let transition = |t: SYSTEMTIME| Transition {
@@ -120,6 +122,7 @@ pub(crate) fn time_zone_info() -> Option<Info> {
         bias: info.Bias,
         std_bias: info.StandardBias,
         dst_bias: info.DaylightBias,
+        key: utf16(&info.TimeZoneKeyName),
         std_name: utf16(&info.StandardName),
         dst_name: utf16(&info.DaylightName),
         changes: (info.StandardDate.wMonth > 0).then(|| (transition(info.StandardDate), transition(info.DaylightDate))),
@@ -276,7 +279,8 @@ pub const HOME_VAR: &str = "USERPROFILE";
 
 /// The DNS servers of the network adapters in use.
 pub fn dns_servers() -> io::Result<Vec<IpAddr>> {
-    const FLAGS: u32 = GAA_FLAG_SKIP_UNICAST | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
+    const FLAGS: u32 =
+        GAA_FLAG_INCLUDE_GATEWAYS | GAA_FLAG_SKIP_UNICAST | GAA_FLAG_SKIP_ANYCAST | GAA_FLAG_SKIP_MULTICAST;
     // Items of 8 bytes, since the structs need their alignment.
     let mut buf: Vec<u64> = vec![0; 2048];
     loop {
@@ -304,7 +308,8 @@ unsafe fn dns_servers_of(mut adapter: *const IP_ADAPTER_ADDRESSES_LH) -> Vec<IpA
     // SAFETY: guaranteed by the caller.
     while let Some(a) = unsafe { adapter.as_ref() } {
         adapter = a.Next;
-        if a.OperStatus != IfOperStatusUp {
+        // As in Go. The servers of an adapter without a gateway are likely for a private network.
+        if a.OperStatus != IfOperStatusUp || a.FirstGatewayAddress.is_null() {
             continue;
         }
         let mut server = a.FirstDnsServerAddress;

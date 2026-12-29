@@ -82,16 +82,24 @@ fn has_meta(path: &str) -> bool {
 
 /// The sorted paths matching `pattern`.
 pub(crate) fn glob(pattern: &str) -> Result<Vec<String>> {
-    // On Windows a backslash separates directories, so it can't escape anything.
-    if cfg!(windows) && pattern.contains('\\') {
-        return glob(&pattern.replace('\\', "/"));
+    if cfg!(windows) {
+        // A backslash separates directories there, so it can't escape anything.
+        let paths = glob_slash(&pattern.replace('\\', "/"))?;
+        return Ok(paths.into_iter().map(|p| p.replace('/', "\\")).collect());
     }
+    glob_slash(pattern)
+}
+
+/// The same for paths whose directories are separated by slashes.
+fn glob_slash(pattern: &str) -> Result<Vec<String>> {
     if !has_meta(pattern) {
         return Ok(std::fs::symlink_metadata(pattern).map(|_| vec![pattern.to_owned()]).unwrap_or_default());
     }
     let (dir, file) = pattern.rfind('/').map_or(("", pattern), |n| (&pattern[..n + 1], &pattern[n + 1..]));
-    let trimmed = if dir.len() > 1 { &dir[..dir.len() - 1] } else { dir };
-    let dirs = if has_meta(trimmed) { glob(trimmed)? } else { vec![trimmed.to_owned()] };
+    // `C:` without the slash is the current directory of the drive.
+    let is_root = dir.len() <= 1 || cfg!(windows) && dir.ends_with(":/");
+    let trimmed = if is_root { dir } else { &dir[..dir.len() - 1] };
+    let dirs = if has_meta(trimmed) { glob_slash(trimmed)? } else { vec![trimmed.to_owned()] };
     let mut out = Vec::new();
     for d in dirs {
         matches(file, "")?;

@@ -83,7 +83,8 @@ enum Listener {
 
 struct Server {
     state: Arc<ServerState>,
-    listener_fd: RawFd,
+    /// Stays open until the accept thread has ended, so that its descriptor isn't reused before.
+    listener: Arc<Listener>,
     local_addr: Option<SocketAddr>,
     accept_thread: std::thread::JoinHandle<()>,
 }
@@ -148,17 +149,19 @@ fn serve_one(addr: &str, idx: usize, handler: Arc<Handler>, opts: &ServeOptions)
     };
 
     let state = Arc::new(ServerState::new(handler, opts.disable_builtin_routes));
-    let (listener_fd, local_addr) = match &listener {
-        Listener::Tcp(l) => (l.raw_fd(), Some(l.local_addr())),
-        Listener::Unix(l) => (l.raw_fd(), None),
+    let local_addr = match &listener {
+        Listener::Tcp(l) => Some(l.local_addr()),
+        Listener::Unix(_) => None,
     };
+    let listener = Arc::new(listener);
+    let accept_listener = Arc::clone(&listener);
     let accept_state = Arc::clone(&state);
     let name = addr.to_owned();
     let accept_thread = std::thread::Builder::new()
         .name("http-accept".to_owned())
-        .spawn(move || accept_loop(&listener, &accept_state, &name))
+        .spawn(move || accept_loop(&accept_listener, &accept_state, &name))
         .unwrap_or_else(|err| panicf!("FATAL: cannot spawn a thread: {err}"));
-    let server = Server { state, listener_fd, local_addr, accept_thread };
+    let server = Server { state, listener, local_addr, accept_thread };
     SERVERS.lock().get_or_insert_default().insert(addr.to_owned(), server);
 }
 
@@ -605,10 +608,14 @@ fn stop_one(addr: &str) -> Result<()> {
     let cancel_after = max - (max / 5).min(Duration::from_secs(2));
     let start = Instant::now();
     state.closing.store(true, Ordering::Release);
-    shutdown_listener(server.listener_fd);
+    shutdown_listener(match &*server.listener {
+        Listener::Tcp(l) => l.raw_fd(),
+        Listener::Unix(l) => l.raw_fd(),
+    });
     if server.accept_thread.join().is_err() {
         bail!("BUG: the accept thread of {addr:?} panicked");
     }
+    drop(server.listener);
 
     let mut conns = state.conns.lock();
     loop {

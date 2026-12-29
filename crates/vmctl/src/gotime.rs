@@ -23,8 +23,8 @@ pub enum Zone {
 /// The offset and the abbreviation of the local zone at the given Unix time.
 fn local_zone(unix_secs: i64) -> (i32, String) {
     match os::local_zone(unix_secs) {
-        Some(zone) if !zone.name.is_empty() => (zone.offset as i32, zone.name),
-        _ => (0, "UTC".to_owned()),
+        Some(zone) => (zone.offset as i32, zone.name),
+        None => (0, "UTC".to_owned()),
     }
 }
 

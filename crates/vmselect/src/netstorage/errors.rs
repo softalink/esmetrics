@@ -93,7 +93,12 @@ pub(super) fn is_timeout(err: &anyhow::Error) -> bool {
 /// See <https://github.com/VictoriaMetrics/VictoriaMetrics/issues/10314>
 pub(super) fn is_conn_closed(err: &anyhow::Error) -> bool {
     handshake::is_eof(err)
-        || io_errors(err).any(|e| matches!(e.kind(), io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset))
+        || io_errors(err).any(|e| {
+            matches!(
+                e.kind(),
+                io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted
+            )
+        })
 }
 
 #[cfg(test)]

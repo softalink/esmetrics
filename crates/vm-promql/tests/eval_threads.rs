@@ -11,8 +11,9 @@ use vm_promql::promql::{EvalConfig, QueryStorage, SearchQuery, Series, SeriesFn,
 use vm_promql::searchutil::Deadline;
 use vm_runtime::querytracer::Tracer;
 
-/// The documented limit is 1024 evaluation threads plus the few threads of the test harness.
-const MAX_THREADS: usize = 1100;
+/// The documented limit is 1024 evaluation threads plus the few threads of the test harness. Windows also counts the threads
+/// which have finished their work and are about to exit.
+const MAX_THREADS: usize = if cfg!(windows) { 1600 } else { 1100 };
 
 /// Records the number of threads of the process at every search.
 #[derive(Default)]

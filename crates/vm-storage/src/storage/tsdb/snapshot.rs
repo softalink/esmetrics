@@ -57,7 +57,7 @@ impl Storage {
         let dst_data_dir = dst_dir.join(DATA_DIRNAME);
         fs::must_mkdir_fail_if_exist(&dst_data_dir);
         for (src_dir, name) in src_dirs.iter().zip([SMALL_DIRNAME, BIG_DIRNAME, INDEXDB_DIRNAME]) {
-            fs::must_symlink_relative(src_dir, dst_data_dir.join(name));
+            fs::symlink_relative(src_dir, dst_data_dir.join(name))?;
         }
         fs::must_sync_path(&dst_data_dir);
 

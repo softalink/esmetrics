@@ -243,8 +243,8 @@ impl std::ops::Sub for Time {
 
 fn local_zone(secs: i64) -> (String, i64, bool) {
     match vm_runtime::os::local_zone(secs) {
-        Some(zone) if !zone.name.is_empty() => (zone.name, zone.offset, zone.is_dst),
-        _ => ("UTC".to_owned(), 0, false),
+        Some(zone) => (zone.name, zone.offset, zone.is_dst),
+        None => ("UTC".to_owned(), 0, false),
     }
 }
 

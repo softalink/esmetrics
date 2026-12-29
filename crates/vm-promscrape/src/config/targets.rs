@@ -125,7 +125,9 @@ impl FileSdConfig {
                         continue;
                     }
                 };
-                let short = path.strip_prefix(base_dir).map_or(path.as_str(), |p| p.strip_prefix('/').unwrap_or(p));
+                let short = path
+                    .strip_prefix(base_dir)
+                    .map_or(path.as_str(), |p| p.strip_prefix(std::path::MAIN_SEPARATOR).unwrap_or(p));
                 let meta_labels = Labels::from_map([("__meta_filepath", redact_url(short).as_ref())]);
                 for stc in &stcs {
                     stc.append_scrape_work(dst, swc, Some(&meta_labels));

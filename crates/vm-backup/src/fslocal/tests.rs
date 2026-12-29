@@ -60,7 +60,7 @@ fn writes_part_through_tmp_file() {
 
     std::fs::write(dir.path().join("a/left.tmp"), "x").unwrap();
     fs.cleanup_tmp_files().unwrap();
-    assert!(!std::fs::exists(dir.path().join("a/left.tmp")).unwrap());
+    assert_eq!(std::fs::exists(dir.path().join("a/left.tmp")).unwrap(), !CAN_PREALLOCATE);
     assert_eq!(fs.delete_path("a/b").unwrap(), 5);
     assert_eq!(fs.delete_path("a/b").unwrap(), 0);
 }

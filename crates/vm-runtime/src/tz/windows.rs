@@ -23,6 +23,9 @@ pub(crate) struct Info {
     pub bias: i32,
     pub std_bias: i32,
     pub dst_bias: i32,
+    /// The English name of the standard time.
+    pub key: String,
+    /// The names in the language of the system.
     pub std_name: String,
     pub dst_name: String,
     /// When the standard and the daylight time start. `None` if there is no daylight time.
@@ -41,7 +44,7 @@ impl LocalZone {
                 PosixTz { std_offset: offset(info.std_bias), dst: Some((offset(info.dst_bias), rule(dst), rule(std))) }
             }
         };
-        let (std_name, dst_name) = abbreviations(&info.std_name, &info.dst_name);
+        let (std_name, dst_name) = abbreviations(info);
         Self { location: Location { extend: Some(tz), ..Location::utc() }, std_name, dst_name }
     }
 
@@ -53,14 +56,16 @@ impl LocalZone {
     }
 }
 
-/// `abbrev`, without looking for the English names of localized zones in the registry.
-fn abbreviations(std_name: &str, dst_name: &str) -> (String, String) {
-    if let Ok(i) = ABBREVIATIONS.binary_search_by_key(&std_name, |(name, ..)| name) {
-        let (_, std, dst) = ABBREVIATIONS[i];
-        return (std.to_owned(), dst.to_owned());
+/// `abbrev`. Go looks for the English name of the zone in the registry.
+fn abbreviations(info: &Info) -> (String, String) {
+    for name in [&info.std_name, &info.key] {
+        if let Ok(i) = ABBREVIATIONS.binary_search_by_key(&name.as_str(), |(name, ..)| name) {
+            let (_, std, dst) = ABBREVIATIONS[i];
+            return (std.to_owned(), dst.to_owned());
+        }
     }
     let capitals = |s: &str| s.chars().filter(char::is_ascii_uppercase).collect();
-    (capitals(std_name), capitals(dst_name))
+    (capitals(&info.std_name), capitals(&info.dst_name))
 }
 
 /// The zone of the system when the program started; `None` if it is unknown.
@@ -225,7 +230,7 @@ mod tests {
         let change = |month, week, hour: i64| Transition { month, week, weekday: 0, secs: hour * 3600 };
         let zone = |bias, std_name: &str, dst_name: &str, changes| {
             let (std_name, dst_name) = (std_name.to_owned(), dst_name.to_owned());
-            LocalZone::new(&Info { bias, std_bias: 0, dst_bias: -60, std_name, dst_name, changes })
+            LocalZone::new(&Info { bias, std_bias: 0, dst_bias: -60, key: String::new(), std_name, dst_name, changes })
         };
         let pacific = Some((change(11, 1, 2), change(3, 2, 2)));
         let pacific = zone(480, "Pacific Standard Time", "Pacific Daylight Time", pacific);
@@ -256,6 +261,21 @@ mod tests {
         }
         let unknown = zone(-90, "Some Zone", "Other Zone", None);
         assert_eq!(unknown.at(0), (5400, "SZ", false));
+    }
+
+    #[test]
+    fn localized_names() {
+        let info = |key: &str| Info {
+            bias: -480,
+            std_bias: 0,
+            dst_bias: 0,
+            key: key.to_owned(),
+            std_name: "\u{4e2d}\u{56fd}\u{6807}\u{51c6}\u{65f6}\u{95f4}".to_owned(),
+            dst_name: String::new(),
+            changes: None,
+        };
+        assert_eq!(LocalZone::new(&info("China Standard Time")).at(0), (28800, "CST", false));
+        assert_eq!(LocalZone::new(&info("Unknown")).at(0), (28800, "", false));
     }
 
     #[test]

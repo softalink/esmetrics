@@ -187,8 +187,7 @@ impl Storage {
         for idb in dbs.iter() {
             idb.table().legacy_create_snapshot_at(snapshot_path.join(idb.name()), check_canceled)?;
         }
-        fs::must_symlink_relative(&snapshot_path, dst_dir.join(INDEXDB_DIRNAME));
-        Ok(())
+        fs::symlink_relative(&snapshot_path, dst_dir.join(INDEXDB_DIRNAME))
     }
 
     /// Deletes the matching series from legacy indexes and returns their metric ids.

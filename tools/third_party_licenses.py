@@ -14,7 +14,7 @@ from upstream import HOME, VERSION
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 REF = os.path.expanduser(os.environ.get("VM_REF", f"{HOME}/VictoriaMetrics"))
 EXT = os.path.join(os.path.dirname(REF), "ext")
-TARGET = "x86_64-unknown-linux-gnu"
+TARGETS = ["x86_64-unknown-linux-gnu", "x86_64-pc-windows-msvc"]
 LICENSE_FILE = re.compile(r"^(licen[cs]e|copying|copyright|notice|unlicense)([-_.].*)?$", re.I)
 
 
@@ -31,7 +31,7 @@ def license_files(root):
 
 
 def linked_crates():
-    out = subprocess.run(["cargo", "metadata", "--locked", "--format-version=1", f"--filter-platform={TARGET}"],
+    out = subprocess.run(["cargo", "metadata", "--locked", "--format-version=1", *(f"--filter-platform={t}" for t in TARGETS)],
                          cwd=ROOT, check=True, capture_output=True, text=True).stdout
     meta = json.loads(out)
     packages = {p["id"]: p for p in meta["packages"]}
