@@ -189,8 +189,8 @@ mod tests {
     #[test]
     fn stores_parts_and_files() {
         let tmp = tempfile::tempdir().unwrap();
-        let dir = tmp.path().display();
-        let (a, b) = (Fs { dir: format!("{dir}/a") }, Fs { dir: format!("{dir}/b") });
+        let dir = tmp.path().display().to_string();
+        let (a, b) = (Fs { dir: join(&dir, "a") }, Fs { dir: join(&dir, "b") });
         assert!(a.list_parts().unwrap().is_empty());
         let p = Part { path: "x/parts.json".into(), file_size: 3, size: 3, ..Part::default() };
         a.upload_part(&p, &mut &b"abc"[..]).unwrap();

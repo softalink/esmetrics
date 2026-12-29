@@ -86,5 +86,6 @@ fn rejects_invalid_configs() {
     assert_eq!(err("fs://a"), "cannot parse `-src`=\"fs://a\": dir must be absolute; got \"a\"");
     assert_eq!(err("gs://a"), "cannot parse `-src`=\"gs://a\": missing directory on the gcs bucket \"a\"");
     assert_eq!(err("ftp://a/b"), "cannot parse `-src`=\"ftp://a/b\": unsupported scheme \"ftp\"");
-    assert!(err("fs:///a").starts_with("failed to parse min time in filter: cannot parse"), "{}", err("fs:///a"));
+    let dir = if cfg!(windows) { "fs://C:/a" } else { "fs:///a" };
+    assert!(err(dir).starts_with("failed to parse min time in filter: cannot parse"), "{}", err(dir));
 }

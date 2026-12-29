@@ -13,9 +13,11 @@ fn split_volume(path: &str) -> (&str, &str) {
     if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
         return path.split_at(2);
     }
-    if let Some(rest) = path.strip_prefix("//") {
-        let ends = rest.match_indices('/').map(|(n, _)| n + 2).chain([path.len()]);
-        return path.split_at(ends.take(2).last().unwrap_or(path.len()));
+    if let Some((server, rest)) = path.strip_prefix("//").and_then(|rest| rest.split_once('/')) {
+        let share = rest.split('/').next().unwrap_or_default();
+        if !server.is_empty() && !share.is_empty() {
+            return path.split_at(2 + server.len() + 1 + share.len());
+        }
     }
     ("", path)
 }
@@ -96,11 +98,12 @@ pub fn rel(base: &str, target: &str) -> Option<String> {
     if base == target {
         return Some(".".to_owned());
     }
-    if is_abs(&base) != is_abs(&target) || split_volume(&base).0 != split_volume(&target).0 {
+    let ((base_volume, base), (target_volume, target)) = (split_volume(&base), split_volume(&target));
+    if base.starts_with('/') != target.starts_with('/') || !base_volume.eq_ignore_ascii_case(target_volume) {
         return None;
     }
     let elems = |p: &str| p.split('/').filter(|e| !e.is_empty() && *e != ".").map(str::to_owned).collect::<Vec<_>>();
-    let (base, target) = (elems(&base), elems(&target));
+    let (base, target) = (elems(base), elems(target));
     let common = base.iter().zip(&target).take_while(|(a, b)| a == b).count();
     if base[common..].iter().any(|e| e == "..") {
         return None;
@@ -112,6 +115,27 @@ pub fn rel(base: &str, target: &str) -> Option<String> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(windows)]
+    #[test]
+    fn volumes() {
+        for (path, want) in [
+            (r"C:\a\..\b\", "C:/b"),
+            (r"C:\..", "C:/"),
+            ("C:", "C:."),
+            ("C:a/..", "C:."),
+            (r"\\server\share\a\..\..\b", "//server/share/b"),
+            (r"a\..\..\b", "../b"),
+        ] {
+            assert_eq!(clean(path), want, "{path:?}");
+        }
+        assert!(is_abs(r"C:\a") && is_abs("C:/") && is_abs(r"\\server\share\a"));
+        assert!(!is_abs(r"\a") && !is_abs("C:a") && !is_abs("a"));
+        assert_eq!(join(r"C:\a", r"..\..\b"), "C:/b");
+        assert_eq!((base(r"C:\a\b\"), dir(r"C:\a\b")), ("b", "C:/a".to_owned()));
+        assert_eq!(rel(r"C:\a", r"c:\a\b\c").as_deref(), Some("b/c"));
+        assert_eq!(rel(r"C:\a", r"D:\a"), None);
+    }
 
     // The expected values come from Go.
     #[test]

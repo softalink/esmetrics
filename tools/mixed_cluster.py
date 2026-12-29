@@ -9,7 +9,11 @@ of vminsert right after ingestion. The data of every tenant is compared with wha
 cluster of official programs only. The clusters run one after another at the same ports, since vminsert distributes series by the addresses
 of the nodes. All the servers listen on 127.0.0.1 and are stopped by PID. ONLY=<regexp> selects the clusters.
 """
-import itertools, json, os, re, signal, socket, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+import itertools, json, os, re, socket, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
+
+sys.dont_write_bytecode = True  # keeps the source tree clean
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../bench"))
+import osproc
 
 DIRS = {"go": os.path.abspath(sys.argv[1]), "rust": os.path.abspath(sys.argv[2])}
 WORK = sys.argv[3] if len(sys.argv) > 3 else tempfile.mkdtemp(prefix="mixed-cluster-")
@@ -42,8 +46,7 @@ def http(method, url, data=None, headers={}):
 
 
 def binary(kind, app):
-    path = f"{DIRS[kind]}/{app}-prod"
-    return path if os.path.exists(path) else f"{DIRS[kind]}/{app}"
+    return osproc.binary(DIRS[kind], app)
 
 
 class App:
@@ -54,7 +57,7 @@ class App:
 
     def start(self):
         with open(self.log, "a") as log:
-            self.proc = subprocess.Popen(self.args, stdout=log, stderr=log)
+            self.proc = osproc.start(self.args, stdout=log, stderr=log)
         for _ in range(300):
             try:
                 if http("GET", self.url + "/health")[0] == 200:
@@ -65,7 +68,7 @@ class App:
         raise RuntimeError(f"{self.name} doesn't start, see {self.log}")
 
     def stop(self):
-        self.proc.send_signal(signal.SIGINT)
+        osproc.interrupt(self.proc)
         assert self.proc.wait(60) == 0, f"{self.name} failed with {self.proc.returncode}, see {self.log}"
 
     def kill(self):

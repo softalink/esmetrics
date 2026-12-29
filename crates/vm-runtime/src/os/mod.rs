@@ -96,6 +96,8 @@ mod tests {
         let mut reader = ours.try_clone().unwrap();
         let result = is_woken(move || reader.read(&mut [0; 10]), || shutdown_fd(fd(&ours)));
         assert!(!matches!(result, Ok(1..)), "{result:?}");
+        // The later reads don't block either.
+        assert!(!matches!((&ours).read(&mut [0; 10]), Ok(1..)));
     }
 
     #[test]
@@ -131,17 +133,6 @@ mod tests {
         theirs.write_all(b"x").unwrap();
         ours.set_read_timeout(None).unwrap();
         assert_eq!(ours.read(&mut [0; 2]).unwrap(), 1);
-    }
-
-    #[test]
-    fn waker() {
-        let w = Waker::new().unwrap();
-        for _ in 0..2 {
-            assert_eq!(poll_one(w.fd(), POLLIN, Duration::ZERO).revents, 0);
-            w.wake();
-            assert!(poll_one(w.fd(), POLLIN, LONG).revents & POLLIN != 0);
-            w.clear();
-        }
     }
 
     #[test]

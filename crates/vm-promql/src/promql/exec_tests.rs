@@ -85,8 +85,18 @@ fn check_results(result: &[Timeseries], expected: &[Value]) -> Result<(), String
     Ok(())
 }
 
-/// The offset of the local time zone at the given time, which `date` knows independently of
+/// The offset of the local time zone at the given time, which the system knows independently of
 /// the code under test.
+#[cfg(windows)]
+fn local_offset_secs(unix_secs: i64) -> f64 {
+    let script =
+        format!("[TimeZoneInfo]::Local.GetUtcOffset([DateTimeOffset]::FromUnixTimeSeconds({unix_secs})).TotalSeconds");
+    let out = std::process::Command::new("powershell").args(["-NoProfile", &script]).output().unwrap();
+    String::from_utf8(out.stdout).unwrap().trim().parse().unwrap()
+}
+
+/// The same with `date`.
+#[cfg(unix)]
 fn local_offset_secs(unix_secs: i64) -> f64 {
     let out = std::process::Command::new("date")
         .args(["-d", &format!("@{unix_secs}"), "+%z"])

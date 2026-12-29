@@ -6,7 +6,7 @@ use std::time::{Duration, Instant};
 use vm_mergeset::{Table, TableMetrics};
 
 fn threads_count() -> usize {
-    std::fs::read_dir("/proc/self/task").unwrap().count()
+    vm_testutil::process::thread_names().len()
 }
 
 fn wait_until(what: &str, f: impl Fn() -> bool) {

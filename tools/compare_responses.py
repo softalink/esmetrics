@@ -10,12 +10,14 @@ Only what differs between two runs of the Go binary is masked (see `mask`); pass
 --rust too in order to check that. Lines of exports are sorted, since parallel workers write them.
 A difference in the order of series only is reported separately. Exits with 1 on differences.
 """
-import argparse, collections, concurrent.futures, http.client, http.server, json, os, re, shutil, signal, socket
+import argparse, collections, concurrent.futures, http.client, http.server, json, os, re, shutil, socket
 import subprocess, sys, tempfile, threading, time
 from urllib.parse import urlencode
 
 sys.dont_write_bytecode = True  # keeps the source tree clean
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../bench"))
 import compare_payloads as payloads
+import osproc
 from upstream import HOME
 
 LISTENERS = {
@@ -49,7 +51,7 @@ class Server:
                 "-graphiteListenAddr=127.0.0.1:0", "-opentsdbListenAddr=127.0.0.1:0",
                 f"-influxListenAddr={self.addr['influx']}", f"-opentsdbHTTPListenAddr={self.addr['opentsdbhttp']}"]
         with open(self.log_path, "w") as log:
-            self.proc = subprocess.Popen(args, stdout=log, stderr=log)
+            self.proc = osproc.start(args, stdout=log, stderr=log)
         self.local = threading.local()
         for _ in range(300):
             log = open(self.log_path).read()
@@ -105,7 +107,7 @@ class Server:
 
     def stop(self):
         if self.proc.poll() is None:
-            self.proc.send_signal(signal.SIGINT)
+            osproc.interrupt(self.proc)
         return self.proc.wait(300)
 
 

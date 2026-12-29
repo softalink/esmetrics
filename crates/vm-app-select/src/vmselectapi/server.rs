@@ -24,7 +24,7 @@ use super::{Api, ContextError};
 const MAX_RPC_NAME_SIZE: usize = 128;
 
 /// The descriptors of a [`ServerConn`].
-const FDS_PER_CONN: usize = 4;
+const FDS_PER_CONN: usize = 2;
 
 /// The limits of a [`Server`].
 #[derive(Clone, Debug)]
@@ -147,7 +147,7 @@ impl Shared {
         let level = i32::from(!self.disable_response_compression);
         let remote = conn.remote_addr();
         let bc = match handshake::vmselect_server(Arc::clone(conn) as Arc<dyn Conn>, level) {
-            Ok(bc) => bc,
+            Ok(bc) => Arc::new(bc),
             Err(err) => {
                 // The connection is closed by `Server::must_stop`.
                 if self.is_stopping() {
@@ -181,7 +181,7 @@ impl Shared {
         }
     }
 
-    fn process_conn(&self, conn: &ServerConn, bc: &handshake::BufferedConn) -> Result<()> {
+    fn process_conn(&self, conn: &Arc<ServerConn>, bc: &Arc<handshake::BufferedConn>) -> Result<()> {
         let mut ctx = RequestCtx::new(conn, bc);
         loop {
             match self.process_request(&mut ctx) {

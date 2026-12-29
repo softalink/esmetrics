@@ -1,7 +1,6 @@
-//! An accepted connection whose pending read can be interrupted from another thread, which Go does
-//! by moving the read deadline to the past.
+//! An accepted connection which can be read and written by different threads, and whose reads can be made not to wait.
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::TcpStream;
 use std::sync::atomic::{AtomicBool, AtomicI64, Ordering};
 use std::time::Duration;
 
@@ -9,7 +8,7 @@ use parking_lot::Mutex;
 use vm_http::handshake::Conn;
 use vm_http::netutil::BoxStream;
 use vm_runtime::clock;
-use vm_runtime::os::{self, POLLIN, PollFd, RawFd, Waker};
+use vm_runtime::os::{self, POLLIN, PollFd, RawFd};
 
 pub(super) struct ServerConn {
     /// A second descriptor of the connection, for waiting for data and for closing it.
@@ -17,8 +16,7 @@ pub(super) struct ServerConn {
     /// Reads are made only when data is there, so they don't hold the lock against writes.
     stream: Mutex<BoxStream>,
     peer: String,
-    waker: Waker,
-    interrupted: AtomicBool,
+    nonblocking_reads: AtomicBool,
     /// On `clock::monotonic_nanos`; 0 stands for none.
     read_deadline: AtomicI64,
 }
@@ -35,8 +33,7 @@ impl ServerConn {
             socket,
             stream: Mutex::new(stream),
             peer,
-            waker: Waker::new()?,
-            interrupted: AtomicBool::new(false),
+            nonblocking_reads: AtomicBool::new(false),
             read_deadline: AtomicI64::new(0),
         })
     }
@@ -45,24 +42,14 @@ impl ServerConn {
         os::tcp_fd(&self.socket)
     }
 
-    /// Fails the pending and the following reads until [`Self::resume`].
-    pub(super) fn interrupt(&self) {
-        self.interrupted.store(true, Ordering::SeqCst);
-        self.waker.wake();
-    }
-
-    pub(super) fn resume(&self) {
-        if self.interrupted.swap(false, Ordering::SeqCst) {
-            self.waker.clear();
-        }
+    /// Whether reads fail with a timeout instead of waiting for data.
+    pub(super) fn set_nonblocking_reads(&self, nonblocking: bool) {
+        self.nonblocking_reads.store(nonblocking, Ordering::SeqCst);
     }
 
     /// Waits until the socket has data, the end of the stream or an error.
     fn wait_readable(&self) -> io::Result<()> {
         loop {
-            if self.interrupted.load(Ordering::SeqCst) {
-                return Err(timeout());
-            }
             let timeout = match self.read_deadline.load(Ordering::Acquire) {
                 0 => None,
                 deadline => {
@@ -73,21 +60,30 @@ impl ServerConn {
                     Some(Duration::from_millis(left.unsigned_abs() / 1_000_000 + 1))
                 }
             };
-            let pollfd = |fd| PollFd { fd, events: POLLIN, revents: 0 };
-            let mut fds = [pollfd(self.fd()), pollfd(self.waker.fd())];
-            if let Err(err) = os::poll(&mut fds, timeout) {
-                if err.kind() != io::ErrorKind::Interrupted {
-                    return Err(err);
-                }
-            } else if fds[0].revents != 0 && !self.interrupted.load(Ordering::SeqCst) {
-                return Ok(());
+            match os::poll(&mut [PollFd { fd: self.fd(), events: POLLIN, revents: 0 }], timeout) {
+                Ok(0) => {}
+                Ok(_) => return Ok(()),
+                Err(err) if err.kind() == io::ErrorKind::Interrupted => {}
+                Err(err) => return Err(err),
             }
         }
+    }
+
+    fn read_if_ready(&self, buf: &mut [u8]) -> io::Result<usize> {
+        let mut fds = [PollFd { fd: self.fd(), events: POLLIN, revents: 0 }];
+        if os::poll(&mut fds, Some(Duration::ZERO))? == 0 {
+            return Err(timeout());
+        }
+        // A client which doesn't read its response may block a write for long.
+        self.stream.try_lock().ok_or_else(timeout)?.read(buf)
     }
 }
 
 impl Conn for ServerConn {
     fn read(&self, buf: &mut [u8]) -> io::Result<usize> {
+        if self.nonblocking_reads.load(Ordering::SeqCst) {
+            return self.read_if_ready(buf);
+        }
         self.wait_readable()?;
         self.stream.lock().read(buf)
     }
@@ -111,7 +107,7 @@ impl Conn for ServerConn {
     }
 
     fn close(&self) {
-        let _ = self.socket.shutdown(Shutdown::Both);
+        os::shutdown_fd(self.fd());
     }
 
     fn remote_addr(&self) -> String {

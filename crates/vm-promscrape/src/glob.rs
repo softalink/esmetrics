@@ -82,6 +82,10 @@ fn has_meta(path: &str) -> bool {
 
 /// The sorted paths matching `pattern`.
 pub(crate) fn glob(pattern: &str) -> Result<Vec<String>> {
+    // On Windows a backslash separates directories, so it can't escape anything.
+    if cfg!(windows) && pattern.contains('\\') {
+        return glob(&pattern.replace('\\', "/"));
+    }
     if !has_meta(pattern) {
         return Ok(std::fs::symlink_metadata(pattern).map(|_| vec![pattern.to_owned()]).unwrap_or_default());
     }

@@ -130,7 +130,9 @@ impl Fs {
             fs::rename(&tmp_path, &final_path)
                 .with_context(|| format!("cannot rename {tmp_path:?} to {final_path:?}"))?;
         }
-        let f = File::open(&final_path).with_context(|| format!("cannot open {final_path:?} for fsync"))?;
+        // Windows flushes only files which are open for writing.
+        let f = File::options().read(true).write(cfg!(windows)).open(&final_path);
+        let f = f.with_context(|| format!("cannot open {final_path:?} for fsync"))?;
         f.sync_all().with_context(|| format!("cannot fsync {final_path:?}"))
     }
 

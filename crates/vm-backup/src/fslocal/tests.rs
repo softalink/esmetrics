@@ -48,7 +48,8 @@ fn writes_part_through_tmp_file() {
     write(&part(3, 2), b"de").unwrap();
     assert_eq!(write(&part(3, 2), b"d").unwrap_err().to_string(), "missing data writes for 1 bytes");
     assert!(write(&part(3, 2), b"def").unwrap_err().to_string().contains("too much data written"));
-    assert!(fs.list_parts().unwrap().is_empty());
+    // The temporary files are only for preallocation.
+    assert_eq!(fs.list_parts().unwrap().is_empty(), CAN_PREALLOCATE);
     fs.finalize_file(&part(0, 3)).unwrap();
     assert_eq!(std::fs::read(dir.path().join("a/b")).unwrap(), b"abcde");
 

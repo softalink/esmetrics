@@ -1,4 +1,5 @@
 //! Compares the output of the binary with the one of Go, see `testdata/generate/cli_golden.py`.
+#[cfg(unix)]
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
@@ -8,6 +9,7 @@ use std::sync::mpsc::channel;
 use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
+#[cfg(unix)]
 use serde::Deserialize;
 use vm_testutil::process;
 

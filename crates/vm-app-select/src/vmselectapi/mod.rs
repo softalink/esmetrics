@@ -4,6 +4,7 @@
 mod api;
 mod conn;
 mod context;
+mod monitor;
 mod requests;
 mod rpc;
 mod server;

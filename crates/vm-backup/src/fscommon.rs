@@ -25,6 +25,8 @@ fn resolve_symlink(path: &str) -> Result<Target> {
         // The special prefix of Windows doesn't allow for slashes.
         Ok(p) => clean(utf8(p.into_os_string())?.trim_start_matches(r"\\?\")),
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Target::Nowhere),
+        // ERROR_INVALID_NAME
+        Err(e) if cfg!(windows) && e.raw_os_error() == Some(123) => return Ok(Target::Nowhere),
         Err(e) => bail!("cannot resolve symlink {path:?}: {e}"),
     };
     let info = fs::metadata(&real).with_context(|| format!("cannot stat {real:?} from symlink {path:?}"))?;
@@ -193,7 +195,7 @@ mod tests {
     #[test]
     fn lists_files_behind_symlinks() {
         let tmp = tempfile::tempdir().unwrap();
-        let (dir, other) = (format!("{}/a", tmp.path().display()), format!("{}/b", tmp.path().display()));
+        let (dir, other) = (join(&tmp.path().display().to_string(), "a"), join(&tmp.path().display().to_string(), "b"));
         for name in ["x", "d/y", "flock.lock", "restore-in-progress", "z.tmp", ".vm_app_running"] {
             write(format!("{dir}/{name}"));
         }
@@ -215,7 +217,7 @@ mod tests {
     #[test]
     fn removes_only_empty_dirs() {
         let tmp = tempfile::tempdir().unwrap();
-        let (dir, other) = (format!("{}/a", tmp.path().display()), format!("{}/b", tmp.path().display()));
+        let (dir, other) = (join(&tmp.path().display().to_string(), "a"), join(&tmp.path().display().to_string(), "b"));
         write(format!("{dir}/kept/x"));
         write(format!("{dir}/empty/flock.lock"));
         fs::create_dir_all(format!("{dir}/empty/1/2")).unwrap();

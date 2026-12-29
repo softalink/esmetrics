@@ -56,7 +56,13 @@ fn timezone_names() {
     assert!(err.contains("cannot load timezone \"Nope/Zone\": unknown time zone Nope/Zone"), "{err}");
     let err = offset("../zone").unwrap_err();
     assert!(err.contains("time: invalid location name"), "{err}");
+    #[cfg(unix)]
+    local_follows_tz();
+}
 
+/// Windows doesn't use this variable.
+#[cfg(unix)]
+fn local_follows_tz() {
     // `Local` follows TZ and falls back to UTC instead of failing.
     for (tz, seconds) in [
         ("", 0.0),
