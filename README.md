@@ -11,7 +11,7 @@ security-related.
 
 ## Build, test, run
 
-Only Linux on x86-64 is tested. A Rust toolchain with edition 2024 (1.101 is used for development) and a C compiler are needed.
+Linux and Windows on x86-64 are tested; see [Windows](#windows) for the latter. A Rust toolchain with edition 2024 (1.101 is used for development) and a C compiler are needed.
 
 ```bash
 cargo build --release --locked          # the programs below, in target/release
@@ -105,8 +105,8 @@ The same holds for the on-disk queues of vmagent and for backups: each side cont
   Go's, so a migration started with Go isn't resumed. Invalid headers aren't shown. The points of an OpenTSDB series are sorted by time. Flags don't accept hexadecimal floats.
 - **Flushing:** `/internal/force_flush` first waits up to 200 ms for data which was received, but not processed yet: blocks from `vminsert`, and data of Graphite,
   InfluxDB and OpenTSDB clients which have just closed their connection. Connections which stay open make it wait for the 200 ms.
-- **Binary:** it is linked dynamically with glibc (2.34 or newer), while the official binary is static.
-- **Time zones:** `-loggerTimezone` needs the zoneinfo of the system (`/usr/share/zoneinfo`), which Go embeds in its binary.
+- **Binary:** on Linux it is linked dynamically with glibc (2.34 or newer), while the official binary is static.
+- **Time zones:** on Linux `-loggerTimezone` needs the zoneinfo of the system (`/usr/share/zoneinfo`), which Go embeds in its binary.
 - **Switching back to Go:** the TSID cache is persisted in another format under Go's name, so Go logs an error about
   `cache/metricName_tsid` when it opens a data directory written here. It is harmless: Go starts with an empty TSID cache.
 - **vminsert (cluster):**
@@ -138,6 +138,24 @@ official programs on local servers which imitate these APIs, and **never tested 
   `Retry-After` with a date is ignored, and one above 2 minutes fails the request.
 
 A listing which S3 answers with status 200 but without XML is an error; the SDK takes it for an empty one.
+
+## Windows
+
+All the programs build natively with the MSVC toolchain, and need neither WSL nor the Visual C++ redistributable: `cargo build --release --locked` in a shell
+where the C++ build tools of Visual Studio are installed. Only Windows Server 2025 was tested. Versions before Windows 10 1809 and Server 2019 can't delete
+files which are in use, which deleting snapshots needs. On Windows:
+
+- **Stopping:** Ctrl+C, Ctrl+Break and closing the console stop a program gracefully, `taskkill /f` doesn't. The programs aren't Windows services themselves, as those of Go.
+- **Reloading:** there is no SIGHUP, so configs are reloaded with `/-/reload` and the `*CheckInterval` flags.
+- **Snapshots:** creating them, and so `vmbackup`, needs the right to create symlinks, which administrators and users in the developer mode have. Without it the request fails; Go panics.
+- **Heap profiles** aren't available, since the allocator is mimalloc there. `/debug/pprof/heap` returns an error.
+- **Time zones:** `-loggerTimezone` uses the embedded database, as Go does. As in Go, the rules of this year for daylight saving time are applied to all the years of the local time zone.
+- **Durability:** files are flushed before the list of parts refers to them, but directories can't be, neither in Go. Go also flushes large files after every write, which the
+  port leaves out, since it doesn't change what survives a crash.
+- **vmrestore** works; the official one of v1.159.0 fails with "Access is denied" when it syncs a restored file.
+- **vmctl:** without a terminal it neither asks questions nor shows progress bars, as on Linux. Go does both on Windows.
+
+`tools/windows.sh <ssh host> build|check|test` does this on a Windows host over SSH.
 
 ## Performance
 
@@ -194,6 +212,7 @@ These properties are the same as in Go, but easy to miss:
   | `tools/cluster_compat.py`, `tools/vminsert_compat.py`, `tools/vmselect_compat.py` | a Rust `vmstorage`, `vminsert` or `vmselect` does the same as the official one in a cluster of official nodes |
   | `tools/mixed_cluster.py` | clusters of official and Rust programs in every combination keep all the data of several tenants and return equal results, also when a node dies |
   | `tools/zstd_cross_check/run.sh` | zstd frames are readable by both Go decoders; needs Go |
+  | `tools/windows.sh` | builds, checks or tests the working tree on a Windows host |
   | `tools/third_party_licenses.py` | regenerates `THIRD_PARTY_LICENSES.txt` |
   | `bench/orphan_samples.py`, `bench/crash_loss.py` | what `kill -9` loses |
 
