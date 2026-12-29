@@ -96,6 +96,11 @@ fn invalid_revision() {
     f("1.0", "invalid syntax");
     f("9223372036854775808", "value out of range");
     f("-9223372036854775809", "value out of range");
+    // Go parses the digits as uint64 at first, and stops at the first problem.
+    f("9223372036854775808x", "invalid syntax");
+    f("18446744073709551616x", "value out of range");
+    f("+", "invalid syntax");
+    f("++1", "invalid syntax");
     assert!(SeriesUpdates::new("").is_none());
 }
 

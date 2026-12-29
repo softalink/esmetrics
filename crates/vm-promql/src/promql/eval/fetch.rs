@@ -1,7 +1,7 @@
 //! Rollups over the series of a selector, fetched from the storage.
 
-use std::sync::{Arc, LazyLock};
 use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use anyhow::{Result, anyhow, bail};
