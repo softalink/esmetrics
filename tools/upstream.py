@@ -191,7 +191,7 @@ def accept(branch):
 # --- The reference directory
 
 def git_fetch(path, ref):
-    run("git", *STALL_LIMIT, "fetch", "-q", "--depth=1", "origin", ref, cwd=path)
+    run("git", *STALL_LIMIT, "fetch", "-q", "--no-tags", "--depth=1", "origin", ref, cwd=path)
 
 
 def fetch_tree(path, ref):
