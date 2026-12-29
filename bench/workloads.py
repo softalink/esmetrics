@@ -9,11 +9,12 @@ Workloads:
 Prints CPU until settled, peak RSS, sizes and numbers of parts (settled and after a forced merge) and a hash of the
 exported samples, which must be equal for all the binaries. The servers and the clients are pinned like in run.py.
 """
-import hashlib, json, os, random, shutil, signal, subprocess, sys, time, urllib.request
+import hashlib, json, os, random, shutil, subprocess, sys, time, urllib.request
 from concurrent.futures import ThreadPoolExecutor
 
 sys.dont_write_bytecode = True
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../tools"))
+import osproc
 import run
 import upstream
 
@@ -111,7 +112,7 @@ def chunks(path):
 def load(base, workload):
     if workload.startswith("rw"):
         args = ["500", "200", "400"] if workload == "rw-paced" else ["500", "120"]
-        subprocess.run(["taskset", "-c", run.CLIENT_CPUS, rwsend(), f"{base}/api/v1/write", *args], check=True)
+        subprocess.run([rwsend(), f"{base}/api/v1/write", *args], check=True)
         return
     url = f"{base}/api/v1/import/prometheus"
     with ThreadPoolExecutor(4) as ex:
@@ -129,11 +130,6 @@ def export_hash(base):
             n += len(j["values"])
             acc ^= int.from_bytes(hashlib.md5(key.encode()).digest(), "big")
     return f"{n} {acc:032x}"
-
-
-def stop(proc):
-    proc.send_signal(signal.SIGINT)
-    proc.wait(300)
 
 
 def sizes(data):
@@ -163,7 +159,7 @@ def measure(name, binary, workload):
             res["peak_rss_mb"] = round(run.status_kb(proc.pid)["VmHWM"] / 1024)
             res["export"] = export_hash(base)
         finally:
-            stop(proc)
+            osproc.stop(proc)
         res["settled"] = sizes(data)
         proc, base = run.start(binary, data, PORT, [], log)
         try:
@@ -171,7 +167,7 @@ def measure(name, binary, workload):
             time.sleep(2)
             run.wait_settled(base, proc.pid)
         finally:
-            stop(proc)
+            osproc.stop(proc)
         res["merged"] = sizes(data)
     shutil.rmtree(data)
     return res
@@ -179,7 +175,7 @@ def measure(name, binary, workload):
 
 def main():
     os.makedirs(WORK, exist_ok=True)
-    os.sched_setaffinity(0, {int(c) for c in run.CLIENT_CPUS.split(",")})
+    osproc.pin(osproc.CLIENT_CPUS)
     binaries = [a.split("=", 1) for a in sys.argv[2:]]
     failed = False
     for workload in sys.argv[1].split(","):

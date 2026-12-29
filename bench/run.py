@@ -1,35 +1,18 @@
 #!/usr/bin/env python3
 """Run one TSBS cycle against one VictoriaMetrics-compatible binary. See README.md."""
-import argparse, hashlib, json, os, re, shutil, signal, subprocess, threading, time, urllib.request
+import argparse, hashlib, json, os, re, shutil, subprocess, threading, time, urllib.request
+
+from osproc import CLIENT_CPUS, SERVER_CPUS, cpu_model, cpu_seconds, host_state, popen, status_kb, stop
 
 QUERY_TYPES = ["single-groupby-1-1-1", "single-groupby-1-1-12", "single-groupby-1-8-1",
                "single-groupby-5-1-1", "single-groupby-5-1-12", "single-groupby-5-8-1",
                "cpu-max-all-1", "cpu-max-all-8",
                "double-groupby-1", "double-groupby-5", "double-groupby-all"]
-TICKS = os.sysconf("SC_CLK_TCK")
-SERVER_CPUS, CLIENT_CPUS = "0,1,4,5", "2,3,6,7"
-
-
-def cpu_seconds(pid):
-    with open(f"/proc/{pid}/stat") as f:
-        fields = f.read().rsplit(")", 1)[1].split()
-    return (int(fields[11]) + int(fields[12])) / TICKS
 
 
 def sha256(path):
     with open(path, "rb") as f:
         return hashlib.sha256(f.read()).hexdigest()
-
-
-def cpu_model():
-    with open("/proc/cpuinfo") as f:
-        m = re.search(r"^model name\s*:\s*(.+)$", f.read(), re.M)
-    return m[1] if m else None
-
-
-def status_kb(pid):
-    with open(f"/proc/{pid}/status") as f:
-        return {k: int(v) for k, v in re.findall(r"^(Vm\w+|Rss\w+):\s+(\d+) kB", f.read(), re.M)}
 
 
 class MemSampler(threading.Thread):
@@ -53,6 +36,13 @@ class MemSampler(threading.Thread):
                 "avg_rss_mb": mb(sum(rss) / len(rss)), "avg_anon_mb": mb(sum(anon) / len(anon))}
 
 
+def peaks(pid):
+    """The peaks which the system keeps itself."""
+    s = status_kb(pid)
+    names = {"VmHWM": "vm_hwm_mb", "VmCommitPeak": "commit_peak_mb"}
+    return {name: round(s[key] / 1024, 1) for key, name in names.items() if key in s}
+
+
 def dir_usage(path):
     out, seen = {}, set()
     for root, _, files in os.walk(path):
@@ -65,7 +55,7 @@ def dir_usage(path):
             for key in ("total", f"dir:{top}", f"file:{top}/{name}"):
                 cur = out.setdefault(key, [0, 0])
                 cur[0] += st.st_size
-                cur[1] += st.st_blocks * 512
+                cur[1] += getattr(st, "st_blocks", 0) * 512
     return {k: {"bytes": v[0], "allocated": v[1]} for k, v in sorted(out.items())}
 
 
@@ -97,9 +87,9 @@ def wait_settled(base, pid, idle=5.0, limit=600):
 
 
 def start(binary, data, port, extra, log):
-    args = ["taskset", "-c", SERVER_CPUS, binary, f"-storageDataPath={data}",
+    args = [binary, f"-storageDataPath={data}",
             f"-httpListenAddr=127.0.0.1:{port}", "-retentionPeriod=100y", *extra]
-    proc = subprocess.Popen(args, stdout=log, stderr=log)
+    proc = popen(SERVER_CPUS, args, stdout=log, stderr=log)
     base = f"http://127.0.0.1:{port}"
     for _ in range(600):
         if proc.poll() is not None:
@@ -113,11 +103,11 @@ def start(binary, data, port, extra, log):
 
 
 def client(tool, *args):
-    cmd = ["taskset", "-c", CLIENT_CPUS, tool, *args]
-    p = subprocess.run(cmd, capture_output=True, text=True)
+    p = popen(CLIENT_CPUS, [tool, *args], stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True)
+    out, err = p.communicate()
     if p.returncode != 0:
-        raise SystemExit(f"{cmd} failed:\n{p.stdout}\n{p.stderr}")
-    return p.stdout + p.stderr
+        raise SystemExit(f"{[tool, *args]} failed:\n{out}\n{err}")
+    return out + err
 
 
 def run(a):
@@ -125,7 +115,7 @@ def run(a):
     shutil.rmtree(data, ignore_errors=True)
     log = open(os.path.join(a.work, f"server-{a.name}.log"), "w")
     res = {"name": a.name, "binary": a.binary, "binary_sha256": sha256(a.binary), "flags": a.flag,
-           "cpu_model": cpu_model(), "dataset": a.dataset, "loadavg_start": os.getloadavg()}
+           "cpu_model": cpu_model(), "dataset": a.dataset, **host_state()}
     proc, base = start(a.binary, data, a.port, a.flag, log)
     mem = MemSampler(proc.pid)
     mem.start()
@@ -155,12 +145,11 @@ def run(a):
                                   "mean_ms": float(m[2]), "max_ms": float(m[3])}
         res["query_cpu_s"] = round(cpu_seconds(proc.pid) - q_start, 2)
         res["query_mem"] = mem.summary(q_mem)
-        res["peak_mem"] = dict(mem.summary(), vm_hwm_mb=round(status_kb(proc.pid)["VmHWM"] / 1024, 1))
+        res["peak_mem"] = dict(mem.summary(), **peaks(proc.pid))
         res["cpu_s"] = cpu_seconds(proc.pid)
     finally:
         mem.stop.set()
-        proc.send_signal(signal.SIGINT)
-        proc.wait(300)
+        stop(proc)
     res["storage_settled"] = dir_usage(data)
 
     if not a.no_merge:
@@ -171,8 +160,7 @@ def run(a):
             res["merge_settled"] = wait_settled(base, proc.pid)
             res["force_merge_cpu_s"] = cpu_seconds(proc.pid)
         finally:
-            proc.send_signal(signal.SIGINT)
-            proc.wait(300)
+            stop(proc)
         res["storage_merged"] = dir_usage(data)
     if not a.keep:
         shutil.rmtree(data)

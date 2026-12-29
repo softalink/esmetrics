@@ -36,6 +36,22 @@ these definitions for several processes:
 - Storage: both data directories and the cache directory of vmselect; "without cache" leaves out the latter.
 - The final result is for 3 days, like for the single-node server, with 3 alternating runs per side.
 
+## Windows (defined on 2026-12-29, before any Rust numbers on Windows existed)
+
+The same comparison on Windows, natively: `run.py` and `run_cluster.py` on windows-1.home (Windows Server 2025, i7-7700, 32 GB, NVMe) against the official
+v1.159.0 windows-amd64 release binaries (sha256 of `victoria-metrics-windows-amd64-prod.exe` 419500b5...b36d8). Data, queries, flags, numbers of runs
+and guard rails are those above, single-node and cluster, 1 day and finally 3 days. These definitions replace those which only Linux has:
+
+- **CPU:** user and kernel time from `GetProcessTimes`.
+- **Memory, Rust must be lower on ALL of them:** the peak working set (`PeakWorkingSetSize`, which includes mapped files, like `VmHWM`), the peak
+  private working set (sampled every 100 ms, like the anonymous RSS), and the peak commit charge (`PeakPagefileUsage`), since Windows has no overcommit.
+- **CPU pinning:** by the affinity mask, which the processes inherit: logical CPUs 0-3 (2 physical cores) for the server, 4-7 for the clients.
+- **Stopping:** Ctrl+Break, which both programs handle as a graceful shutdown.
+- **The host stays as it is, for both sides:** real-time protection of Defender is on without exclusions, and the power scheme is "Balanced". The results record both.
+- **Durability:** each file is flushed with `FlushFileBuffers` before the part list refers to it. Directories can't be synced, neither in Go.
+  Go also flushes after every write to a file which should stay out of the page cache. That is a side effect of a stub for `fadvise` and
+  doesn't change what survives a crash, so the port doesn't have to do it.
+
 ## Notes on the results
 
 The definitions above are fixed. This section only explains what the results do and don't show.

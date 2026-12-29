@@ -1,7 +1,8 @@
 #!/usr/bin/env python3
 """Run one TSBS cycle against a cluster of one vminsert, two vmstorage and one vmselect. See README.md, "Cluster"."""
-import argparse, json, os, re, shutil, signal, subprocess, threading, time
+import argparse, json, os, re, shutil, threading, time
 
+import osproc
 import run as single
 
 NODES = ("storage1", "storage2", "insert", "select")
@@ -9,7 +10,8 @@ STORAGES = NODES[:2]
 
 
 def binary(directory, app):
-    return next(p for p in (f"{directory}/{app}", f"{directory}/{app}-prod") if os.path.exists(p))
+    names = (app, f"{app}-prod", f"{app}.exe", f"{app}-windows-amd64-prod.exe")
+    return next(p for p in (f"{directory}/{name}" for name in names) if os.path.exists(p))
 
 
 class Cluster:
@@ -24,7 +26,7 @@ class Cluster:
         self.base = {n: f"http://127.0.0.1:{ports[n]}" for n in nodes}
         self.procs = {}
         for n in nodes:
-            self.procs[n] = subprocess.Popen(["taskset", "-c", single.SERVER_CPUS, *args[n]], stdout=log, stderr=log)
+            self.procs[n] = osproc.popen(osproc.SERVER_CPUS, args[n], stdout=log, stderr=log)
             self.wait_ready(n)
 
     def wait_ready(self, n):
@@ -69,9 +71,8 @@ class Cluster:
         # The storage nodes come last, so that they get what vminsert still holds.
         for n in ("insert", "select", *STORAGES):
             p = self.procs.get(n)
-            if p and p.poll() is None:
-                p.send_signal(signal.SIGINT)
-                p.wait(300)
+            if p:
+                osproc.stop(p)
 
 
 class MemSampler(threading.Thread):
@@ -99,7 +100,7 @@ def run(a):
     log = open(os.path.join(a.work, f"server-{a.name}.log"), "w")
     hashes = {app: single.sha256(binary(a.bin_dir, app)) for app in ("vmstorage", "vminsert", "vmselect")}
     res = {"name": a.name, "binary": a.bin_dir, "binary_sha256": " ".join(hashes.values()), "flags": [], "cluster": True,
-           "cpu_model": single.cpu_model(), "dataset": a.dataset, "loadavg_start": os.getloadavg()}
+           "cpu_model": single.cpu_model(), "dataset": a.dataset, **osproc.host_state()}
     cluster = Cluster(a.bin_dir, data, a.port, log)
     mem = MemSampler(cluster.procs)
     mem.start()
@@ -131,9 +132,9 @@ def run(a):
                                   "max_ms": float(m[3])}
         res["query_cpu_s"] = round(total() - q_start, 2)
         res["query_mem"] = mem.summary(q_mem)
-        hwm = {n: round(single.status_kb(p.pid)["VmHWM"] / 1024, 1) for n, p in cluster.procs.items()}
-        res["peak_mem_by_node"] = hwm
-        res["peak_mem"] = dict(mem.summary(), vm_hwm_mb=round(sum(hwm.values()), 1))
+        peaks = {n: single.peaks(p.pid) for n, p in cluster.procs.items()}
+        res["peak_mem_by_node"] = peaks
+        res["peak_mem"] = mem.summary() | {k: round(sum(p[k] for p in peaks.values()), 1) for k in peaks["select"]}
         res["cpu_by_node"], res["cpu_s"] = cluster.cpu(), total()
     finally:
         mem.stop.set()
