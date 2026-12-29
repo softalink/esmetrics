@@ -169,6 +169,15 @@ two vmstorage and one vmselect on one machine, and its numbers are sums over the
 | Peak RSS | 1149 MB | 888 MB | 2920 MB | 1843 MB |
 | Storage, settled / merged | 427 / 378 MB | 362 / 312 MB | 454 / 393 MB | 359 / 328 MB |
 
+The same on Windows Server 2025, both natively, against the official windows-amd64 binaries. Working sets stand for the RSS:
+
+| | Single-node: Go | Rust | Cluster: Go | Rust |
+|---|---|---|---|---|
+| CPU, load | 2093 s | 398 s | 2829 s | 1640 s |
+| CPU, queries | 967 s | 407 s | 1224 s | 522 s |
+| Peak working set / private / commit | 1149 / 1098 / 1157 MB | 1045 / 725 / 999 MB | 3114 / 1945 / 2763 MB | 2343 / 1458 / 2474 MB |
+| Storage, settled / merged | 438 / 380 MB | 350 / 312 MB | 432 / 389 MB | 361 / 328 MB |
+
 The results depend on the workload. With other data, load CPU is about 0.55-0.7x of Go's and the storage size is about the same.
 [bench/README.md](bench/README.md) defines the comparison and lists other workloads.
 
