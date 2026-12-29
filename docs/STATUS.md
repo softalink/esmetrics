@@ -310,5 +310,36 @@
   and the Go side is in `~/esmetrics-ref/<version>` now. The old directories `~/esmetrics-ref/{VictoriaMetrics,VictoriaMetrics-cluster,ext,apptest-copy*}` aren't used any more.
   - Checked against history: started from v1.158.0, `begin v1.159.0` lists 115 items for 1339 changed files, and leaves exactly the files of the real port of v1.159.0 (versions, list of tests, web interface).
   - Rehearsal without supervision on agent-2.home, with upstream's `master` after v1.159.0 (one functional commit, `merge_latest_label`) as v1.159.99: ready after 2 rounds and 5.5 hours, with benchmarks. In round 1 the gates of the
-    driver failed because of a race in a test of vmselect which had been there before (44 of 1059 runs under load); round 2 fixed it. The port is on the branch `rehearsal/v1.159.99` for the next release, and must not be merged.
+    driver failed because of a race in a test of vmselect which had been there before (44 of 1059 runs under load); round 2 fixed it. The port is part of `master` now, see below.
   - Not checked: a start by cron itself, `--auto` with a real release, and a port against the archives of a new release (the rehearsal built Go's programs from the sources).
+- 2026-12-29: THIS REPOSITORY MIRRORS UPSTREAM, decided by the user: `master` (called `main` before) is the port of the upstream branches `master` and `cluster`, and the tags are ports of the upstream tags,
+  starting with v1.159.0. See [UPGRADING.md](UPGRADING.md). `next` and `accept` were checked with a simulated history: releases in a row, a tag which appears after `master` passed it, a point release, and a tag without files.
+- 2026-12-29: NATIVE WINDOWS BUILD, which beats the official windows-amd64 v1.159.0 binaries. All 11 programs build with MSVC, see "Windows" in README and "Operating systems" in DESIGN. The definitions of the benchmark
+  in `bench/README.md` were written before the first Rust numbers. Host: windows-1.home (Windows Server 2025, i7-7700, 32 GB, NVMe), Defender on, power scheme "Balanced".
+  - RESULTS, programs built from 66e0ce9: TSBS cpu-only, 4000 hosts, 3 days, 3 alternating runs per side, results `wf-*` and `wfc-*` in `%USERPROFILE%\esmetrics-ref\work` there. Medians Go -> Rust.
+    All 12 runs stored 1036800000 samples and settled.
+
+    | | Single-node | Cluster |
+    |---|---|---|
+    | CPU load, s | 2093 -> 397.8 | 2829 -> 1640 |
+    | CPU queries, s | 966.6 -> 406.5 | 1224 -> 521.7 |
+    | Peak working set, MB | 1149 -> 1045 | 3114 -> 2343 |
+    | Peak private working set, MB | 1098 -> 725.4 | 1945 -> 1458 |
+    | Peak commit, MB | 1157 -> 998.5 | 2763 -> 2474 |
+    | Storage settled, with / without cache, MB | 437.5 -> 349.6 / 412.2 -> 328.5 | 432.4 -> 360.5 / 418.9 -> 346.2 |
+    | Storage merged, with / without cache, MB | 379.7 -> 312.2 / 379.7 -> 311.9 | 389.4 -> 328.3 / 375.9 -> 314 |
+    | Ingest, M samples/s | 1.961 -> 10.44 | 1.461 -> 2.42 |
+    | Mean latency of the 11 query types | 0.42x-0.88x | 0.42x-1.00x |
+
+    The ranges of the primary metrics never overlap. The mean of `single-groupby-1-1-1` in the cluster is level (Go 1.10-1.16 ms, Rust 0.73-1.30): it is the first batch after the load, and in 2 of 3 runs a stall of
+    120-170 ms raised it. Its median is 0.95 -> 0.56 ms. The cause of the stall wasn't looked for. With 1 day of data (1 run) the mean was 0.78x.
+  - `cargo test --workspace` on Windows: 2683 passed, 0 failed. Tests which need Unix (limits of descriptors and threads, `/dev/full`, golden output of vmctl with error texts of Linux) are compiled only there.
+  - Against Go built from the ported commit, on Windows: `compare_responses.py` 8300 TSBS responses and 10 exports equal, the order of series differs in 5 of the other responses (1 on Linux); `compare_cluster_tsbs.py` equal;
+    `mixed_cluster.py` 26784 responses equal, with a killed node; `compare_vmagent.py` 1229 of 1230 equal, the other one is the known difference in time; `-help` equal. Data directories and backups were exchanged
+    both ways, also after a kill of the server, except that the official `vmrestore` can't restore on Windows at all ("Access is denied" when it syncs `parts.json`).
+  - Found on the way: vmstorage started a thread per request of vmselect in order to notice cancellations. One thread watches all the connections now, which made the shortest queries of a cluster 0.67x-0.74x on Windows and
+    0.68x-0.82x on Linux.
+  - Linux is as before: all 24 gates passed at 66e0ce9 (later commits change only docs and `tools/windows.sh`). TSBS, 1 day, master at d6065c6 against the branch: CPU, memory and storage 0.99x-1.01x single-node (7 pairs), 0.97x-1.01x
+    cluster (3 pairs).
+  - The branch was reviewed in four areas in fresh contexts; 18 findings are fixed. One was wrong for this version of Windows: deleting a snapshot whose files the server has mapped works, with Go and with the port. Older versions weren't tried.
+  - Not tested: other versions of Windows, arm64, running as a service, network shares, `crash_loss.py` and `orphan_samples.py` on Windows, vmctl and the cloud storages against Go there, Go's integration tests (they stop programs with Unix signals).
