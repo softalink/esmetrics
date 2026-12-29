@@ -1,12 +1,11 @@
 //! `lib/backup/fslocal`: the local filesystem which backups are made from and restored to.
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Seek, SeekFrom, Write};
-use std::os::unix::fs::OpenOptionsExt;
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use vm_fs::filestream;
-use vm_runtime::{fatalf, infof, panicf};
+use vm_runtime::{fatalf, infof, os, panicf};
 
 use crate::common::{MAX_PART_SIZE, Part};
 use crate::filepath::clean;
@@ -182,7 +181,7 @@ impl Fs {
 }
 
 fn open_for_write(path: &str) -> io::Result<File> {
-    OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(path)
+    os::set_mode(OpenOptions::new().write(true).create(true).truncate(false), 0o600).open(path)
 }
 
 fn remove_tmp_files(dir: &std::path::Path) -> Result<()> {

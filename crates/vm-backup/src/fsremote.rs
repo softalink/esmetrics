@@ -2,10 +2,9 @@
 use std::any::Any;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, ErrorKind, Read, Write};
-use std::os::unix::fs::OpenOptionsExt;
 
 use anyhow::{Context, Result, bail};
-use vm_runtime::{fatalf, infof, panicf};
+use vm_runtime::{fatalf, infof, os, panicf};
 
 use crate::common::{OriginFs, Part, RemoteFs};
 use crate::filepath::join;
@@ -161,7 +160,7 @@ impl RemoteFs for Fs {
     fn create_file(&self, file_path: &str, data: &[u8]) -> Result<()> {
         let path = join(&self.dir, file_path);
         mkdir_all_for(&path)?;
-        let open = || OpenOptions::new().write(true).create(true).truncate(true).mode(0o600).open(&path);
+        let open = || os::set_mode(OpenOptions::new().write(true).create(true).truncate(true), 0o600).open(&path);
         open()
             .and_then(|mut f| f.write_all(data))
             .with_context(|| format!("cannot write {} bytes to {path:?}", data.len()))

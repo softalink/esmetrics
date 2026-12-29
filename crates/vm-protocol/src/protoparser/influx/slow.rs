@@ -58,9 +58,7 @@ impl<'a> Arena<'a> {
 
 #[inline]
 pub(super) fn find(s: &[u8], c: u8) -> Option<usize> {
-    // SAFETY: the pointer and length describe the live slice `s`.
-    let p = unsafe { libc::memchr(s.as_ptr().cast(), i32::from(c), s.len()) };
-    (!p.is_null()).then(|| p as usize - s.as_ptr() as usize)
+    vm_util::bytesutil::memchr(c, s)
 }
 
 pub(super) fn unmarshal_row<'a>(rows: &mut Rows<'a>, s: &'a [u8], uc: &mut Arena<'a>) -> Result<()> {

@@ -1,5 +1,6 @@
 //! A server must survive the OS refusing to create a connection thread.
 //! This test lowers the limit of the whole process, so it has its own binary.
+#![cfg(unix)]
 use std::io::{Read, Write};
 use std::net::{SocketAddr, TcpStream};
 use std::sync::Arc;

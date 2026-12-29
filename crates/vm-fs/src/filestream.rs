@@ -1,14 +1,13 @@
 //! `lib/filestream`: buffered sequential file IO which can keep data out of the OS page cache.
 use std::fs::{File, OpenOptions};
 use std::io::{self, Read, Seek, SeekFrom, Write};
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::{Path, PathBuf};
 use std::sync::LazyLock;
 
 use parking_lot::Mutex;
-use vm_runtime::{clock, counter, flag, float_counter, memory, panicf};
+use vm_runtime::{clock, counter, flag, float_counter, memory, os, panicf};
 
+use crate::fs::sys::drop_from_page_cache;
 use crate::fs::{fsutil, must_close};
 
 mod parallel;
@@ -104,7 +103,7 @@ impl StreamTracker {
         if fdatasync {
             file.sync_data()?;
         }
-        fadvise_dont_need(file, self.offset, block)?;
+        drop_from_page_cache(file, self.offset, block)?;
         self.offset += block;
         self.length -= block;
         Ok(())
@@ -112,16 +111,7 @@ impl StreamTracker {
 
     fn close(&self, file: &File) -> io::Result<()> {
         // A zero length means the whole file.
-        if self.nocache { fadvise_dont_need(file, 0, 0) } else { Ok(()) }
-    }
-}
-
-fn fadvise_dont_need(file: &File, offset: u64, len: u64) -> io::Result<()> {
-    let (offset, len) = (offset as libc::off_t, len as libc::off_t);
-    // SAFETY: the descriptor is owned by `file`.
-    match unsafe { libc::posix_fadvise(file.as_raw_fd(), offset, len, libc::POSIX_FADV_DONTNEED) } {
-        0 => Ok(()),
-        code => Err(io::Error::from_raw_os_error(code)),
+        if self.nocache { drop_from_page_cache(file, 0, 0) } else { Ok(()) }
     }
 }
 
@@ -257,7 +247,7 @@ impl Writer {
     /// `OpenWriterAt`: opens or creates the file at `path` for writing at `offset`.
     pub fn open_at(path: impl Into<PathBuf>, offset: u64, nocache: bool) -> anyhow::Result<Self> {
         let path = path.into();
-        let mut file = OpenOptions::new().write(true).create(true).truncate(false).mode(0o600).open(&path)?;
+        let mut file = os::set_mode(OpenOptions::new().write(true).create(true).truncate(false), 0o600).open(&path)?;
         let n = file.seek(SeekFrom::Start(offset));
         let n = n.map_err(|e| anyhow::anyhow!("cannot seek to offset={offset} in {path:?}: {e}"))?;
         anyhow::ensure!(n == offset, "invalid seek offset for {path:?}; got {n}; want {offset}");

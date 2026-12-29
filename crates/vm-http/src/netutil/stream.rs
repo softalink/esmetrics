@@ -1,8 +1,14 @@
 use std::io::{self, Read, Write};
 use std::net::TcpStream;
-use std::os::fd::{AsRawFd, RawFd};
-use std::os::unix::net::UnixStream;
+#[cfg(unix)]
+use std::os::fd::AsRawFd;
+#[cfg(windows)]
+use std::os::windows::io::AsRawSocket;
 use std::time::{Duration, Instant};
+
+use vm_runtime::os::RawFd;
+
+use super::unix::UnixStream;
 
 /// A connection: plain TCP, a unix socket, TLS or a wrapper around one of them.
 pub trait Stream: Read + Write + Send {
@@ -34,8 +40,13 @@ macro_rules! socket_stream {
             fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
                 <$t>::set_write_timeout(self, timeout)
             }
+            #[cfg(unix)]
             fn raw_fd(&self) -> RawFd {
                 self.as_raw_fd()
+            }
+            #[cfg(windows)]
+            fn raw_fd(&self) -> RawFd {
+                self.as_raw_socket() as RawFd
             }
         }
     };
@@ -62,31 +73,4 @@ impl<S: Stream + ?Sized> Stream for Box<S> {
     fn close_notify(&mut self) {
         (**self).close_notify();
     }
-}
-
-/// Enables TCP keep-alive probes every `period`.
-pub(crate) fn set_keepalive(conn: &TcpStream, period: Duration) {
-    let fd = conn.as_raw_fd();
-    let secs = libc::c_int::try_from(period.as_secs()).unwrap_or(libc::c_int::MAX);
-    let set = |level: libc::c_int, option: libc::c_int, value: libc::c_int| {
-        // SAFETY: the value pointer and length describe a live c_int. Failures only disable keep-alive.
-        unsafe {
-            libc::setsockopt(fd, level, option, (&raw const value).cast(), size_of::<libc::c_int>() as libc::socklen_t)
-        };
-    };
-    set(libc::SOL_SOCKET, libc::SO_KEEPALIVE, 1);
-    set(libc::IPPROTO_TCP, libc::TCP_KEEPIDLE, secs);
-    set(libc::IPPROTO_TCP, libc::TCP_KEEPINTVL, secs);
-}
-
-/// Shuts down both directions of a socket owned elsewhere, waking any thread blocked on it.
-pub fn shutdown_fd(fd: RawFd) {
-    // SAFETY: shutdown only takes the descriptor number; the caller keeps the socket open.
-    unsafe { libc::shutdown(fd, libc::SHUT_RDWR) };
-}
-
-/// Shuts down the sending side of a socket owned elsewhere.
-pub fn shutdown_write(fd: RawFd) {
-    // SAFETY: shutdown only takes the descriptor number; the caller keeps the socket open.
-    unsafe { libc::shutdown(fd, libc::SHUT_WR) };
 }

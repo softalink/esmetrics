@@ -122,7 +122,7 @@ mod tests {
         let address = vm_alloc_test_function as *const () as u64;
         let maps = std::fs::read_to_string("/proc/self/maps").unwrap();
         let mapping =
-            maps.lines().filter_map(crate::heap::parse_mapping).find(|m| (m.start..m.limit).contains(&address));
+            maps.lines().filter_map(super::super::heap::parse_mapping).find(|m| (m.start..m.limit).contains(&address));
         let mapping = mapping.unwrap();
         let symbols = Symbols::read(Path::new("/proc/self/exe")).unwrap();
         assert_eq!(symbols.function_at(address - mapping.start + mapping.offset), Some("vm_alloc_test_function"));

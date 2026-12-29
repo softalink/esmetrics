@@ -125,7 +125,7 @@ fn join_errors(errors: &[anyhow::Error]) -> String {
 
 /// The path of a rule file relative to the file with the tests.
 fn resolve_rule_file(test_file: &str, rule_file: &str) -> String {
-    if rule_file.is_empty() || rule_file.starts_with('/') || rule_file.starts_with("http") {
+    if rule_file.is_empty() || std::path::Path::new(rule_file).is_absolute() || rule_file.starts_with("http") {
         return rule_file.to_owned();
     }
     let dir = test_file.rsplit_once('/').map_or("", |(dir, _)| if dir.is_empty() { "/" } else { dir });

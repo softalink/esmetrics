@@ -1,13 +1,13 @@
 //! Random access reads via mmap, with a `pread` fallback.
 use std::fs::File;
-use std::os::fd::AsRawFd;
-use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{LazyLock, OnceLock};
 
-use memmap2::{Advice, Mmap, MmapOptions};
-use vm_runtime::{clock, counter, flag, panicf};
+use memmap2::{Mmap, MmapOptions};
+use vm_runtime::{clock, counter, flag, os, panicf};
+
+use super::sys::{self, Access, FileExt};
 
 flag!(
     DISABLE_MMAP: bool,
@@ -33,10 +33,7 @@ counter!(READ_BYTES, "vm_fs_read_bytes_total");
 counter!(READERS, "vm_fs_readers");
 counter!(MMAPPED_FILES, "vm_mmapped_files");
 
-static PAGE_SIZE: LazyLock<u64> = LazyLock::new(|| {
-    // SAFETY: sysconf has no preconditions.
-    u64::try_from(unsafe { libc::sysconf(libc::_SC_PAGESIZE) }).unwrap_or(4096)
-});
+static PAGE_SIZE: LazyLock<u64> = LazyLock::new(os::page_size);
 
 /// Random access reading. Dropping the reader closes it.
 pub trait MustReadAtCloser: Send + Sync {
@@ -109,7 +106,7 @@ impl ReaderAt {
             });
             let mmap = MmapReader::new(&self.path, file, !*DISABLE_MMAP.get());
             if self.advise_random_read && !*DISABLE_ADVISE_RANDOM_READ.get() {
-                mmap.must_advise(&self.path, libc::POSIX_FADV_RANDOM, Advice::Random);
+                mmap.must_advise(&self.path, Access::Random);
             }
             mmap
         })
@@ -118,9 +115,9 @@ impl ReaderAt {
     /// Hints that the file is read mostly sequentially, and optionally prefetches it.
     pub fn must_fadvise_sequential_read(&self, prefetch: bool) {
         let r = self.reader();
-        r.must_advise(&self.path, libc::POSIX_FADV_SEQUENTIAL, Advice::Sequential);
+        r.must_advise(&self.path, Access::Sequential);
         if prefetch {
-            r.must_advise(&self.path, libc::POSIX_FADV_WILLNEED, Advice::WillNeed);
+            r.must_advise(&self.path, Access::Prefetch);
         }
     }
 
@@ -184,7 +181,7 @@ impl MmapReader {
                 .unwrap_or_else(|_| panicf!("FATAL: file is too big to be memory mapped: {path:?}"));
             if len > 0 {
                 data = Some(mmap_file(path, &file, len));
-                if !*DISABLE_MINCORE.get() {
+                if sys::HAS_MINCORE && !*DISABLE_MINCORE.get() {
                     let words = size.div_ceil(*PAGE_SIZE).div_ceil(64);
                     resident = (0..words).map(|_| AtomicU64::new(0)).collect();
                 }
@@ -252,7 +249,7 @@ impl MmapReader {
             if word.load(Ordering::Relaxed) & mask != 0 {
                 return true;
             }
-            let ok = mincore(map, (page * *PAGE_SIZE) as usize);
+            let ok = sys::is_page_resident(map, (page * *PAGE_SIZE) as usize);
             if ok {
                 word.fetch_or(mask, Ordering::Relaxed);
             }
@@ -260,17 +257,9 @@ impl MmapReader {
         })
     }
 
-    fn must_advise(&self, path: &Path, fadvice: libc::c_int, madvice: Advice) {
-        // SAFETY: the descriptor is owned by `self.file`.
-        let code = unsafe { libc::posix_fadvise(self.file.as_raw_fd(), 0, 0, fadvice) };
-        if code != 0 {
-            let err = std::io::Error::from_raw_os_error(code);
-            panicf!("FATAL: cannot apply fadvise({fadvice}) hint to {path:?}: {err}");
-        }
-        if let Some(map) = &self.data
-            && let Err(e) = map.advise(madvice)
-        {
-            panicf!("FATAL: cannot apply madvise({madvice:?}) hint to {path:?}: {e}");
+    fn must_advise(&self, path: &Path, access: Access) {
+        if let Err(e) = sys::advise(&self.file, self.data.as_ref(), access) {
+            panicf!("FATAL: cannot apply the hint {access:?} to {path:?}: {e}");
         }
     }
 }
@@ -285,8 +274,7 @@ impl Drop for MmapReader {
 }
 
 fn mmap_file(path: &Path, file: &File, len: usize) -> Mmap {
-    // Round up to 4KB as `man 2 mmap` recommends; it helps against SIGBUS in over-reading copies.
-    let rounded = len.next_multiple_of(4096);
+    let rounded = sys::mmap_len(len);
     // SAFETY: the data files read this way are immutable, so the mapping doesn't change under us.
     let map = unsafe { MmapOptions::new().len(rounded).map(file) };
     let map = map.unwrap_or_else(|e| {
@@ -297,17 +285,6 @@ fn mmap_file(path: &Path, file: &File, len: usize) -> Mmap {
     });
     MMAPPED_FILES.inc();
     map
-}
-
-/// Whether the page of `map` at the page-aligned offset `off` is in memory.
-fn mincore(map: &Mmap, off: usize) -> bool {
-    let mut result = 0u8;
-    let page = map[off..].as_ptr().cast_mut();
-    // SAFETY: `page` is a page-aligned address inside the mapping, and one byte of `result` covers one page.
-    if unsafe { libc::mincore(page.cast(), 1, &raw mut result) } != 0 {
-        panicf!("FATAL: cannot call mincore(ptr={page:p}, 1): {}", std::io::Error::last_os_error());
-    }
-    result & 1 == 1
 }
 
 #[cfg(test)]

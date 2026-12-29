@@ -7,7 +7,7 @@ use vm_runtime::appmetrics::UNCLEAN_SHUTDOWN_MARKER_FILENAME;
 use vm_runtime::infof;
 use vm_util::backupnames;
 
-use crate::filepath::join;
+use crate::filepath::{clean, join};
 
 /// Deeper trees are rejected; they come from symlinks which point to a parent directory.
 const MAX_DEPTH: usize = 100;
@@ -22,7 +22,8 @@ enum Target {
 fn resolve_symlink(path: &str) -> Result<Target> {
     // All the symlinks on the way are followed, so the result is either a file or a directory.
     let real = match fs::canonicalize(path) {
-        Ok(p) => utf8(p.into_os_string())?,
+        // The special prefix of Windows doesn't allow for slashes.
+        Ok(p) => clean(utf8(p.into_os_string())?.trim_start_matches(r"\\?\")),
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Target::Nowhere),
         Err(e) => bail!("cannot resolve symlink {path:?}: {e}"),
     };
@@ -133,7 +134,7 @@ fn remove_if_empty(dir: &str, depth: usize) -> Result<bool> {
         match resolve_symlink(&path)? {
             Target::Nowhere => {
                 infof!("removing broken symlink {:?}", path);
-                fs::remove_file(&path).with_context(|| format!("cannot remove {path:?}"))?;
+                vm_fs::fs::remove_file_or_link(&path).with_context(|| format!("cannot remove {path:?}"))?;
             }
             Target::File => is_empty = false,
             Target::Dir(real) => {
@@ -171,15 +172,16 @@ pub(crate) fn calc_md5(path: &str) -> Result<Vec<u8>> {
 
 /// Creates the directory of the file at `file_path` with its parents.
 pub(crate) fn mkdir_all_for(file_path: &str) -> Result<()> {
-    use std::os::unix::fs::DirBuilderExt;
     let dir = crate::filepath::dir(file_path);
-    let result = fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir);
-    result.with_context(|| format!("cannot create directory {dir:?}"))
+    let mut builder = fs::DirBuilder::new();
+    #[cfg(unix)]
+    std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
+    builder.recursive(true).create(&dir).with_context(|| format!("cannot create directory {dir:?}"))
 }
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::symlink;
+    use vm_testutil::symlink;
 
     use super::*;
 

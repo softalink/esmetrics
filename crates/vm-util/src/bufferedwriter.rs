@@ -37,7 +37,7 @@ impl<W: Write> Drop for Writer<W> {
 
 /// Errors caused by the remote side closing the connection.
 fn is_trivial_network_error(kind: io::ErrorKind, msg: &str) -> bool {
-    matches!(kind, io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset)
+    matches!(kind, io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted)
         || msg.contains("broken pipe")
         || msg.contains("reset by peer")
 }

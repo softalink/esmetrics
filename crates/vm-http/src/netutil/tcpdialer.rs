@@ -1,9 +1,9 @@
 //! `tcpdialer.go`: the dialer for the connections between the nodes of a cluster.
-use std::os::fd::AsRawFd;
 use std::sync::Arc;
 use std::time::Duration;
 
 use vm_runtime::metrics::{Counter, Set};
+use vm_runtime::os;
 
 use super::statconn::{ConnMetrics, ConnStats};
 use super::{DialError, dial_tcp};
@@ -45,9 +45,10 @@ impl TcpDialer {
     pub fn dial(&self) -> Result<SocketConn, DialError> {
         self.dials.inc();
         let conn = dial_tcp(&self.addr, self.dial_timeout).inspect_err(|_| self.dial_errors.inc())?;
-        super::stream::set_keepalive(&conn, KEEP_ALIVE_PERIOD);
+        os::set_keepalive(&conn, KEEP_ALIVE_PERIOD);
         if !self.user_timeout.is_zero() {
-            set_user_timeout(&conn, self.user_timeout).map_err(|source| {
+            // Unlike in Go, this is done after connecting, which has its own timeout.
+            os::set_user_timeout(&conn, self.user_timeout).map_err(|source| {
                 self.dial_errors.inc();
                 DialError { network: super::tcp_network(), addr: Some(self.addr.clone()), source }
             })?;
@@ -59,22 +60,6 @@ impl TcpDialer {
     pub fn addr(&self) -> &str {
         &self.addr
     }
-}
-
-/// Sets `TCP_USER_TIMEOUT`. Unlike Go, this is done after connecting, which has its own timeout.
-fn set_user_timeout(conn: &std::net::TcpStream, timeout: Duration) -> std::io::Result<()> {
-    let millis = libc::c_int::try_from(timeout.as_millis()).unwrap_or(libc::c_int::MAX);
-    // SAFETY: the value pointer and length describe a live c_int, and the descriptor is open.
-    let result = unsafe {
-        libc::setsockopt(
-            conn.as_raw_fd(),
-            libc::IPPROTO_TCP,
-            libc::TCP_USER_TIMEOUT,
-            (&raw const millis).cast(),
-            size_of::<libc::c_int>() as libc::socklen_t,
-        )
-    };
-    if result == 0 { Ok(()) } else { Err(std::io::Error::last_os_error()) }
 }
 
 #[cfg(test)]

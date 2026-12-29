@@ -33,6 +33,9 @@ pub const MIMIR_SSE_ALGORITHM: &str = "mimir-s3-sse-algorithm";
 
 /// `os.TempDir`
 fn temp_dir() -> String {
+    if cfg!(windows) {
+        return std::env::temp_dir().display().to_string();
+    }
     std::env::var("TMPDIR").ok().filter(|d| !d.is_empty()).unwrap_or_else(|| "/tmp".to_owned())
 }
 

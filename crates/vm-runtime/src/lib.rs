@@ -11,11 +11,13 @@ pub mod gofmt;
 pub mod logger;
 pub mod memory;
 pub mod metrics;
+pub mod os;
 pub mod procutil;
 pub mod querytracer;
 pub mod ratelimiter;
 pub mod redact;
 pub mod syncwg;
+pub mod tz;
 
 #[doc(hidden)]
 pub use inventory;

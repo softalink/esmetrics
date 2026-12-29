@@ -1,12 +1,12 @@
 //! `-healthcheck`, for Docker images without curl.
 use std::net::{TcpStream, ToSocketAddrs};
-use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow};
 use vm_runtime::{errorf, flag};
 
 use crate::netutil;
+use crate::netutil::unix::UnixStream;
 
 flag!(
     HEALTHCHECK: bool,
@@ -59,8 +59,8 @@ fn check_one(addr: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
+    use crate::netutil::unix::UnixListener;
     use std::net::TcpListener;
-    use std::os::unix::net::UnixListener;
 
     use super::*;
 

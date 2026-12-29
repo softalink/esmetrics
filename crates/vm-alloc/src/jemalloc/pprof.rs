@@ -8,7 +8,7 @@ use anyhow::Result;
 use flate2::Compression;
 use flate2::write::GzEncoder;
 
-use crate::heap::Profile;
+use super::heap::Profile;
 
 /// Memory allocated at one place.
 #[derive(Debug, PartialEq)]

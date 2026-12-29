@@ -11,7 +11,6 @@ workspace = true
 anyhow = { workspace = true }
 crossbeam-channel = { workspace = true }
 inventory = { workspace = true }
-libc = { workspace = true }
 metricsql = { workspace = true }
 parking_lot = { workspace = true }
 rand = { workspace = true }

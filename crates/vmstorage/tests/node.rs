@@ -14,6 +14,7 @@ use vm_runtime::clock;
 use vm_storage::storage::metric_name::marshal_metric_name_raw;
 use vm_storage::storage::{MetricBlock, SearchQuery, SearchTagFilter, TenantToken, marshal_metric_row};
 use vm_storage::tenant::Tenant;
+use vm_testutil::process::{interrupt, interruptible};
 
 struct Node {
     process: Child,
@@ -39,7 +40,7 @@ impl Node {
         let (http, vminsert, vmselect) = (free_addr(), free_addr(), free_addr());
         let log = dir.with_extension("log");
         let binary = std::env::var("VMSTORAGE_PATH").unwrap_or_else(|_| env!("CARGO_BIN_EXE_vmstorage").to_owned());
-        let process = Command::new(binary)
+        let process = interruptible(&mut Command::new(binary))
             .arg(format!("-storageDataPath={}", dir.display()))
             .args([format!("-httpListenAddr={http}"), format!("-vminsertAddr={vminsert}")])
             .args([format!("-vmselectAddr={vmselect}"), "-loggerLevel=ERROR".to_owned()])
@@ -78,9 +79,7 @@ impl Node {
     }
 
     fn stop(mut self) {
-        let pid = libc::pid_t::try_from(self.process.id()).unwrap();
-        // SAFETY: the process is a child which hasn't been waited for, so the pid is valid.
-        assert_eq!(unsafe { libc::kill(pid, libc::SIGINT) }, 0);
+        interrupt(&self.process);
         assert!(self.process.wait().unwrap().success());
         // A panic of a thread doesn't stop a debug build.
         let log = String::from_utf8_lossy(&std::fs::read(&self.log).unwrap()).into_owned();

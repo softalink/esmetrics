@@ -21,14 +21,7 @@ impl Location {
     fn offset_secs(self, unix: i64) -> i64 {
         match self {
             Location::Utc => 0,
-            Location::Local => {
-                let t = unix as libc::time_t;
-                // SAFETY: an all-zero `tm` is a valid value of this plain C struct.
-                let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-                // SAFETY: both pointers are valid for the call, which doesn't keep them.
-                let ok = unsafe { !libc::localtime_r(&t, &mut tm).is_null() };
-                if ok { tm.tm_gmtoff as i64 } else { 0 }
-            }
+            Location::Local => vm_runtime::os::local_zone(unix).map_or(0, |zone| zone.offset),
         }
     }
 

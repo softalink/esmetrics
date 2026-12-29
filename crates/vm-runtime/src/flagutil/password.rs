@@ -63,15 +63,8 @@ impl Password {
 /// An unguessable placeholder of 64 characters, used until the source is read.
 fn random_value() -> String {
     let mut buf = [0u8; 64];
-    let mut filled = 0;
-    while filled < buf.len() {
-        // SAFETY: the pointer and length describe the unfilled tail of `buf`.
-        let n = unsafe { libc::getrandom(buf[filled..].as_mut_ptr().cast(), buf.len() - filled, 0) };
-        match usize::try_from(n) {
-            Ok(n) => filled += n,
-            Err(_) if std::io::Error::last_os_error().kind() == std::io::ErrorKind::Interrupted => {}
-            Err(_) => panic!("FATAL: cannot read random data: {}", std::io::Error::last_os_error()),
-        }
+    if let Err(err) = crate::os::fill_random(&mut buf) {
+        panic!("FATAL: cannot read random data: {err}");
     }
     // 64 printable ASCII characters, 6 random bits each.
     buf.iter().map(|b| char::from(b'0' + (b & 63))).collect()

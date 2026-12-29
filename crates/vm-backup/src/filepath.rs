@@ -3,8 +3,38 @@
 //! `std::path::Path::join` keeps `..` and lets an absolute second path replace the first one, so the check
 //! whether a part stays inside of a directory and the opened path must both come from here.
 
+/// Splits off the volume, which is empty except on Windows: `C:` or `//server/share`. There, all the results have
+/// slashes instead of backslashes, which the system accepts, too.
+fn split_volume(path: &str) -> (&str, &str) {
+    if cfg!(not(windows)) {
+        return ("", path);
+    }
+    let b = path.as_bytes();
+    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
+        return path.split_at(2);
+    }
+    if let Some(rest) = path.strip_prefix("//") {
+        let ends = rest.match_indices('/').map(|(n, _)| n + 2).chain([path.len()]);
+        return path.split_at(ends.take(2).last().unwrap_or(path.len()));
+    }
+    ("", path)
+}
+
+fn to_slash(path: &str) -> std::borrow::Cow<'_, str> {
+    if cfg!(windows) { path.replace('\\', "/").into() } else { path.into() }
+}
+
+/// `filepath.IsAbs`.
+pub fn is_abs(path: &str) -> bool {
+    let path = to_slash(path);
+    let (volume, rest) = split_volume(&path);
+    (cfg!(not(windows)) || !volume.is_empty()) && rest.starts_with('/')
+}
+
 /// `filepath.Clean`.
 pub fn clean(path: &str) -> String {
+    let path = to_slash(path);
+    let (volume, path) = split_volume(&path);
     let rooted = path.starts_with('/');
     let mut out: Vec<&str> = Vec::new();
     for elem in path.split('/') {
@@ -19,9 +49,9 @@ pub fn clean(path: &str) -> String {
     }
     let joined = out.join("/");
     match (rooted, joined.is_empty()) {
-        (true, _) => format!("/{joined}"),
-        (false, true) => ".".to_owned(),
-        (false, false) => joined,
+        (true, _) => format!("{volume}/{joined}"),
+        (false, true) => format!("{volume}."),
+        (false, false) => format!("{volume}{joined}"),
     }
 }
 
@@ -37,22 +67,24 @@ pub fn join(dir: &str, path: &str) -> String {
 
 /// `filepath.Dir`.
 pub(crate) fn dir(path: &str) -> String {
+    let path = to_slash(path);
     clean(&path[..path.rfind('/').map_or(0, |n| n + 1)])
 }
 
 /// `filepath.Base`.
 pub fn base(path: &str) -> &str {
-    let trimmed = path.trim_end_matches('/');
+    let is_separator = |c| c == '/' || cfg!(windows) && c == '\\';
+    let trimmed = path.trim_end_matches(is_separator);
     match (path, trimmed) {
         ("", _) => ".",
         (_, "") => "/",
-        (_, p) => p.rsplit('/').next().unwrap_or(p),
+        (_, p) => p.rsplit(is_separator).next().unwrap_or(p),
     }
 }
 
 /// `filepath.Abs`.
 pub fn abs(path: &str) -> std::io::Result<String> {
-    if path.starts_with('/') {
+    if is_abs(path) {
         return Ok(clean(path));
     }
     Ok(join(&std::env::current_dir()?.to_string_lossy(), path))
@@ -64,7 +96,7 @@ pub fn rel(base: &str, target: &str) -> Option<String> {
     if base == target {
         return Some(".".to_owned());
     }
-    if base.starts_with('/') != target.starts_with('/') {
+    if is_abs(&base) != is_abs(&target) || split_volume(&base).0 != split_volume(&target).0 {
         return None;
     }
     let elems = |p: &str| p.split('/').filter(|e| !e.is_empty() && *e != ".").map(str::to_owned).collect::<Vec<_>>();

@@ -1,6 +1,5 @@
 //! HTTP clients whose requests are interrupted when a context is canceled.
 use std::io::{self, Read, Write};
-use std::os::fd::RawFd;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -9,6 +8,7 @@ use vm_http::client::{Client, Proxy, Request, Response};
 use vm_http::httputil::new_transport;
 use vm_http::netutil::{BoxStream, DialError, DialFunc, Stream};
 use vm_http::tls::TlsConfig;
+use vm_runtime::os::RawFd;
 
 use crate::Context;
 use crate::context::Canceled;

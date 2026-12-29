@@ -1,12 +1,12 @@
 //! Dialers: `DialMaybeSRV` and `NewStatDialFunc`.
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, TcpStream, ToSocketAddrs};
-use std::os::fd::RawFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::{Duration, Instant};
 
 use vm_runtime::metrics::{self, Counter};
+use vm_runtime::os::{self, RawFd};
 
 use super::{BoxStream, Stream, dns, is_tcp_v4_addr, tcp_network, tcp6_enabled};
 
@@ -68,7 +68,7 @@ pub fn dial_tcp(addr: &str, timeout: Duration) -> Result<TcpStream, DialError> {
         match TcpStream::connect_timeout(&a, left) {
             Ok(conn) => {
                 let _ = conn.set_nodelay(true);
-                super::stream::set_keepalive(&conn, Duration::from_secs(30));
+                os::set_keepalive(&conn, Duration::from_secs(30));
                 return Ok(conn);
             }
             Err(e) => last = e,

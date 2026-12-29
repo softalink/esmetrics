@@ -212,7 +212,7 @@ impl Lazy for SdConfig {
         let client = self.settings.new_client(base_dir, &api_server)?;
         let mut client_id = self.client_id.clone();
         if client_id.is_empty() {
-            client_id = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap_or_default().trim().to_owned();
+            client_id = vm_runtime::os::hostname().unwrap_or_default();
         }
         if client_id.is_empty() {
             client_id = "vmagent".to_owned();

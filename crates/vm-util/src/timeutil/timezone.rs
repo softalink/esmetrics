@@ -15,10 +15,5 @@ pub fn get_local_timezone_offset_nsecs() -> i64 {
 }
 
 fn current_offset_secs(now: i64) -> i64 {
-    let t: libc::time_t = now;
-    // SAFETY: `tm` is a plain C struct, for which all zeroes is a valid value.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: both pointers are valid for the duration of the call.
-    let res = unsafe { libc::localtime_r(&t, &mut tm) };
-    if res.is_null() { 0 } else { tm.tm_gmtoff }
+    vm_runtime::os::local_zone(now).map_or(0, |zone| zone.offset)
 }

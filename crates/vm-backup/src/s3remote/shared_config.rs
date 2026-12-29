@@ -49,7 +49,10 @@ impl SharedConfig {
     /// Loads both files. An empty path means the default one.
     pub fn load(config_path: &str, credentials_path: &str, env: Env<'_>) -> SharedConfig {
         let path = |explicit: &str, name: &str, file: &str| {
-            let default = || env(name).unwrap_or_else(|| format!("{}/.aws/{file}", env("HOME").unwrap_or_default()));
+            let default = || {
+                env(name)
+                    .unwrap_or_else(|| format!("{}/.aws/{file}", env(vm_runtime::os::HOME_VAR).unwrap_or_default()))
+            };
             if explicit.is_empty() { default() } else { explicit.to_owned() }
         };
         let config = read(&path(config_path, "AWS_CONFIG_FILE", "config"));

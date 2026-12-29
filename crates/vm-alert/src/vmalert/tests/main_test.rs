@@ -15,7 +15,7 @@ fn get_external_url() {
     let url = "https://victoriametrics.com/path";
     assert_eq!(get(url).unwrap().to_string(), url);
 
-    let hostname = std::fs::read_to_string("/proc/sys/kernel/hostname").unwrap();
+    let hostname = vm_runtime::os::hostname().unwrap();
     assert_eq!(get("").unwrap().to_string(), format!("http://{}:8880", hostname.trim()));
 }
 

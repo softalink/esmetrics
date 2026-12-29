@@ -1,4 +1,4 @@
-use std::os::unix::net::UnixStream;
+use crate::netutil::unix::UnixStream;
 use std::thread;
 
 use super::*;

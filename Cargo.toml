@@ -47,7 +47,9 @@ yaml-rust2 = "0.10"
 crossbeam-channel = "0.5"
 inventory = "0.3"
 libc = "0.2"
+memchr = "2"
 memmap2 = "0.9"
+mimalloc = { version = "0.1", default-features = false }
 parking_lot = "0.12"
 rand = "0.9"
 regex = "1"
@@ -55,9 +57,25 @@ regex-syntax = "0.8"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 snap = "1"
+socket2 = "0.6"
 tempfile = "3"
 tikv-jemalloc-sys = "0.8"
 tikv-jemallocator = { version = "0.8", features = ["override_allocator_on_supported_platforms", "profiling"] }
+windows-sys = { version = "0.61", features = [
+    "Wdk_System_SystemServices",
+    "Win32_Foundation",
+    "Win32_NetworkManagement_IpHelper",
+    "Win32_NetworkManagement_Ndis",
+    "Win32_Networking_WinSock",
+    "Win32_Security_Cryptography",
+    "Win32_Storage_FileSystem",
+    "Win32_System_Console",
+    "Win32_System_IO",
+    "Win32_System_ProcessStatus",
+    "Win32_System_SystemInformation",
+    "Win32_System_Threading",
+    "Win32_System_Time",
+] }
 xxhash-rust = { version = "0.8", features = ["xxh64"] }
 zstd-safe = { version = "7", features = ["experimental"] }
 zstd-sys = { version = "2", features = ["experimental"] }

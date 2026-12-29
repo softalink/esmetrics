@@ -7,6 +7,7 @@ use std::time::Duration;
 use parking_lot::{Condvar, Mutex};
 use vm_runtime::{clock, counter, errorf, fatalf, metrics, panicf};
 
+use super::sys::is_temporary_nfs_error;
 use super::{is_path_exist, must_read_dir, must_sync_path, remove_all, remove_path};
 
 /// Directories holding this file are scheduled for removal.
@@ -136,12 +137,6 @@ fn try_remove_path(path: &Path) -> bool {
         }
         Err(e) => fatalf!("FATAL: cannot remove {path:?}: {e}"),
     }
-}
-
-/// Some NFS implementations return EEXIST instead of ENOTEMPTY.
-/// Stale file handles aren't temporary: they mean that the locking options are wrong.
-fn is_temporary_nfs_error(e: &io::Error) -> bool {
-    matches!(e.raw_os_error(), Some(libc::EEXIST | libc::ENOTEMPTY | libc::EBUSY))
 }
 
 /// Waits for up to 10 seconds for the pending removals. Call at the end of a graceful shutdown.

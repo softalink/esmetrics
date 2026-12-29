@@ -1,4 +1,3 @@
-//! `lib/procutil`: signals. Also the process limits, which the Go runtime handles on its own.
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicI32, Ordering};
 
@@ -144,16 +143,4 @@ pub fn threads_limit() -> usize {
         sysctl("/proc/sys/vm/max_map_count").map(|n| n / 4),
     ];
     to_usize(limits.into_iter().flatten().min())
-}
-
-#[cfg(test)]
-mod tests {
-    use std::time::Duration;
-
-    #[test]
-    fn receives_sighup() {
-        let rx = super::new_sighup_chan();
-        super::self_sighup();
-        assert_eq!(rx.recv_timeout(Duration::from_secs(10)), Ok(libc::SIGHUP));
-    }
 }

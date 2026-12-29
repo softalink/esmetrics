@@ -2,12 +2,13 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{self, Read};
-use std::os::fd::{AsRawFd, BorrowedFd};
+use std::net::Shutdown;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use anyhow::{Context, Result, anyhow, bail};
 use parking_lot::Mutex;
+use vm_runtime::os::{self, PollFd};
 use vm_util::contextutil::{CancelHook, Context as Cancellation};
 
 use super::upload::{self, SendError, Sent};
@@ -366,11 +367,11 @@ fn is_canceled(request: &Request) -> bool {
 /// Shuts the connection down if the context gets canceled while the result exists.
 fn interrupt_on_cancel(context: Option<&Cancellation>, stream: &BoxStream) -> io::Result<Option<CancelHook>> {
     let Some(context) = context else { return Ok(None) };
+    // Its own descriptor stays valid if the stream is closed first. The socket may be a unix one, too: only what all
+    // the sockets have is used.
     // SAFETY: `stream` keeps its descriptor open during the call.
-    let fd = unsafe { BorrowedFd::borrow_raw(stream.raw_fd()) };
-    // Its own descriptor stays valid if the stream is closed first.
-    let fd = fd.try_clone_to_owned()?;
-    Ok(Some(context.after_cancel(move || netutil::shutdown_fd(fd.as_raw_fd()))))
+    let socket = unsafe { os::dup_tcp(stream.raw_fd()) }?;
+    Ok(Some(context.after_cancel(move || _ = socket.shutdown(Shutdown::Both))))
 }
 
 fn proxy_authorization(proxy: &Url) -> Option<String> {
@@ -381,9 +382,8 @@ fn proxy_authorization(proxy: &Url) -> Option<String> {
 }
 
 fn is_readable(wire: &Wire) -> bool {
-    let mut p = libc::pollfd { fd: wire.stream.raw_fd(), events: libc::POLLIN, revents: 0 };
-    // SAFETY: `p` is one valid pollfd and the call doesn't block.
-    unsafe { libc::poll(&mut p, 1, 0) != 0 }
+    let mut fds = [PollFd { fd: wire.stream.raw_fd(), events: os::POLLIN, revents: 0 }];
+    os::poll(&mut fds, Some(Duration::ZERO)).is_ok_and(|n| n > 0)
 }
 
 pub(super) struct Head {

@@ -74,7 +74,7 @@ pub struct Request {
     /// The body parameters followed by the query parameters.
     form: Option<Values>,
     pub(super) shutdown: Option<Receiver<()>>,
-    pub(super) fd: Option<i32>,
+    pub(super) fd: Option<vm_runtime::os::RawFd>,
 }
 
 impl Request {

@@ -3,6 +3,11 @@ use std::io::Write;
 use std::sync::mpsc::{RecvTimeoutError, channel};
 use std::time::Duration;
 
+mod fs;
+pub mod process;
+
+pub use fs::symlink;
+
 /// Runs `f`, and aborts the test binary if this takes longer than `limit`, the time limit of the Go test.
 ///
 /// A panic isn't enough: scoped threads are joined while unwinding, so a deadlock would hang the test anyway.

@@ -9,8 +9,8 @@ use std::ptr;
 use anyhow::{Context, Result, bail, ensure};
 use tikv_jemalloc_sys::mallctl;
 
-use crate::pprof::{self, Mapping, Sample};
-use crate::symbols::Symbols;
+use super::pprof::{self, Mapping, Sample};
+use super::symbols::Symbols;
 
 /// Sets the option `name`, and returns its previous value.
 fn swap_bool(name: &CStr, mut value: bool) -> io::Result<bool> {

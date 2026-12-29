@@ -1,6 +1,5 @@
 //! TLS over rustls, with the fields of Go's `tls.Config` which the callers use.
 use std::io::{self, Read, Write};
-use std::os::fd::RawFd;
 use std::sync::{Arc, LazyLock, OnceLock};
 use std::time::{Duration, Instant};
 
@@ -12,6 +11,7 @@ use rustls::pki_types::{CertificateDer, ServerName, UnixTime};
 use rustls::server::ParsedCertificate;
 use rustls::sign::CertifiedKey;
 use rustls::{ClientConfig, ClientConnection, DigitallySignedStruct, RootCertStore, SignatureScheme};
+use vm_runtime::os::RawFd;
 
 use crate::netutil::Stream;
 

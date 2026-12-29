@@ -1,6 +1,5 @@
 //! `lib/appmetrics`: the `/metrics` page of the app.
 use std::fs::OpenOptions;
-use std::os::unix::fs::OpenOptionsExt;
 use std::path::Path;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
@@ -9,7 +8,7 @@ use parking_lot::Mutex;
 
 use crate::flagutil::{all_flags, shown_flag_value};
 use crate::gofmt::quote;
-use crate::{buildinfo, cgroup, clock, flag, memory, metrics};
+use crate::{buildinfo, cgroup, clock, flag, memory, metrics, os};
 
 flag!(
     EXPOSE_METADATA: bool,
@@ -92,14 +91,15 @@ fn write_all_metrics(out: &mut String) {
 }
 
 fn write_os_metrics(out: &mut String) {
-    static RELEASE: LazyLock<String> = LazyLock::new(|| {
-        std::fs::read_to_string("/proc/sys/kernel/osrelease").map(|s| s.trim_end().to_owned()).unwrap_or_else(|err| {
+    static NAME: LazyLock<String> = LazyLock::new(|| {
+        let (name, release) = crate::os::name_and_release();
+        let release = release.unwrap_or_else(|err| {
             crate::warnf!("vm_os_info metric will miss release info since syscall.Uname failed: {err}");
             String::new()
-        })
+        });
+        format!("vm_os_info{{os={}, release={}}}", quote(name), quote(&release))
     });
-    let name = format!("vm_os_info{{os=\"linux\", release={}}}", quote(&RELEASE));
-    metrics::write_gauge_u64(out, &name, 1);
+    metrics::write_gauge_u64(out, &NAME, 1);
 }
 
 /// The marker file used to detect a previous unclean shutdown.
@@ -114,7 +114,7 @@ pub fn must_create_unclean_shutdown_marker(dir: &Path) {
         crate::fatalf!("BUG: unclean shutdown marker was already initialized. It could only be called once");
     }
     let marker = dir.join(UNCLEAN_SHUTDOWN_MARKER_FILENAME);
-    match OpenOptions::new().write(true).create_new(true).mode(0o600).open(&marker) {
+    match os::set_mode(OpenOptions::new().write(true).create_new(true), 0o600).open(&marker) {
         Ok(_) => PREV_SHUTDOWN_UNCLEAN.store(0, Ordering::Release),
         Err(err) if err.kind() == std::io::ErrorKind::AlreadyExists => {
             PREV_SHUTDOWN_UNCLEAN.store(1, Ordering::Release);
@@ -135,8 +135,10 @@ pub fn must_remove_unclean_shutdown_marker(dir: &Path) {
     if let Err(err) = std::fs::remove_file(&marker) {
         crate::fatalf!("FATAL: cannot remove unclean shutdown marker {marker:?}: {err}");
     }
-    // The same durability as `vm_fs::fs::must_sync_path`, which this crate can't depend on.
-    if let Err(err) = std::fs::File::open(dir).and_then(|d| d.sync_all()) {
+    // Directories can't be synced on Windows. The same durability as `vm_fs::fs::must_sync_path`, which this crate can't depend on.
+    if cfg!(unix)
+        && let Err(err) = std::fs::File::open(dir).and_then(|d| d.sync_all())
+    {
         crate::panicf!("FATAL: cannot flush {dir:?} to storage: {err}");
     }
 }

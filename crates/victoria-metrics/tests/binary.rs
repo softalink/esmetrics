@@ -1,10 +1,16 @@
 //! The binary as a process: its flags, startup, HTTP routes, and what it leaves behind on exit.
 use std::io::{BufRead, BufReader, Read, Write};
-use std::net::{TcpListener, TcpStream};
+#[cfg(unix)]
+use std::net::TcpListener;
+use std::net::TcpStream;
 use std::path::Path;
 use std::process::{Child, ChildStderr, Command, Output, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
+
+#[cfg(unix)]
+use vm_runtime::procutil;
+use vm_testutil::process;
 
 fn command(args: &[&str]) -> Command {
     let mut c = Command::new(env!("CARGO_BIN_EXE_victoria-metrics"));
@@ -38,7 +44,7 @@ impl Server {
     }
 
     fn spawn(mut command: Command, data: &Path) -> Self {
-        let mut process = command
+        let mut process = process::interruptible(&mut command)
             .arg(format!("-storageDataPath={}", data.display()))
             .args(["-httpListenAddr=127.0.0.1:0", "-retentionPeriod=100y"])
             .stderr(Stdio::piped())
@@ -82,7 +88,12 @@ impl Server {
 
     /// Sends the signal. Returns the exit code and the rest of the log.
     fn stop(mut self, signal: &str) -> (Option<i32>, String) {
-        assert!(Command::new("kill").args([signal, &self.process.id().to_string()]).status().unwrap().success());
+        #[cfg(unix)]
+        process::signal(&self.process, if signal == "-TERM" { procutil::SIGTERM } else { procutil::SIGINT });
+        // There is only Ctrl+Break.
+        #[cfg(windows)]
+        process::interrupt(&self.process);
+        let _ = signal;
         let mut log = String::new();
         self.log.read_to_string(&mut log).unwrap();
         (self.process.wait().unwrap().code(), log)
@@ -204,6 +215,7 @@ fn shutdown_breaks_unfinished_exports() {
 
 /// The Go runtime raises the soft limit to the hard one. Without this ~1000 idle connections use up the descriptors, which
 /// the storage needs for its files.
+#[cfg(unix)]
 #[test]
 fn raises_open_files_limit() {
     let dir = tempfile::tempdir().unwrap();
@@ -218,12 +230,14 @@ fn raises_open_files_limit() {
 }
 
 /// Whether the peer has closed the connection. Nothing is ever sent by the servers here.
+#[cfg(unix)]
 fn is_closed(c: &TcpStream) -> bool {
     c.set_nonblocking(true).unwrap();
     !matches!((&*c).read(&mut [0]), Err(e) if e.kind() == std::io::ErrorKind::WouldBlock)
 }
 
 /// The storage panics if it can't open a file, so client connections must not take all the descriptors.
+#[cfg(unix)]
 #[test]
 fn many_connections_leave_descriptors_for_the_storage() {
     const OPEN_FILES_LIMIT: usize = 200;
@@ -282,6 +296,7 @@ fn many_connections_leave_descriptors_for_the_storage() {
 }
 
 /// The number of threads of all the processes of the current user, which `ulimit -u` limits.
+#[cfg(unix)]
 fn user_threads() -> usize {
     let field = |status: &str, name: &str| -> Option<usize> {
         status.lines().find_map(|l| l.strip_prefix(name))?.split_whitespace().next()?.parse().ok()
@@ -294,9 +309,10 @@ fn user_threads() -> usize {
     statuses.filter(|s| field(s, "Uid:") == uid).filter_map(|s| field(&s, "Threads:")).sum()
 }
 
+#[cfg(unix)]
 #[test]
 fn many_connections_leave_threads_for_the_storage() {
-    vm_runtime::procutil::raise_open_files_limit().unwrap();
+    procutil::raise_open_files_limit().unwrap();
     // The threads of the other processes count too. The server may use a half of the limit for connections,
     // which leaves it about 500 more threads.
     let threads_limit = 2 * user_threads() + 1000;

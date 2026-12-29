@@ -1,10 +1,13 @@
 //! UTC calendar fields and time zone offsets as Go's `time` package computes them.
 use anyhow::Result;
 
-use super::zoneinfo;
+mod zoneinfo;
+
+#[cfg(any(windows, test))]
+pub(crate) mod windows;
 
 /// The fields of `time.Unix(secs, 0).UTC()`.
-pub(crate) struct Civil {
+pub struct Civil {
     pub year: i64,
     /// 1..=12
     pub month: u32,
@@ -29,7 +32,7 @@ fn days_from_civil(y: i64, m: u32, d: u32) -> i64 {
     era.wrapping_mul(146_097).wrapping_add(doe - 719_468)
 }
 
-pub(crate) fn civil(secs: i64) -> Civil {
+pub fn civil(secs: i64) -> Civil {
     let days = secs.div_euclid(86_400);
     let rem = secs.rem_euclid(86_400) as u32;
     let z = days + 719_468;
@@ -54,7 +57,7 @@ pub(crate) fn civil(secs: i64) -> Civil {
 }
 
 /// `t.UTC().Format("2006-01-02T15:04:05.999Z")`
-pub(crate) fn format_rfc3339_millis(ms: i64) -> String {
+pub fn format_rfc3339_millis(ms: i64) -> String {
     let c = civil(ms.div_euclid(1000));
     let mut s = format!("{:04}-{:02}-{:02}T{:02}:{:02}:{:02}", c.year, c.month, c.day, c.hour, c.minute, c.second);
     let frac = ms.rem_euclid(1000);
@@ -68,7 +71,8 @@ pub(crate) fn format_rfc3339_millis(ms: i64) -> String {
 }
 
 /// A time zone loaded from a TZif file.
-pub(crate) struct Location {
+#[derive(Clone)]
+pub struct Location {
     transitions: Vec<i64>,
     /// The offset in effect after the transition with the same index.
     offsets: Vec<i64>,
@@ -78,16 +82,16 @@ pub(crate) struct Location {
 }
 
 impl Location {
-    pub(super) fn utc() -> Self {
+    fn utc() -> Self {
         Self { transitions: Vec::new(), offsets: Vec::new(), first_offset: 0, extend: None }
     }
 
     /// `time.LoadLocation(name)`
-    pub(crate) fn load(name: &str) -> Result<Self> {
+    pub fn load(name: &str) -> Result<Self> {
         zoneinfo::load(name)
     }
 
-    pub(super) fn parse(data: &[u8]) -> Option<Self> {
+    fn parse(data: &[u8]) -> Option<Self> {
         // The counts of a TZif header: isutcnt, isstdcnt, leapcnt, timecnt, typecnt, charcnt.
         let header = |d: &[u8]| -> Option<[usize; 6]> {
             if d.get(..4)? != b"TZif" {
@@ -139,7 +143,7 @@ impl Location {
     }
 
     /// Returns the offset in seconds east of UTC at the given time.
-    pub(crate) fn offset(&self, secs: i64) -> i64 {
+    pub fn offset(&self, secs: i64) -> i64 {
         let n = self.transitions.partition_point(|&t| t <= secs);
         if n == self.transitions.len()
             && let Some(tz) = &self.extend
@@ -161,6 +165,7 @@ enum Rule {
 /// The DST offset and the start and end rules with their times of day.
 type Dst = (i64, (Rule, i64), (Rule, i64));
 
+#[derive(Clone)]
 struct PosixTz {
     std_offset: i64,
     dst: Option<Dst>,

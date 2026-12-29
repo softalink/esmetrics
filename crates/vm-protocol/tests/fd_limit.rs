@@ -1,5 +1,6 @@
 //! A server must keep accepting when it is nearly out of file descriptors.
 //! This test lowers the limit of the whole process, so it has its own binary.
+#![cfg(unix)]
 use std::io::{Read, Write};
 use std::net::TcpStream;
 use std::sync::Arc;

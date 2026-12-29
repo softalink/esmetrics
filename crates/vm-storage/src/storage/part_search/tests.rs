@@ -227,7 +227,7 @@ pub(in crate::storage) const CORRUPTED_PART_SERIES: u64 = 4000;
 
 /// Returns a part with multiple index blocks. The second one is corrupted.
 pub(in crate::storage) fn corrupted_part(dir: &std::path::Path) -> PartRef {
-    use std::os::unix::fs::FileExt;
+    use std::io::{Seek, SeekFrom, Write};
 
     let rows: Vec<_> = (0..CORRUPTED_PART_SERIES)
         .map(|id| RawRow { tsid: metric_id(id), timestamp: 1000, value: 1.0, precision_bits: 64 })
@@ -237,8 +237,9 @@ pub(in crate::storage) fn corrupted_part(dir: &std::path::Path) -> PartRef {
     let p = Part::must_open(&path);
     assert!(p.metaindex.len() > 2, "too few index blocks: {}", p.metaindex.len());
     let mr = &p.metaindex[1];
-    let index = std::fs::OpenOptions::new().write(true).open(path.join("index.bin")).unwrap();
-    index.write_all_at(&vec![0; mr.index_block_size as usize], mr.index_block_offset).unwrap();
+    let mut index = std::fs::OpenOptions::new().write(true).open(path.join("index.bin")).unwrap();
+    index.seek(SeekFrom::Start(mr.index_block_offset)).unwrap();
+    index.write_all(&vec![0; mr.index_block_size as usize]).unwrap();
     Arc::new(p)
 }
 

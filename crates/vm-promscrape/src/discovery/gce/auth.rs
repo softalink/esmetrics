@@ -35,7 +35,8 @@ impl Default for Endpoints {
         let metadata = if host.is_empty() { "metadata.google.internal".to_owned() } else { host };
         let explicit = env("GOOGLE_APPLICATION_CREDENTIALS");
         let credentials_file = if explicit.is_empty() {
-            let well_known = PathBuf::from(env("HOME")).join(".config/gcloud/application_default_credentials.json");
+            let (base, dir) = if cfg!(windows) { ("APPDATA", "gcloud") } else { ("HOME", ".config/gcloud") };
+            let well_known = PathBuf::from(env(base)).join(dir).join("application_default_credentials.json");
             well_known.is_file().then_some(well_known)
         } else {
             Some(PathBuf::from(explicit))

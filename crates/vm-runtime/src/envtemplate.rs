@@ -1,15 +1,26 @@
 //! `lib/envtemplate`: `%{ENV_VAR}` placeholders.
 use std::collections::HashMap;
-use std::os::unix::ffi::OsStringExt;
+use std::ffi::OsString;
 use std::sync::LazyLock;
 
 /// Names and values are bytes, as they need not be valid UTF-8.
 type Vars = HashMap<Vec<u8>, Vec<u8>>;
 
 static ENV_VARS: LazyLock<Vars> = LazyLock::new(|| {
-    let envs = std::env::vars_os().map(|(k, v)| [k.into_vec(), v.into_vec()].join(&b'='));
+    let envs = std::env::vars_os().map(|(k, v)| [into_bytes(k), into_bytes(v)].join(&b'='));
     expand_templates(parse_env_vars(envs))
 });
+
+#[cfg(unix)]
+fn into_bytes(s: OsString) -> Vec<u8> {
+    std::os::unix::ffi::OsStringExt::into_vec(s)
+}
+
+/// The system has UTF-16 strings. Like Go, this replaces the unpaired surrogates in them.
+#[cfg(windows)]
+fn into_bytes(s: OsString) -> Vec<u8> {
+    s.to_string_lossy().into_owned().into_bytes()
+}
 
 /// The variables with names and values as strings, for [`lookup_env`].
 static ENV_STRINGS: LazyLock<HashMap<String, String>> =

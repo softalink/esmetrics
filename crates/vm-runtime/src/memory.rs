@@ -4,7 +4,7 @@ use std::sync::LazyLock;
 use parking_lot::Mutex;
 
 use crate::flagutil::{AnyFlag, Bytes};
-use crate::{cgroup, flag, metrics};
+use crate::{cgroup, flag, metrics, os};
 
 flag!(
     ALLOWED_PERCENT: f64,
@@ -26,13 +26,9 @@ struct Host {
 }
 
 static HOST: LazyLock<Host> = LazyLock::new(|| {
-    // SAFETY: sysinfo is a plain C struct, for which all zeroes is a valid value.
-    let mut si: libc::sysinfo = unsafe { std::mem::zeroed() };
-    // SAFETY: `si` is a valid out pointer.
-    if unsafe { libc::sysinfo(&raw mut si) } != 0 {
-        crate::panicf!("FATAL: error in syscall.Sysinfo: {}", std::io::Error::last_os_error());
-    }
-    let total = u64::from(si.mem_unit).saturating_mul(si.totalram).min(isize::MAX as u64) as usize;
+    let total = os::total_memory()
+        .unwrap_or_else(|err| crate::panicf!("FATAL: cannot determine the size of the memory: {err}"));
+    let total = total.min(isize::MAX as u64) as usize;
     let mut mem = cgroup::get_memory_limit();
     if mem <= 0 || mem as usize > total {
         let hierarchical = cgroup::get_hierarchical_memory_limit();

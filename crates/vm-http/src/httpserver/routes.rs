@@ -28,16 +28,11 @@ const FAVICON: &[u8] = include_bytes!("favicon.ico");
 
 fn hostname() -> &'static str {
     static HOSTNAME: LazyLock<String> = LazyLock::new(|| {
-        let mut buf = [0u8; 256];
-        // SAFETY: the pointer and length describe `buf`, and the last byte stays zero.
-        let rc = unsafe { libc::gethostname(buf.as_mut_ptr().cast(), buf.len() - 1) };
-        if rc != 0 {
+        vm_runtime::os::hostname().unwrap_or_else(|err| {
             // The logger may be uninitialized yet.
-            eprintln!("ERROR: cannot determine hostname: {}", std::io::Error::last_os_error());
-            return "unknown".to_owned();
-        }
-        let end = buf.iter().position(|&b| b == 0).unwrap_or(0);
-        String::from_utf8_lossy(&buf[..end]).into_owned()
+            eprintln!("ERROR: cannot determine hostname: {err}");
+            "unknown".to_owned()
+        })
     });
     &HOSTNAME
 }

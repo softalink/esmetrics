@@ -10,6 +10,8 @@ pub fn filepath_glob(pattern: &str) -> Result<Vec<String>> {
     if pattern.is_empty() {
         return Ok(Vec::new());
     }
+    // On Windows a backslash separates directories, so it can't escape anything.
+    let pattern = &if cfg!(windows) { pattern.replace('\\', "/") } else { pattern.to_owned() };
     let patterns = expand_alternatives(pattern)?;
     let mut paths = Vec::new();
     for p in &patterns {

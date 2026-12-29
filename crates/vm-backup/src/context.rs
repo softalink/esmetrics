@@ -1,12 +1,12 @@
 //! Cancellation of a backup or a restore, including the network requests in progress.
 use std::collections::HashMap;
-use std::os::fd::RawFd;
 use std::sync::{Arc, Weak};
 use std::time::Duration;
 
 use crossbeam_channel::{Receiver, Sender, bounded};
 use parking_lot::Mutex;
 use vm_http::netutil::shutdown_fd;
+use vm_runtime::os::RawFd;
 
 /// Go's `context.Context` with a cancel function.
 #[derive(Clone)]
