@@ -310,5 +310,16 @@
   and the Go side is in `~/esmetrics-ref/<version>` now. The old directories `~/esmetrics-ref/{VictoriaMetrics,VictoriaMetrics-cluster,ext,apptest-copy*}` aren't used any more.
   - Checked against history: started from v1.158.0, `begin v1.159.0` lists 115 items for 1339 changed files, and leaves exactly the files of the real port of v1.159.0 (versions, list of tests, web interface).
   - Rehearsal without supervision on agent-2.home, with upstream's `master` after v1.159.0 (one functional commit, `merge_latest_label`) as v1.159.99: ready after 2 rounds and 5.5 hours, with benchmarks. In round 1 the gates of the
-    driver failed because of a race in a test of vmselect which had been there before (44 of 1059 runs under load); round 2 fixed it. The port is on the branch `rehearsal/v1.159.99` for the next release, and must not be merged.
+    driver failed because of a race in a test of vmselect which had been there before (44 of 1059 runs under load); round 2 fixed it. The port is part of `master` now, see below.
   - Not checked: a start by cron itself, `--auto` with a real release, and a port against the archives of a new release (the rehearsal built Go's programs from the sources).
+- 2026-12-29: THIS REPOSITORY MIRRORS UPSTREAM, decided by the user: `master` (called `main` before) is the port of the upstream branches `master` and `cluster`, and the tags are ports of the upstream tags,
+  starting with v1.159.0. See [UPGRADING.md](UPGRADING.md). `next` and `accept` were checked with a simulated history: releases in a row, a tag which appears after `master` passed it, a point release, and a tag without files.
+- 2026-12-29: `master` is at v1.159.0-12-gdc941f10, the head of upstream on this day. The 12 commits have one change of the programs. It was ported without supervision in the rehearsal above, and the code is the same.
+  - Ported: `merge_latest_label` of `/api/v1/query` and `/api/v1/query_range` for both trees (series with this label, an integer revision, replace the samples of the series without it in their
+    time range), with its key in the rollup result cache (now version 12), and three changed flag descriptions. Left out: `series_update_timing_test.go`, only a benchmark.
+  - Known difference: if a storage node is down and another one has a series with an invalid revision, a query which denies partial responses fails with 503 on both sides, but the text can name the other of the
+    two errors: with one busy core the port named the revision in 117 of 400 requests, Go in 0 of 500; on an idle machine both named the node in all 500. So `vmselect_compat.py` compares the error of the
+    revision while all the nodes are up.
+  - TSBS cpu-only, 4000 hosts, 1 day, 3 alternating runs per side in the rehearsal, results `u99-*` and `u99c-*` in `~/esmetrics-ref/work`. Medians Go -> Rust, single-node: CPU load 666.2 -> 116.1 s, CPU queries
+    800.2 -> 359.8 s, peak RSS 1092 -> 591.4 MB, merged storage 129.1 -> 105.2 MB, query latency 0.45x-0.87x. Cluster: 824 -> 465.4 s, 970.7 -> 458.4 s, 2712 -> 1424 MB, 142.8 -> 120.3 MB,
+    0.46x-1.00x (`single-groupby-1-1-1` is level). Queries with `merge_latest_label` weren't measured.
