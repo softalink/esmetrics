@@ -20,17 +20,17 @@ use vm_runtime::{clock, errorf, flag, gofmt, infof, memory, panicf};
 use vm_util::stringsutil::limit_string_len;
 
 use self::metainfo::{Key, Metainfo};
-use crate::product::{CACHE_TIMESTAMP_OFFSET, QueryTenants, ROLLUP_RESULT_CACHE_MEMORY_DIVISOR};
+use crate::product::{CACHE_TIMESTAMP_OFFSET, ROLLUP_RESULT_CACHE_MEMORY_DIVISOR};
 use crate::promql::eval::{DISABLE_CACHE, has_duplicate_series};
 use crate::promql::eval_config::EvalConfig;
 use crate::promql::timeseries::{Timeseries, marshal_timeseries_fast, unmarshal_timeseries_fast};
-use crate::storage::{TagFilter, timestamp_to_human_readable_format as human};
+use crate::storage::timestamp_to_human_readable_format as human;
 
 flag!(pub RESET_ROLLUP_RESULT_CACHE_ON_STARTUP: bool, "search.resetRollupResultCacheOnStartup", false,
     "Whether to reset rollup result cache on startup. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#rollup-result-cache . See also -search.disableCache");
 
 /// Increment this value every time the format of the cache changes.
-const CACHE_VERSION: u8 = 11;
+const CACHE_VERSION: u8 = 12;
 
 const TYPE_SERIES: u8 = 0;
 const TYPE_INSTANT_VALUES: u8 = 1;
@@ -220,20 +220,14 @@ fn save_key_prefix(path: &Path) {
     vm_fs::fs::must_write_atomic(key_prefix_path(path), &data, true);
 }
 
-fn cache_key(
-    key_type: u8,
-    tenants: &QueryTenants,
-    expr: &Expr,
-    window: i64,
-    step: i64,
-    etfs: &[Vec<TagFilter>],
-) -> Vec<u8> {
+fn cache_key(key_type: u8, ec: &EvalConfig, expr: &Expr, window: i64) -> Vec<u8> {
+    let etfs = &ec.cache_tag_filters;
     let mut dst = vec![CACHE_VERSION];
     marshal_uint64(&mut dst, KEY_PREFIX.load(Ordering::Relaxed));
     dst.push(key_type);
-    tenants.marshal_cache_key(&mut dst);
+    ec.tenants.marshal_cache_key(&mut dst);
     marshal_int64(&mut dst, window);
-    marshal_int64(&mut dst, step);
+    marshal_int64(&mut dst, ec.step);
     for (i, etf) in etfs.iter().enumerate() {
         for f in etf {
             f.marshal(&mut dst);
@@ -243,6 +237,8 @@ fn cache_key(
         }
     }
     dst.extend_from_slice(expr.to_string().as_bytes());
+    marshal_int64(&mut dst, ec.merge_latest_label.len() as i64);
+    dst.extend_from_slice(ec.merge_latest_label.as_bytes());
     dst
 }
 
@@ -270,7 +266,7 @@ impl RollupResultCache {
         let qt = traced_child(qt, || {
             format!("rollup cache get instant values: query={}, window={window}, step={}", traced_query(expr), ec.step)
         });
-        let key = cache_key(TYPE_INSTANT_VALUES, &ec.tenants, expr, window, ec.step, &ec.cache_tag_filters);
+        let key = cache_key(TYPE_INSTANT_VALUES, ec, expr, window);
         let tss = self.get_series_from_cache(&qt, &key).unwrap_or_default();
         if let Some(first) = tss.first() {
             assert_single_values(&tss);
@@ -283,33 +279,35 @@ impl RollupResultCache {
     pub fn put_instant_values(&self, qt: &Tracer, ec: &EvalConfig, expr: &Expr, window: i64, tss: &mut [Timeseries]) {
         let qt = traced_child(qt, || {
             format!(
-                "rollup cache put instant values: query={}, window={window}, step={}, series={}, time={}",
+                "rollup cache put instant values: query={}, window={window}, step={}, series={}, time={}, merge_latest_label={}",
                 traced_query(expr),
                 ec.step,
                 tss.len(),
-                tss.first().map_or_else(String::new, |ts| human(ts.timestamps[0]))
+                tss.first().map_or_else(String::new, |ts| human(ts.timestamps[0])),
+                ec.merge_latest_label
             )
         });
         if tss.is_empty() {
             qt.printf(format_args!("do not cache empty series list"));
         } else {
             assert_single_values(tss);
-            let key = cache_key(TYPE_INSTANT_VALUES, &ec.tenants, expr, window, ec.step, &ec.cache_tag_filters);
+            let key = cache_key(TYPE_INSTANT_VALUES, ec, expr, window);
             self.put_series_to_cache(&qt, &key, ec.step, tss);
         }
         qt.done();
     }
 
     pub fn delete_instant_values(&self, qt: &Tracer, ec: &EvalConfig, expr: &Expr, window: i64) {
-        let key = cache_key(TYPE_INSTANT_VALUES, &ec.tenants, expr, window, ec.step, &ec.cache_tag_filters);
+        let key = cache_key(TYPE_INSTANT_VALUES, ec, expr, window);
         if !self.put_series_to_cache(qt, &key, ec.step, &mut []) {
             panicf!("BUG: cannot store zero series to cache");
         }
         if qt.enabled() {
             qt.printf(format_args!(
-                "rollup result cache delete instant values: query={}, window={window}, step={}",
+                "rollup result cache delete instant values: query={}, window={window}, step={}, merge_latest_label={}",
                 traced_query(expr),
-                ec.step
+                ec.step,
+                ec.merge_latest_label
             ));
         }
     }
@@ -318,10 +316,11 @@ impl RollupResultCache {
     pub fn get_series(&self, qt: &Tracer, ec: &EvalConfig, expr: &Expr, window: i64) -> (Vec<Timeseries>, i64) {
         let qt = traced_child(qt, || {
             format!(
-                "rollup cache get series: query={}, timeRange={}, window={window}, step={}",
+                "rollup cache get series: query={}, timeRange={}, window={window}, step={}, merge_latest_label={}",
                 traced_query(expr),
                 ec.time_range_string(),
-                ec.step
+                ec.step,
+                ec.merge_latest_label
             )
         });
         let rv = self.lookup_series(&qt, ec, expr, window);
@@ -330,7 +329,7 @@ impl RollupResultCache {
     }
 
     fn lookup_series(&self, qt: &Tracer, ec: &EvalConfig, expr: &Expr, window: i64) -> Option<(Vec<Timeseries>, i64)> {
-        let metainfo_key = cache_key(TYPE_SERIES, &ec.tenants, expr, window, ec.step, &ec.cache_tag_filters);
+        let metainfo_key = cache_key(TYPE_SERIES, ec, expr, window);
         let mut metainfo_buf = Vec::new();
         self.c.get(&mut metainfo_buf, &metainfo_key);
         if metainfo_buf.is_empty() {
@@ -392,11 +391,12 @@ impl RollupResultCache {
     pub fn put_series(&self, qt: &Tracer, ec: &EvalConfig, expr: &Expr, window: i64, tss: &mut [Timeseries]) {
         let qt = traced_child(qt, || {
             format!(
-                "rollup cache put series: query={}, timeRange={}, step={}, window={window}, series={}",
+                "rollup cache put series: query={}, timeRange={}, step={}, window={window}, series={}, merge_latest_label={}",
                 traced_query(expr),
                 ec.time_range_string(),
                 ec.step,
-                tss.len()
+                tss.len(),
+                ec.merge_latest_label
             )
         });
         self.store_series(&qt, ec, expr, window, tss);
@@ -427,7 +427,7 @@ impl RollupResultCache {
         }
         let (start, end) = (timestamps[0], timestamps[n - 1]);
 
-        let metainfo_key = cache_key(TYPE_SERIES, &ec.tenants, expr, window, ec.step, &ec.cache_tag_filters);
+        let metainfo_key = cache_key(TYPE_SERIES, ec, expr, window);
         let mut metainfo_buf = Vec::new();
         self.c.get(&mut metainfo_buf, &metainfo_key);
         let mut mi = if metainfo_buf.is_empty() { Metainfo::default() } else { unmarshal_metainfo(&metainfo_buf) };

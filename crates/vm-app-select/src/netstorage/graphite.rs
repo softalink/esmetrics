@@ -33,7 +33,7 @@ impl QueryStorage for NetStorage {
         deadline: &Deadline,
         partial: &PartialResponse,
     ) -> Result<Box<dyn SeriesSet>> {
-        Ok(Box::new(self.fetch(qt, &to_search_query(sq), deadline, partial)?))
+        Ok(Box::new(self.fetch(qt, &to_search_query(sq), deadline, partial, &sq.merge_label)?))
     }
 
     fn max_workers(&self) -> usize {

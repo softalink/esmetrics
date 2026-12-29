@@ -207,7 +207,10 @@ fn fetch_and_rollup(
         min_timestamp = min_timestamp.wrapping_sub(max_silence_interval());
     }
     min_timestamp = min_timestamp.wrapping_sub(window.max(ec.step));
-    let sq = SearchQuery::new(ec.tenants.clone(), min_timestamp, ec.end, tag_filterss, ec.max_series);
+    let sq = SearchQuery {
+        merge_label: ec.merge_latest_label.clone(),
+        ..SearchQuery::new(ec.tenants.clone(), min_timestamp, ec.end, tag_filterss, ec.max_series)
+    };
     let rss = ec.storage()?.search(qt, &sq, &ec.deadline, &ec.partial)?;
     let rss_len = rss.len();
     if rss_len == 0 {

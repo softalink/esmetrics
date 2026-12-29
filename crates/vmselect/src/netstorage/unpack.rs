@@ -15,6 +15,7 @@ use vm_util::pool::Pool;
 use super::decode_timestamps::decode_timestamps;
 use super::errors::LimitExceededError;
 use super::search::Results;
+use super::series_update::merge_result;
 use super::shard::split_block;
 use super::sort_blocks::{MergeBuffers, merge_sort_blocks};
 use super::tenant_filters::{ACCOUNT_ID_LABEL, PROJECT_ID_LABEL};
@@ -55,6 +56,8 @@ impl LastTimestamps {
 #[derive(Default)]
 pub(super) struct Buffers {
     pub(super) series: Series,
+    /// The samples of an update of the series.
+    update: Series,
     /// The positions in `series` where its blocks start.
     block_starts: Vec<usize>,
     /// The marshaled block.
@@ -76,9 +79,16 @@ impl Buffers {
     }
 
     pub(super) fn recycle(self: Box<Self>) {
-        if self.series.timestamps.capacity().max(self.merge.capacity()) <= MAX_POOLED_SAMPLES {
+        let capacity = self.series.timestamps.capacity().max(self.update.timestamps.capacity());
+        if capacity.max(self.merge.capacity()) <= MAX_POOLED_SAMPLES {
             BUFFERS.put(self);
         }
+    }
+
+    /// Exchanges the samples of the series and the update.
+    fn swap_update(&mut self) {
+        std::mem::swap(&mut self.series.timestamps, &mut self.update.timestamps);
+        std::mem::swap(&mut self.series.values, &mut self.update.values);
     }
 
     /// Appends the samples of the block on the time range and returns the number of the other ones.
@@ -105,10 +115,27 @@ impl Results {
     /// Unpacks the series `i` to `b.series` and returns the number of samples outside the time range.
     pub(super) fn unpack(&self, i: usize, b: &mut Buffers) -> Result<usize> {
         let found = &self.found;
-        let mut segment = found.heads.as_ref().map_or(i, |heads| heads[i] as usize);
-        let name = found.name(segment);
+        let head = found.heads.as_ref().map_or(i, |heads| heads[i] as usize);
+        let name = found.name(head);
         unmarshal_series_name(&mut b.series.metric_name, name, self.is_multi_tenant)
             .with_context(|| format!("cannot unmarshal metricName {:?}", String::from_utf8_lossy(name)))?;
+        let mut rows_skipped = self.unpack_segments(found.linked_segments(head), b)?;
+        if let Some(updates) = &found.updates
+            && !b.series.timestamps.is_empty()
+        {
+            for revision in updates.find(name) {
+                // Unpack the update to `b.series`, then exchange it with the updated series.
+                b.swap_update();
+                rows_skipped += self.unpack_segments(revision.iter().map(|u| u.segment as usize), b)?;
+                b.swap_update();
+                merge_result(&mut b.series, &b.update);
+            }
+        }
+        Ok(rows_skipped)
+    }
+
+    /// Unpacks the blocks of the segments to the samples of `b.series` and returns the number of samples outside the time range.
+    fn unpack_segments(&self, segments: impl Iterator<Item = usize>, b: &mut Buffers) -> Result<usize> {
         b.series.timestamps.clear();
         b.series.values.clear();
         b.block_starts.clear();
@@ -116,9 +143,8 @@ impl Results {
         let mut are_ordered = true;
         let mut rows_skipped = 0;
         let mut data = std::mem::take(&mut b.data);
-        loop {
-            let end = found.segments.get(segment + 1).map_or(self.blocks.len(), |s| s.first_block);
-            for &addr in &self.blocks[found.segments[segment].first_block..end] {
+        for segment in segments {
+            for &addr in &self.blocks[self.found.segment_blocks(segment)] {
                 if let Some(e) = self.deadline.err() {
                     return Err(e);
                 }
@@ -136,10 +162,6 @@ impl Results {
                     are_ordered &= start == 0 || timestamps[start - 1] < timestamps[start];
                     b.block_starts.push(start);
                 }
-            }
-            match found.segments[segment].next {
-                0 => break,
-                next => segment = next as usize,
             }
         }
         b.data = data;

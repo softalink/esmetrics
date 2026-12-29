@@ -105,6 +105,16 @@ def datadog_v2():
     return f_bytes(1, series)
 
 
+# A series with updates, which are applied with `merge_latest_label=rev`. The revisions are numbers, one of an update without a series.
+UPDATES = "".join(
+    f'upd{{job="{job}"{labels}}} {value} {T + minute * 60000}\n'
+    for job, labels, value, minutes in (
+        ("a", "", 0, range(600, 660)), ("a", ',rev="10"', 10, (612, 613)), ("a", ',rev="9"', 9, (610, 611, 612, 620)),
+        ("a", ',rev="-1"', -1, (605, 612)), ("a", ',rev="11"', 11, (662,)), ("b", "", 5, range(600, 660)), ("c", ',rev="1"', 3, (610, 611)),
+        ("bad", ',rev="1.5"', 1, (610,)))
+    for minute in minutes).encode()
+
+
 def ingestion():
     """(name, path, body, headers) of the HTTP protocols."""
     s, j = T // 1000, {"Content-Type": "application/json"}
@@ -182,6 +192,7 @@ def ingestion():
         ("opentsdb", "opentsdbhttp:/api/put", j), ("opentsdb path", "opentsdbhttp:/foo", j),
     ]:
         out.append((f"garbage: {name}", path, b"{garbage", headers))
+    out.append(("series updates", "/api/v1/import/prometheus", UPDATES, {}))
     return out
 
 
@@ -231,6 +242,12 @@ def requests(start=T // 1000, end=T // 1000 + 86400):
             ("/api/v1/query_range", {"query": "sum(cpu_usage_user)", **rng, "step": "1ms"}),
             ("/api/v1/query", {"query": "sum(cpu_usage_user)", "time": start + 40000, "extra_label": "region=eu-west-1"}),
             ("/api/v1/query", {"query": "sum(cpu_usage_user)", "time": start + 40000, "extra_filters[]": "{region=~'eu.*'}"})]
+    # The results with and without the updates have separate entries in the cache.
+    for merge in ({"merge_latest_label": "rev"}, {}, {"merge_latest_label": "rev"}, {"merge_latest_label": "nosuch"}):
+        for q in ("upd{job!='bad'}", "sum_over_time(upd{job!='bad'}[15m])", "sum(count_over_time(upd{job!='bad'}[20m])) by (job, rev)", "upd"):
+            out += [("/api/v1/query", {"query": q, "time": start + 39600, **merge}),
+                    ("/api/v1/query_range", {"query": q, "start": start + 36000, "end": start + 39900, "step": 60, **merge})]
+        out += [("/api/v1/query", {"query": f"upd{{job='a'}}[{w}]", "time": start + 39600, **merge}) for w in ("1h", "1h:1m")]
     host1 = {"match[]": "{hostname='host_1'}"}
     for path in ("/api/v1/labels", "/api/v1/label/hostname/values", "/api/v1/label/__name__/values", "/api/v1/label/nosuch/values",
                  "/api/v1/series", "/prometheus/api/v1/labels"):

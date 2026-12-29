@@ -19,7 +19,7 @@ use crate::netstorage::NetStorage;
 use crate::product::check_federated;
 
 flag!(MAX_FEDERATE_SERIES: i64, "search.maxFederateSeries", 1_000_000,
-    "The maximum number of unique time series the storage can return for a request to the /federate API. In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value `-search.maxUniqueTimeseries` on vmstorage or vmsingle side. This option allows limiting memory usage");
+    "The maximum number of unique time series the storage can return for a request to the /federate API. In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value -search.maxUniqueTimeseries on vmstorage or vmsingle side. This option allows limiting memory usage");
 
 summary!(FEDERATE_DURATION, r#"vm_request_duration_seconds{path="/federate"}"#);
 

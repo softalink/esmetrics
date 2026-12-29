@@ -12,6 +12,7 @@ use vm_storage::storage::block_ref::{BlockRef, PartRef};
 use vm_storage::storage::time::TimeRange;
 
 use super::found_series::{FoundSeries, Segment};
+use super::series_update::SeriesUpdates;
 use super::tmp_blocks_file::TmpBlocksFile;
 
 flag!(MAX_SAMPLES_PER_QUERY: i64, "search.maxSamplesPerQuery", 1_000_000_000,
@@ -82,6 +83,9 @@ impl Collector {
             self.metric_id = Some(metric_id);
             found.segments.push(Segment { name_start: found.names.len(), first_block: found.blocks - 1, next: 0 });
             found.names.extend_from_slice(metric_name);
+            if let Some(updates) = &mut found.updates {
+                updates.try_add(metric_name, found.segments.len() - 1)?;
+            }
         }
         self.record.clear();
         br.marshal(&mut self.record);
@@ -93,24 +97,37 @@ impl Collector {
 }
 
 /// Searches for the series matching `sq`. The data isn't read until [`Results::run_parallel`].
+///
+/// Series with the label `merge_label`, unless it is empty, are updates of the series without it.
 pub(super) fn process_search_query(
     vms: &Arc<VMStorage>,
     qt: &Tracer,
     sq: &SearchQuery,
     deadline: &Deadline,
+    merge_label: &str,
 ) -> Result<Results> {
     let qt = qt.new_child(format_args!("fetch matching series: {sq}"));
-    let result = search(vms, &qt, sq, deadline);
+    let result = search(vms, &qt, sq, deadline, merge_label);
     qt.done();
     result
 }
 
-fn search(vms: &Arc<VMStorage>, qt: &Tracer, sq: &SearchQuery, deadline: &Deadline) -> Result<Results> {
+fn search(
+    vms: &Arc<VMStorage>,
+    qt: &Tracer,
+    sq: &SearchQuery,
+    deadline: &Deadline,
+    merge_label: &str,
+) -> Result<Results> {
     super::check_deadline(deadline)?;
     let ctx = || deadline.err().map_or(Ok(()), Err);
     let mut sr = vms.get_search(&ctx, qt, sq)?;
     let mut c = Collector {
-        found: FoundSeries { segments: Vec::with_capacity(sr.series_count()), ..FoundSeries::default() },
+        found: FoundSeries {
+            segments: Vec::with_capacity(sr.series_count()),
+            updates: SeriesUpdates::new(merge_label),
+            ..FoundSeries::default()
+        },
         parts: Parts::default(),
         tbf: TmpBlocksFile::new(),
         metric_id: None,

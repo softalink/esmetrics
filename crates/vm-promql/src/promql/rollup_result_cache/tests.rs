@@ -4,6 +4,7 @@ use metricsql::{AggrFuncExpr, Expr, FuncExpr, LabelFilter, MetricExpr};
 use vm_runtime::querytracer::Tracer;
 
 use super::*;
+use crate::product::QueryTenants;
 
 /// The cache is process-wide, so the tests using it run one at a time.
 pub(crate) static TEST_LOCK: Mutex<()> = Mutex::new(());
@@ -40,6 +41,41 @@ fn check_equal(tss: &[Timeseries], expected: &[Timeseries]) {
         assert_eq!(ts.values, want.values);
         assert_eq!(ts.timestamps, want.timestamps);
     }
+}
+
+/// Results with updates of series aren't mixed with the ones without them, or with updates by another label.
+#[test]
+fn merge_latest_label_has_own_entries() {
+    let _lock = TEST_LOCK.lock();
+    init_rollup_result_cache("");
+    let ec = |label: &str| EvalConfig {
+        start: 1000,
+        end: 1000,
+        step: 200,
+        max_points_per_series: 10_000,
+        may_cache: true,
+        merge_latest_label: label.to_owned(),
+        ..EvalConfig::new(QueryTenants::for_tests())
+    };
+    let qt = Tracer::new(false, format_args!(""));
+    let expr = metricsql::parse("foo").unwrap();
+    let labels = ["", "rev", "rev2"];
+    for (i, label) in labels.iter().enumerate() {
+        let ec = ec(label).copy();
+        assert!(global().get_series(&qt, &ec, &expr, 1).0.is_empty(), "unexpected series for {label:?}");
+        assert!(global().get_instant_values(&qt, &ec, &expr, 1).is_empty(), "unexpected values for {label:?}");
+        global().put_series(&qt, &ec, &expr, 1, &mut [series(&[1000], &[i as f64])]);
+        global().put_instant_values(&qt, &ec, &expr, 1, &mut [series(&[1000], &[10.0 + i as f64])]);
+    }
+    for (i, label) in labels.iter().enumerate() {
+        check_equal(&global().get_series(&qt, &ec(label), &expr, 1).0, &[series(&[1000], &[i as f64])]);
+        let values = global().get_instant_values(&qt, &ec(label), &expr, 1);
+        check_equal(&values, &[series(&[1000], &[10.0 + i as f64])]);
+    }
+    global().delete_instant_values(&qt, &ec("rev"), &expr, 1);
+    assert!(global().get_instant_values(&qt, &ec("rev"), &expr, 1).is_empty());
+    assert_eq!(global().get_instant_values(&qt, &ec(""), &expr, 1).len(), 1);
+    stop_rollup_result_cache();
 }
 
 #[test]

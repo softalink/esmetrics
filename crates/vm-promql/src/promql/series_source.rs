@@ -21,6 +21,8 @@ pub struct SearchQuery {
     pub tag_filterss: Vec<Vec<TagFilter>>,
     /// The maximum number of series.
     pub max_metrics: usize,
+    /// Series with this label are updates of the series without it. There are no updates if it is empty.
+    pub merge_label: String,
 }
 
 /// The limit of a query without one.
@@ -37,7 +39,14 @@ impl SearchQuery {
         max_metrics: usize,
     ) -> Self {
         let max_metrics = if max_metrics == 0 { DEFAULT_MAX_METRICS } else { max_metrics };
-        Self { tenants, min_timestamp: min_timestamp.max(0), max_timestamp, tag_filterss, max_metrics }
+        Self {
+            tenants,
+            min_timestamp: min_timestamp.max(0),
+            max_timestamp,
+            tag_filterss,
+            max_metrics,
+            merge_label: String::new(),
+        }
     }
 }
 

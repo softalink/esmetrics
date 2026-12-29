@@ -59,15 +59,18 @@ pub(super) fn search_tenants<H: BlockHandler>(
 
 impl StorageNodes {
     /// Searches for the series matching `sq`. The second result tells whether the response is partial.
+    ///
+    /// Series with the label `merge_label`, unless it is empty, are updates of the series without it.
     pub(super) fn process_search_query(
         &self,
         qt: &Tracer,
         deny_partial_response: bool,
         sq: &SearchQuery,
         deadline: &Deadline,
+        merge_label: &str,
     ) -> Result<(Results, bool)> {
         let qt = qt.new_child(format_args!("fetch matching series: {sq}"));
-        let result = self.fetch_series(&qt, deny_partial_response, sq, deadline);
+        let result = self.fetch_series(&qt, deny_partial_response, sq, deadline, merge_label);
         qt.done();
         result
     }
@@ -78,6 +81,7 @@ impl StorageNodes {
         deny_partial_response: bool,
         sq: &SearchQuery,
         deadline: &Deadline,
+        merge_label: &str,
     ) -> Result<(Results, bool)> {
         let ctx = RequestContext::from(deadline);
         ctx.check_before("starting the query processing")?;
@@ -86,9 +90,9 @@ impl StorageNodes {
         // The nodes leave their blocks here, also after an error, since a part of the data is better than none for partial responses.
         let shards: Arc<Mutex<Vec<Option<Shard>>>> = Arc::new(Mutex::new(self.nodes.iter().map(|_| None).collect()));
         let request = {
-            let (sq, shards) = (Arc::clone(&sq), Arc::clone(&shards));
+            let (sq, shards, merge_label) = (Arc::clone(&sq), Arc::clone(&shards), merge_label.to_owned());
             self.request(&ctx, qt, move |ctx, qt, i, node| {
-                let mut shard = Shard::new(i, Arc::clone(&counters));
+                let mut shard = Shard::new(i, Arc::clone(&counters), &merge_label);
                 let result = search_tenants(ctx, qt, node, &sq, &mut shard, Shard::start_request);
                 if let Some(slot) = shards.lock().get_mut(i) {
                     *slot = Some(shard);

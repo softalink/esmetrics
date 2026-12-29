@@ -29,6 +29,7 @@ mod graphite;
 mod max_workers;
 mod results;
 mod search;
+mod series_update;
 mod sort_blocks;
 mod tmp_blocks_file;
 mod unpack;
@@ -134,7 +135,7 @@ impl NetStorage {
 
     /// Searches for the series matching `sq`. The deadline also applies to processing the result.
     pub fn process_search_query(&self, qt: &Tracer, sq: &SearchQuery, deadline: &Deadline) -> Result<Results> {
-        search::process_search_query(&self.vms, qt, sq, deadline)
+        search::process_search_query(&self.vms, qt, sq, deadline, "")
     }
 
     /// Like [`Self::process_search_query`], but the result is never incomplete.
@@ -142,9 +143,16 @@ impl NetStorage {
         self.process_search_query(qt, sq, deadline)
     }
 
-    /// `ProcessSearchQuery` for a query with its own flag for incomplete results.
-    fn fetch(&self, qt: &Tracer, sq: &SearchQuery, deadline: &Deadline, _: &PartialResponse) -> Result<Results> {
-        self.process_search_query(qt, sq, deadline)
+    /// `ProcessSearchQueryWithMergeLabel` for a query with its own flag for incomplete results.
+    fn fetch(
+        &self,
+        qt: &Tracer,
+        sq: &SearchQuery,
+        deadline: &Deadline,
+        _: &PartialResponse,
+        merge_label: &str,
+    ) -> Result<Results> {
+        search::process_search_query(&self.vms, qt, sq, deadline, merge_label)
     }
 
     /// Registers the names of the rows, whose values are ignored.

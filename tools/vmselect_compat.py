@@ -108,6 +108,13 @@ def ingest(ins, nodes):
     lines += [f'big{{n="{n}"}} {(i * 7919 + n) % 1000} {NOW - i * 500}' for n in range(3) for i in range(9000)]
     lines += [f'many{{n="{n}"}} {n} {NOW - k * MINUTE}' for n in range(900) for k in range(3)]
     assert ins.get("/insert/1:0/prometheus/api/v1/import/prometheus", "POST", "\n".join(lines).encode())[0] == 204
+    # Series updates, whose blocks are on other nodes than the ones of the series.
+    for tenant in ("1:0", "1:2"):
+        lines = [f'upd{{n="{n}"}} {n} {NOW - k * MINUTE}' for n in range(20) for k in range(10)]
+        lines += [f'upd{{n="{n}",rev="{rev}"}} {rev} {NOW - k * MINUTE}' for n in range(10) for rev in (9, 10, -1) for k in range(abs(rev) % 7, 6)]
+        lines += [f'upd{{n="none",rev="1"}} 1 {NOW}']
+        lines += [f'updbad{{rev="x"}} 1 {NOW}'] if tenant == "1:0" else []
+        assert ins.get(f"/insert/{tenant}/prometheus/api/v1/import/prometheus", "POST", "\n".join(lines).encode())[0] == 204
     time.sleep(3)
     for n in nodes:
         assert n.get("/internal/force_flush", "POST", b"")[0] == 200
@@ -134,6 +141,12 @@ API = [
     q("query_range", query="quantile_over_time(0.9, big[1m])", start=S, end=E, step=60),
     q("query_range", query="1", start=E, end=S, step="x"), q("query_range", query="sum(cpu_system) / count(cpu_system)", start=S, end=E, step=1),
     q("query_range", query="x", start=1, end=E, step=1),
+    q("query", query="upd", time=E, merge_latest_label="rev"), q("query", query="upd", time=E),
+    q("query", query="sum_over_time(upd[8m])", time=E, merge_latest_label="rev"), q("query", query="upd[8m]", time=E, merge_latest_label="rev"),
+    q("query", query="upd[8m:1m]", time=E, merge_latest_label="rev"), q("query", query="updbad", time=E, merge_latest_label="rev"),
+    q("query", query="count(upd) by (n, vm_project_id)", time=E, merge_latest_label="rev"),
+    q("query_range", query="sum(upd) by (n)", start=S, end=E, step=60, merge_latest_label="rev"),
+    q("query_range", query="sum(upd) by (n)", start=S, end=E, step=60),
     q("series", _match='{host="h1"}', start=S), q("series", _match="cpu_system", start=S), q("series"),
     q("series", _match='cpu_system{vm_account_id="1"}', start=S), q("labels", start=S),
     q("labels", _match="own", start=S), q("label/host/values", start=S), q("label/__name__/values", start=S), q("label/no/values"),

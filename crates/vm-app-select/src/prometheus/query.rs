@@ -68,6 +68,7 @@ struct QueryArgs {
     may_cache: bool,
     optimize_repeated_binary_op_subexprs: bool,
     round_digits: i32,
+    merge_latest_label: String,
 }
 
 impl QueryArgs {
@@ -78,6 +79,7 @@ impl QueryArgs {
             may_cache: !httputil::get_bool(r, "nocache"),
             optimize_repeated_binary_op_subexprs: false,
             round_digits: get_round_digits(r),
+            merge_latest_label: r.form_value("merge_latest_label").to_owned(),
         }
     }
 }
@@ -109,6 +111,7 @@ fn new_eval_config(
         cache_tag_filters: etfs,
         get_request_uri: Some(Arc::new(move || args.request_uri.clone())),
         query_stats: None,
+        merge_latest_label: args.merge_latest_label,
         storage: Some(Arc::clone(ctx.ns) as Arc<dyn QueryStorage>),
         ..EvalConfig::new(tenants)
     })

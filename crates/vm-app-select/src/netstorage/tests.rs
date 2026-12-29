@@ -120,6 +120,67 @@ fn reads_series_from_many_blocks() {
     assert!(collect(s.search(START - 2000, START - 1000)).is_empty());
 }
 
+/// `merge_latest_label` over data in several blocks and parts.
+#[test]
+fn applies_series_updates() {
+    let s = TestStorage::new();
+    let add = |id: &str, rev: &str, samples: &[(i64, f64)]| {
+        let mut labels = Vec::new();
+        marshal_metric_name_raw(&mut labels, Tenant {}, [(&b"id"[..], id.as_bytes()), (b"rev", rev.as_bytes())]);
+        let sample = |&(t, value): &(i64, f64)| Sample { metric_group: b"m", timestamp: START + t * 1000, value };
+        let mut ins = s.vms.rows_inserter().unwrap();
+        ins.add(&labels, &samples.iter().map(sample).collect::<Vec<_>>());
+        drop(ins);
+        s.vms.debug_flush();
+    };
+    let search = |start: i64, end: i64, label: &str| {
+        let sq = query(START + start * 1000, START + end * 1000);
+        s.ns.fetch(&Tracer::default(), &sq, &Deadline::default(), &PartialResponse {}, label)
+    };
+    let samples = |from: i64, to: i64, value: f64| (from..=to).map(|t| (t, value)).collect::<Vec<_>>();
+    let want = |samples: &[(i64, f64)]| samples.iter().map(|&(t, v)| (START + t * 1000, v)).collect::<Vec<_>>();
+
+    // Three blocks in two parts.
+    add("1", "", &samples(0, 9_999, 0.0));
+    add("1", "", &samples(10_000, 10_010, 0.0));
+    // The revisions are numbers. An update consists of two parts, and everything between its samples is replaced.
+    add("1", "10", &samples(8_005, 8_006, 10.0));
+    add("1", "9", &samples(8_000, 8_010, 9.0));
+    add("1", "-1", &[(5, -1.0)]);
+    add("1", "-1", &[(8, -1.0)]);
+    // An update after the end of the series, a series without updates, and an update without a series.
+    add("1", "11", &[(10_012, 11.0)]);
+    add("2", "", &samples(0, 2, 2.0));
+    add("3", "1", &samples(0, 2, 3.0));
+
+    let rss = search(0, 20_000, "rev").unwrap();
+    assert_eq!((rss.found.len(), rss.found.samples), (2, 10_011 + 2 + 11 + 2 + 1 + 3 + 3));
+    let got = collect(rss);
+    let updated = [
+        samples(0, 4, 0.0),
+        vec![(5, -1.0), (8, -1.0)],
+        samples(9, 7_999, 0.0),
+        samples(8_000, 8_004, 9.0),
+        samples(8_005, 8_006, 10.0),
+        samples(8_007, 8_010, 9.0),
+        samples(8_011, 10_010, 0.0),
+        vec![(10_012, 11.0)],
+    ];
+    assert_eq!(got.keys().copied().collect::<Vec<_>>(), [1, 2]);
+    assert_eq!(got[&1], want(&updated.concat()));
+    assert_eq!(got[&2], want(&samples(0, 2, 2.0)));
+
+    // Updates aren't applied to a series without samples on the time range.
+    assert!(collect(search(10_011, 20_000, "rev").unwrap()).is_empty());
+    // Without the label, or with another one, the updates are usual series.
+    for label in ["", "nosuch"] {
+        assert_eq!(search(0, 20_000, label).unwrap().found.len(), 7);
+    }
+    let err = search(0, 20_000, "__name__").err().unwrap();
+    // Any of the series may come first.
+    assert!(format!("{err:#}").contains(r#"from "__name__" label value of series m{id=""#), "{err:#}");
+}
+
 #[test]
 fn processes_all_series_once() {
     let s = TestStorage::new();

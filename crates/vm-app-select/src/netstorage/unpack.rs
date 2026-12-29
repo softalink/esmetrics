@@ -1,4 +1,6 @@
 //! `packedTimeseries.Unpack`: decoding the blocks of a series into the buffers of a worker.
+use std::ops::Range;
+
 use anyhow::{Context, Result, bail};
 use vm_promql::promql::Series;
 use vm_promql::storage::{MetricName, Tag};
@@ -11,6 +13,7 @@ use vm_util::pool::Pool;
 
 use super::block_decoder::BlockDecoder;
 use super::search::{BLOCK_RECORD_SIZE, Results};
+use super::series_update::merge_result;
 use super::sort_blocks::{MergeBuffers, merge_sort_blocks};
 
 flag!(MAX_SAMPLES_PER_SERIES: i64, "search.maxSamplesPerSeries", 30_000_000,
@@ -23,6 +26,8 @@ const RECORDS_PER_READ: usize = 512;
 #[derive(Default)]
 pub(super) struct Buffers {
     pub(super) series: Series,
+    /// The samples of an update of the series.
+    update: Series,
     decoder: BlockDecoder,
     /// The positions in `series` where its blocks start.
     block_starts: Vec<usize>,
@@ -45,9 +50,16 @@ impl Buffers {
     }
 
     pub(super) fn recycle(self: Box<Self>) {
-        if self.series.timestamps.capacity().max(self.merge.capacity()) <= MAX_POOLED_SAMPLES {
+        let capacity = self.series.timestamps.capacity().max(self.update.timestamps.capacity());
+        if capacity.max(self.merge.capacity()) <= MAX_POOLED_SAMPLES {
             BUFFERS.put(self);
         }
+    }
+
+    /// Exchanges the samples of the series and the update.
+    fn swap_update(&mut self) {
+        std::mem::swap(&mut self.series.timestamps, &mut self.update.timestamps);
+        std::mem::swap(&mut self.series.values, &mut self.update.values);
     }
 }
 
@@ -57,18 +69,34 @@ impl Results {
     /// The blocks are decoded right into the series, so nothing is copied unless they overlap.
     pub(super) fn unpack(&self, i: usize, b: &mut Buffers) -> Result<usize> {
         let found = &self.found;
-        let mut segment = found.heads.as_ref().map_or(i, |heads| heads[i] as usize);
-        let name = found.name(segment);
+        let head = found.heads.as_ref().map_or(i, |heads| heads[i] as usize);
+        let name = found.name(head);
         unmarshal_metric_name(&mut b.series.metric_name, name)
             .with_context(|| format!("cannot unmarshal metricName {:?}", String::from_utf8_lossy(name)))?;
+        let mut rows_skipped = self.unpack_segments(found.linked_segments(head), b)?;
+        if let Some(updates) = &found.updates
+            && !b.series.timestamps.is_empty()
+        {
+            for revision in updates.find(name) {
+                // Unpack the update to `b.series`, then exchange it with the updated series.
+                b.swap_update();
+                rows_skipped += self.unpack_segments(revision.iter().map(|u| u.segment as usize), b)?;
+                b.swap_update();
+                merge_result(&mut b.series, &b.update);
+            }
+        }
+        Ok(rows_skipped)
+    }
+
+    /// Unpacks the blocks of the segments to the samples of `b.series` and returns the number of samples outside the time range.
+    fn unpack_segments(&self, segments: impl Iterator<Item = usize>, b: &mut Buffers) -> Result<usize> {
         b.series.timestamps.clear();
         b.series.values.clear();
         b.block_starts.clear();
         let mut are_ordered = true;
         let mut rows_skipped = 0;
-        loop {
-            let end = found.segments.get(segment + 1).map_or(found.blocks, |s| s.first_block);
-            let mut start = found.segments[segment].first_block;
+        for segment in segments {
+            let Range { mut start, end } = self.found.segment_blocks(segment);
             while start < end {
                 let n = (end - start).min(RECORDS_PER_READ);
                 let mut buf = std::mem::take(&mut b.records);
@@ -78,10 +106,6 @@ impl Results {
                 b.records = buf;
                 rows_skipped += result?;
                 start += n;
-            }
-            match found.segments[segment].next {
-                0 => break,
-                next => segment = next as usize,
             }
         }
         merge_sort_blocks(&mut b.series, &b.block_starts, are_ordered, &mut b.merge, get_dedup_interval());

@@ -60,6 +60,9 @@ pub struct EvalConfig {
     /// Stats of the currently executed query. Not collected if `None`.
     pub query_stats: Option<Arc<QueryStats>>,
 
+    /// The name of the label with the revision of series updates. They are applied to the selected series unless it is empty.
+    pub merge_latest_label: String,
+
     /// Where the series of selectors come from.
     pub storage: Option<Arc<dyn QueryStorage>>,
 
@@ -92,6 +95,7 @@ impl EvalConfig {
             cache_tag_filters: Vec::new(),
             get_request_uri: None,
             query_stats: None,
+            merge_latest_label: String::new(),
             storage: None,
             shared_timestamps: SharedTimestamps::default(),
         }
@@ -117,6 +121,7 @@ impl EvalConfig {
             cache_tag_filters: self.cache_tag_filters.clone(),
             get_request_uri: self.get_request_uri.clone(),
             query_stats: self.query_stats.clone(),
+            merge_latest_label: self.merge_latest_label.clone(),
             storage: self.storage.clone(),
             shared_timestamps: SharedTimestamps::default(),
         }

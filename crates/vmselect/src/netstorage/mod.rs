@@ -45,6 +45,8 @@ mod graphite;
 mod max_workers;
 #[path = "../../../vm-app-select/src/netstorage/results.rs"]
 mod results;
+#[path = "../../../vm-app-select/src/netstorage/series_update.rs"]
+mod series_update;
 #[path = "../../../vm-app-select/src/netstorage/sort_blocks.rs"]
 mod sort_blocks;
 #[path = "../../../vm-app-select/src/netstorage/tmp_blocks_file.rs"]
@@ -211,18 +213,26 @@ impl NetStorage {
 
     /// Searches for the series matching `sq`. The deadline also applies to processing the result.
     pub fn process_search_query(&self, qt: &Tracer, sq: &SearchQuery, deadline: &Deadline) -> Result<Results> {
-        self.fetch(qt, sq, deadline, &self.partial)
+        self.fetch(qt, sq, deadline, &self.partial, "")
     }
 
     /// Like [`Self::process_search_query`], but partial responses are always denied, since users usually expect that the exported data
     /// is full.
     pub(crate) fn process_export_query(&self, qt: &Tracer, sq: &SearchQuery, deadline: &Deadline) -> Result<Results> {
-        Ok(self.nodes.process_search_query(qt, true, sq, deadline)?.0)
+        Ok(self.nodes.process_search_query(qt, true, sq, deadline, "")?.0)
     }
 
-    /// `ProcessSearchQuery` for a query with its own flag for partial results.
-    fn fetch(&self, qt: &Tracer, sq: &SearchQuery, deadline: &Deadline, partial: &PartialResponse) -> Result<Results> {
-        let (results, is_partial) = self.nodes.process_search_query(qt, self.deny_partial_response, sq, deadline)?;
+    /// `ProcessSearchQueryWithMergeLabel` for a query with its own flag for partial results.
+    fn fetch(
+        &self,
+        qt: &Tracer,
+        sq: &SearchQuery,
+        deadline: &Deadline,
+        partial: &PartialResponse,
+        merge_label: &str,
+    ) -> Result<Results> {
+        let (results, is_partial) =
+            self.nodes.process_search_query(qt, self.deny_partial_response, sq, deadline, merge_label)?;
         if is_partial {
             partial.set();
         }

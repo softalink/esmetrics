@@ -30,12 +30,12 @@ fn marshaled_block(timestamps: &[i64]) -> Vec<u8> {
 
 fn results(name: &[u8], blocks: &[Vec<u8>], is_multi_tenant: bool) -> Results {
     let mut file = BlocksFile::new();
-    let blocks = blocks.iter().map(|b| file.write(b, 0).unwrap()).collect();
+    let blocks: Vec<_> = blocks.iter().map(|b| file.write(b, 0).unwrap()).collect();
     file.finalize().unwrap();
     let segments = vec![Segment { name_start: 0, first_block: 0, next: 0 }];
     Results {
         tr: TimeRange { min_timestamp: 10, max_timestamp: 40 },
-        found: FoundSeries { segments, names: name.to_vec(), ..Default::default() },
+        found: FoundSeries { segments, names: name.to_vec(), blocks: blocks.len(), ..Default::default() },
         blocks,
         files: vec![file],
         deadline: Deadline::new(clock::now_nanos(), Duration::from_secs(60), ""),

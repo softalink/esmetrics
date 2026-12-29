@@ -11,6 +11,7 @@ use vm_util::atomicutil::CachePadded;
 use super::calls::BlockHandler;
 use super::errors::{LimitExceededError, TmpBlocksFileError};
 use super::found_series::{FoundSeries, Segment};
+use super::series_update::{SeriesUpdates, Update};
 use super::tmp_blocks_file::TmpBlocksFile;
 
 flag!(MAX_SAMPLES_PER_QUERY: i64, "search.maxSamplesPerQuery", 1_000_000_000,
@@ -140,10 +141,10 @@ pub(super) struct Shard {
 }
 
 impl Shard {
-    pub(super) fn new(id: usize, counters: Arc<SampleCounters>) -> Self {
+    pub(super) fn new(id: usize, counters: Arc<SampleCounters>, merge_label: &str) -> Self {
         Self {
             id,
-            found: FoundSeries::default(),
+            found: FoundSeries { updates: SeriesUpdates::new(merge_label), ..FoundSeries::default() },
             blocks: Vec::new(),
             file: BlocksFile::new(),
             counters,
@@ -185,6 +186,9 @@ impl BlockHandler for Shard {
             self.found.names.truncate(s.name_start);
         }
         self.found.segments.truncate(segments);
+        if let Some(updates) = &mut self.found.updates {
+            updates.truncate(segments);
+        }
         self.blocks.truncate(blocks);
         self.found.blocks = blocks;
         self.found.samples = samples;
@@ -204,10 +208,32 @@ impl BlockHandler for Shard {
             let (name_start, first_block) = (found.names.len(), self.blocks.len());
             found.segments.push(Segment { name_start, first_block, next: 0 });
             found.names.extend_from_slice(metric_name);
+            if let Some(updates) = &mut found.updates {
+                updates.try_add(metric_name, found.segments.len() - 1).context(TmpBlocksFileError)?;
+            }
         }
         self.blocks.push(addr);
         found.blocks = self.blocks.len();
         Ok(())
+    }
+}
+
+impl SeriesUpdates {
+    /// Forgets the updates starting with the given segment.
+    fn truncate(&mut self, segments: usize) {
+        self.updates.truncate(self.updates.partition_point(|u| (u.segment as usize) < segments));
+        self.names.truncate(self.updates.last().map_or(0, |u| u.name.end));
+    }
+
+    /// Adds the updates of another node, whose segments follow the first `segments` ones.
+    fn append(&mut self, src: Self, segments: usize) {
+        let names = self.names.len();
+        self.names.extend_from_slice(&src.names);
+        self.updates.extend(src.updates.into_iter().map(|u| Update {
+            name: names + u.name.start..names + u.name.end,
+            segment: segments as u32 + u.segment,
+            ..u
+        }));
     }
 }
 
@@ -220,6 +246,9 @@ pub(super) fn merge_shards(shards: Vec<Shard>) -> (FoundSeries, Vec<BlockAddr>, 
     let mut files = vec![file];
     for shard in shards {
         let (names, first_block) = (found.names.len(), blocks.len());
+        if let (Some(updates), Some(src)) = (&mut found.updates, shard.found.updates) {
+            updates.append(src, found.segments.len());
+        }
         let shift = |s: Segment| Segment {
             name_start: names + s.name_start,
             first_block: first_block + s.first_block,

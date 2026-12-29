@@ -2,14 +2,19 @@
 use std::sync::mpsc;
 use std::thread;
 
+use vm_promql::searchutil::Deadline;
 use vm_storage::storage::block::Block;
+use vm_storage::storage::metric_name::MetricName;
 use vm_storage::storage::time::TimeRange;
 use vm_storage::storage::tsid::Tsid;
+use vm_storage::tenant::Tenant;
 
 use super::super::errors::find;
+use super::super::search::Results;
 use super::super::tmp_blocks_file::{
     TMP_BLOCKS_DIR, TMP_BLOCKS_DIR_TEST_LOCK, init_tmp_blocks_dir, max_inmemory_tmp_blocks_file,
 };
+use super::super::unpack::Buffers;
 use super::*;
 
 fn intn(n: i64) -> i64 {
@@ -172,7 +177,7 @@ fn series(shards: Vec<Shard>) -> Vec<(String, Vec<u32>)> {
 
 #[test]
 fn repeated_request_replaces_its_blocks() {
-    let mut shard = Shard::new(0, Arc::new(SampleCounters::new(1)));
+    let mut shard = Shard::new(0, Arc::new(SampleCounters::new(1)), "");
     // The tenants are searched one after another.
     shard.start_request();
     shard.restart();
@@ -196,7 +201,7 @@ fn repeated_request_replaces_its_blocks() {
 fn blocks_of_nodes_are_joined() {
     let counters = Arc::new(SampleCounters::new(4));
     let new_shard = |id: usize, names: &[&[u8]]| {
-        let mut shard = Shard::new(id, Arc::clone(&counters));
+        let mut shard = Shard::new(id, Arc::clone(&counters), "");
         shard.start_request();
         names.iter().for_each(|name| shard.process(&metric_block(name, &[1])).unwrap());
         shard
@@ -209,6 +214,55 @@ fn blocks_of_nodes_are_joined() {
     let want = [("a", vec![0, 2]), ("b", vec![0, 1, 1]), ("c", vec![1])];
     assert_eq!(got, want.map(|(name, shards)| (name.to_owned(), shards)));
     assert!(series(Vec::new()).is_empty());
+}
+
+/// The updates of a series may be on other nodes.
+#[test]
+fn series_updates_of_nodes_are_joined() {
+    let name = |project_id: u32, tags: &[(&str, &str)]| {
+        let mut mn = MetricName { metric_group: b"foo".to_vec(), ..MetricName::default() };
+        mn.tenant = Tenant { account_id: 1, project_id };
+        tags.iter().for_each(|(key, value)| mn.add_tag(key, value));
+        let mut name = Vec::new();
+        mn.marshal(&mut name);
+        name
+    };
+    let counters = Arc::new(SampleCounters::new(2));
+    let mut shards: Vec<Shard> = (0..2).map(|id| Shard::new(id, Arc::clone(&counters), "rev")).collect();
+    let mut process = |i: usize, name: &[u8], timestamps: &[i64]| shards[i].process(&metric_block(name, timestamps));
+    process(0, &name(2, &[("rev", "3")]), &[20, 21]).unwrap();
+    process(0, &name(2, &[]), &[10, 20, 30, 40]).unwrap();
+    process(1, &name(2, &[("a", "b")]), &[1]).unwrap();
+    process(1, &name(2, &[("rev", "2")]), &[19, 22]).unwrap();
+    process(1, &name(2, &[("rev", "3")]), &[25]).unwrap();
+    // The series of another tenant isn't updated.
+    process(1, &name(3, &[]), &[20]).unwrap();
+
+    // The updates of a failed attempt are forgotten.
+    shards[1].start_request();
+    shards[1].process(&metric_block(&name(2, &[("rev", "4")]), &[10, 40])).unwrap();
+    shards[1].restart();
+    shards[1].process(&metric_block(&name(2, &[("rev", "5")]), &[41])).unwrap();
+
+    let err = shards[1].process(&metric_block(&name(2, &[("rev", "x")]), &[41])).unwrap_err();
+    assert!(find::<TmpBlocksFileError>(&err).is_some());
+    let want = r#"cannot write MetricBlock to temporary blocks file: cannot parse update revision from "rev" label value of series AccountID=1, ProjectID=2, foo{rev="x"}: strconv.ParseInt: parsing "x": invalid syntax"#;
+    assert_eq!(format!("{err:#}"), want);
+    shards[1].restart();
+    shards[1].process(&metric_block(&name(2, &[("rev", "5")]), &[41])).unwrap();
+
+    shards.iter_mut().for_each(|shard| shard.file.finalize().unwrap());
+    let (found, blocks, files) = merge_shards(shards);
+    let tr = TimeRange { min_timestamp: 0, max_timestamp: 100 };
+    let results = Results { tr, found, blocks, files, deadline: Deadline::default(), is_multi_tenant: false };
+    let mut b = Buffers::get();
+    let mut got = Vec::new();
+    for i in 0..results.found.len() {
+        assert_eq!(results.unpack(i, &mut b).unwrap(), 0);
+        let mn = &b.series.metric_name;
+        got.push((mn.tenant.project_id, mn.tags.len(), b.series.timestamps.clone()));
+    }
+    assert_eq!(got, [(2, 0, vec![10, 19, 20, 21, 25, 30, 40, 41]), (2, 1, vec![1]), (3, 0, vec![20])]);
 }
 
 /// Nothing received from a node may cause a panic.
@@ -224,7 +278,9 @@ fn invalid_blocks() {
         for bit in 0..8 {
             let mut raw = valid.clone();
             raw[i] ^= 1 << bit;
-            let mut shard = Shard::new(0, Arc::new(SampleCounters::new(1)));
+            let mut shard = Shard::new(0, Arc::new(SampleCounters::new(1)), "");
+            let _ = shard.process(&raw);
+            let mut shard = Shard::new(0, Arc::new(SampleCounters::new(1)), "rev");
             let _ = shard.process(&raw);
         }
     }

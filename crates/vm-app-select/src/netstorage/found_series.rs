@@ -1,6 +1,8 @@
 //! The series found by a search, with the positions of their blocks.
 use xxhash_rust::xxh64::xxh64;
 
+use super::series_update::SeriesUpdates;
+
 /// A run of adjacent blocks with the same metric id. It ends where the next one starts.
 pub(super) struct Segment {
     pub(super) name_start: usize,
@@ -19,6 +21,8 @@ pub(super) struct FoundSeries {
     pub(super) names: Vec<u8>,
     pub(super) blocks: usize,
     pub(super) samples: usize,
+    /// The segments which don't belong to a series, but update it. It is `None` unless the query asks for updates.
+    pub(super) updates: Option<SeriesUpdates>,
 }
 
 impl FoundSeries {
@@ -31,13 +35,35 @@ impl FoundSeries {
         &self.names[self.segments[segment].name_start..end]
     }
 
+    /// Returns the segments of the series starting with the segment `head`.
+    pub(super) fn linked_segments(&self, head: usize) -> impl Iterator<Item = usize> {
+        std::iter::successors(Some(head), |&segment| match self.segments[segment].next {
+            0 => None,
+            next => Some(next as usize),
+        })
+    }
+
+    /// Returns the blocks of the segment.
+    pub(super) fn segment_blocks(&self, segment: usize) -> std::ops::Range<usize> {
+        let end = self.segments.get(segment + 1).map_or(self.blocks, |s| s.first_block);
+        self.segments[segment].first_block..end
+    }
+
     /// Links the segments with the same name. They exist if the series was registered several
     /// times, for example in different partitions, with different metric ids.
     pub(super) fn link_segments(&mut self) {
-        let mut hashes: Vec<(u64, u32)> =
-            (0..self.segments.len()).map(|i| (xxh64(self.name(i), 0), i as u32)).collect();
-        hashes.sort_unstable();
+        // The segments which no series starts with. It is empty if there are none.
         let mut is_tail = Vec::new();
+        if let Some(updates) = &mut self.updates {
+            updates.sort();
+            is_tail.resize(self.segments.len(), false);
+            updates.updates.iter().for_each(|u| is_tail[u.segment as usize] = true);
+        }
+        let mut hashes: Vec<(u64, u32)> = (0..self.segments.len())
+            .filter(|&i| is_tail.get(i) != Some(&true))
+            .map(|i| (xxh64(self.name(i), 0), i as u32))
+            .collect();
+        hashes.sort_unstable();
         for group in hashes.chunk_by(|a, b| a.0 == b.0).filter(|group| group.len() > 1) {
             is_tail.resize(self.segments.len(), false);
             for (i, &(_, segment)) in group.iter().enumerate() {
