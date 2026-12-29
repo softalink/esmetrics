@@ -164,6 +164,7 @@ def next_port(target):
 
 def accept(branch):
     here = lambda *args: run("git", *args, cwd=ROOT).strip()
+    fetch_graph()
     commit = here("rev-parse", f"{branch}^{{commit}}")
     version, trees = parse_pin(here("show", f"{commit}:UPSTREAM"))
     _, current = parse_pin(here("show", "master:UPSTREAM"))
