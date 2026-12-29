@@ -87,7 +87,11 @@ impl Flag {
             (None, Kind::Timestamp) => String::new(),
         };
         let default = if default.is_empty() { default } else { format!(" (default: {default})") };
-        let env = if self.env.is_empty() { String::new() } else { format!(" [${}]", self.env) };
+        let env = match self.env {
+            "" => String::new(),
+            env if cfg!(windows) => format!(" [%{env}%]"),
+            env => format!(" [${env}]"),
+        };
         (names, format!("{}{env}", format!("{}{default}", self.usage).trim()))
     }
 }

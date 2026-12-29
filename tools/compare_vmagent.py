@@ -163,7 +163,9 @@ def metric_names(metrics):
 
 def mask_name(name):
     name = re.sub(r"/queue-(go|rust)\"", '/queue"', name)
+    name = name.replace(r"\\", "/")  # paths on Windows
     name = re.sub(r'(path="[^"]*)queue-(go|rust)(/persistent-queue/\d+_)[0-9A-F]{16}', r"\1\3HASH", name)
+    name = re.sub(r'(path="[^"]*)queue-(go|rust)"', r'\1queue"', name)
     return re.sub(r"127\.0\.0\.1:\d+", "ADDR", name)
 
 
