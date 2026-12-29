@@ -323,3 +323,5 @@
   - TSBS cpu-only, 4000 hosts, 1 day, 3 alternating runs per side in the rehearsal, results `u99-*` and `u99c-*` in `~/esmetrics-ref/work`. Medians Go -> Rust, single-node: CPU load 666.2 -> 116.1 s, CPU queries
     800.2 -> 359.8 s, peak RSS 1092 -> 591.4 MB, merged storage 129.1 -> 105.2 MB, query latency 0.45x-0.87x. Cluster: 824 -> 465.4 s, 970.7 -> 458.4 s, 2712 -> 1424 MB, 142.8 -> 120.3 MB,
     0.46x-1.00x (`single-groupby-1-1-1` is level). Queries with `merge_latest_label` weren't measured.
+  - Gates: all but `fmt` passed at 9a91a65 (`vmagent` in the second run, the known difference in time). The longer version broke the formatting of 5 lines, which `begin` formats now. After this, the gates which only need
+    this repository and `-help` were run again; the programs are the same.
