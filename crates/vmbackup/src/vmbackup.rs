@@ -186,7 +186,7 @@ fn has_filepath_prefix(path: &str, prefix: &str) -> bool {
     let Some(path) = path.strip_prefix("fs://") else { return false };
     let (Ok(path), Ok(prefix)) = (abs(path), abs(prefix)) else { return false };
     // If the path can be related only with . as first char, then it isn't inside of the prefix.
-    path == prefix || rel(&prefix, &path).is_some_and(|r| !r.starts_with('.'))
+    rel(&prefix, &path).is_some_and(|r| r == "." || !r.starts_with('.'))
 }
 
 fn new_origin_fs(ctx: &Context) -> Result<Box<dyn RemoteFs>> {

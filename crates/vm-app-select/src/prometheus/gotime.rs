@@ -43,8 +43,8 @@ impl Zone {
 
 fn local_zone(unix: i64) -> (String, i64) {
     match vm_runtime::os::local_zone(unix) {
-        Some(zone) if !zone.name.is_empty() => (zone.name, zone.offset),
-        _ => ("UTC".to_owned(), 0),
+        Some(zone) => (zone.name, zone.offset),
+        None => ("UTC".to_owned(), 0),
     }
 }
 

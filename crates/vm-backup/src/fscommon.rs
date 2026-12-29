@@ -22,8 +22,7 @@ enum Target {
 fn resolve_symlink(path: &str) -> Result<Target> {
     // All the symlinks on the way are followed, so the result is either a file or a directory.
     let real = match fs::canonicalize(path) {
-        // The special prefix of Windows doesn't allow for slashes.
-        Ok(p) => clean(utf8(p.into_os_string())?.trim_start_matches(r"\\?\")),
+        Ok(p) => clean(&without_verbatim_prefix(utf8(p.into_os_string())?)),
         Err(e) if e.kind() == ErrorKind::NotFound => return Ok(Target::Nowhere),
         // ERROR_INVALID_NAME
         Err(e) if cfg!(windows) && e.raw_os_error() == Some(123) => return Ok(Target::Nowhere),
@@ -31,6 +30,14 @@ fn resolve_symlink(path: &str) -> Result<Target> {
     };
     let info = fs::metadata(&real).with_context(|| format!("cannot stat {real:?} from symlink {path:?}"))?;
     Ok(if info.is_dir() { Target::Dir(real) } else { Target::File })
+}
+
+/// Paths with this prefix of Windows, which `canonicalize` adds, can't have slashes.
+fn without_verbatim_prefix(path: String) -> String {
+    match path.strip_prefix(r"\\?\UNC\") {
+        Some(rest) => format!(r"\\{rest}"),
+        None => path.strip_prefix(r"\\?\").map_or(path.clone(), str::to_owned),
+    }
 }
 
 /// Names of parts are strings in the object storages.
@@ -144,7 +151,7 @@ fn remove_if_empty(dir: &str, depth: usize) -> Result<bool> {
                     .with_context(|| format!("cannot list files at {real:?} from symlink {path:?}"))?;
                 if is_target_empty {
                     infof!("removing symlink that points to empty dir {:?}", path);
-                    fs::remove_file(&path).with_context(|| format!("cannot remove {path:?}"))?;
+                    vm_fs::fs::remove_file_or_link(&path).with_context(|| format!("cannot remove {path:?}"))?;
                 } else {
                     is_empty = false;
                 }
@@ -190,6 +197,13 @@ mod tests {
     fn write(path: String) {
         mkdir_all_for(&path).unwrap();
         fs::write(path, "x").unwrap();
+    }
+
+    #[test]
+    fn verbatim_prefixes() {
+        for (path, want) in [(r"\\?\C:\a", r"C:\a"), (r"\\?\UNC\server\share\a", r"\\server\share\a"), ("/a", "/a")] {
+            assert_eq!(without_verbatim_prefix(path.to_owned()), want);
+        }
     }
 
     #[test]

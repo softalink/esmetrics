@@ -202,7 +202,7 @@ users:
         ]
         .concat(),
         &format!(
-            r#"cannot parse public key from file "{public_key_file}": failed to parse key "invalidPEM": failed to decode PEM block containing public key"#
+            r#"cannot parse public key from file {public_key_file:?}: failed to parse key "invalidPEM": failed to decode PEM block containing public key"#
         ),
     );
     // unsupported placeholder in a URL path

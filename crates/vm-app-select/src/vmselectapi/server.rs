@@ -104,7 +104,7 @@ pub(super) struct Shared {
     conns: Arc<ConnsMap>,
     /// The open connections, which Go declares as a counter.
     open_conns: Arc<Counter>,
-    stopping: AtomicBool,
+    stopping: Arc<AtomicBool>,
 }
 
 impl Shared {
@@ -235,7 +235,10 @@ fn is_expected_error(err: &anyhow::Error) -> bool {
         || err.chain().filter_map(|e| e.downcast_ref::<io::Error>()).any(|e| {
             // The connection was interrupted by a network glitch or by the client, which
             // notices it on its own.
-            matches!(e.kind(), io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset)
+            matches!(
+                e.kind(),
+                io::ErrorKind::BrokenPipe | io::ErrorKind::ConnectionReset | io::ErrorKind::ConnectionAborted
+            )
         })
 }
 
@@ -246,9 +249,9 @@ fn accept_loop(ln: &TcpListener, shared: &Arc<Shared>) {
         if shared.is_stopping() {
             break;
         }
-        let conn = accepted
-            .and_then(|a| a.into_stream())
-            .and_then(|(stream, peer)| Ok((Arc::new(ServerConn::new(stream, peer.to_string())?), peer)));
+        let conn = accepted.and_then(|a| a.into_stream()).and_then(|(stream, peer)| {
+            Ok((Arc::new(ServerConn::new(stream, peer.to_string(), Arc::clone(&shared.stopping))?), peer))
+        });
         let (conn, peer) = match conn {
             Ok(conn) => conn,
             Err(e) => {
@@ -314,7 +317,7 @@ impl Server {
             limit_rx,
             conns: ConnsMap::new("vmselect"),
             open_conns,
-            stopping: AtomicBool::new(false),
+            stopping: Arc::default(),
         });
         let (listener, thread_shared) = (Arc::clone(&ln), Arc::clone(&shared));
         let accept_thread = std::thread::Builder::new()

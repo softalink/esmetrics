@@ -21,6 +21,7 @@ use vm_http::url::{Url, Values};
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::{fatalf, flagutil, logger, procutil, redact};
 use vm_util::contextutil::Context;
+use vm_util::pathutil::split_volume;
 
 use file::{TestGroup, UnitTestFile};
 use server::{Server, set_flag};
@@ -129,8 +130,9 @@ fn resolve_rule_file(test_file: &str, rule_file: &str) -> String {
         return rule_file.to_owned();
     }
     let dir = test_file.rsplit_once('/').map_or("", |(dir, _)| if dir.is_empty() { "/" } else { dir });
+    let (volume, dir) = split_volume(dir);
     let joined = vm_alert::vmalertutil::join_path(&[dir, rule_file]);
-    if joined.is_empty() { ".".to_owned() } else { joined }
+    if joined.is_empty() { ".".to_owned() } else { format!("{volume}{joined}") }
 }
 
 impl Runner {

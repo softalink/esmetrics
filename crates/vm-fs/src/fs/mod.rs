@@ -5,6 +5,7 @@ use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
 
+use anyhow::Context;
 use parking_lot::Mutex;
 use vm_runtime::gofmt::quote;
 use vm_runtime::{clock, metrics, panicf};
@@ -253,14 +254,15 @@ pub fn must_hard_link_files(src_dir: impl AsRef<Path>, dst_dir: impl AsRef<Path>
 }
 
 /// Creates a relative symlink to `src` at `dst`. The caller syncs the parent of `dst`.
-pub fn must_symlink_relative(src: impl AsRef<Path>, dst: impl AsRef<Path>) {
+///
+/// Go panics on errors. On Windows ordinary users can't create symlinks by default, so a request for a snapshot
+/// would end the process.
+pub fn symlink_relative(src: impl AsRef<Path>, dst: impl AsRef<Path>) -> anyhow::Result<()> {
     let (src, dst) = (src.as_ref(), dst.as_ref());
     let Some(relative) = relative_path(parent_dir(dst), src) else {
         panicf!("FATAL: cannot make relative path for srcPath={src:?}");
     };
-    if let Err(e) = sys::symlink_dir(&relative, dst) {
-        panicf!("FATAL: cannot make a symlink: {dst:?}: {e}");
-    }
+    sys::symlink_dir(&relative, dst).with_context(|| format!("cannot make a symlink: {dst:?}"))
 }
 
 /// `filepath.Rel`. `None` if `base` can't be related to `target` lexically.

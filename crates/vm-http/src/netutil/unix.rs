@@ -26,6 +26,11 @@ mod windows {
 
     use socket2::{Domain, SockAddr, Socket, Type};
 
+    /// The system counts in milliseconds, and zero means no timeout.
+    fn rounded_up(timeout: Option<Duration>) -> Option<Duration> {
+        timeout.map(|t| t.max(Duration::from_millis(1)))
+    }
+
     /// A connection over a unix socket.
     #[derive(Debug)]
     pub struct UnixStream(Socket);
@@ -51,11 +56,11 @@ mod windows {
         }
 
         pub fn set_read_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
-            self.0.set_read_timeout(timeout)
+            self.0.set_read_timeout(rounded_up(timeout))
         }
 
         pub fn set_write_timeout(&self, timeout: Option<Duration>) -> io::Result<()> {
-            self.0.set_write_timeout(timeout)
+            self.0.set_write_timeout(rounded_up(timeout))
         }
     }
 

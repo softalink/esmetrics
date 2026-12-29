@@ -37,7 +37,7 @@ fn writes_copies_and_removes() {
     }
 
     let link = links.join("rel");
-    must_symlink_relative(&src, &link);
+    symlink_relative(&src, &link).unwrap();
     assert_eq!(std::fs::read_link(&link).unwrap(), Path::new("../src"));
 
     must_remove_dir_contents(&links);

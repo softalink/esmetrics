@@ -3,25 +3,9 @@
 //! `std::path::Path::join` keeps `..` and lets an absolute second path replace the first one, so the check
 //! whether a part stays inside of a directory and the opened path must both come from here.
 
-/// Splits off the volume, which is empty except on Windows: `C:` or `//server/share`. There, all the results have
-/// slashes instead of backslashes, which the system accepts, too.
-fn split_volume(path: &str) -> (&str, &str) {
-    if cfg!(not(windows)) {
-        return ("", path);
-    }
-    let b = path.as_bytes();
-    if b.len() >= 2 && b[0].is_ascii_alphabetic() && b[1] == b':' {
-        return path.split_at(2);
-    }
-    if let Some((server, rest)) = path.strip_prefix("//").and_then(|rest| rest.split_once('/')) {
-        let share = rest.split('/').next().unwrap_or_default();
-        if !server.is_empty() && !share.is_empty() {
-            return path.split_at(2 + server.len() + 1 + share.len());
-        }
-    }
-    ("", path)
-}
+use vm_util::pathutil::split_volume;
 
+/// On Windows all the results have slashes instead of backslashes, which the system accepts, too.
 fn to_slash(path: &str) -> std::borrow::Cow<'_, str> {
     if cfg!(windows) { path.replace('\\', "/").into() } else { path.into() }
 }
@@ -30,7 +14,8 @@ fn to_slash(path: &str) -> std::borrow::Cow<'_, str> {
 pub fn is_abs(path: &str) -> bool {
     let path = to_slash(path);
     let (volume, rest) = split_volume(&path);
-    (cfg!(not(windows)) || !volume.is_empty()) && rest.starts_with('/')
+    // The root of a share may lack its slash.
+    volume.starts_with("//") || (cfg!(not(windows)) || !volume.is_empty()) && rest.starts_with('/')
 }
 
 /// `filepath.Clean`.
@@ -52,6 +37,7 @@ pub fn clean(path: &str) -> String {
     let joined = out.join("/");
     match (rooted, joined.is_empty()) {
         (true, _) => format!("{volume}/{joined}"),
+        (false, true) if volume.starts_with("//") => volume.to_owned(),
         (false, true) => format!("{volume}."),
         (false, false) => format!("{volume}{joined}"),
     }
@@ -92,10 +78,15 @@ pub fn abs(path: &str) -> std::io::Result<String> {
     Ok(join(&std::env::current_dir()?.to_string_lossy(), path))
 }
 
+/// Names of files differ only in case on Windows.
+fn is_same_name(a: &str, b: &str) -> bool {
+    a == b || cfg!(windows) && a.to_lowercase() == b.to_lowercase()
+}
+
 /// `filepath.Rel`; `None` if `target` can't be made relative to `base`.
 pub fn rel(base: &str, target: &str) -> Option<String> {
     let (base, target) = (clean(base), clean(target));
-    if base == target {
+    if is_same_name(&base, &target) {
         return Some(".".to_owned());
     }
     let ((base_volume, base), (target_volume, target)) = (split_volume(&base), split_volume(&target));
@@ -104,7 +95,7 @@ pub fn rel(base: &str, target: &str) -> Option<String> {
     }
     let elems = |p: &str| p.split('/').filter(|e| !e.is_empty() && *e != ".").map(str::to_owned).collect::<Vec<_>>();
     let (base, target) = (elems(base), elems(target));
-    let common = base.iter().zip(&target).take_while(|(a, b)| a == b).count();
+    let common = base.iter().zip(&target).take_while(|(a, b)| is_same_name(a, b)).count();
     if base[common..].iter().any(|e| e == "..") {
         return None;
     }
@@ -126,15 +117,18 @@ mod tests {
             ("C:a/..", "C:."),
             (r"\\server\share\a\..\..\b", "//server/share/b"),
             (r"a\..\..\b", "../b"),
+            (r"\\server\share", "//server/share"),
         ] {
             assert_eq!(clean(path), want, "{path:?}");
         }
-        assert!(is_abs(r"C:\a") && is_abs("C:/") && is_abs(r"\\server\share\a"));
+        assert!(is_abs(r"C:\a") && is_abs("C:/") && is_abs(r"\\server\share\a") && is_abs(r"\\server\share"));
         assert!(!is_abs(r"\a") && !is_abs("C:a") && !is_abs("a"));
         assert_eq!(join(r"C:\a", r"..\..\b"), "C:/b");
         assert_eq!((base(r"C:\a\b\"), dir(r"C:\a\b")), ("b", "C:/a".to_owned()));
         assert_eq!(rel(r"C:\a", r"c:\a\b\c").as_deref(), Some("b/c"));
         assert_eq!(rel(r"C:\a", r"D:\a"), None);
+        assert_eq!(rel(r"C:\Data", r"C:\data\x").as_deref(), Some("x"));
+        assert_eq!(rel(r"C:\Data", r"C:\data").as_deref(), Some("."));
     }
 
     // The expected values come from Go.

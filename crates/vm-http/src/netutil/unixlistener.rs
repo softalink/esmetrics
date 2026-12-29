@@ -6,6 +6,7 @@ use vm_runtime::metrics::{self, Counter};
 use vm_runtime::os::RawFd;
 
 use super::connslots::ConnSlots;
+use super::tcplistener::is_aborted_conn;
 use super::unix::{UnixListener as StdUnixListener, UnixStream, is_socket};
 use super::{ConnMetrics, StatStream};
 
@@ -53,6 +54,9 @@ impl UnixListener {
     pub fn accept(&self) -> io::Result<StatStream<UnixStream>> {
         loop {
             let result = self.inner.accept();
+            if is_aborted_conn(&result) {
+                continue;
+            }
             self.accepts.inc();
             let (conn, _) = result.inspect_err(|_| self.accept_errors.inc())?;
             if let Some(slots) = ConnSlots::acquire(1, &self.addr) {

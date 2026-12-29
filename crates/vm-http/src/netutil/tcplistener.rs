@@ -51,6 +51,37 @@ pub struct TcpListener {
     cm: ConnMetrics,
 }
 
+/// Whether accepting failed because the client has already broken its connection. Windows reports this, while Linux returns
+/// such a connection. As in Go, it isn't an error of the listener.
+pub(super) fn is_aborted_conn<T>(result: &io::Result<T>) -> bool {
+    const ERROR_NETNAME_DELETED: i32 = 64;
+    cfg!(windows)
+        && result.as_ref().is_err_and(|e| {
+            e.kind() == io::ErrorKind::ConnectionReset || e.raw_os_error() == Some(ERROR_NETNAME_DELETED)
+        })
+}
+
+/// Binds a socket to the first possible address with `bind_std`. `[::]` includes the IPv4 addresses, which isn't the default
+/// on Windows.
+#[cfg(windows)]
+fn bind<T: From<socket2::Socket>>(
+    addrs: &[SocketAddr],
+    bind_std: impl Fn(&[SocketAddr]) -> io::Result<T>,
+    kind: socket2::Type,
+) -> io::Result<T> {
+    let [addr @ SocketAddr::V6(v6)] = addrs else { return bind_std(addrs) };
+    if !v6.ip().is_unspecified() {
+        return bind_std(addrs);
+    }
+    let socket = socket2::Socket::new(socket2::Domain::IPV6, kind, None)?;
+    socket.set_only_v6(false)?;
+    socket.bind(&(*addr).into())?;
+    if kind == socket2::Type::STREAM {
+        socket.listen(128)?;
+    }
+    Ok(socket.into())
+}
+
 /// The addresses Go's `net.Listen` binds to: an empty host means all the addresses.
 fn listen_addrs(addr: &str) -> io::Result<Vec<SocketAddr>> {
     let v6 = tcp6_enabled();
@@ -68,7 +99,11 @@ fn listen_addrs(addr: &str) -> io::Result<Vec<SocketAddr>> {
 
 /// `net.ListenPacket(netutil.GetUDPNetwork(), addr)`.
 pub fn listen_udp(addr: &str) -> io::Result<net::UdpSocket> {
-    net::UdpSocket::bind(&listen_addrs(addr)?[..])
+    let addrs = listen_addrs(addr)?;
+    #[cfg(windows)]
+    return bind(&addrs, |addrs| net::UdpSocket::bind(addrs), socket2::Type::DGRAM);
+    #[cfg(unix)]
+    net::UdpSocket::bind(&addrs[..])
 }
 
 impl TcpListener {
@@ -79,7 +114,11 @@ impl TcpListener {
                 "listening address {addr:?} looks like IPv6, but IPv6 is disabled; the server will listen on IPv4 only. Pass -enableTCP6 command-line flag to enable IPv6 support"
             );
         }
-        let inner = net::TcpListener::bind(&listen_addrs(addr)?[..])?;
+        let addrs = listen_addrs(addr)?;
+        #[cfg(windows)]
+        let inner = bind(&addrs, |addrs| net::TcpListener::bind(addrs), socket2::Type::STREAM)?;
+        #[cfg(unix)]
+        let inner = net::TcpListener::bind(&addrs[..])?;
         let labels = format!("name={name:?}, addr={addr:?}");
         Ok(Self {
             local_addr: inner.local_addr()?,
@@ -126,6 +165,9 @@ impl TcpListener {
     pub fn accept(&self) -> io::Result<Accepted> {
         let (conn, peer, slots) = loop {
             let result = self.inner.accept();
+            if is_aborted_conn(&result) {
+                continue;
+            }
             self.accepts.inc();
             let (conn, peer) = result.inspect_err(|_| self.accept_errors.inc())?;
             if let Some(slots) = ConnSlots::acquire(self.fds_per_conn, &self.local_addr) {

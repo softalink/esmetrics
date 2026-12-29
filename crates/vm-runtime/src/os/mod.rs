@@ -100,6 +100,15 @@ mod tests {
         assert!(!matches!((&ours).read(&mut [0; 10]), Ok(1..)));
     }
 
+    /// Whoever polls must learn otherwise that the connection was shut down by this process.
+    #[cfg(windows)]
+    #[test]
+    fn a_later_poll_does_not_see_a_local_shutdown() {
+        let (ours, _theirs) = pair();
+        shutdown_fd(fd(&ours));
+        assert_eq!(poll_one(fd(&ours), POLLIN | HANGUP_EVENTS, Duration::from_millis(300)).revents, 0);
+    }
+
     #[test]
     fn shutdown_write_ends_the_stream_of_the_peer_only() {
         let (mut ours, mut theirs) = pair();
