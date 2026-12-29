@@ -125,7 +125,7 @@ def ported():
     # The last commit before UPSTREAM changes is the finished port of the version before.
     changes = here("log", "--first-parent", "--format=%H", "master", "--", "UPSTREAM")
     commits = here("rev-parse", "master", *(f"{c}^" for c in changes[:-1]))
-    commits += here("for-each-ref", "--format=%(objectname)", *(f"refs/tags/{t}" for t in here("tag") if number(t)))
+    commits += [t for t in here("tag") if number(t)]
     result = []
     for commit in commits:
         version, trees = parse_pin(run("git", "show", f"{commit}:UPSTREAM", cwd=ROOT))
