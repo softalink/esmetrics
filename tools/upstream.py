@@ -472,6 +472,8 @@ def begin(new, refs):
     old_tests = read_manifest()
     bump(VERSION, new, commits)
     copy_vmui(home)
+    # The length of the version decides where the lines with it break.
+    run("cargo", "fmt", "--all", cwd=ROOT)
     print(run(sys.executable, "tools/test_manifest.py", "gen", cwd=ROOT), end="")
     text = work_list(VERSION, new, home, changes, entries, changed_tests(old_tests, read_manifest()))
     os.makedirs(os.path.dirname(list_path(new)), exist_ok=True)
