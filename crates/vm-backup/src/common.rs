@@ -168,7 +168,7 @@ impl Part {
     /// It resolves `../../` sequences and prevents path traversal outside `dir`.
     pub fn is_local_path_inside_dir(&self, dir: &str) -> bool {
         let dir = clean(dir);
-        dir == "/" || self.local_path(&dir).strip_prefix(&dir).is_some_and(|rest| rest.starts_with('/'))
+        dir.ends_with('/') || self.local_path(&dir).strip_prefix(&dir).is_some_and(|rest| rest.starts_with('/'))
     }
 }
 

@@ -19,19 +19,8 @@ pub fn available_cpus() -> usize {
     CPUS.max_procs
 }
 
-/// `runtime.NumCPU`: the CPUs in the affinity mask of the process.
-fn num_cpu() -> usize {
-    // SAFETY: cpu_set_t is a plain bit mask, for which all zeroes is a valid value.
-    let mut set: libc::cpu_set_t = unsafe { std::mem::zeroed() };
-    // SAFETY: the size passed matches the buffer.
-    let ok = unsafe { libc::sched_getaffinity(0, size_of::<libc::cpu_set_t>(), &raw mut set) } == 0;
-    // SAFETY: the set was filled by the kernel.
-    let n = if ok { unsafe { libc::CPU_COUNT(&set) } } else { 0 };
-    usize::try_from(n).unwrap_or(0).max(1)
-}
-
 fn detect() -> Cpus {
-    let num_cpu = num_cpu();
+    let num_cpu = crate::os::num_cpu();
     let online = std::fs::read_to_string("/sys/devices/system/cpu/online").ok();
     let host = online.map(|s| count_cpus(&s)).filter(|&n| n > 0);
     let quota = cpu_quota_generic();

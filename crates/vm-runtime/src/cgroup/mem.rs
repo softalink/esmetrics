@@ -78,8 +78,7 @@ fn hierarchical_memory_limit(sysfs_prefix: &str, cgroup_path: &str) -> Result<i6
 
 /// cgroup v1 reports unlimited as `i64::MAX` rounded down to the page size.
 fn normalize_memory_limit_v1(n: i64) -> i64 {
-    // SAFETY: sysconf has no preconditions.
-    let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) }.max(1);
+    let page_size = crate::os::page_size().cast_signed().max(1);
     let no_limit = i64::MAX / page_size * page_size;
     if n <= 0 || n >= no_limit { 0 } else { n }
 }
@@ -122,8 +121,7 @@ mod tests {
 
     #[test]
     fn normalize_memory_limit_v1() {
-        // SAFETY: sysconf has no preconditions.
-        let page_size = unsafe { libc::sysconf(libc::_SC_PAGESIZE) };
+        let page_size = crate::os::page_size().cast_signed();
         for (limit, want) in [
             // finite
             (1073741824, 1073741824),

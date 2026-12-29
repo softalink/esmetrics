@@ -1,7 +1,6 @@
 //! `server.go`: accepting and serving the connections of `vmselect`.
 use std::io;
 use std::net::SocketAddr;
-use std::os::fd::AsRawFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
@@ -259,7 +258,7 @@ fn accept_loop(ln: &TcpListener, shared: &Arc<Shared>) {
             }
         };
         // Accepted connections aren't logged, since `vmselect` re-establishes idle ones often.
-        let Some(guard) = shared.conns.add(conn.socket().as_raw_fd(), peer) else { break };
+        let Some(guard) = shared.conns.add(conn.fd(), peer) else { break };
         shared.open_conns.inc();
         let thread_shared = Arc::clone(shared);
         threads.retain(|t| !t.is_finished());

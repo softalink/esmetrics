@@ -2,6 +2,8 @@
 use std::io::{self, Read, Write};
 use std::time::{Duration, Instant};
 
+use vm_runtime::os;
+
 use super::BodyStream;
 use super::transport::parse_head;
 use crate::cancel::Canceler;
@@ -77,11 +79,11 @@ fn write_unless_answered(wire: &mut Wire, data: &[u8], cancel: &Canceler) -> io:
     for part in data.chunks(CHUNK_SIZE) {
         // The socket is writable once a third of its buffer is free, which is more than a part.
         loop {
-            let events = cancel.wait(fd, libc::POLLIN | libc::POLLOUT, wire.deadline)?;
-            if events & libc::POLLIN != 0 && has_response(wire)? {
+            let events = cancel.wait(fd, os::POLLIN | os::POLLOUT, wire.deadline)?;
+            if events & os::POLLIN != 0 && has_response(wire)? {
                 return Ok(Sent::Partly);
             }
-            if events & !libc::POLLIN != 0 {
+            if events & !os::POLLIN != 0 {
                 break;
             }
         }

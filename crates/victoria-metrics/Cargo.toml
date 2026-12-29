@@ -24,6 +24,7 @@ vm-promscrape = { workspace = true }
 vm-promql = { workspace = true }
 
 [dev-dependencies]
+vm-testutil = { workspace = true }
 regex = { workspace = true }
 tempfile = { workspace = true }
 vm-util = { workspace = true }

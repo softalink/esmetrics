@@ -7,6 +7,8 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
+use vm_testutil::process;
+
 const BINARY: &str = env!("CARGO_BIN_EXE_vmauth");
 /// `user:password`
 const BASIC_AUTH: &str = "Authorization: Basic dXNlcjpwYXNzd29yZA==\r\n";
@@ -42,7 +44,7 @@ struct Vmauth {
 impl Vmauth {
     /// Starts vmauth and waits for `servers` listeners.
     fn start(config: &Path, flags: &[&str], servers: usize) -> Self {
-        let mut child = Command::new(BINARY)
+        let mut child = process::interruptible(&mut Command::new(BINARY))
             .arg(format!("-auth.config={}", config.display()))
             .args(flags)
             .stderr(Stdio::piped())
@@ -62,13 +64,17 @@ impl Vmauth {
         Vmauth { child, addrs }
     }
 
-    fn signal(&self, name: &str) {
-        assert!(Command::new("kill").args([name, &self.child.id().to_string()]).status().unwrap().success());
+    /// Reloads the config with SIGHUP, or over HTTP if there is no such signal.
+    fn reload(&self) {
+        #[cfg(unix)]
+        process::signal(&self.child, vm_runtime::procutil::SIGHUP);
+        #[cfg(windows)]
+        assert_eq!(get(self.addrs[0], "/-/reload", "").0, 200);
     }
 
-    /// Stops vmauth with SIGTERM and checks its exit code.
+    /// Stops vmauth and checks its exit code.
     fn stop(mut self) {
-        self.signal("-TERM");
+        process::interrupt(&self.child);
         assert!(self.child.wait().unwrap().success());
     }
 }
@@ -114,7 +120,7 @@ fn router_reloads_the_config_on_sighup() {
         "users:\n- name: user1\n  username: user\n  password: password\n  url_map:\n  - src_paths: ['/backend/health']\n    url_prefix: {url}\n"
     );
     std::fs::write(&config, new_config).unwrap();
-    vmauth.signal("-HUP");
+    vmauth.reload();
     let start = Instant::now();
     while !get(addr, "/metrics", "").1.contains("\nvmauth_config_last_reload_total 1\n") {
         assert!(start.elapsed() < Duration::from_secs(20), "the config wasn't reloaded");
@@ -138,7 +144,7 @@ fn router_reloads_the_config_on_sighup() {
 
     // An invalid config leaves the previous one in place.
     std::fs::write(&config, "foo: bar").unwrap();
-    vmauth.signal("-HUP");
+    vmauth.reload();
     let start = Instant::now();
     while !get(addr, "/metrics", "").1.contains("\nvmauth_config_last_reload_errors_total 1\n") {
         assert!(start.elapsed() < Duration::from_secs(20), "the reload didn't fail");

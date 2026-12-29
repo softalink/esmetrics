@@ -1,5 +1,6 @@
 //! Environment variables which aren't valid UTF-8 are substituted byte for byte, as in Go.
 //! The variables are read once per process, so the test runs itself again with them set.
+#![cfg(unix)]
 use std::ffi::OsStr;
 use std::os::unix::ffi::OsStrExt;
 use std::process::Command;

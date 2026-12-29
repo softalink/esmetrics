@@ -7,13 +7,16 @@ use std::io;
 
 use anyhow::{Result, anyhow, bail};
 
-use super::time::Location;
+use super::Location;
 
 /// `lib/time/zoneinfo.zip` of the Go 1.27.5 toolchain (tzdata 2026c, public domain), which
 /// holds the same bytes as the string embedded by its `time/tzdata` package.
 static EMBEDDED: &[u8] = include_bytes!("zoneinfo.zip");
 
 /// The zone directories of the system.
+#[cfg(windows)]
+const PLATFORM_SOURCES: [&str; 0] = [];
+#[cfg(unix)]
 const PLATFORM_SOURCES: [&str; 4] =
     ["/usr/share/zoneinfo/", "/usr/share/lib/zoneinfo/", "/usr/lib/locale/TZ/", "/etc/zoneinfo"];
 
@@ -45,7 +48,14 @@ pub(super) fn load(name: &str) -> Result<Location> {
         .map_err(|err| anyhow!(first_err.or(err).unwrap_or_else(|| format!("unknown time zone {name}"))))
 }
 
+/// The zone of the system. As in Go, `TZ` isn't used.
+#[cfg(windows)]
+fn local() -> Location {
+    super::windows::local().map_or_else(Location::utc, |zone| zone.location)
+}
+
 /// The zone of `TZ`, or the one of the system without `TZ`. Falls back to UTC.
+#[cfg(unix)]
 fn local() -> Location {
     let loaded = match std::env::var_os("TZ") {
         None => load_location("localtime", &["/etc"]).ok(),

@@ -8,7 +8,7 @@ use vm_runtime::gofmt::format_duration;
 use vm_util::formatutil::humanize_bytes;
 
 use crate::common::{Part, RemoteFs};
-use crate::filepath::clean;
+use crate::filepath::{clean, is_abs};
 use crate::{Context, azremote, fsremote, gcsremote, s3remote};
 
 flag!(OBJECT_METADATA: String, "objectMetadata", String::new(),
@@ -99,7 +99,7 @@ pub fn new_remote_fs(ctx: &Context, path: &str) -> Result<Box<dyn RemoteFs>> {
     };
     match scheme {
         "fs" => {
-            if !dir.starts_with('/') {
+            if !is_abs(dir) {
                 bail!("dir must be absolute; got {dir:?}");
             }
             Ok(Box::new(fsremote::Fs { dir: clean(dir) }))

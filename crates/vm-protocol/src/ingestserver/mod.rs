@@ -8,7 +8,6 @@ pub mod opentsdbhttp;
 use std::fmt::Display;
 use std::io::{self, Read};
 use std::net::{Ipv4Addr, Ipv6Addr, SocketAddr, UdpSocket};
-use std::os::fd::{BorrowedFd, RawFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::thread::JoinHandle;
@@ -17,6 +16,7 @@ use std::time::Duration;
 use vm_http::netutil::{Accepted, BoxStream, TcpListener, listen_udp, report_conn_without_thread};
 use vm_runtime::gofmt::Quoted;
 use vm_runtime::metrics::{Counter, get_or_create_counter};
+use vm_runtime::os::{self, RawFd};
 use vm_runtime::{cgroup, clock, errorf, fatalf, infof};
 
 use crate::pending::Pending;
@@ -61,8 +61,7 @@ inventory::submit! {
 /// The local address of the socket, for error messages.
 fn local_addr_of(fd: RawFd) -> String {
     // SAFETY: the caller owns the open connection with this descriptor.
-    let socket = unsafe { BorrowedFd::borrow_raw(fd) };
-    let addr = socket.try_clone_to_owned().and_then(|fd| std::net::TcpStream::from(fd).local_addr());
+    let addr = unsafe { os::dup_tcp(fd) }.and_then(|conn| conn.local_addr());
     addr.map(|a| a.to_string()).unwrap_or_default()
 }
 

@@ -1,4 +1,5 @@
 //! The limits of the process. This test changes them, so it has its own binary.
+#![cfg(unix)]
 use vm_runtime::procutil;
 
 fn set_soft_limit(resource: libc::__rlimit_resource_t, value: u64) {

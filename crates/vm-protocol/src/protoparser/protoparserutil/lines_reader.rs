@@ -90,9 +90,7 @@ pub fn read_lines_block_ext(
 }
 
 fn memrchr(c: u8, s: &[u8]) -> Option<usize> {
-    // SAFETY: the pointer and length describe the live slice `s`.
-    let p = unsafe { libc::memrchr(s.as_ptr().cast(), i32::from(c), s.len()) };
-    (!p.is_null()).then(|| p as usize - s.as_ptr() as usize)
+    vm_util::bytesutil::memrchr(c, s)
 }
 
 fn is_eof_like(e: &io::Error) -> bool {

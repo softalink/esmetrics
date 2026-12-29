@@ -56,12 +56,7 @@ pub fn coarse_secs() -> u64 {
     if FAKE.load(Ordering::Relaxed) {
         return now_secs();
     }
-    let mut ts = libc::timespec { tv_sec: 0, tv_nsec: 0 };
-    // SAFETY: `ts` is valid for the write.
-    if unsafe { libc::clock_gettime(libc::CLOCK_REALTIME_COARSE, &raw mut ts) } != 0 {
-        return now_secs();
-    }
-    u64::try_from(ts.tv_sec).unwrap_or_default()
+    crate::os::coarse_unix_secs().unwrap_or_else(now_secs)
 }
 
 /// Sleeps for `d` on the current clock.

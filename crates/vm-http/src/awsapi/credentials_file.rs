@@ -4,6 +4,7 @@ use std::io;
 use std::path::PathBuf;
 
 use anyhow::{Context, Result, bail};
+use vm_runtime::os::HOME_VAR;
 
 use super::config::{Credentials, getenv};
 
@@ -12,9 +13,9 @@ fn path_of(env_name: &str, file: &str) -> Result<PathBuf> {
     if !path.is_empty() {
         return Ok(path.into());
     }
-    let home = getenv("HOME");
+    let home = getenv(HOME_VAR);
     if home.is_empty() {
-        bail!("cannot get home directory: $HOME is not defined");
+        bail!("cannot get home directory: ${HOME_VAR} is not defined");
     }
     Ok(PathBuf::from(home).join(".aws").join(file))
 }

@@ -3,14 +3,14 @@
 use std::cell::RefCell;
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
-use std::os::fd::RawFd;
-use std::os::unix::net::UnixStream;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 use crossbeam_channel::{Receiver, bounded, never, select};
 use parking_lot::Mutex;
-use vm_http::netutil::{BoxStream, DialError, DialFunc, Stream, dial_maybe_srv};
+use vm_http::netutil::unix::UnixStream;
+use vm_http::netutil::{BoxStream, DialError, DialFunc, Stream, dial_maybe_srv, shutdown_fd};
+use vm_runtime::os::RawFd;
 
 use super::Context;
 use crate::redact::redact_url;
@@ -50,9 +50,8 @@ struct Open {
 
 impl Open {
     fn shutdown(&self) {
-        // SAFETY: shutdown only takes the descriptor number, and the entry is in the
-        // registry, whose lock the caller holds, so the socket hasn't been closed.
-        unsafe { libc::shutdown(self.fd, libc::SHUT_RDWR) };
+        // The entry is in the registry, whose lock the caller holds, so the socket hasn't been closed.
+        shutdown_fd(self.fd);
     }
 }
 

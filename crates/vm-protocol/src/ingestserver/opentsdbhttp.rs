@@ -2,7 +2,6 @@
 use std::collections::HashMap;
 use std::io::{self, BufRead, BufReader, Read};
 use std::net::SocketAddr;
-use std::os::fd::RawFd;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -13,6 +12,7 @@ use vm_http::httpserver::{
     errorf, status_text, trailers_len,
 };
 use vm_http::netutil::{Stream, TcpListener, shutdown_fd, shutdown_write};
+use vm_runtime::os::RawFd;
 use vm_runtime::{clock, fatalf, infof};
 
 use super::{Counters, TcpServer, quoted};

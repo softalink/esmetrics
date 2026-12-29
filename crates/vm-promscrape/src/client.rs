@@ -1,12 +1,12 @@
 //! The HTTP client of one target.
 use std::io::{self, Read};
-use std::os::unix::net::UnixStream;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result, anyhow, bail};
 use vm_http::client::{Client as HttpClient, Proxy, Request, Response, RoundTripper};
 use vm_http::httputil::new_transport;
+use vm_http::netutil::unix::UnixStream;
 use vm_http::netutil::{BoxStream, DialError, DialFunc, new_stat_dial_func};
 use vm_http::promauth::Options;
 use vm_runtime::gofmt::Quoted;

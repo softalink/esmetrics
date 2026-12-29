@@ -29,3 +29,9 @@ vm-protocol = { workspace = true }
 vm-runtime = { workspace = true }
 vm-storage = { workspace = true }
 vm-util = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }
+
+[dev-dependencies]
+vm-testutil = { workspace = true }

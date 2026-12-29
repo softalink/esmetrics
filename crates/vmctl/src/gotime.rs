@@ -1,11 +1,10 @@
 //! The part of Go's `time.Time` which the commands need: instants with a time zone, RFC 3339 and `String()`.
 use std::cmp::Ordering;
-use std::ffi::CStr;
 use std::fmt;
 
 use anyhow::{Result, anyhow};
-use vm_runtime::clock;
 use vm_runtime::gofmt::quote;
+use vm_runtime::{clock, os};
 use vm_util::timeutil::{civil_from_days, days_from_civil};
 
 const RFC3339: &str = "2006-01-02T15:04:05Z07:00";
@@ -23,15 +22,10 @@ pub enum Zone {
 
 /// The offset and the abbreviation of the local zone at the given Unix time.
 fn local_zone(unix_secs: i64) -> (i32, String) {
-    // SAFETY: an all-zero `tm` is valid.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: both pointers are valid for the call.
-    if unsafe { libc::localtime_r(&raw const unix_secs, &raw mut tm) }.is_null() || tm.tm_zone.is_null() {
-        return (0, "UTC".to_owned());
+    match os::local_zone(unix_secs) {
+        Some(zone) if !zone.name.is_empty() => (zone.offset as i32, zone.name),
+        _ => (0, "UTC".to_owned()),
     }
-    // SAFETY: a non-null `tm_zone` set by `localtime_r` is a NUL-terminated string.
-    let name = unsafe { CStr::from_ptr(tm.tm_zone) }.to_string_lossy().into_owned();
-    (tm.tm_gmtoff as i32, name)
 }
 
 /// An instant which is shown in a time zone. Comparisons ignore the zone, like `Time.Equal`.

@@ -28,7 +28,7 @@ pub fn new_remote_fs(ctx: &Context, cfg: &Config) -> Result<Arc<dyn RemoteFs>> {
     };
     Ok(match scheme {
         "fs" => {
-            if !dir.starts_with('/') {
+            if !vm_backup::is_abs(dir) {
                 bail!("dir must be absolute; got {dir:?}");
             }
             Arc::new(fsremote::Fs { dir: clean(dir) })

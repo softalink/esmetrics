@@ -86,6 +86,7 @@ fn buffers_across_chunk_boundaries() {
     assert_eq!(got, [1, b'x', b'y', 4]);
 }
 
+#[cfg(unix)]
 #[test]
 fn write_error_is_sticky() {
     let mut w = Writer::must_create("/dev/full", false);
@@ -99,8 +100,11 @@ fn write_error_is_sticky() {
     assert!(msg.starts_with("FATAL: cannot flush buffered data to file \"/dev/full\""), "{msg}");
 }
 
+#[cfg(unix)]
 #[test]
 fn partly_written_buffer_is_not_written_again() {
+    use std::os::fd::AsRawFd;
+
     let (mut rx, tx) = io::pipe().unwrap();
     let fd = tx.as_raw_fd();
     // SAFETY: the descriptor is owned by `tx`.

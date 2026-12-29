@@ -3,6 +3,7 @@ mod bytebuffer;
 mod fast_cache;
 mod find;
 mod internstring;
+mod memchr;
 mod prehashed;
 
 use std::borrow::Cow;
@@ -13,6 +14,7 @@ pub use find::index;
 pub use internstring::{
     CACHE_EXPIRE_DURATION, DISABLE_CACHE, INTERN_STRING_MAX_LEN, intern_bytes, intern_string, itoa,
 };
+pub use memchr::{memchr, memrchr};
 
 /// Resizes `b` to `n` bytes, keeping the contents. The capacity is rounded to the next power of 2
 /// when a reallocation is needed. New bytes are zero.

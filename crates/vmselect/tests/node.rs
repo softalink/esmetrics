@@ -19,6 +19,7 @@ use vm_storage::storage::metric_name::marshal_metric_name_raw;
 use vm_storage::storage::metricsmetadata;
 use vm_storage::storage::tsid::Tsid;
 use vm_storage::tenant::Tenant;
+use vm_testutil::process::{interrupt, interruptible};
 use xxhash_rust::xxh64::xxh64;
 
 fn sized(data: &[u8]) -> Vec<u8> {
@@ -229,7 +230,7 @@ impl Node {
         let http = unused_addr();
         let binary = std::env::var("VMSELECT_PATH").unwrap_or_else(|_| env!("CARGO_BIN_EXE_vmselect").to_owned());
         let log = dir.join("log");
-        let process = Command::new(binary)
+        let process = interruptible(&mut Command::new(binary))
             .args([format!("-storageNode={storage}"), format!("-httpListenAddr={http}")])
             .args([format!("-cacheDataPath={}", dir.join("cache").display()), "-loggerLevel=ERROR".to_owned()])
             .args(args)
@@ -264,9 +265,7 @@ impl Node {
     }
 
     fn stop(mut self) {
-        let pid = libc::pid_t::try_from(self.process.id()).unwrap();
-        // SAFETY: the process is a child which hasn't been waited for, so the pid is valid.
-        assert_eq!(unsafe { libc::kill(pid, libc::SIGINT) }, 0);
+        interrupt(&self.process);
         let status = self.process.wait().unwrap();
         assert!(status.success(), "{status}: {}", String::from_utf8_lossy(&std::fs::read(&self.log).unwrap()));
         // A panic of a thread doesn't stop a debug build.

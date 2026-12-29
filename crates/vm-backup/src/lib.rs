@@ -18,4 +18,4 @@ mod testutil;
 
 pub use checksum::crc32c;
 pub use context::Context;
-pub use filepath::{abs, base, clean, join, rel};
+pub use filepath::{abs, base, clean, is_abs, join, rel};

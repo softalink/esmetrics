@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Instant;
 
 use parking_lot::Mutex;
+use vm_runtime::os;
 
 pub use chunks::{BareLf, ChunkSizes, MAX_CHUNK_LINE, check_chunk_end, trailers_len};
 
@@ -111,7 +112,7 @@ impl Wire {
         if let Some(cancel) = &self.cancel
             && !self.stream.has_buffered_data()
         {
-            cancel.wait(self.stream.raw_fd(), libc::POLLIN, self.deadline)?;
+            cancel.wait(self.stream.raw_fd(), os::POLLIN, self.deadline)?;
         }
         self.apply_deadline()
     }

@@ -1,20 +1,9 @@
-//! `app/vmctl/terminal`, and the terminal settings which the progress bars need.
 use std::fs::File;
 use std::os::fd::AsRawFd;
 use std::sync::LazyLock;
 
 use anyhow::{Context, Result};
 use parking_lot::Mutex;
-
-/// Returns true if the file descriptor is terminal.
-fn is_terminal(fd: i32) -> bool {
-    // SAFETY: `isatty` accepts any descriptor.
-    unsafe { libc::isatty(fd) == 1 }
-}
-
-pub fn is_stdout_terminal() -> bool {
-    is_terminal(libc::STDOUT_FILENO)
-}
 
 /// The controlling terminal; stdin if there is none.
 fn tty() -> i32 {

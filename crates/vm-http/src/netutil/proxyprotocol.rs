@@ -1,12 +1,12 @@
 //! The HAProxy proxy protocol v2, <https://www.haproxy.org/download/1.8/doc/proxy-protocol.txt>.
 use std::io::{self, Read, Write};
 use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, SocketAddr};
-use std::os::fd::RawFd;
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
 
 use anyhow::{Context, Result, bail};
 use vm_runtime::logger::{self, LogThrottler};
+use vm_runtime::os::RawFd;
 
 use super::Stream;
 

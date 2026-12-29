@@ -177,8 +177,7 @@ pub fn reset_rollup_result_cache() {
 
 fn new_key_prefix() -> u64 {
     let mut buf = [0u8; 8];
-    let random = std::fs::File::open("/dev/urandom").and_then(|mut f| std::io::Read::read_exact(&mut f, &mut buf));
-    if let Err(err) = random {
+    if let Err(err) = vm_runtime::os::fill_random(&mut buf) {
         panicf!("FATAL: cannot read random data for rollupResultCacheKeyPrefix: {}", err);
     }
     unmarshal_uint64(&buf)

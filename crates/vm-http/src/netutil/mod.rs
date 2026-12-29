@@ -9,6 +9,7 @@ mod stream;
 mod tcpdialer;
 mod tcplistener;
 pub mod tls;
+pub mod unix;
 mod unixlistener;
 
 pub use conn_pool::{ConnPool, init_concurrent_dial_limit};
@@ -19,16 +20,25 @@ pub(crate) use statconn::ConnStats;
 pub use statconn::{ConnMetrics, StatStream};
 pub use statdial::{DialError, DialFunc, dial_maybe_srv, dial_tcp, is_unix_socket_dial_error, new_stat_dial_func};
 pub use stream::{BoxStream, Stream};
-pub use stream::{shutdown_fd, shutdown_write};
 pub use tcpdialer::TcpDialer;
 pub use tcplistener::{Accepted, TcpListener, enable_ipv6, listen_udp, tcp_network, tcp6_enabled, udp_network};
 pub use unixlistener::UnixListener;
+pub use vm_runtime::os::{shutdown_fd, shutdown_listener, shutdown_write};
 
 /// Whether `err` is a remote side disconnect which isn't worth logging.
 pub fn is_trivial_network_error(err: &impl std::fmt::Display) -> bool {
     let s = err.to_string();
-    // The first two are Go's texts, the others are std's.
-    ["broken pipe", "reset by peer", "Broken pipe", "Connection reset by peer"].iter().any(|t| s.contains(t))
+    // The first two are Go's texts, the next ones are std's. The texts of Windows depend on its language, the codes don't:
+    // WSAECONNABORTED and WSAECONNRESET.
+    let texts = [
+        "broken pipe",
+        "reset by peer",
+        "Broken pipe",
+        "Connection reset by peer",
+        "(os error 10053)",
+        "(os error 10054)",
+    ];
+    texts.iter().any(|t| s.contains(t))
 }
 
 /// Go's `net.SplitHostPort`, with its error texts.

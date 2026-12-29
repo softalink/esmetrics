@@ -2,7 +2,6 @@
 use std::collections::HashMap;
 use std::io;
 use std::net::SocketAddr;
-use std::os::fd::{AsRawFd, RawFd};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicI64, AtomicU64, Ordering};
 use std::time::{Duration, Instant};
@@ -10,6 +9,7 @@ use std::time::{Duration, Instant};
 use anyhow::{Result, anyhow, bail};
 use crossbeam_channel::{Receiver, Sender};
 use parking_lot::{Condvar, Mutex};
+use vm_runtime::os::RawFd;
 use vm_runtime::{clock, counter, errorf, fatalf, infof, logger, panicf, warnf};
 
 use super::framing::BodyFraming;
@@ -18,7 +18,7 @@ use super::response::{MAX_DRAIN_BYTES, ResponseWriter, status_text};
 use super::routes::{builtin_routes_handler, handler_wrapper};
 use super::{Handler, ServeOptions, flags};
 use crate::headers::Headers;
-use crate::netutil::{self, BoxStream, TcpListener, UnixListener, shutdown_fd, shutdown_write};
+use crate::netutil::{self, BoxStream, TcpListener, UnixListener, shutdown_fd, shutdown_listener, shutdown_write};
 use crate::url::Url;
 use crate::wire::{BareLf, Framing, SharedWire, Wire};
 
@@ -149,8 +149,8 @@ fn serve_one(addr: &str, idx: usize, handler: Arc<Handler>, opts: &ServeOptions)
 
     let state = Arc::new(ServerState::new(handler, opts.disable_builtin_routes));
     let (listener_fd, local_addr) = match &listener {
-        Listener::Tcp(l) => (l.inner.as_raw_fd(), Some(l.local_addr())),
-        Listener::Unix(l) => (l.inner.as_raw_fd(), None),
+        Listener::Tcp(l) => (l.raw_fd(), Some(l.local_addr())),
+        Listener::Unix(l) => (l.raw_fd(), None),
     };
     let accept_state = Arc::clone(&state);
     let name = addr.to_owned();
@@ -179,9 +179,11 @@ fn accept_loop(listener: &Listener, state: &Arc<ServerState>, addr: &str) {
                 connect
             }),
         };
+        if state.closing.load(Ordering::Acquire) {
+            return;
+        }
         match accepted {
             Ok(connect) => spawn_conn(state, connect, addr),
-            Err(_) if state.closing.load(Ordering::Acquire) => return,
             Err(err) => {
                 errorf!("temporary error when listening for addr {addr:?}: {err}");
                 std::thread::sleep(Duration::from_secs(1));
@@ -272,7 +274,8 @@ fn serve_conn(state: &Arc<ServerState>, connect: Connect) {
 /// Go reports TLS handshake failures, except the ones caused by TCP health checks.
 fn log_tls_error(remote_addr: &str, err: &io::Error) {
     let msg = err.to_string();
-    let noise = ["reset by peer", "Connection reset", "close_notify"].iter().any(|s| msg.contains(s));
+    let noise =
+        ["reset by peer", "Connection reset", "(os error 10054)", "close_notify"].iter().any(|s| msg.contains(s));
     let tls = err.get_ref().is_some_and(|e| e.is::<rustls::Error>()) || msg == "TLS handshake timeout";
     if tls && !noise {
         logger::std_error_logger().print(&format!("http: TLS handshake error from {remote_addr}: {msg}"));
@@ -602,7 +605,7 @@ fn stop_one(addr: &str) -> Result<()> {
     let cancel_after = max - (max / 5).min(Duration::from_secs(2));
     let start = Instant::now();
     state.closing.store(true, Ordering::Release);
-    shutdown_fd(server.listener_fd);
+    shutdown_listener(server.listener_fd);
     if server.accept_thread.join().is_err() {
         bail!("BUG: the accept thread of {addr:?} panicked");
     }

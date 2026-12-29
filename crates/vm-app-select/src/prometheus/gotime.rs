@@ -1,5 +1,4 @@
 //! `Time.Format` and the needed part of `time.Parse` of Go.
-use std::ffi::CStr;
 use std::io::Write;
 
 use anyhow::{Result, bail};
@@ -43,16 +42,10 @@ impl Zone {
 }
 
 fn local_zone(unix: i64) -> (String, i64) {
-    let time = unix as libc::time_t;
-    // SAFETY: an all-zero `tm` is a valid value of this plain C struct.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: both pointers are valid for the duration of the call.
-    if unsafe { libc::localtime_r(&time, &mut tm) }.is_null() || tm.tm_zone.is_null() {
-        return ("UTC".to_owned(), 0);
+    match vm_runtime::os::local_zone(unix) {
+        Some(zone) if !zone.name.is_empty() => (zone.name, zone.offset),
+        _ => ("UTC".to_owned(), 0),
     }
-    // SAFETY: a non-null `tm_zone` set by `localtime_r` is a NUL-terminated string.
-    let name = unsafe { CStr::from_ptr(tm.tm_zone) }.to_string_lossy().into_owned();
-    (name, tm.tm_gmtoff as i64)
 }
 
 /// Year, month and day of the given day since the Unix epoch.

@@ -74,6 +74,9 @@ fn location_name(name: &str) -> Result<&str> {
     if name.contains("..") || name.starts_with(['/', '\\']) {
         bail!("cannot load timezone {}: time: invalid location name", quoted());
     }
+    if cfg!(windows) && vm_runtime::tz::Location::load(name).is_ok() {
+        return Ok(name);
+    }
     let dirs = ["/usr/share/zoneinfo", "/usr/share/lib/zoneinfo", "/usr/lib/locale/TZ"];
     let zoneinfo = std::env::var("ZONEINFO").ok();
     let is_tz_file =

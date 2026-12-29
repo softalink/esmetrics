@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicBool, Ordering};
 
-use super::{write_counter_f64, write_counter_u64, write_gauge_u64};
+use super::super::{write_counter_f64, write_counter_u64, write_gauge_u64};
 
 /// See `proc_stat.go` of prometheus/procfs.
 const USER_HZ: f64 = 100.0;

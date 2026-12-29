@@ -51,8 +51,10 @@ impl TokenSource {
     pub fn new(http: HttpClient, path: &str, env: Env<'_>) -> Result<TokenSource> {
         let explicit =
             Some(path.to_owned()).filter(|p| !p.is_empty()).or_else(|| env("GOOGLE_APPLICATION_CREDENTIALS"));
-        let config_dir =
-            env("CLOUDSDK_CONFIG").unwrap_or_else(|| format!("{}/.config/gcloud", env("HOME").unwrap_or_default()));
+        let config_dir = env("CLOUDSDK_CONFIG").unwrap_or_else(|| {
+            let (base, dir) = if cfg!(windows) { ("APPDATA", "gcloud") } else { ("HOME", ".config/gcloud") };
+            format!("{}/{dir}", env(base).unwrap_or_default())
+        });
         let well_known = format!("{config_dir}/application_default_credentials.json");
         let file = explicit.or_else(|| Path::new(&well_known).is_file().then_some(well_known));
         let grant = match file {

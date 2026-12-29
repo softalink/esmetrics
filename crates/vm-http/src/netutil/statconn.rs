@@ -1,6 +1,5 @@
 use std::collections::HashMap;
 use std::io::{self, Read, Write};
-use std::os::fd::RawFd;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::sync::{Arc, LazyLock};
 use std::time::Duration;
@@ -8,6 +7,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use vm_runtime::clock;
 use vm_runtime::metrics::{self, Counter, Set};
+use vm_runtime::os::RawFd;
 
 use super::Stream;
 use super::connslots::ConnSlots;

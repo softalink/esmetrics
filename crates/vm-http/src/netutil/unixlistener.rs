@@ -1,17 +1,17 @@
 use std::io;
-use std::os::unix::fs::FileTypeExt;
-use std::os::unix::net::{UnixListener as StdUnixListener, UnixStream};
 use std::sync::Arc;
 
 use anyhow::{Context, Result, bail};
 use vm_runtime::metrics::{self, Counter};
+use vm_runtime::os::RawFd;
 
 use super::connslots::ConnSlots;
+use super::unix::{UnixListener as StdUnixListener, UnixStream, is_socket};
 use super::{ConnMetrics, StatStream};
 
 /// A unix socket listener gathering connection stats.
 pub struct UnixListener {
-    pub(crate) inner: StdUnixListener,
+    inner: StdUnixListener,
     addr: String,
     accepts: Arc<Counter>,
     accept_errors: Arc<Counter>,
@@ -33,6 +33,16 @@ impl UnixListener {
             )),
             cm: ConnMetrics::new("vm_unixlistener", name, addr),
         })
+    }
+
+    #[cfg(unix)]
+    pub(crate) fn raw_fd(&self) -> RawFd {
+        std::os::fd::AsRawFd::as_raw_fd(&self.inner)
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn raw_fd(&self) -> RawFd {
+        std::os::windows::io::AsRawSocket::as_raw_socket(&self.inner) as RawFd
     }
 
     pub fn addr(&self) -> &str {
@@ -62,7 +72,7 @@ impl Drop for UnixListener {
 fn remove_previous_socket_file(addr: &str) -> Result<()> {
     // Connecting to a regular file is refused too, so a typo in addr would unlink an unrelated file.
     if let Ok(meta) = std::fs::symlink_metadata(addr)
-        && !meta.file_type().is_socket()
+        && !is_socket(&meta)
     {
         bail!("file {addr:?} already exists and is not a socket");
     }
@@ -79,8 +89,6 @@ fn remove_previous_socket_file(addr: &str) -> Result<()> {
 
 #[cfg(test)]
 mod tests {
-    use std::os::unix::fs::PermissionsExt;
-
     use super::*;
 
     /// A stale socket file, as left by an unclean shutdown.
@@ -122,12 +130,13 @@ mod tests {
         let dir = socket_temp_dir();
         let path = |name: &str| dir.path().join(name).display().to_string();
 
+        #[cfg(unix)]
         // Must fail when existing socket file returns permissions denied error.
         // Root bypasses the permission checks.
         // SAFETY: geteuid has no preconditions.
         if unsafe { libc::geteuid() } != 0 {
             create_stale_socket(&path("1.sock"));
-            std::fs::set_permissions(path("1.sock"), std::fs::Permissions::from_mode(0o111)).unwrap();
+            std::fs::set_permissions(path("1.sock"), std::os::unix::fs::PermissionsExt::from_mode(0o111)).unwrap();
             f(&path("1.sock"));
         }
 

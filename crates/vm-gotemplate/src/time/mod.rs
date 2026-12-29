@@ -9,8 +9,6 @@ pub use duration::Duration;
 pub(crate) use format::{MONTHS, WEEKDAYS};
 pub use parse::parse_rfc3339;
 
-use std::ffi::CStr;
-
 const NANOS_PER_SEC: i64 = 1_000_000_000;
 const SECS_PER_DAY: i64 = 86_400;
 /// The seconds from 0001-01-01, Go's zero time, to 1970-01-01.
@@ -244,15 +242,10 @@ impl std::ops::Sub for Time {
 }
 
 fn local_zone(secs: i64) -> (String, i64, bool) {
-    // SAFETY: all-zero bytes are a valid `tm`, whose pointer is null.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: both pointers are valid for the call, and `localtime_r` is thread-safe.
-    if unsafe { libc::localtime_r(&raw const secs, &raw mut tm) }.is_null() || tm.tm_zone.is_null() {
-        return ("UTC".to_owned(), 0, false);
+    match vm_runtime::os::local_zone(secs) {
+        Some(zone) if !zone.name.is_empty() => (zone.name, zone.offset, zone.is_dst),
+        _ => ("UTC".to_owned(), 0, false),
     }
-    // SAFETY: `tm_zone` points to a NUL-terminated name, which libc keeps for the process lifetime.
-    let name = unsafe { CStr::from_ptr(tm.tm_zone) }.to_string_lossy().into_owned();
-    (name, tm.tm_gmtoff, tm.tm_isdst > 0)
 }
 
 /// Days since 1970-01-01; the month may be out of range.

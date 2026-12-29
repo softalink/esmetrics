@@ -78,13 +78,16 @@ impl Resolver for SystemResolver {
 }
 
 fn nameservers() -> Vec<SocketAddr> {
-    let conf = std::fs::read_to_string("/etc/resolv.conf").unwrap_or_default();
-    let mut servers: Vec<SocketAddr> = conf
+    #[cfg(unix)]
+    let ips = std::fs::read_to_string("/etc/resolv.conf").unwrap_or_default();
+    #[cfg(unix)]
+    let ips = ips
         .lines()
         .filter_map(|l| l.trim().strip_prefix("nameserver"))
-        .filter_map(|ip| ip.trim().parse::<IpAddr>().ok())
-        .map(|ip| SocketAddr::new(ip, 53))
-        .collect();
+        .filter_map(|ip| ip.trim().parse::<IpAddr>().ok());
+    #[cfg(windows)]
+    let ips = vm_runtime::os::dns_servers().unwrap_or_default().into_iter();
+    let mut servers: Vec<SocketAddr> = ips.map(|ip| SocketAddr::new(ip, 53)).collect();
     if servers.is_empty() {
         servers.push(SocketAddr::from(([127, 0, 0, 1], 53)));
     }

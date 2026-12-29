@@ -65,6 +65,12 @@ impl ApiError {
             "timed out",
             "tls handshake timeout",
             "temporary failure in name resolution",
+            // WSAECONNABORTED, WSAECONNRESET, WSAETIMEDOUT, WSAECONNREFUSED and WSATRY_AGAIN, whose texts are translated.
+            "(os error 10053)",
+            "(os error 10054)",
+            "(os error 10060)",
+            "(os error 10061)",
+            "(os error 11002)",
         ];
         retryable.iter().any(|s| text.contains(s))
     }

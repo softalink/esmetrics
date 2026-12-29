@@ -5,5 +5,4 @@ pub(crate) mod rand;
 mod rand_tables;
 pub(crate) mod sort;
 pub(crate) mod strconv;
-pub(crate) mod time;
-mod zoneinfo;
+pub(crate) use vm_runtime::tz as time;

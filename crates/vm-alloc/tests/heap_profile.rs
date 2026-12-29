@@ -1,4 +1,5 @@
 //! Heap profiles of this process. The sampling can't be started twice, so there is one test.
+#![cfg(unix)]
 use std::hint::black_box;
 use std::io::Read;
 

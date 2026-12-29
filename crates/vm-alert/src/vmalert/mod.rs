@@ -220,8 +220,8 @@ fn get_external_url(custom_url: &str) -> Result<Url> {
 }
 
 fn hostname_as_external_url(addr: &str, is_tls: bool) -> Result<Url> {
-    let hostname = std::fs::read_to_string("/proc/sys/kernel/hostname").context("failed to get hostname")?;
+    let hostname = vm_runtime::os::hostname().context("failed to get hostname")?;
     let port = addr.split(':').nth(1).map(|port| format!(":{port}")).unwrap_or_default();
     let scheme = if is_tls { "https" } else { "http" };
-    Url::parse(&format!("{scheme}://{}{port}", hostname.trim()))
+    Url::parse(&format!("{scheme}://{hostname}{port}"))
 }

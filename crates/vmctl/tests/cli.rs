@@ -2,7 +2,6 @@
 use std::collections::HashMap;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::net::TcpListener;
-use std::os::unix::process::CommandExt;
 use std::process::{Command, Stdio};
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::channel;
@@ -10,10 +9,13 @@ use std::sync::{Arc, Mutex};
 use std::time::Duration;
 
 use serde::Deserialize;
+use vm_testutil::process;
 
+#[cfg(unix)]
 /// Is shown after a wrong usage.
 const COMMANDS: &str = "\n\nCOMMANDS:\n   help, h  Shows a list of commands or help for one command";
 
+#[cfg(unix)]
 #[derive(Deserialize)]
 struct Golden {
     /// The help texts of the commands.
@@ -21,6 +23,7 @@ struct Golden {
     cases: Vec<Case>,
 }
 
+#[cfg(unix)]
 #[derive(Deserialize)]
 struct Case {
     args: Vec<String>,
@@ -70,6 +73,7 @@ fn normalize(s: &str) -> String {
     out
 }
 
+#[cfg(unix)]
 /// Inserts the help texts.
 fn expand(out: &str, texts: &HashMap<String, String>) -> String {
     texts.iter().fold(out.to_owned(), |out, (name, text)| {
@@ -82,10 +86,14 @@ fn vmctl(args: &[String], dir: &std::path::Path) -> (i32, String, String) {
     let mut command = Command::new(env!("CARGO_BIN_EXE_vmctl"));
     command.args(args).current_dir(dir).stdin(Stdio::null());
     command.env_clear().envs([("PATH", "/usr/bin:/bin"), ("HOME", "/"), ("TMPDIR", "/tmp"), ("TZ", "UTC")]);
+    // Sockets need it.
+    #[cfg(windows)]
+    command.env("SystemRoot", std::env::var_os("SystemRoot").unwrap());
     // SAFETY: `setsid` is async-signal-safe.
+    #[cfg(unix)]
     unsafe {
         // The progress bars depend on the size of the controlling terminal.
-        command.pre_exec(|| {
+        std::os::unix::process::CommandExt::pre_exec(&mut command, || {
             libc::setsid();
             Ok(())
         });
@@ -95,6 +103,8 @@ fn vmctl(args: &[String], dir: &std::path::Path) -> (i32, String, String) {
     (output.status.code().unwrap(), text(output.stdout), text(output.stderr))
 }
 
+/// The expected output was written on Linux, and it has the error texts of the system.
+#[cfg(unix)]
 #[test]
 fn output_is_the_one_of_go() {
     let golden: Golden = serde_json::from_str(include_str!("../testdata/cli/golden.json")).unwrap();
@@ -308,7 +318,7 @@ fn interrupt(path: &'static str, signals: usize) -> (i32, String, usize) {
     });
     let block = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/tsdb/block");
     let dir = tempfile::tempdir().unwrap();
-    let mut child = Command::new(env!("CARGO_BIN_EXE_vmctl"))
+    let mut child = process::interruptible(&mut Command::new(env!("CARGO_BIN_EXE_vmctl")))
         .args([
             "prometheus",
             "--disable-progress-bar",
@@ -324,8 +334,7 @@ fn interrupt(path: &'static str, signals: usize) -> (i32, String, usize) {
     started.recv_timeout(Duration::from_secs(60)).unwrap();
     let mut stdout = BufReader::new(child.stdout.take().unwrap());
     for i in 0..signals {
-        // SAFETY: a plain syscall for a child which wasn't waited for.
-        assert_eq!(unsafe { libc::kill(child.id() as i32, libc::SIGINT) }, 0);
+        process::interrupt(&child);
         let mut line = String::new();
         while i == 0 && !line.contains("- Execution cancelled") {
             line.clear();

@@ -1,8 +1,8 @@
 //! Regressions found in review.
 use std::io::{Read, Write};
-use std::net::{TcpListener, TcpStream};
+use std::net::TcpListener;
 use std::sync::Arc;
-use std::time::{Duration, Instant};
+use std::time::Duration;
 
 use vm_util::chunkedbuffer;
 
@@ -130,22 +130,26 @@ fn oauth2_errors_hide_credentials() {
 }
 
 /// A listener with a full backlog never completes further handshakes.
-fn full_backlog() -> (TcpListener, Vec<TcpStream>) {
+/// Windows refuses them instead.
+#[cfg(unix)]
+fn full_backlog() -> (TcpListener, Vec<std::net::TcpStream>) {
     let l = TcpListener::bind("127.0.0.1:0").unwrap();
     // SAFETY: listen only takes the descriptor number of the live listener.
     unsafe { libc::listen(std::os::fd::AsRawFd::as_raw_fd(&l), 0) };
     let addr = l.local_addr().unwrap();
-    let fill = (0..4).filter_map(|_| TcpStream::connect_timeout(&addr, Duration::from_millis(200)).ok()).collect();
+    let fill =
+        (0..4).filter_map(|_| std::net::TcpStream::connect_timeout(&addr, Duration::from_millis(200)).ok()).collect();
     (l, fill)
 }
 
+#[cfg(unix)]
 #[test]
 fn stop_interrupts_a_connect() {
     let (l, _fill) = full_backlog();
     let s = sd("http_sd_configs", &format!("url: http://{}/x\n", l.local_addr().unwrap()));
     s.must_start(".", &noop());
     std::thread::sleep(Duration::from_millis(300));
-    let start = Instant::now();
+    let start = std::time::Instant::now();
     s.must_stop();
     assert!(start.elapsed() < Duration::from_secs(5), "{:?}", start.elapsed());
 }

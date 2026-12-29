@@ -33,7 +33,7 @@ fn reads_blocks_of_a_tenant() {
     let dir = tmp.path().join("tenant");
     std::fs::create_dir(&dir).unwrap();
     let source = Path::new(env!("CARGO_MANIFEST_DIR")).join("testdata/tsdb/block").join(ID);
-    std::os::unix::fs::symlink(source, dir.join(ID)).unwrap();
+    vm_testutil::symlink(source, dir.join(ID)).unwrap();
 
     let err = |c: &Client| format!("{:#}", c.explore().err().unwrap());
     assert_eq!(err(&client(&dir)), "failed to fetch index file: bucket-index.json.gz not found");

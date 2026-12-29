@@ -1,7 +1,6 @@
 //! `conns_map.go`: the open connections of a server.
 use std::collections::{BTreeMap, HashMap};
 use std::net::SocketAddr;
-use std::os::fd::RawFd;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
@@ -9,6 +8,7 @@ use std::time::Duration;
 use parking_lot::Mutex;
 use vm_http::netutil::shutdown_fd;
 use vm_runtime::gofmt::format_duration;
+use vm_runtime::os::RawFd;
 use vm_runtime::{clock, infof};
 
 #[derive(Default)]

@@ -289,6 +289,15 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "8cccbe505377e09edd634cc071be482879f2a2c6e8503a71693da34dba924308"
 
 [[package]]
+name = "libmimalloc-sys"
+version = "0.1.49"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6a45a52f43e1c16f667ccfe4dd8c85b7f7c204fd5e3bf46c5b0db9a5c3c0b8e9"
+dependencies = [
+ "cc",
+]
+
+[[package]]
 name = "linux-raw-sys"
 version = "0.12.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -337,6 +346,15 @@ dependencies = [
  "regex",
  "vm-runtime",
  "vm-util",
+]
+
+[[package]]
+name = "mimalloc"
+version = "0.1.52"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "2d4139bb28d14ad1facf21d5eb8825051b326e172d216b39f6d31df53cc97862"
+dependencies = [
+ "libmimalloc-sys",
 ]
 
 [[package]]
@@ -705,6 +723,16 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "199905e6153d6405f9728fe44daace35f8f837bbf830bb6e85fbd5828709a886"
 
 [[package]]
+name = "socket2"
+version = "0.6.7"
+source = "registry+https://github.com/rust-lang/crates.io-index"
+checksum = "6c82ecb6d3ec0fdcb95f7888314ae961077031c05fb6977ed0f27dab5433f17b"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
 name = "subtle"
 version = "2.6.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -809,6 +837,7 @@ dependencies = [
  "vm-protocol",
  "vm-runtime",
  "vm-storage",
+ "vm-testutil",
  "vm-util",
 ]
 
@@ -846,6 +875,7 @@ dependencies = [
  "anyhow",
  "flate2",
  "libc",
+ "mimalloc",
  "tikv-jemalloc-sys",
  "tikv-jemallocator",
 ]
@@ -900,7 +930,6 @@ version = "0.1.0"
 dependencies = [
  "anyhow",
  "crossbeam-channel",
- "libc",
  "parking_lot",
  "tempfile",
  "vm-encoding",
@@ -951,6 +980,7 @@ dependencies = [
  "vm-fs",
  "vm-http",
  "vm-runtime",
+ "vm-testutil",
  "vm-util",
 ]
 
@@ -990,13 +1020,13 @@ dependencies = [
  "parking_lot",
  "tempfile",
  "vm-runtime",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
 name = "vm-gotemplate"
 version = "0.1.0"
 dependencies = [
- "libc",
  "serde_json",
  "vm-runtime",
  "vm-util",
@@ -1009,7 +1039,6 @@ dependencies = [
  "anyhow",
  "crossbeam-channel",
  "inventory",
- "libc",
  "metricsql",
  "parking_lot",
  "rand",
@@ -1062,6 +1091,7 @@ dependencies = [
  "rustls-pemfile",
  "serde_json",
  "sha2",
+ "socket2",
  "tempfile",
  "vm-encoding",
  "vm-protocol",
@@ -1209,6 +1239,7 @@ dependencies = [
  "regex",
  "serde_json",
  "tempfile",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1272,6 +1303,10 @@ dependencies = [
 [[package]]
 name = "vm-testutil"
 version = "0.1.0"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
 
 [[package]]
 name = "vm-util"
@@ -1280,6 +1315,7 @@ dependencies = [
  "anyhow",
  "crossbeam-channel",
  "libc",
+ "memchr",
  "parking_lot",
  "rand",
  "regex",
@@ -1361,6 +1397,7 @@ dependencies = [
  "vm-fs",
  "vm-http",
  "vm-runtime",
+ "vm-testutil",
  "vm-util",
  "xxhash-rust",
  "yaml-rust2",
@@ -1401,7 +1438,9 @@ dependencies = [
  "vm-protocol",
  "vm-runtime",
  "vm-storage",
+ "vm-testutil",
  "vm-util",
+ "windows-sys 0.61.2",
 ]
 
 [[package]]
@@ -1458,6 +1497,7 @@ dependencies = [
  "vm-rpc",
  "vm-runtime",
  "vm-storage-cluster",
+ "vm-testutil",
  "vm-util",
  "xxhash-rust",
 ]
@@ -1481,6 +1521,7 @@ dependencies = [
  "vm-rpc",
  "vm-runtime",
  "vm-storage-cluster",
+ "vm-testutil",
  "vm-util",
 ]
 

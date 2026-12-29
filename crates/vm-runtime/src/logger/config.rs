@@ -115,16 +115,47 @@ fn set_timezone(name: &str) -> Result<bool, String> {
         "" | "UTC" => return Ok(false),
         "Local" => {}
         _ => {
-            // libc silently falls back to UTC for unknown zones, so check the zone first.
-            let path = std::path::Path::new("/usr/share/zoneinfo").join(name);
-            if name.starts_with('/') || name.contains("..") || !path.is_file() {
-                return Err(format!("cannot load timezone {name:?}: unknown time zone {name}"));
-            }
-            // SAFETY: called once at startup, before the app starts threads which read the environment.
-            unsafe { std::env::set_var("TZ", name) };
+            load_timezone(name)?;
         }
     }
     Ok(true)
+}
+
+#[cfg(unix)]
+fn load_timezone(name: &str) -> Result<(), String> {
+    // libc silently falls back to UTC for unknown zones, so check the zone first.
+    let path = std::path::Path::new("/usr/share/zoneinfo").join(name);
+    if name.starts_with('/') || name.contains("..") || !path.is_file() {
+        return Err(format!("cannot load timezone {name:?}: unknown time zone {name}"));
+    }
+    // SAFETY: called once at startup, before the app starts threads which read the environment.
+    unsafe { std::env::set_var("TZ", name) };
+    Ok(())
+}
+
+/// The zone of `-loggerTimezone` from the embedded database, unless it is the one of the system.
+#[cfg(windows)]
+static ZONE: std::sync::OnceLock<crate::tz::Location> = std::sync::OnceLock::new();
+
+#[cfg(windows)]
+fn load_timezone(name: &str) -> Result<(), String> {
+    let zone = crate::tz::Location::load(name).map_err(|err| format!("cannot load timezone {name:?}: {err:#}"))?;
+    // The logger is initialized once.
+    let _ = ZONE.set(zone);
+    Ok(())
+}
+
+#[cfg(unix)]
+fn local_offset(unix_secs: i64) -> Option<i64> {
+    crate::os::local_zone(unix_secs).map(|zone| zone.offset)
+}
+
+#[cfg(windows)]
+fn local_offset(unix_secs: i64) -> Option<i64> {
+    match ZONE.get() {
+        Some(zone) => Some(zone.offset(unix_secs)),
+        None => crate::os::local_zone(unix_secs).map(|zone| zone.offset),
+    }
 }
 
 /// `2006-01-02T15:04:05.000Z0700` in UTC or in the process time zone.
@@ -132,14 +163,7 @@ pub(super) fn format_timestamp(millis: i64, local_time: bool) -> String {
     if !local_time {
         return format_utc_millis(millis);
     }
-    let secs: libc::time_t = millis.div_euclid(1000);
-    // SAFETY: tm is a plain C struct, for which all zeroes is a valid value.
-    let mut tm: libc::tm = unsafe { std::mem::zeroed() };
-    // SAFETY: both pointers are valid for the duration of the call.
-    if unsafe { libc::localtime_r(&raw const secs, &raw mut tm) }.is_null() {
-        return format_utc_millis(millis);
-    }
-    let offset = tm.tm_gmtoff;
+    let Some(offset) = local_offset(millis.div_euclid(1000)) else { return format_utc_millis(millis) };
     let mut s = format_utc_millis(millis + offset * 1000);
     if offset != 0 {
         s.pop();

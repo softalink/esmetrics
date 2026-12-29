@@ -1,11 +1,11 @@
 //! `lib/ingestserver/opentsdb`: telnet `put` and HTTP on one TCP port, and `put` over UDP.
 use std::io::{self, Read, Write};
 use std::net::{SocketAddr, UdpSocket};
-use std::os::fd::RawFd;
 use std::sync::Arc;
 use std::time::Duration;
 
 use vm_http::netutil::{BoxStream, Stream};
+use vm_runtime::os::RawFd;
 use vm_runtime::{errorf, infof};
 
 use super::opentsdbhttp::{self, HttpConns};

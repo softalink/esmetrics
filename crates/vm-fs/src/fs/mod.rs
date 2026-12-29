@@ -1,9 +1,6 @@
 //! `lib/fs`: durable file system operations. Failures are broken invariants, so they panic.
 use std::collections::HashMap;
-use std::fs::{DirBuilder, DirEntry, File};
-use std::os::fd::IntoRawFd;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::DirBuilderExt;
+use std::fs::{DirEntry, File};
 use std::path::{Component, Path, PathBuf};
 use std::sync::LazyLock;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -18,6 +15,9 @@ mod dir_remover;
 pub mod fsutil;
 mod parallel;
 mod reader_at;
+#[cfg_attr(unix, path = "unix.rs")]
+#[cfg_attr(windows, path = "windows.rs")]
+pub(crate) mod sys;
 
 pub use dir_remover::{is_partially_removed_dir, must_remove_dir, must_stop_dir_remover};
 pub use parallel::{ParallelReaderAtOpener, must_close_parallel};
@@ -70,11 +70,9 @@ pub fn must_sync_path(path: impl AsRef<Path>) {
         }
         return;
     }
-    let file = File::open(path).unwrap_or_else(|e| panicf!("FATAL: cannot open file for fsync: {path:?}: {e}"));
-    if let Err(e) = file.sync_all() {
+    if let Err(e) = sys::sync(path) {
         panicf!("FATAL: cannot flush {path:?} to storage: {e}");
     }
-    must_close(file);
 }
 
 /// Writes `data` to `path` and fsyncs the file, but not its directory.
@@ -134,17 +132,15 @@ pub fn must_mkdir_fail_if_exist(path: impl AsRef<Path>) {
 }
 
 fn mkdir_all(path: &Path) {
-    if let Err(e) = DirBuilder::new().recursive(true).mode(0o755).create(path) {
+    if let Err(e) = sys::mkdir_all(path) {
         panicf!("FATAL: cannot create directory: {path:?}: {e}");
     }
 }
 
 /// Closes `f`, panicking on errors which dropping it would ignore.
 pub fn must_close(f: File) {
-    let fd = f.into_raw_fd();
-    // SAFETY: `into_raw_fd` passed the ownership of the descriptor here.
-    if unsafe { libc::close(fd) } != 0 {
-        panicf!("FATAL: cannot close file descriptor {fd}: {}", std::io::Error::last_os_error());
+    if let Err(e) = sys::close(f) {
+        panicf!("FATAL: cannot close file: {e}");
     }
 }
 
@@ -194,9 +190,21 @@ pub fn must_remove_path(path: impl AsRef<Path>) {
     }
 }
 
+/// Removes a file or a symlink, also one to a directory.
+pub fn remove_file_or_link(path: impl AsRef<Path>) -> std::io::Result<()> {
+    let path = path.as_ref();
+    #[cfg(windows)]
+    if std::fs::symlink_metadata(path)
+        .is_ok_and(|meta| std::os::windows::fs::FileTypeExt::is_symlink_dir(&meta.file_type()))
+    {
+        return std::fs::remove_dir(path);
+    }
+    std::fs::remove_file(path)
+}
+
 /// `os.Remove`.
 fn remove_path(path: &Path) -> std::io::Result<()> {
-    std::fs::remove_file(path).or_else(|e| match std::fs::symlink_metadata(path) {
+    remove_file_or_link(path).or_else(|e| match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.is_dir() => std::fs::remove_dir(path),
         _ => Err(e),
     })
@@ -206,7 +214,7 @@ fn remove_path(path: &Path) -> std::io::Result<()> {
 fn remove_all(path: &Path) -> std::io::Result<()> {
     let result = match std::fs::symlink_metadata(path) {
         Ok(meta) if meta.is_dir() => std::fs::remove_dir_all(path),
-        Ok(_) => std::fs::remove_file(path),
+        Ok(_) => remove_file_or_link(path),
         Err(e) => Err(e),
     };
     result.or_else(|e| if e.kind() == std::io::ErrorKind::NotFound { Ok(()) } else { Err(e) })
@@ -250,7 +258,7 @@ pub fn must_symlink_relative(src: impl AsRef<Path>, dst: impl AsRef<Path>) {
     let Some(relative) = relative_path(parent_dir(dst), src) else {
         panicf!("FATAL: cannot make relative path for srcPath={src:?}");
     };
-    if let Err(e) = std::os::unix::fs::symlink(relative, dst) {
+    if let Err(e) = sys::symlink_dir(&relative, dst) {
         panicf!("FATAL: cannot make a symlink: {dst:?}: {e}");
     }
 }
@@ -360,17 +368,6 @@ pub fn must_create_flock_file(dir: impl AsRef<Path>) -> File {
     })
 }
 
-fn statfs(path: &Path) -> std::io::Result<libc::statfs> {
-    let path = std::ffi::CString::new(path.as_os_str().as_bytes())?;
-    // SAFETY: statfs is a plain C struct, for which all zeroes is a valid value.
-    let mut st: libc::statfs = unsafe { std::mem::zeroed() };
-    // SAFETY: `path` is NUL-terminated and `st` is a valid out pointer.
-    if unsafe { libc::statfs(path.as_ptr(), &raw mut st) } != 0 {
-        return Err(std::io::Error::last_os_error());
-    }
-    Ok(st)
-}
-
 #[derive(Clone, Copy)]
 struct DiskSpace {
     updated_secs: u64,
@@ -388,9 +385,9 @@ fn disk_space(path: &Path) -> DiskSpace {
     {
         return e;
     }
-    let st = statfs(path).unwrap_or_else(|e| panicf!("FATAL: cannot determine free disk space on {path:?}: {e}"));
-    let block = st.f_bsize.unsigned_abs();
-    let e = DiskSpace { updated_secs: now, total: st.f_blocks * block, free: st.f_bavail * block };
+    let space = sys::disk_space(path);
+    let (total, free) = space.unwrap_or_else(|e| panicf!("FATAL: cannot determine free disk space on {path:?}: {e}"));
+    let e = DiskSpace { updated_secs: now, total, free };
     cache.insert(path.to_owned(), e);
     e
 }
@@ -405,66 +402,11 @@ pub fn must_get_total_space(path: impl AsRef<Path>) -> u64 {
     disk_space(path.as_ref()).total
 }
 
-/// Names by the magic numbers of `include/uapi/linux/magic.h`.
-fn fs_type_name(magic: i64) -> &'static str {
-    match magic {
-        0xEF53 => "ext2/ext3/ext4",
-        0xabba1974 => "xenfs",
-        0x9123683E => "btrfs",
-        0x3434 => "nilfs",
-        0xF2F52010 => "f2fs",
-        0xf995e849 => "hpfs",
-        0x9660 => "isofs",
-        0x72b6 => "jffs2",
-        0x58465342 => "xfs",
-        0x6165676C => "pstorefs",
-        0xde5e81e4 => "efivarfs",
-        0x00c0ffee => "hostfs",
-        0x794c7630 => "overlayfs",
-        0x65735546 => "fuse",
-        0xca451a4e => "bcachefs",
-        0xadf5 => "adfs",
-        0xadff => "affs",
-        0x5346414F => "afs",
-        0x0187 => "autofs",
-        0xf15f => "ecryptfs",
-        0x414A53 => "efs",
-        0xE0F5E1E2 => "erofs",
-        0x6969 => "nfs",
-        0xFF534D42 => "cifs",
-        0x6c6f6f70 => "binderfs",
-        0xBAD1DEA => "futexfs",
-        _ => "unknown",
-    }
-}
-
 /// Exposes the `vm_fs_info` metric for `path`.
 pub fn register_path_fs_metrics(path: &str) {
-    // The type of `f_type` differs between architectures.
-    #[allow(clippy::unnecessary_cast)]
-    let fs_type = statfs(Path::new(path)).map_or("unknown", |st| fs_type_name(st.f_type as i64));
+    let fs_type = sys::fs_type(Path::new(path));
     let name = format!("vm_fs_info{{path={}, fs_type={}}}", quote(path), quote(fs_type));
     metrics::get_or_create_gauge(&name, || 1.0);
-}
-
-fn max_map_count() -> std::io::Result<u64> {
-    let data = std::fs::read_to_string("/proc/sys/vm/max_map_count")?;
-    data.trim().parse().map_err(std::io::Error::other)
-}
-
-// mmap fails when vm_mmapped_files gets close to this.
-inventory::submit! {
-    metrics::Init(|| {
-        metrics::register_gauge("vm_max_map_count", || {
-            max_map_count().map_or_else(
-                |e| {
-                    vm_runtime::errorf!("cannot read /proc/sys/vm/max_map_count: {e}");
-                    0.0
-                },
-                |n| n as f64,
-            )
-        });
-    })
 }
 
 #[cfg(test)]

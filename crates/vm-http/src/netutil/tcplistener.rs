@@ -1,11 +1,11 @@
 use std::io;
 use std::net::{self, SocketAddr, TcpStream};
-use std::os::fd::AsRawFd;
 use std::sync::Arc;
 use std::time::Duration;
 
 use rustls::{ServerConfig, ServerConnection};
 use vm_runtime::metrics::{self, Counter};
+use vm_runtime::os::{self, RawFd};
 use vm_runtime::{flag, warnf};
 
 use super::connslots::ConnSlots;
@@ -104,9 +104,20 @@ impl TcpListener {
         self.local_addr
     }
 
-    /// Wakes the thread blocked in [`accept`](Self::accept) with an error. No connection is accepted afterwards.
+    #[cfg(unix)]
+    pub(crate) fn raw_fd(&self) -> RawFd {
+        std::os::fd::AsRawFd::as_raw_fd(&self.inner)
+    }
+
+    #[cfg(windows)]
+    pub(crate) fn raw_fd(&self) -> RawFd {
+        std::os::windows::io::AsRawSocket::as_raw_socket(&self.inner) as RawFd
+    }
+
+    /// Wakes the thread blocked in [`accept`](Self::accept), which must check then whether to stop: it may get a last
+    /// connection.
     pub fn shutdown(&self) {
-        super::shutdown_fd(self.inner.as_raw_fd());
+        os::shutdown_listener(self.raw_fd());
     }
 
     /// Accepts a connection. Nothing is read from it, so that a slow client can't stall the listener.
@@ -122,7 +133,7 @@ impl TcpListener {
             }
         };
         let _ = conn.set_nodelay(true);
-        super::stream::set_keepalive(&conn, Duration::from_secs(15));
+        os::set_keepalive(&conn, Duration::from_secs(15));
         Ok(Accepted {
             stream: StatStream::new(conn, &self.cm, slots),
             peer,
@@ -141,7 +152,7 @@ pub struct Accepted {
 }
 
 impl Accepted {
-    pub fn raw_fd(&self) -> std::os::fd::RawFd {
+    pub fn raw_fd(&self) -> RawFd {
         self.stream.raw_fd()
     }
 
