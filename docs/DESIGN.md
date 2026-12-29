@@ -124,6 +124,17 @@ observable behaviour (index contents, counters, limits, log messages, per-day in
 - `vmselect` creates a `NetStorage` for every request. It has the tenant, whether partial responses are denied, and whether some data was missing. It has the
   methods of the single-node `NetStorage`, so the handlers are shared.
 
+## Operating systems
+Linux and Windows are supported, and what differs is in few places: `vm_runtime::os` (sockets, time, the host), `vm_runtime::procutil` (signals, limits), `vm_runtime::metrics::process`,
+`vm_runtime::tz`, `vm_fs::fs::sys` (files), `vm_http::netutil::unix`, `vm_alloc` and `vmctl::terminal`. Each has a file per system with the same functions. Other code uses these, and `cfg!(windows)` only
+for single decisions.
+- Follow `*_windows.go` and the files without `linux` in their build tags, not only `*_linux.go`.
+- A thread blocked on a socket is woken with `os::shutdown_fd`, and one which accepts connections with `os::shutdown_listener`. The methods of `TcpStream` don't suffice on Windows. A poll which starts after the
+  shutdown isn't woken there at all, so its caller must learn of it otherwise.
+- Starting a thread takes 55-77 us on Windows and 31 us on Linux, so nothing on the path of a small request may start one.
+- Paths from the user may have backslashes, drives and shares. `vm_backup::filepath` and `vm_util::pathutil` handle them.
+- Tests use `vm_testutil::process` and `vm_testutil::symlink` instead of `kill`, `/proc` and `std::os::unix`.
+
 ## Partial ports
 These checks of ported Go tests have no Rust counterpart. Everything else of these tests is ported.
 

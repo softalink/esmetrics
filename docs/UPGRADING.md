@@ -67,6 +67,7 @@ tools/upgrade.sh --install-cron --and-accept   # the same, but accept what passe
 
 ## Afterwards
 
+- The gates run on Linux only. Check on a Windows host that the port still builds and passes its tests there: `tools/windows.sh <ssh host> check` and `test`.
 - Accepting removes the worktree, and the reference directory of the version which `master` had, unless it was a release. Those of releases stay; delete them if you want, `fetch` creates them again.
 - The benchmarks in README name the version they were measured with. They aren't a gate, since they take hours on an idle machine. If hot paths changed, compare at least one run per side, better three,
   alternating, and see `bench/README.md` for the rules:
