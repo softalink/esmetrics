@@ -9,6 +9,8 @@ def rows(r):
     out = {"CPU load, s": r["load_cpu_s"], "CPU queries, s": r["query_cpu_s"],
            "Peak RSS, MB": r["peak_mem"]["vm_hwm_mb"], "Peak anon RSS, MB": r["peak_mem"]["peak_anon_mb"],
            "Avg RSS, MB": r["peak_mem"]["avg_rss_mb"]}
+    if "commit_peak_mb" in r["peak_mem"]:
+        out["Peak commit, MB"] = r["peak_mem"]["commit_peak_mb"]
     for k, label in (("storage_settled", "settled"), ("storage_merged", "merged")):
         if k in r:
             total = r[k]["total"]["bytes"]
