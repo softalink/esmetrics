@@ -73,9 +73,7 @@ fn wait_for(what: &str, mut done: impl FnMut() -> bool) {
 
 /// The number of scrape workers of the process.
 fn workers() -> usize {
-    let Ok(tasks) = std::fs::read_dir("/proc/self/task") else { return 0 };
-    let name = |t: std::fs::DirEntry| std::fs::read_to_string(t.path().join("comm")).unwrap_or_default();
-    tasks.filter_map(Result::ok).map(name).filter(|n| n.trim() == "scraper").count()
+    vm_testutil::process::thread_names().iter().filter(|name| *name == "scraper").count()
 }
 
 fn static_config(address: &str, targets: usize, extra: &str) -> Config {

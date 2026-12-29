@@ -72,11 +72,15 @@ if WINDOWS:
     def pin(cpus):
         check(kernel32.SetProcessAffinityMask(kernel32.GetCurrentProcess(), sum(1 << int(c) for c in cpus.split(","))))
 
+    def start(args, **kwargs):
+        """Starts a process which `interrupt` can reach."""
+        return subprocess.Popen(args, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP, **kwargs)
+
     def popen(cpus, args, **kwargs):
         """Starts a pinned process. It inherits the affinity, so it sees it from its first instruction on."""
         pin(cpus)
         try:
-            return subprocess.Popen(args, creationflags=subprocess.CREATE_NEW_PROCESS_GROUP, **kwargs)
+            return start(args, **kwargs)
         finally:
             pin(CLIENT_CPUS)
 
@@ -106,6 +110,8 @@ else:
     def pin(cpus):
         os.sched_setaffinity(0, {int(c) for c in cpus.split(",")})
 
+    start = subprocess.Popen
+
     def popen(cpus, args, **kwargs):
         return subprocess.Popen(["taskset", "-c", cpus, *args], **kwargs)
 
@@ -118,3 +124,9 @@ def stop(proc):
     if proc.poll() is None:
         interrupt(proc)
         proc.wait(300)
+
+
+def binary(directory, app):
+    """The path of a program: a build of cargo or a program of a release."""
+    names = (app, f"{app}-prod", f"{app}.exe", f"{app}-windows-amd64-prod.exe")
+    return next(p for p in (f"{directory}/{name}" for name in names) if os.path.exists(p))

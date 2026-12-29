@@ -152,7 +152,7 @@ fn lifecycle() {
         "vm_rows_added_to_storage_total 2".to_owned(),
         "vm_new_timeseries_created_total 2".to_owned(),
         "vm_search_max_unique_timeseries ".to_owned(),
-        format!("vm_storage_is_read_only{{path=\"{path}\"}} 0"),
+        format!("vm_storage_is_read_only{{path={path:?}}} 0"),
     ] {
         assert!(page.contains(&line), "missing {line:?} in\n{page}");
     }

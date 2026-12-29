@@ -133,14 +133,19 @@ fn router_reloads_the_config_on_sighup() {
         assert!(!metrics.contains(name), "{name}");
     }
 
-    // ensure unauthorized requests no longer served
+    // ensure unauthorized requests no longer served. The reload is counted before it is done.
+    let mut unauthorized = 1;
+    while get(addr, "/backend/health", "").0 == 200 {
+        unauthorized += 1;
+        assert!(start.elapsed() < Duration::from_secs(20), "the config wasn't reloaded");
+    }
     assert_eq!(get(addr, "/backend/health", "").0, 401);
-    assert_eq!(counts(), (1, 1));
+    assert_eq!(counts(), (1, unauthorized));
     assert_eq!(get(addr, "/backend/health", BASIC_AUTH).0, 200);
-    assert_eq!(counts(), (2, 1));
+    assert_eq!(counts(), (2, unauthorized));
     // url path is missing at proxy configuration
     assert_eq!(get(addr, "/backend", BASIC_AUTH).0, 400);
-    assert_eq!(counts(), (2, 1));
+    assert_eq!(counts(), (2, unauthorized));
 
     // An invalid config leaves the previous one in place.
     std::fs::write(&config, "foo: bar").unwrap();
@@ -192,7 +197,9 @@ fn auth_keys_override_basic_auth() {
     let vmauth = Vmauth::start(&config, &flags, 1);
     let addr = vmauth.addrs[0];
     for path in ["/metrics", "/debug/pprof/heap", "/debug/pprof/cmdline", "/-/reload"] {
-        assert_eq!(get(addr, &format!("{path}?authKey=key"), "").0, 200, "{path}");
+        // The allocator has no profiles on Windows.
+        let want = if cfg!(windows) && path == "/debug/pprof/heap" { 500 } else { 200 };
+        assert_eq!(get(addr, &format!("{path}?authKey=key"), "").0, want, "{path}");
         assert_eq!(get(addr, path, "").0, 401, "{path}");
         assert_eq!(get(addr, path, BASIC_AUTH).0, 401, "{path}");
     }

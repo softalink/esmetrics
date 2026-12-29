@@ -128,8 +128,9 @@ mod tests {
             5,
         );
 
-        // cancel context
-        f(1.7, 5, 40, &|| bail!("got some error"), 3);
+        // cancel context. Waits may take up to 16ms longer on Windows.
+        let (cancel_ms, attempts) = if cfg!(windows) { (5, 1) } else { (40, 3) };
+        f(1.7, 5, cancel_ms, &|| bail!("got some error"), attempts);
     }
 
     #[test]

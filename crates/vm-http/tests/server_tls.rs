@@ -71,7 +71,7 @@ fn bounds_the_whole_handshake(addr: std::net::SocketAddr) {
         }
         match sock.read(&mut [0; 64]) {
             Ok(0) => break,
-            Err(e) if e.kind() != std::io::ErrorKind::WouldBlock => break,
+            Err(e) if !matches!(e.kind(), std::io::ErrorKind::WouldBlock | std::io::ErrorKind::TimedOut) => break,
             _ => {}
         }
     }

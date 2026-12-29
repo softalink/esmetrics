@@ -1,16 +1,18 @@
 //! The wire format of the RPC and the monitoring of the client during a request.
 use std::io;
+use std::sync::Arc;
 
 use anyhow::{Context as _, Result, bail, ensure};
 use vm_encoding::encoding;
-use vm_http::handshake::{BufferedConn, CANCEL_REQUEST_MARKER, Conn};
+use vm_http::handshake::{BufferedConn, Conn};
 use vm_runtime::querytracer::Tracer;
-use vm_runtime::{clock, errorf, warnf};
+use vm_runtime::{clock, errorf};
 use vm_storage::storage::SearchQuery;
 use vm_storage::storage::time::TimeRange;
 
 use super::Context;
 use super::conn::ServerConn;
+use super::monitor::Monitor;
 
 /// The maximum size of a `SearchQuery` packet.
 /// See <https://github.com/VictoriaMetrics/VictoriaMetrics/issues/5154#issuecomment-1757216612>
@@ -38,8 +40,8 @@ fn read_full(bc: &BufferedConn, buf: &mut [u8]) -> (usize, Option<io::Error>) {
 
 /// The state of a connection, reused by its requests.
 pub(super) struct RequestCtx<'a> {
-    pub(super) conn: &'a ServerConn,
-    pub(super) bc: &'a BufferedConn,
+    conn: &'a Arc<ServerConn>,
+    pub(super) bc: &'a Arc<BufferedConn>,
     pub(super) data_buf: Vec<u8>,
     pub(super) qt: Tracer,
     /// The timeout of the request in seconds.
@@ -49,7 +51,7 @@ pub(super) struct RequestCtx<'a> {
 }
 
 impl<'a> RequestCtx<'a> {
-    pub(super) fn new(conn: &'a ServerConn, bc: &'a BufferedConn) -> Self {
+    pub(super) fn new(conn: &'a Arc<ServerConn>, bc: &'a Arc<BufferedConn>) -> Self {
         Self { conn, bc, data_buf: Vec::new(), qt: Tracer::default(), timeout: 0, deadline: 0 }
     }
 
@@ -192,21 +194,8 @@ impl<'a> RequestCtx<'a> {
                 e
             );
         }
-        let (conn, bc) = (self.conn, self.bc);
-        let result = std::thread::scope(|s| {
-            let monitor_ctx = ctx.clone();
-            let monitor = std::thread::Builder::new()
-                .name("vmselect-monitor".to_owned())
-                .spawn_scoped(s, move || monitor(bc, &monitor_ctx));
-            if let Err(e) = &monitor {
-                errorf!("connMonitor: cannot start a thread: {}", e);
-            }
-            // Stops the monitor even if `f` panics, since the scope waits for it.
-            let _interrupt = Interrupt(conn);
-            f(self, &ctx)
-        });
-        conn.resume();
-        result
+        let _monitor = Monitor::start(self.conn, self.bc, ctx.clone());
+        f(self, &ctx)
     }
 
     /// Limits the time for reading the arguments of a request.
@@ -214,34 +203,4 @@ impl<'a> RequestCtx<'a> {
         let deadline = clock::monotonic_nanos() + 5_000_000_000;
         self.bc.set_read_deadline(Some(deadline)).context("cannot set read deadline for reading request args")
     }
-}
-
-struct Interrupt<'a>(&'a ServerConn);
-
-impl Drop for Interrupt<'_> {
-    fn drop(&mut self) {
-        self.0.interrupt();
-    }
-}
-
-fn monitor(bc: &BufferedConn, ctx: &Context) {
-    // The marker is written by `vmselect` with its size.
-    let mut buf = [0; CANCEL_REQUEST_MARKER.len() + 8];
-    let (n, err) = read_full(bc, &mut buf);
-    let is_stop = err
-        .as_ref()
-        .is_some_and(|e| e.kind() == io::ErrorKind::TimedOut || (n == 0 && e.kind() == io::ErrorKind::UnexpectedEof));
-    if !is_stop {
-        if let Some(e) = &err {
-            errorf!("connMonitor: unexpected Read error for the connection {:?}: {}", bc.remote_addr(), e);
-        }
-        if n != buf.len() || buf[8..] != *CANCEL_REQUEST_MARKER.as_bytes() {
-            warnf!(
-                "connMonitor: unexpected non-empty read={:?} from remote addr: {}",
-                String::from_utf8_lossy(&buf[..n]),
-                bc.remote_addr()
-            );
-        }
-    }
-    ctx.cancel();
 }

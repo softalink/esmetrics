@@ -28,10 +28,11 @@ extern "C" fn take_start_time() {
     LazyLock::force(&START_NANOS);
 }
 
-// SAFETY: the loader calls the functions of `.init_array` before `main`; this one only reads the
-// clocks, which needs nothing initialized by the program.
+// SAFETY: the loader or the C runtime calls the functions of this section before `main`; this one only
+// reads the clocks, which needs nothing initialized by the program.
 #[used]
-#[unsafe(link_section = ".init_array")]
+#[cfg_attr(unix, unsafe(link_section = ".init_array"))]
+#[cfg_attr(windows, unsafe(link_section = ".CRT$XCU"))]
 static TAKE_START_TIME: extern "C" fn() = take_start_time;
 
 /// Appends all the registered metrics to `out` in Prometheus exposition format.
@@ -198,7 +199,10 @@ mod tests {
         let mut first = String::new();
         write_prometheus_metrics(&mut first);
         assert!(first.contains("flag{name=\"memory.allowedPercent\", value=\"60\", is_set=\"false\"} 1\n"), "{first}");
-        assert!(first.contains("process_cpu_seconds_total ") && first.contains("vm_os_info{os=\"linux\""));
+        assert!(
+            first.contains("process_cpu_seconds_total ")
+                && first.contains(&format!("vm_os_info{{os=\"{}\"", std::env::consts::OS))
+        );
         assert!(first.contains("process_memory_limit_bytes ") && first.contains("process_cpu_cores_available "));
     }
 }

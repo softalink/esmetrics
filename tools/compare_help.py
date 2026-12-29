@@ -9,6 +9,8 @@ the texts depend on the machine, so both programs run here.
 import argparse, difflib, json, os, re, subprocess, sys
 
 sys.dont_write_bytecode = True  # keeps the source tree clean
+sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../bench"))
+import osproc
 from upstream import HOME, VERSION
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
@@ -49,7 +51,9 @@ def main():
     for name in sorted(ported & PROGRAMS.keys()):
         for args in [[], *SUBCOMMANDS.get(name, [])]:
             args = [*args, "-help"]
-            go, rust = run(os.path.join(a.release, PROGRAMS[name]), args), run(os.path.join(a.bin, name), args)
+            # The releases for Windows have no directories.
+            official = osproc.binary(a.release, name) if osproc.WINDOWS else os.path.join(a.release, PROGRAMS[name])
+            go, rust = run(official, args), run(osproc.binary(a.bin, name), args)
             is_equal = go == rust and len(go) > 5
             failed |= not is_equal
             print(f"{'equal' if is_equal else 'DIFFERS':8} {name} {' '.join(args)} ({len(go)} lines)")

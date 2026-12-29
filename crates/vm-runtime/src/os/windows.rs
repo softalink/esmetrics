@@ -1,6 +1,6 @@
 use std::fs::OpenOptions;
 use std::io;
-use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpStream, UdpSocket};
+use std::net::{IpAddr, Ipv4Addr, Ipv6Addr, TcpStream};
 use std::os::windows::io::{AsRawSocket, BorrowedSocket, RawSocket};
 use std::sync::LazyLock;
 use std::time::Duration;
@@ -264,35 +264,6 @@ pub unsafe fn dup_tcp(fd: RawFd) -> io::Result<TcpStream> {
     // SAFETY: guaranteed by the caller.
     let socket = unsafe { BorrowedSocket::borrow_raw(fd as RawSocket) };
     Ok(TcpStream::from(socket.try_clone_to_owned()?))
-}
-
-/// Interrupts a [`poll`] of another thread.
-pub struct Waker {
-    /// Only sockets can be polled. This one is connected to itself, so it gets nothing from others.
-    socket: UdpSocket,
-}
-
-impl Waker {
-    pub fn new() -> io::Result<Self> {
-        let socket = UdpSocket::bind((Ipv4Addr::LOCALHOST, 0))?;
-        socket.connect(socket.local_addr()?)?;
-        Ok(Self { socket })
-    }
-
-    /// Makes [`fd`](Self::fd) readable until [`clear`](Self::clear). Must not be called twice before that.
-    pub fn wake(&self) {
-        let _ = self.socket.send(&[0]);
-    }
-
-    /// Undoes one [`wake`](Self::wake).
-    pub fn clear(&self) {
-        let _ = self.socket.recv(&mut [0]);
-    }
-
-    /// The socket to poll for [`POLLIN`].
-    pub fn fd(&self) -> RawFd {
-        self.socket.as_raw_socket() as RawFd
-    }
 }
 
 /// The socket of `conn`, for the functions here.

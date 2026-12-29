@@ -1,10 +1,9 @@
 use std::ffi::CStr;
 use std::fs::OpenOptions;
-use std::io::{self, Read, Write};
+use std::io;
 use std::net::TcpStream;
 use std::os::fd::{AsRawFd, BorrowedFd};
 use std::os::unix::fs::OpenOptionsExt;
-use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
 pub use libc::{POLLERR, POLLHUP, POLLIN, POLLOUT, pollfd as PollFd};
@@ -167,35 +166,6 @@ pub unsafe fn dup_tcp(fd: RawFd) -> io::Result<TcpStream> {
     // SAFETY: guaranteed by the caller.
     let fd = unsafe { BorrowedFd::borrow_raw(fd) };
     Ok(TcpStream::from(fd.try_clone_to_owned()?))
-}
-
-/// Interrupts a [`poll`] of another thread.
-pub struct Waker {
-    rx: UnixStream,
-    tx: UnixStream,
-}
-
-impl Waker {
-    pub fn new() -> io::Result<Self> {
-        let (rx, tx) = UnixStream::pair()?;
-        Ok(Self { rx, tx })
-    }
-
-    /// Makes [`fd`](Self::fd) readable until [`clear`](Self::clear). Must not be called twice before that.
-    pub fn wake(&self) {
-        // A single byte always fits into the empty buffer of the pair.
-        let _ = (&self.tx).write(&[0]);
-    }
-
-    /// Undoes one [`wake`](Self::wake).
-    pub fn clear(&self) {
-        let _ = (&self.rx).read(&mut [0]);
-    }
-
-    /// The descriptor to poll for [`POLLIN`].
-    pub fn fd(&self) -> RawFd {
-        self.rx.as_raw_fd()
-    }
 }
 
 /// The descriptor of `conn`, for the functions here.

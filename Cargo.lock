@@ -1140,6 +1140,7 @@ dependencies = [
  "vm-encoding",
  "vm-fs",
  "vm-runtime",
+ "vm-testutil",
  "vm-util",
  "xxhash-rust",
 ]
@@ -1156,6 +1157,7 @@ dependencies = [
  "vm-encoding",
  "vm-fs",
  "vm-runtime",
+ "vm-testutil",
  "vm-util",
  "xxhash-rust",
 ]
@@ -1321,6 +1323,7 @@ dependencies = [
  "regex",
  "regex-syntax",
  "vm-runtime",
+ "vm-testutil",
  "xxhash-rust",
 ]
 

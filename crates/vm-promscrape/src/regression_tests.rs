@@ -267,8 +267,9 @@ fn base_dir_of_a_config_url_has_no_credentials() {
     c.parse_data(b"", "http://user:s3cret@h:1/prom.yml?authKey=k3y").unwrap();
     assert!(!c.base_dir.contains("s3cret") && !c.base_dir.contains("k3y"), "{}", c.base_dir);
     // A local path is left alone.
-    c.parse_data(b"", "/etc/a@b/prom.yml").unwrap();
-    assert_eq!(c.base_dir, "/etc/a@b");
+    let dir = if cfg!(windows) { r"C:\etc\a@b" } else { "/etc/a@b" };
+    c.parse_data(b"", &format!("{dir}/prom.yml")).unwrap();
+    assert_eq!(c.base_dir, dir);
 }
 
 #[test]

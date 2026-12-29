@@ -116,7 +116,9 @@ fn unavailable_addr() {
     let want = format!("cannot dial {addr}: dial tcp4 {addr}: connect: connection refused");
     for result in [cp.get(&no_cancel), cp.dial(&no_cancel)] {
         let err = format!("{:#}", result.err().unwrap());
-        assert_eq!(err, want);
+        // Windows has other texts, which depend on its language.
+        let want = if cfg!(windows) { want.trim_end_matches("connection refused") } else { &want };
+        assert!(err.starts_with(want) && (cfg!(windows) || err == want), "{err}");
     }
     assert!(cp.is_unavailable());
 

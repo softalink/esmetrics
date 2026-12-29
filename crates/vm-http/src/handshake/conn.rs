@@ -1,13 +1,13 @@
 //! A connection usable through a shared reference, with deadlines on `vm_runtime::clock`.
 use std::collections::VecDeque;
 use std::io::{self, Read, Write};
-use std::net::{Shutdown, TcpStream};
+use std::net::TcpStream;
 use std::sync::Arc;
 use std::sync::atomic::{AtomicI64, Ordering};
 use std::time::Duration;
 
 use parking_lot::{Condvar, Mutex};
-use vm_runtime::clock;
+use vm_runtime::{clock, os};
 
 use crate::netutil::ConnStats;
 
@@ -107,7 +107,7 @@ impl Conn for SocketConn {
     }
 
     fn close(&self) {
-        let _ = self.stream.shutdown(Shutdown::Both);
+        os::shutdown_fd(os::tcp_fd(&self.stream));
     }
 
     fn remote_addr(&self) -> String {

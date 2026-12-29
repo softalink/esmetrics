@@ -73,7 +73,7 @@ The same holds for the on-disk queues of vmagent and for backups: each side cont
 - **Chunked requests:** lines of trailers must end with CRLF. Go accepts a bare LF. In responses it is accepted here, too.
 - **Client connections:** their number is limited to half of the open files limit (`ulimit -n`) and of the thread limits (`ulimit -u`,
   cgroup `pids.max`, `kernel.threads-max`, `kernel.pid_max`, a quarter of `vm.max_map_count`), over all the listeners.
-  A `vmselect` connection counts as 4. The connections above the limit are closed at once, so the storage doesn't run out of
+  A `vmselect` connection counts as 2. The connections above the limit are closed at once, so the storage doesn't run out of
   files and threads. `vm_rejected_conns_total` counts them, also the ones for which no thread could be started. The tools
   export this metric only after the first rejected connection.
 - **Registration of metric names** (`vmselect` RPC): names with timestamps outside `1970-01-02..2262-03-31`, the range allowed for samples, are

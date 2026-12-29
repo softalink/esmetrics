@@ -85,7 +85,7 @@ class Agent(base.Server):
                 f"-opentsdbHTTPListenAddr={self.addr['opentsdbhttp']}", *flags]
         with open(self.log_path, "a") as log:
             start = log.tell()
-            self.proc = subprocess.Popen(args, stdout=log, stderr=log)
+            self.proc = base.osproc.start(args, stdout=log, stderr=log)
         self.local = base.threading.local()
         for _ in range(300):
             with open(self.log_path) as f:
@@ -253,7 +253,7 @@ def check_queues(a, agents, storages, work, report):
         storage = storages[i][0]
         storage.stop()
         # The name of the queue has the hash of the URL, so the storage moves to that address.
-        proc = subprocess.Popen([a.storage, f"-storageDataPath={storage.data}", "-retentionPeriod=100y", f"-httpListenAddr=127.0.0.1:{port}"],
+        proc = base.osproc.start([a.storage, f"-storageDataPath={storage.data}", "-retentionPeriod=100y", f"-httpListenAddr=127.0.0.1:{port}"],
                                 stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
         storage.proc, storage.addr["http"], storage.local = proc, f"127.0.0.1:{port}", base.threading.local()
         time.sleep(2)

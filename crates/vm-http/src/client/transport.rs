@@ -2,7 +2,6 @@
 use std::borrow::Cow;
 use std::collections::HashMap;
 use std::io::{self, Read};
-use std::net::Shutdown;
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
@@ -371,7 +370,7 @@ fn interrupt_on_cancel(context: Option<&Cancellation>, stream: &BoxStream) -> io
     // the sockets have is used.
     // SAFETY: `stream` keeps its descriptor open during the call.
     let socket = unsafe { os::dup_tcp(stream.raw_fd()) }?;
-    Ok(Some(context.after_cancel(move || _ = socket.shutdown(Shutdown::Both))))
+    Ok(Some(context.after_cancel(move || os::shutdown_fd(os::tcp_fd(&socket)))))
 }
 
 fn proxy_authorization(proxy: &Url) -> Option<String> {

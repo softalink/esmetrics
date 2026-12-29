@@ -21,9 +21,7 @@ struct ThreadCounter {
 }
 
 fn threads() -> usize {
-    let status = std::fs::read_to_string("/proc/self/status").unwrap();
-    let line = status.lines().find_map(|l| l.strip_prefix("Threads:")).unwrap();
-    line.trim().parse().unwrap()
+    vm_testutil::process::thread_names().len()
 }
 
 struct OneSeries;

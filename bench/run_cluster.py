@@ -4,14 +4,10 @@ import argparse, json, os, re, shutil, threading, time
 
 import osproc
 import run as single
+from osproc import binary
 
 NODES = ("storage1", "storage2", "insert", "select")
 STORAGES = NODES[:2]
-
-
-def binary(directory, app):
-    names = (app, f"{app}-prod", f"{app}.exe", f"{app}-windows-amd64-prod.exe")
-    return next(p for p in (f"{directory}/{name}" for name in names) if os.path.exists(p))
 
 
 class Cluster:

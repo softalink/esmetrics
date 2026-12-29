@@ -81,7 +81,11 @@ pub fn reset_output_for_tests() {
 ///
 /// Exits for [`Level::Panic`] with JSON output; otherwise the caller panics or exits.
 pub fn log(level: Level, file: &str, line: u32, format: &str, args: Arguments<'_>) {
-    let location = format!("{file}:{line}");
+    let mut location = format!("{file}:{line}");
+    if cfg!(windows) {
+        // The compiler writes the paths of the host. The logs are the same everywhere, as in Go.
+        location = location.replace('\\', "/");
+    }
     let cfg = CONFIG.read();
     if level < cfg.min_level {
         // Suppressed messages are still counted.
