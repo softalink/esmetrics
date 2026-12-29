@@ -31,6 +31,7 @@ upgrade() {
   for tool in cargo go python3 git claude; do
     command -v "$tool" > /dev/null || { echo "$tool isn't in PATH; set it in ~/esmetrics-ref/env.sh" >&2; return 1; }
   done
+  git cat-file -e main:UPSTREAM 2> /dev/null || { echo "the branch main has no file UPSTREAM; merge this workflow first" >&2; return 1; }
   exec 9> "$dir/lock"
   flock -n 9 || { echo "another upgrade is running" >&2; return 1; }
   [[ $version != --auto && $version != latest ]] || version=$(tools/upstream.py latest)

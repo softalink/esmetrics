@@ -306,3 +306,9 @@
 
   The ranges of the primary metrics never overlap. `single-groupby-1-8-1` in the cluster is level (1.86 ms on both sides, Go 1.81-2.05, Rust 1.85-1.87); `compare.py` marks it as worse, since the
   medians are equal to 3 digits. The load averages at the start come from the run before; only `f3-go-1` started on an idle host.
+- 2026-12-29: WORKFLOW FOR UPGRADES to new releases, see [UPGRADING.md](UPGRADING.md): `tools/upstream.py`, `tools/gates.sh`, `tools/upgrade.sh` and the skill `/upgrade-upstream`. The ported version is in the file `UPSTREAM`,
+  and the Go side is in `~/esmetrics-ref/<version>` now. The old directories `~/esmetrics-ref/{VictoriaMetrics,VictoriaMetrics-cluster,ext,apptest-copy*}` aren't used any more.
+  - Checked against history: started from v1.158.0, `begin v1.159.0` lists 115 items for 1339 changed files, and leaves exactly the files of the real port of v1.159.0 (versions, list of tests, web interface).
+  - Rehearsal without supervision on agent-2.home, with upstream's `master` after v1.159.0 (one functional commit, `merge_latest_label`) as v1.159.99: ready after 2 rounds and 5.5 hours, with benchmarks. In round 1 the gates of the
+    driver failed because of a race in a test of vmselect which had been there before (44 of 1059 runs under load); round 2 fixed it. The port is on the branch `rehearsal/v1.159.99` for the next release, and must not be merged.
+  - Not checked: a start by cron itself, `--auto` with a real release, and a port against the archives of a new release (the rehearsal built Go's programs from the sources).

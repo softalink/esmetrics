@@ -40,12 +40,13 @@ tools/upgrade.sh --status
 - It works in a worktree, `~/esmetrics-ref/upgrades/<version>`, on the branch `upgrade/<version>` of this clone. Claude ports, the gates check, and Claude gets the failed gates back
   up to two times. The gates run outside of Claude's session, so its own report doesn't count.
 - **It never merges or pushes**, and Claude runs without access to Git remotes and GitHub. This prevents mistakes; it is no sandbox against hostile code.
-- The state is `ready` or `gates failed` at the end. Review a ready branch (the `[-]` items of the list first), then merge it.
+- The state is `ready` or `gates failed` at the end. `ready` means that the gates pass, not that nothing was missed. Before you merge, review the `[-]` items of the list, the entry in
+  `docs/STATUS.md`, and what changed in the checks themselves: `git diff main...upgrade/<version> -- tools docs/tests/exclusions.tsv`.
 - After `gates failed`, cron leaves the release alone. If something else stopped the upgrade, such as the network or a usage limit, it continues in the next nights, with at most 3 tries. Run
   `tools/upgrade.sh <version>` to continue at any time.
 - The login must last: use `claude setup-token` for unattended jobs, and store the token as `CLAUDE_CODE_OAUTH_TOKEN` in `env.sh` (`export`, and `chmod 600` the file). Without a
   valid login nothing starts, and `~/esmetrics-ref/upgrades/cron.log` says so.
-- A port takes hours of Claude's time. `CLAUDE_ARGS="--model ... --max-budget-usd ..."` sets limits; in the crontab, put it in front of the command.
+- A port takes hours of Claude's time, and there is no limit by default: the rehearsal with a single upstream commit took over 5 hours, including benchmarks. `CLAUDE_ARGS="--model ... --max-budget-usd ..."` sets limits; in the crontab, put it in front of the command.
 
 ## After the merge
 
