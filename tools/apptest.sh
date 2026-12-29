@@ -17,6 +17,8 @@
 #
 # The tests of backups run one after the other, since they use the same port. PARALLEL_BACKUPS=1 runs them in parallel, as plain `go test` does.
 #
+# Tests which failed because a port was in use are repeated once, one after the other, if no test failed for another reason.
+#
 # Prints the binaries used and one line per top-level test, and fails if any test fails.
 # The full output is in $APPTEST_DIR.out/.
 set -euo pipefail
@@ -87,6 +89,30 @@ if [[ -n $BACKUPS && -z ${PARALLEL_BACKUPS:-} ]]; then
   run_tests -run "^($BACKUPS)\$" -parallel=1
 else
   run_tests -run "$RUN"
+fi
+
+# Some tests use fixed ports which the system also gives to outgoing connections. Repeat those which failed for this reason, if all did.
+TAKEN=$(python3 - "$OUT/result.json" <<'PY'
+import collections, json, re, sys
+logs, failed = collections.defaultdict(str), set()
+for line in open(sys.argv[1]):
+    try:
+        e = json.loads(line)
+    except ValueError:
+        continue
+    top = e.get("Test", "").split("/")[0]
+    logs[top] += e.get("Output", "")
+    if top and e["Action"] == "fail":
+        failed.add(top)
+if all(re.search("address already in use", logs[t], re.I) for t in failed):
+    print("|".join(sorted(failed)))
+PY
+)
+if [[ $status != 0 && -n $TAKEN ]]; then
+  echo "=== a port was in use: $TAKEN failed"
+  rm -rf apptest/tests/Test*/
+  status=0
+  run_tests -run "^($TAKEN)\$" -parallel=1
 fi
 
 python3 - "$OUT" <<'PY'
