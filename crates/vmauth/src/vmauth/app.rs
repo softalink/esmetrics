@@ -21,7 +21,7 @@ See the docs at https://docs.victoriametrics.com/victoriametrics/vmauth/ .
 ";
 
 /// The version reported unless `VM_BUILD_VERSION` is set at build time.
-const DEFAULT_VERSION: &str = concat!("vmauth-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0");
+const DEFAULT_VERSION: &str = concat!("vmauth-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0-12-gdc941f10");
 
 fn elapsed_secs(start: i64) -> f64 {
     (clock::monotonic_nanos() - start) as f64 / 1e9

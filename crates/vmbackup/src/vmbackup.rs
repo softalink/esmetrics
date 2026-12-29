@@ -45,7 +45,7 @@ fn is_unused_metric(name: &str) -> bool {
 }
 
 /// The version reported unless `VM_BUILD_VERSION` is set at build time.
-const DEFAULT_VERSION: &str = concat!("vmbackup-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0");
+const DEFAULT_VERSION: &str = concat!("vmbackup-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0-12-gdc941f10");
 
 pub fn main() {
     let open_files_limit = procutil::raise_open_files_limit();

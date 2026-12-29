@@ -5,7 +5,7 @@ The following packages don't contain a license text; the license they declare is
 - yaml-rust2 0.10.4 (MIT OR Apache-2.0), crate
 
 ====================================================================================================
-VictoriaMetrics v1.159.0 (Apache-2.0)
+VictoriaMetrics v1.159.0-12-gdc941f10 (Apache-2.0)
 VictoriaLogs (Apache-2.0)
 ----------------------------------------------------------------------------------------------------
 Apache License

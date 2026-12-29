@@ -232,7 +232,9 @@ single	app/vmselect/graphiteql	parser_test.go	TestParseFailure	required	e7ef2d65
 single	app/vmselect/graphiteql	parser_test.go	TestParseSuccess	required	8b3c31352373
 single	app/vmselect/graphiteql	parser_test.go	TestQuoteString	required	ac9dff4b75f7
 single	app/vmselect/netstorage	netstorage_test.go	TestEqualSamplesPrefix	required	24b29ff32c54
+single	app/vmselect/netstorage	netstorage_test.go	TestMergeResult	required	e2a96d382730
 single	app/vmselect/netstorage	netstorage_test.go	TestMergeSortBlocks	required	805c757e9d94
+single	app/vmselect/netstorage	series_update_test.go	TestSeriesUpdateContext	required	046ff5606207
 single	app/vmselect/prometheus	export_test.go	TestExportCSVHeader	required	68f47e1a78dd
 single	app/vmselect/prometheus	export_test.go	TestExportCSVLine	required	e7d45b6c5477
 single	app/vmselect/prometheus	federate_test.go	TestFederate	required	979acb21017d
@@ -1277,7 +1279,9 @@ cluster	app/vmselect/graphiteql	parser_test.go	TestParseSuccess	required	8b3c313
 cluster	app/vmselect/graphiteql	parser_test.go	TestQuoteString	required	ac9dff4b75f7
 cluster	app/vmselect/netstorage	netstorage_test.go	TestEqualSamplesPrefix	required	24b29ff32c54
 cluster	app/vmselect/netstorage	netstorage_test.go	TestInitStopNodes	required	bf89032ebdbb
+cluster	app/vmselect/netstorage	netstorage_test.go	TestMergeResult	required	e2a96d382730
 cluster	app/vmselect/netstorage	netstorage_test.go	TestMergeSortBlocks	required	805c757e9d94
+cluster	app/vmselect/netstorage	series_update_test.go	TestSeriesUpdateContext	required	046ff5606207
 cluster	app/vmselect/netstorage	tenant_cache_test.go	TestFetchingTenants	required	42e84a676516
 cluster	app/vmselect/netstorage	tenant_cache_test.go	TestIsWithin	required	0235177f4236
 cluster	app/vmselect/netstorage	tenant_filters_test.go	TestApplyFiltersToTenants	required	561b4f4b580c

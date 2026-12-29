@@ -3,7 +3,7 @@ use vm_runtime::{buildinfo, flagutil, metrics, procutil};
 
 /// The version reported unless `VM_BUILD_VERSION` is set at build time. It names the VictoriaMetrics release
 /// this port follows.
-const DEFAULT_VERSION: &str = concat!("vmalert-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0");
+const DEFAULT_VERSION: &str = concat!("vmalert-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0-12-gdc941f10");
 
 fn main() {
     // This must be done before opening any files or connections. A failure only lowers the possible concurrency.

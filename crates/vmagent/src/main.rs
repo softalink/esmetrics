@@ -49,7 +49,7 @@ See the docs at https://docs.victoriametrics.com/victoriametrics/vmagent/ .
 
 /// The version reported unless `VM_BUILD_VERSION` is set at build time. It names the
 /// VictoriaMetrics release this port follows, since clients parse the `vX.Y.Z` part.
-const DEFAULT_VERSION: &str = concat!("vmagent-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0");
+const DEFAULT_VERSION: &str = concat!("vmagent-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0-12-gdc941f10");
 
 type Stopper = Box<dyn FnOnce()>;
 

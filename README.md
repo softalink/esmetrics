@@ -1,6 +1,6 @@
 # esmetrics
 
-An unofficial port of [VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics) v1.159.0 to Rust: a
+An unofficial port of [VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics) v1.159.0-12-gdc941f10 to Rust: a
 time series database with the same flags, HTTP API, ingestion protocols, scraping, web interface and on-disk format. Besides the
 single-node server there are the programs of the cluster version (`vmstorage`, `vminsert`, `vmselect`), which also work together
 with the official ones, and the tools of the release, see [Programs](#programs).
@@ -41,7 +41,7 @@ They have the flags of the official programs. Official and ported programs can b
 
 ## Compatibility
 
-Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open directories written by this port. Make a backup first.
+Data directories of Go v1.159.0-12-gdc941f10 can be opened, and Go v1.159.0-12-gdc941f10 can open directories written by this port. Make a backup first.
 The same holds for the on-disk queues of vmagent and for backups: each side continues and restores those of the other.
 
 ## Differences from Go

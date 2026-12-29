@@ -1,6 +1,6 @@
-# esmetrics: VictoriaMetrics v1.159.0 single-node, ported to Rust
+# esmetrics: VictoriaMetrics v1.159.0-12-gdc941f10 single-node, ported to Rust
 
-Go sources: `VictoriaMetrics` (tag v1.159.0), `VictoriaMetrics-cluster` and `ext/{metricsql,metrics,fastcache}` in the directory which
+Go sources: `VictoriaMetrics` (tag v1.159.0-12-gdc941f10), `VictoriaMetrics-cluster` and `ext/{metricsql,metrics,fastcache}` in the directory which
 `tools/upstream.py home` prints. [UPGRADING.md](UPGRADING.md) describes how to follow new releases.
 
 ## Definition of done
@@ -14,7 +14,7 @@ Go sources: `VictoriaMetrics` (tag v1.159.0), `VictoriaMetrics-cluster` and `ext
 3. **Integration tests:** Go's own `apptest` tests `TestSingle*` and `TestLegacy*Single*` pass with `tools/apptest.sh <our binary>`.
    Apps which aren't ported yet are Go builds.
 4. **Benchmark:** `bench/README.md` - lower CPU, memory and storage than Go, with every guard rail met.
-5. **On-disk compatibility, both ways:** Rust opens Go data dirs and Go v1.159.0 opens Rust data dirs.
+5. **On-disk compatibility, both ways:** Rust opens Go data dirs and Go v1.159.0-12-gdc941f10 opens Rust data dirs.
 
 ## Porting rules
 - Port behaviour, not syntax. Keep Go package paths as module paths (`lib/promscrape/discovery/ec2` ->

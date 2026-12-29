@@ -100,7 +100,7 @@ fn elapsed_secs(start: i64) -> f64 {
 
 /// The version reported unless `VM_BUILD_VERSION` is set at build time. It names the
 /// VictoriaMetrics release this port follows, since clients parse the `vX.Y.Z` part.
-const DEFAULT_VERSION: &str = concat!("victoria-metrics-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0");
+const DEFAULT_VERSION: &str = concat!("victoria-metrics-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0-12-gdc941f10");
 
 fn main() {
     // This must be done before opening any files or connections.

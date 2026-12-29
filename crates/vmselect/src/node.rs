@@ -90,7 +90,7 @@ fn is_unused_metric(name: &str) -> bool {
 
 /// The version reported unless `VM_BUILD_VERSION` is set at build time. It names the
 /// VictoriaMetrics release this port follows, since clients parse the `vX.Y.Z` part.
-const DEFAULT_VERSION: &str = concat!("vmselect-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0-cluster");
+const DEFAULT_VERSION: &str = concat!("vmselect-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0-12-gdc941f10-cluster");
 
 fn elapsed_secs(start: i64) -> f64 {
     (clock::monotonic_nanos() - start) as f64 / 1e9

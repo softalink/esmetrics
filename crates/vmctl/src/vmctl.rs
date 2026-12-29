@@ -110,7 +110,7 @@ fn main_context() -> &'static Context {
 }
 
 /// The version reported unless `VM_BUILD_VERSION` is set at build time.
-const DEFAULT_VERSION: &str = concat!("vmctl-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0");
+const DEFAULT_VERSION: &str = concat!("vmctl-esmetrics-", env!("CARGO_PKG_VERSION"), "-tags-v1.159.0-12-gdc941f10");
 
 pub fn main() {
     let start = clock::monotonic_nanos();

@@ -1,7 +1,7 @@
 esmetrics
 =========
 
-This is an unofficial derivative work of VictoriaMetrics v1.159.0 (https://github.com/VictoriaMetrics/VictoriaMetrics),
+This is an unofficial derivative work of VictoriaMetrics v1.159.0-12-gdc941f10 (https://github.com/VictoriaMetrics/VictoriaMetrics),
 licensed under the Apache License, Version 2.0, see LICENSE. It isn't affiliated with or endorsed by the authors of
 VictoriaMetrics.
 
