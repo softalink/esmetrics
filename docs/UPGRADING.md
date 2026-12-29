@@ -67,7 +67,7 @@ tools/upgrade.sh --install-cron --and-accept   # the same, but accept what passe
 
 ## Afterwards
 
-- Accepting removes the worktree and the reference directories of other commits between releases. Those of older releases stay; delete them if you want, `fetch` creates them again.
+- Accepting removes the worktree, and the reference directory of the version which `master` had, unless it was a release. Those of releases stay; delete them if you want, `fetch` creates them again.
 - The benchmarks in README name the version they were measured with. They aren't a gate, since they take hours on an idle machine. If hot paths changed, compare at least one run per side, better three,
   alternating, and see `bench/README.md` for the rules:
 

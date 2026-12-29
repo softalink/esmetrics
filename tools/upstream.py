@@ -167,7 +167,7 @@ def accept(branch):
     fetch_graph()
     commit = here("rev-parse", f"{branch}^{{commit}}")
     version, trees = parse_pin(here("show", f"{commit}:UPSTREAM"))
-    _, current = parse_pin(here("show", "master:UPSTREAM"))
+    previous, current = parse_pin(here("show", "master:UPSTREAM"))
     # A release which appears after `master` passed it, or a point release of an older line, gets only its tags.
     if is_ancestor(current["single"], trees["single"]):
         if not is_ancestor("master", commit, ROOT):
@@ -181,11 +181,10 @@ def accept(branch):
         for _, suffix in TREES.values():
             here("tag", "-a", "-m", f"Rust port of VictoriaMetrics {version}{suffix}", f"{version}{suffix}", commit)
         print(f"created the tags {version} and {version}-cluster")
-    # `fetch` can create them again.
-    for name in os.listdir(BASE):
-        if re.fullmatch(r"v\d+\.\d+\.\d+-\d+-g[0-9a-f]+", name) and name != version:
-            shutil.rmtree(f"{BASE}/{name}")
-            print(f"removed the reference directory of {name}")
+    # The version which `master` left isn't needed any more if it was between releases. `fetch` can create the directory again.
+    if not number(previous) and previous != version and here("show", "master:UPSTREAM").startswith(f"{version}\n") and os.path.isdir(f"{BASE}/{previous}"):
+        shutil.rmtree(f"{BASE}/{previous}")
+        print(f"removed the reference directory of {previous}")
 
 
 # --- The reference directory
