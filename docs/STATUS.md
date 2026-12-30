@@ -310,7 +310,7 @@
   and the Go side is in `~/esmetrics-ref/<version>` now. The old directories `~/esmetrics-ref/{VictoriaMetrics,VictoriaMetrics-cluster,ext,apptest-copy*}` aren't used any more.
   - Checked against history: started from v1.158.0, `begin v1.159.0` lists 115 items for 1339 changed files, and leaves exactly the files of the real port of v1.159.0 (versions, list of tests, web interface).
   - Rehearsal without supervision on agent-2.home, with upstream's `master` after v1.159.0 (one functional commit, `merge_latest_label`) as v1.159.99: ready after 2 rounds and 5.5 hours, with benchmarks. In round 1 the gates of the
-    driver failed because of a race in a test of vmselect which had been there before (44 of 1059 runs under load); round 2 fixed it. The port is part of `master` now, see below.
+    driver failed because of a race in a test of vmselect which had been there before (44 of 1059 runs under load); round 2 fixed it. The port is part of `master`, and not of this tag.
   - Not checked: a start by cron itself, `--auto` with a real release, and a port against the archives of a new release (the rehearsal built Go's programs from the sources).
 - 2026-12-29: THIS REPOSITORY MIRRORS UPSTREAM, decided by the user: `master` (called `main` before) is the port of the upstream branches `master` and `cluster`, and the tags are ports of the upstream tags,
   starting with v1.159.0. See [UPGRADING.md](UPGRADING.md). `next` and `accept` were checked with a simulated history: releases in a row, a tag which appears after `master` passed it, a point release, and a tag without files.
@@ -336,7 +336,7 @@
     stalls (98-137 ms against 42-74 ms) and means of 1.32-1.46 ms against 0.81-0.92 ms. The medians of all 5 runs are 1.16 -> 0.92 ms.
   - `cargo test --workspace` on Windows: 2683 passed, 0 failed at 188aadf. With the later fixes 2685 passed, and `background_flush` ran into its limit of 60 s while Defender scanned the files of the other tests
     (it passed 40 of 40 times alone); with a higher limit all the tests of the storage crates passed. Linux: 2700 passed, 0 failed. Tests which need Unix (limits of descriptors and threads, `/dev/full`, golden output of vmctl with error texts of Linux) are compiled only there.
-  - Against Go built from the ported commit, on Windows: `compare_responses.py` 8300 TSBS responses and 10 exports equal, the order of series differs in 2 to 5 of the other responses, and in 6 with Go against Go; `compare_cluster_tsbs.py` equal;
+  - Against Go built from dc941f10, the commit which `master` ported then, on Windows: `compare_responses.py` 8300 TSBS responses and 10 exports equal, the order of series differs in 2 to 5 of the other responses, and in 6 with Go against Go; `compare_cluster_tsbs.py` equal;
     `mixed_cluster.py` 26784 responses equal, with a killed node; `compare_vmagent.py` 1229 of 1230 equal, the other one is the known difference in time; `-help` equal. Data directories and backups were exchanged
     both ways, also after a kill of the server, except that `vmrestore` of the official v1.159.0 release can't restore there at all ("Access is denied" when it syncs `parts.json`).
   - Found on the way: vmstorage started a thread per request of vmselect in order to notice cancellations. One thread watches all the connections now, which made the shortest queries of a cluster 0.67x-0.74x on Windows and
@@ -352,3 +352,9 @@
   - The licenses were audited: no incompatible license, and nothing from the enterprise version was found. Missing notices were added to NOTICE, `THIRD_PARTY_LICENSES.txt` (among others mimalloc, the Rust standard library, Popper,
     vite, go-tsz, ewma, DataDog, graphite-web, icons) and to 21 translated files. Open, for a lawyer: the names and the logo of VictoriaMetrics in the programs and the web interface, and the runtime of Visual C++, which
     is linked statically.
+- 2026-12-30: THE TAGS v1.159.0 AND v1.159.0-cluster WERE MADE AGAIN, decided by the user. They were at 0949315, without Windows support, workflows and the corrected license files. Now they have these changes of
+  `master`, but not its port of the 12 later upstream commits, so they aren't ancestors of `master`: except for the version, the programs differ from `master` in this port only.
+  - The two entries above were written on `master`: their commits, benchmarks, tests and comparisons on Windows are those of v1.159.0-12-gdc941f10.
+  - Checked for the tag against the official v1.159.0 programs: all 24 gates on Linux passed, except that `unit-tests` failed at first because of a flaw in a test. `threads_are_bounded` counted threads which were about
+    to exit (7 of 40 runs failed); it counts at a standstill now, and all the unit tests passed in the next run. The other gates which compare programs weren't repeated, as only this test and tools changed.
+    On Windows clippy and 2676 tests passed. The packages of `release.yml` were built on Windows and in a container of Ubuntu 24.04, not on GitHub yet. No benchmarks were run.

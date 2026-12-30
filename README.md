@@ -239,6 +239,8 @@ The cluster is one vminsert, two vmstorage and one vmselect on one machine, and 
 | Storage, merged | 380 MB | **312 MB** | 389 MB | **328 MB** |
 | Ingestion, samples/s | 1.96 M | **10.4 M** | 1.46 M | **2.42 M** |
 
+The Windows numbers were measured with `master` at v1.159.0-12-gdc941f10, which has one more feature of upstream and is otherwise the same code.
+
 ### Query latency
 
 Means in ms, Go → Rust:
