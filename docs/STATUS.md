@@ -363,3 +363,5 @@
   - The licenses were audited: no incompatible license, and nothing from the enterprise version was found. Missing notices were added to NOTICE, `THIRD_PARTY_LICENSES.txt` (among others mimalloc, the Rust standard library, Popper,
     vite, go-tsz, ewma, DataDog, graphite-web, icons) and to 21 translated files. Open, for a lawyer: the names and the logo of VictoriaMetrics in the programs and the web interface, and the runtime of Visual C++, which
     is linked statically.
+- 2026-12-30: the tags v1.159.0 and v1.159.0-cluster were made again, decided by the user, with Windows support, the workflows and the corrected license files. They are a line beside `master`, which starts at the old
+  tag (0949315) and lacks the port of the 12 later upstream commits. `docs/STATUS.md` of the tag has its checks. `upstream.py` starts point releases from such a tag.
