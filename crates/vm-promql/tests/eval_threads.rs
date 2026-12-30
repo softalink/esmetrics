@@ -2,8 +2,10 @@
 //!
 //! A test binary of its own, since it counts the threads of the process.
 
-use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::{Arc, OnceLock};
+use std::thread;
+use std::time::Duration;
 
 use anyhow::Result;
 use vm_promql::product::{PartialResponse, QueryTenants};
@@ -11,18 +13,27 @@ use vm_promql::promql::{EvalConfig, QueryStorage, SearchQuery, Series, SeriesFn,
 use vm_promql::searchutil::Deadline;
 use vm_runtime::querytracer::Tracer;
 
-/// The documented limit is 1024 evaluation threads plus the few threads of the test harness. On Windows up to 1325 were
-/// seen, likely since threads which have finished their work are counted until they are gone.
-const MAX_THREADS: usize = if cfg!(windows) { 1600 } else { 1100 };
+/// The documented limit is 1024 evaluation threads plus the few threads of the test harness.
+const MAX_THREADS: usize = 1100;
 
-/// Records the number of threads of the process at every search.
+/// Counts the threads of the process once, while all the searches wait for the result. So no thread has finished yet: the system
+/// counts such threads until they are gone, although others may start already.
 #[derive(Default)]
 struct ThreadCounter {
-    peak: AtomicUsize,
+    searches: AtomicUsize,
+    threads: OnceLock<usize>,
 }
 
-fn threads() -> usize {
-    vm_testutil::process::thread_names().len()
+impl ThreadCounter {
+    fn count(&self) -> usize {
+        let mut searches = 0;
+        // Wait until no further search starts.
+        while searches != self.searches.load(Ordering::Relaxed) {
+            searches = self.searches.load(Ordering::Relaxed);
+            thread::sleep(Duration::from_millis(500));
+        }
+        vm_testutil::process::thread_names().len()
+    }
 }
 
 struct OneSeries;
@@ -43,7 +54,8 @@ impl SeriesSet for OneSeries {
 
 impl QueryStorage for ThreadCounter {
     fn search(&self, _: &Tracer, _: &SearchQuery, _: &Deadline, _: &PartialResponse) -> Result<Box<dyn SeriesSet>> {
-        self.peak.fetch_max(threads(), Ordering::Relaxed);
+        self.searches.fetch_add(1, Ordering::Relaxed);
+        self.threads.get_or_init(|| self.count());
         Ok(Box::new(OneSeries))
     }
 
@@ -66,17 +78,17 @@ fn run(q: &str) -> (Vec<f64>, usize) {
     };
     let rv = exec(&Tracer::new(false, format_args!("test")), &ec, q, false).unwrap();
     let values = rv.iter().flat_map(|r| r.values.iter().copied()).collect();
-    (values, storage.peak.load(Ordering::Relaxed))
+    (values, *storage.threads.get().unwrap())
 }
 
 #[test]
 fn threads_are_bounded() {
     // Every level of the left-nested chain waits for the level below it.
-    let (values, peak) = run(&format!("c{}", " or c".repeat(1950)));
+    let (values, threads) = run(&format!("c{}", " or c".repeat(1950)));
     assert_eq!(values, [1.0]);
-    assert!(peak <= MAX_THREADS, "`or` chain: {peak} threads");
+    assert!(threads <= MAX_THREADS, "`or` chain: {threads} threads");
 
-    let (values, peak) = run(&format!("count(union({}c))", "c,".repeat(1900)));
+    let (values, threads) = run(&format!("count(union({}c))", "c,".repeat(1900)));
     assert_eq!(values, [1.0]);
-    assert!(peak <= MAX_THREADS, "union: {peak} threads");
+    assert!(threads <= MAX_THREADS, "union: {threads} threads");
 }
