@@ -1,4 +1,9 @@
 //! `tsdb/chunks`: the files with the chunks of a block.
+
+// Copyright The Prometheus Authors
+// Licensed under the Apache License, Version 2.0, see LICENSE.
+// Translated from Go to Rust and modified.
+
 use std::fs::File;
 use std::path::{Path, PathBuf};
 use std::sync::Arc;

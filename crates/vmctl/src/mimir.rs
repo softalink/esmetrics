@@ -20,7 +20,8 @@ pub use lazyreader::LazyBlockReader;
 
 const BUCKET_INDEX: &str = "bucket-index.json.gz";
 
-/// A block in the index. See <https://github.com/grafana/mimir/blob/main/pkg/storage/tsdb/bucketindex/index.go#L73>
+/// A block in the index, whose format Mimir has from Cortex. See
+/// <https://github.com/cortexproject/cortex/blob/v1.11.0/pkg/storage/tsdb/bucketindex/index.go#L68>
 #[derive(Clone, Debug, Default, Deserialize)]
 #[serde(default)]
 struct Block {
@@ -34,7 +35,7 @@ struct Block {
     segments_num: i64,
 }
 
-/// All known blocks of a tenant. See <https://github.com/grafana/mimir/blob/main/pkg/storage/tsdb/bucketindex/index.go#L36>
+/// All known blocks of a tenant. See <https://github.com/cortexproject/cortex/blob/v1.11.0/pkg/storage/tsdb/bucketindex/index.go#L31>
 #[derive(Debug, Default, Deserialize)]
 #[serde(default)]
 struct Index {

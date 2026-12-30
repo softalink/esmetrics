@@ -1,4 +1,9 @@
 //! `tsdb/index`: the index file of a block.
+
+// Copyright The Prometheus Authors
+// Licensed under the Apache License, Version 2.0, see LICENSE.
+// Translated from Go to Rust and modified.
+
 use std::collections::HashMap;
 use std::path::Path;
 

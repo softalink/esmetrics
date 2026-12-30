@@ -1,4 +1,9 @@
 //! The XOR2 encoding of floats: XOR with common control bits of timestamps and values, and with start timestamps.
+
+// Copyright The Prometheus Authors
+// Licensed under the Apache License, Version 2.0, see LICENSE.
+// Translated from Go to Rust and modified.
+
 use anyhow::Result;
 use vm_encoding::decimal::{STALE_NAN, is_stale_nan};
 

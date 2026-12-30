@@ -76,7 +76,8 @@ fn put(entries: &mut Vec<Entry>, key: &Node, value: &Node) -> Result<()> {
 }
 
 /// Compares keys as the `keyList` of yaml.v2 does for strings: letters go last, and digits are
-/// compared as numbers.
+/// compared as numbers. Translated from sorter.go of gopkg.in/yaml.v2, Copyright 2011-2016 Canonical Ltd.,
+/// Apache License 2.0.
 fn compare_keys(a: &str, b: &str) -> Ordering {
     let (ar, br): (Vec<char>, Vec<char>) = (a.chars().collect(), b.chars().collect());
     let Some(i) = ar.iter().zip(&br).position(|(a, b)| a != b) else { return ar.len().cmp(&br.len()) };

@@ -5,18 +5,56 @@ This is an unofficial derivative work of VictoriaMetrics v1.159.0-12-gdc941f10 (
 licensed under the Apache License, Version 2.0, see LICENSE. It isn't affiliated with or endorsed by the authors of
 VictoriaMetrics.
 
-The files of the original work were changed: its Go sources, including the tests, were translated to Rust and modified.
+The original work is Copyright 2019-2026 VictoriaMetrics, Inc.
+
+The modifications, which are the translation from Go to Rust and the changes to it, and the new parts are
+Copyright 2026 Softalink LLC, and are licensed under the Apache License, Version 2.0, too. Softalink LLC claims no copyright in
+the original work, in files copied from it, or in the works of others listed below.
+
+The names and logos of VictoriaMetrics belong to their owner. They are used here only to describe the origin of this work and what
+it is compatible with; the license doesn't grant the right to use them.
+
+The files of the original work were changed: its Go sources, including the tests, were translated to Rust and modified by
+Softalink LLC in 2026.
 The prebuilt web interface (crates/vm-app-select/vmui) and other static files are copied from it.
 
 Parts of the code are translated from the following works. Their license texts are in THIRD_PARTY_LICENSES.txt, together with
-those of the web interface's dependencies, Bootstrap and the Rust crates linked into the programs:
+those of the web interface's dependencies, Bootstrap, and the Rust crates and standard library linked into the programs:
 
 - metricsql (https://github.com/VictoriaMetrics/metricsql), Apache License 2.0
+- easyproto (https://github.com/VictoriaMetrics/easyproto), Apache License 2.0
 - the LogsQL parser of VictoriaLogs (https://github.com/VictoriaMetrics/VictoriaLogs), Apache License 2.0
 - metrics (https://github.com/VictoriaMetrics/metrics), MIT License
 - fastcache (https://github.com/VictoriaMetrics/fastcache), MIT License
 - fastjson, histogram and quicktemplate (https://github.com/valyala), MIT License
-- the Go standard library (https://go.dev), BSD 3-Clause License
-- for vmctl and vmalert-tool: parts of Prometheus (https://github.com/prometheus/prometheus), Apache License 2.0; the InfluxDB client
-  (https://github.com/influxdata/influxdb), urfave/cli (https://github.com/urfave/cli), MIT License; ulid (https://github.com/oklog/ulid), Apache
-  License 2.0; and pb (https://github.com/cheggaaa/pb), BSD 3-Clause License
+- the Go standard library (https://go.dev), BSD 3-Clause License; its math functions include code of FreeBSD's msun (Sun Microsystems,
+  Inc.) and of the Cephes library (Stephen L. Moshier)
+- parts of Prometheus (https://github.com/prometheus/prometheus) in vmctl, vmalert, vmalert-tool and scraping, and of prometheus/common
+  (https://github.com/prometheus/common), Apache License 2.0
+- the quantiles of DataDog sketches from opentelemetry-mapping-go (https://github.com/DataDog/opentelemetry-mapping-go), Copyright
+  2016-present Datadog, Inc., Apache License 2.0. This product includes software developed at Datadog (https://www.datadoghq.com/).
+- the units of metric names from opentelemetry-collector-contrib (https://github.com/open-telemetry/opentelemetry-collector-contrib),
+  Copyright The OpenTelemetry Authors, Apache License 2.0
+- the descriptions of the Graphite functions from graphite-web (https://github.com/graphite-project/graphite-web), Copyright 2008
+  Orbitz WorldWide, 2008-2012 Chris Davis, 2011-2020 The Graphite Project, Apache License 2.0
+- the order of keys of yaml.v2 (https://github.com/go-yaml/yaml), Copyright 2011-2016 Canonical Ltd., Apache License 2.0
+- ewma (https://github.com/VividCortex/ewma), Copyright (c) 2013 VividCortex, MIT License
+- the check of redirects of oauth2-proxy (https://github.com/oauth2-proxy/oauth2-proxy), MIT License
+- for vmctl and vmalert-tool: the InfluxDB client (https://github.com/influxdata/influxdb), urfave/cli (https://github.com/urfave/cli),
+  MIT License; ulid (https://github.com/oklog/ulid), Apache License 2.0; go-tsz (https://github.com/dgryski/go-tsz), Copyright (c)
+  2015,2016 Damian Gryski, BSD 2-Clause License; and pb (https://github.com/cheggaaa/pb), BSD 3-Clause License
+
+These parts are new implementations which follow the behaviour and the messages of other works, whose licenses are included, too:
+
+- the clients of object storages: AWS SDK for Go v2, smithy-go (Apache License 2.0), Azure SDK for Go (MIT License) and
+  google-api-go-client (BSD 3-Clause License)
+- file name patterns of vmalert: doublestar (https://github.com/bmatcuk/doublestar), MIT License
+
+Copied files which aren't from VictoriaMetrics itself:
+
+- icons of the web interface: Google's Material Icons (https://github.com/google/material-design-icons), Apache License 2.0, Visual
+  Studio Code Codicons, CC BY 4.0, SVG Spinners and Siemens Industrial Experience Icons, MIT License; icons of vmalert: Bootstrap Icons,
+  MIT License
+- crates/vm-runtime/src/tz/zoneinfo.zip: the time zone database (https://www.iana.org/time-zones, public domain) as packed by Go
+- test data only: crates/vm-alert/config/testdata/rules/kube-good.rules has the rules of kube-prometheus
+  (https://github.com/prometheus-operator/kube-prometheus), Apache License 2.0

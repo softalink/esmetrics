@@ -13,6 +13,7 @@ use vm_runtime::gofmt;
 use super::metrics_api::{jsonp_arg, set_json_headers};
 
 /// `functions.json` as Go marshals it; written by `testdata/gen_functions.go.txt`.
+/// The descriptions are those of graphite-web, Copyright 2008 Orbitz WorldWide, Apache License 2.0.
 const FUNCTIONS: &str = include_str!("functions.tsv");
 
 struct FuncInfo {

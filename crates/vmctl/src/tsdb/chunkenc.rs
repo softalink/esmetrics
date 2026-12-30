@@ -1,4 +1,9 @@
 //! `tsdb/chunkenc` of Prometheus: the encodings of chunks. Only reading is ported.
+
+// Copyright The Prometheus Authors
+// Licensed under the Apache License, Version 2.0, see LICENSE.
+// Translated from Go to Rust and modified.
+
 mod bitreader;
 mod histogram;
 mod start_time;

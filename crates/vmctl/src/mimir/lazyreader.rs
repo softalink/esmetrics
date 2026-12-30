@@ -61,7 +61,7 @@ impl LazyBlockReader {
         write_file(path, "index", &index)?;
         drop(index);
         for i in 1..=self.segments_num {
-            // See https://github.com/grafana/mimir/blob/main/pkg/storage/tsdb/bucketindex/index.go#L32
+            // See https://github.com/cortexproject/cortex/blob/v1.11.0/pkg/storage/tsdb/bucketindex/index.go#L27
             let name = format!("{i:06}");
             let chunk_path = format!("chunks/{name}");
             let chunk =

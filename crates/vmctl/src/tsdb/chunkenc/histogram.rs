@@ -1,4 +1,9 @@
 //! The encodings of native histograms with integer and float counts. They differ only in how the counts are stored.
+
+// Copyright The Prometheus Authors
+// Licensed under the Apache License, Version 2.0, see LICENSE.
+// Translated from Go to Rust and modified.
+
 use anyhow::{Result, bail};
 use vm_encoding::decimal::is_stale_nan;
 

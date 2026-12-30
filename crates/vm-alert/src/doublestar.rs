@@ -1,4 +1,5 @@
 //! `FilepathGlob` of `github.com/bmatcuk/doublestar`: globs with `**` and `{a,b}`.
+//! Only the behaviour is the same, the implementation is another one.
 use std::path::Path;
 
 use anyhow::{Result, bail};

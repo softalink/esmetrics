@@ -1,4 +1,9 @@
 //! Integers with a length prefix, as they are stored in histogram chunks.
+
+// Copyright The Prometheus Authors
+// Licensed under the Apache License, Version 2.0, see LICENSE.
+// Translated from Go to Rust and modified.
+
 use anyhow::Result;
 
 use super::BitReader;

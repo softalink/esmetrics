@@ -1,4 +1,5 @@
-//! `emwa.go`: a moving average.
+//! `emwa.go`: a moving average. The Go code was copied from <https://github.com/VividCortex/ewma>,
+//! Copyright (c) 2013 VividCortex, MIT License, see THIRD_PARTY_LICENSES.txt.
 
 /// The average isn't ready until it has got this many samples. Their mean is its initial value.
 const WARMUP_SAMPLES: u8 = 10;
