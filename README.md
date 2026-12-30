@@ -142,8 +142,8 @@ A listing which S3 answers with status 200 but without XML is an error; the SDK 
 ## Windows
 
 All the programs build natively with the MSVC toolchain, and need neither WSL nor the Visual C++ redistributable: `cargo build --release --locked` in a shell
-where the C++ build tools of Visual Studio are installed. Only Windows Server 2025 was tested. Versions before Windows 10 1809 and Server 2019 can't delete
-files which are in use, which deleting snapshots needs. On Windows:
+where the C++ build tools of Visual Studio are installed. Only Windows Server 2025 with NTFS was tested. Deleting a snapshot
+needs a system which can delete links to files in use; this one can, older versions weren't tried. On Windows:
 
 - **Stopping:** Ctrl+C, Ctrl+Break and closing the console stop a program gracefully, `taskkill /f` doesn't. The programs aren't Windows services themselves, as those of Go.
 - **Reloading:** there is no SIGHUP, so configs are reloaded with `/-/reload` and the `*CheckInterval` flags.

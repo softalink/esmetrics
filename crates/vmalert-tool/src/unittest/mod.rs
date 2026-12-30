@@ -129,8 +129,8 @@ fn resolve_rule_file(test_file: &str, rule_file: &str) -> String {
     if rule_file.is_empty() || std::path::Path::new(rule_file).is_absolute() || rule_file.starts_with("http") {
         return rule_file.to_owned();
     }
+    let (volume, test_file) = split_volume(test_file);
     let dir = test_file.rsplit_once('/').map_or("", |(dir, _)| if dir.is_empty() { "/" } else { dir });
-    let (volume, dir) = split_volume(dir);
     let joined = vm_alert::vmalertutil::join_path(&[dir, rule_file]);
     if joined.is_empty() { ".".to_owned() } else { format!("{volume}{joined}") }
 }

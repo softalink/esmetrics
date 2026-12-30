@@ -89,7 +89,12 @@ pub fn rel(base: &str, target: &str) -> Option<String> {
     if is_same_name(&base, &target) {
         return Some(".".to_owned());
     }
-    let ((base_volume, base), (target_volume, target)) = (split_volume(&base), split_volume(&target));
+    // The root of a share may lack its slash.
+    let split = |path| match split_volume(path) {
+        (volume, "") if volume.starts_with("//") => (volume, "/"),
+        parts => parts,
+    };
+    let ((base_volume, base), (target_volume, target)) = (split(&base), split(&target));
     if base.starts_with('/') != target.starts_with('/') || !base_volume.eq_ignore_ascii_case(target_volume) {
         return None;
     }
@@ -100,7 +105,8 @@ pub fn rel(base: &str, target: &str) -> Option<String> {
         return None;
     }
     let up = base[common..].iter().map(|_| "..");
-    Some(up.chain(target[common..].iter().map(String::as_str)).collect::<Vec<_>>().join("/"))
+    let path = up.chain(target[common..].iter().map(String::as_str)).collect::<Vec<_>>().join("/");
+    Some(if path.is_empty() { ".".to_owned() } else { path })
 }
 
 #[cfg(test)]
@@ -127,6 +133,8 @@ mod tests {
         assert_eq!((base(r"C:\a\b\"), dir(r"C:\a\b")), ("b", "C:/a".to_owned()));
         assert_eq!(rel(r"C:\a", r"c:\a\b\c").as_deref(), Some("b/c"));
         assert_eq!(rel(r"C:\a", r"D:\a"), None);
+        assert_eq!(rel(r"\\server\share", r"\\server\share\a").as_deref(), Some("a"));
+        assert_eq!(rel(r"\\server\share", r"\\server\share\").as_deref(), Some("."));
         assert_eq!(rel(r"C:\Data", r"C:\data\x").as_deref(), Some("x"));
         assert_eq!(rel(r"C:\Data", r"C:\data").as_deref(), Some("."));
     }

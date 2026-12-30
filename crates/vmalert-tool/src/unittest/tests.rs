@@ -117,3 +117,18 @@ fn parse_start_timestamp_failure() {
     f("-Inf");
     f("1e30");
 }
+
+#[cfg(windows)]
+#[test]
+fn rule_files_next_to_the_test_file() {
+    for (test_file, rule_file, want) in [
+        ("C:/dir/test.yml", "rules.yml", "C:/dir/rules.yml"),
+        ("C:/dir/test.yml", "../rules.yml", "C:/rules.yml"),
+        ("C:/test.yml", "rules.yml", "C:/rules.yml"),
+        ("//server/share/test.yml", "rules.yml", "//server/share/rules.yml"),
+        ("test.yml", "rules.yml", "rules.yml"),
+        ("C:/dir/test.yml", r"D:\rules.yml", r"D:\rules.yml"),
+    ] {
+        assert_eq!(super::resolve_rule_file(test_file, rule_file), want, "{test_file} {rule_file}");
+    }
+}
