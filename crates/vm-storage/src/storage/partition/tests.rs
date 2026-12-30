@@ -400,7 +400,8 @@ fn background_flush() {
             if is_done(&m) {
                 return start.elapsed();
             }
-            assert!(start.elapsed() < Duration::from_secs(60), "timeout when waiting for {what}");
+            // It takes a few seconds, but on Windows the antivirus scans the files of all the tests running meanwhile.
+            assert!(start.elapsed() < Duration::from_secs(300), "timeout when waiting for {what}");
             std::thread::sleep(Duration::from_millis(20));
         }
     };

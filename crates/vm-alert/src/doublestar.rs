@@ -89,7 +89,9 @@ fn expand_alternatives(pattern: &str) -> Result<Vec<String>> {
 }
 
 fn join(dir: &str, name: &str) -> String {
-    let separator = if dir.is_empty() || dir.ends_with('/') { "" } else { "/" };
+    // `C:` without a slash is the current directory of the drive.
+    let is_drive = cfg!(windows) && dir.len() == 2 && dir.ends_with(':');
+    let separator = if dir.is_empty() || dir.ends_with('/') || is_drive { "" } else { "/" };
     format!("{dir}{separator}{name}")
 }
 

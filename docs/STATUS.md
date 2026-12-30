@@ -342,15 +342,18 @@
     | Ingest, M samples/s | 1.961 -> 10.44 | 1.461 -> 2.42 |
     | Mean latency of the 11 query types | 0.42x-0.88x | 0.42x-1.00x |
 
-    The ranges of the primary metrics never overlap. The mean of `single-groupby-1-1-1` in the cluster is level (Go 1.10-1.16 ms, Rust 0.73-1.30): it is the first batch after the load, and in 2 of 3 runs a stall of
-    120-170 ms raised it. Its median is 0.95 -> 0.56 ms. The cause of the stall wasn't looked for. With 1 day of data (1 run) the mean was 0.78x.
-  - `cargo test --workspace` on Windows: 2683 passed, 0 failed. Tests which need Unix (limits of descriptors and threads, `/dev/full`, golden output of vmctl with error texts of Linux) are compiled only there.
-  - Against Go built from the ported commit, on Windows: `compare_responses.py` 8300 TSBS responses and 10 exports equal, the order of series differs in 5 of the other responses (1 on Linux); `compare_cluster_tsbs.py` equal;
+    The ranges of the primary metrics never overlap. The mean of `single-groupby-1-1-1` in the cluster is level (Go 1.10-1.16 ms, Rust 0.73-1.30), while its median is 0.95 -> 0.56 ms. It is the first batch after the
+    load, and a stall of up to 170 ms raises the mean. It follows the position of the run and not the program: Rust always ran second here, and with the order swapped (2 more runs per side, `ws-*`) Go had the longer
+    stalls (98-137 ms against 42-74 ms) and means of 1.32-1.46 ms against 0.81-0.92 ms. The medians of all 5 runs are 1.16 -> 0.92 ms.
+  - `cargo test --workspace` on Windows: 2683 passed, 0 failed at 188aadf. With the later fixes 2685 passed, and `background_flush` ran into its limit of 60 s while Defender scanned the files of the other tests
+    (it passed 40 of 40 times alone); with a higher limit all the tests of the storage crates passed. Linux: 2700 passed, 0 failed. Tests which need Unix (limits of descriptors and threads, `/dev/full`, golden output of vmctl with error texts of Linux) are compiled only there.
+  - Against Go built from the ported commit, on Windows: `compare_responses.py` 8300 TSBS responses and 10 exports equal, the order of series differs in 2 to 5 of the other responses, and in 6 with Go against Go; `compare_cluster_tsbs.py` equal;
     `mixed_cluster.py` 26784 responses equal, with a killed node; `compare_vmagent.py` 1229 of 1230 equal, the other one is the known difference in time; `-help` equal. Data directories and backups were exchanged
-    both ways, also after a kill of the server, except that the official `vmrestore` can't restore on Windows at all ("Access is denied" when it syncs `parts.json`).
+    both ways, also after a kill of the server, except that `vmrestore` of the official v1.159.0 release can't restore there at all ("Access is denied" when it syncs `parts.json`).
   - Found on the way: vmstorage started a thread per request of vmselect in order to notice cancellations. One thread watches all the connections now, which made the shortest queries of a cluster 0.67x-0.74x on Windows and
     0.68x-0.82x on Linux.
   - Linux is as before: all 24 gates passed at 66e0ce9 (later commits change only docs and `tools/windows.sh`). TSBS, 1 day, master at d6065c6 against the branch: CPU, memory and storage 0.99x-1.01x single-node (7 pairs), 0.97x-1.01x
     cluster (3 pairs).
-  - The branch was reviewed in four areas in fresh contexts; 18 findings are fixed. One was wrong for this version of Windows: deleting a snapshot whose files the server has mapped works, with Go and with the port. Older versions weren't tried.
+  - The branch was reviewed in four areas in fresh contexts; 18 findings are fixed. The commit with the fixes was reviewed, too: three edge cases of paths, at the root of a network share and for drive-relative patterns, fixed after 66e0ce9. One was wrong for this version of Windows: deleting a snapshot whose files the server has mapped works, with Go and with the port. Older versions weren't tried.
+  - The crate of jemalloc (0.8) fails to build for MSVC, so the allocator is mimalloc there. Other settings and versions of it weren't compared.
   - Not tested: other versions of Windows, arm64, running as a service, network shares, `crash_loss.py` and `orphan_samples.py` on Windows, vmctl and the cloud storages against Go there, Go's integration tests (they stop programs with Unix signals).

@@ -202,6 +202,30 @@ fn search_v7_closed_conn() {
     f(true);
 }
 
+/// The clients keep their connections open, so only the server itself can end these.
+#[test]
+fn stop_ends_idle_connections_and_running_requests() {
+    let (called, called_rx) = bounded(1);
+    let (canceled, canceled_rx) = bounded(1);
+    let s = start_server(Box::new(Blocking { called, canceled, cancel_in_next_block: false }));
+    // Its handshake is complete, so the server waits for a request.
+    let _idle = Client::new(&s);
+    let busy = Client::new(&s);
+    busy.write_rpc_name("seriesCount_v4", 60);
+    busy.write_u32(1);
+    busy.write_u32(2);
+    called_rx.recv_timeout(Duration::from_secs(5)).expect("timed out while waiting for API call");
+
+    let (stopped, stopped_rx) = bounded(1);
+    std::thread::spawn(move || {
+        s.must_stop();
+        stopped.send(()).unwrap();
+    });
+    let err = canceled_rx.recv_timeout(Duration::from_secs(5)).expect("the request wasn't canceled");
+    assert_eq!(err, ContextError::Canceled);
+    stopped_rx.recv_timeout(Duration::from_secs(5)).expect("the server doesn't stop");
+}
+
 /// Yields blocks until it is canceled or a second has passed.
 struct EndlessBlocks<'a> {
     block_idx: usize,
