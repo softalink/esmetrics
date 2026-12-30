@@ -124,8 +124,10 @@ def ported():
     here = lambda *args: run("git", *args, cwd=ROOT).split()
     # The last commit before UPSTREAM changes is the finished port of the version before.
     changes = here("log", "--first-parent", "--format=%H", "master", "--", "UPSTREAM")
-    # Tags come before older commits of `master`, since a tag can have fixes made after `master` passed its version. The first of equal ports is used.
-    commits = ["master", *(t for t in here("tag") if number(t)), *(f"{c}^" for c in changes[:-1])]
+    # The first of equal ports is used. Tags beside `master` were made after `master` passed their version, so they have newer fixes than its commit.
+    # For the other tags, `master` can have fixes made after the tag.
+    beside = [t for t in here("tag") if number(t) and not is_ancestor(t, "master", ROOT)]
+    commits = ["master", *beside, *(f"{c}^" for c in changes[:-1])]
     result = []
     for commit in commits:
         version, trees = parse_pin(run("git", "show", f"{commit}:UPSTREAM", cwd=ROOT))

@@ -69,7 +69,8 @@ tools/upgrade.sh --install-cron --and-accept   # the same, but accept what passe
 
 - **Publish** by pushing `master` and the new tags `vX.Y.Z` and `vX.Y.Z-cluster`. The tag without `-cluster` starts `.github/workflows/release.yml`, which builds the programs for Linux and
   Windows and creates the release on GitHub. Push the two tags of one release at a time: GitHub starts nothing if more than three tags are pushed at once, and
-  `gh workflow run release.yml -f tag=vX.Y.Z` starts it by hand. The gates don't run on GitHub, where only the format, clippy and the Rust tests are checked, since they need the Go programs.
+  `gh workflow run release.yml -f tag=vX.Y.Z` starts it by hand. A tag made after `master` passed
+  its version isn't an ancestor of `master`, so check that a clone has the current tags before a port: `git fetch --tags --force`. The gates don't run on GitHub, where only the format, clippy and the Rust tests are checked, since they need the Go programs.
 - The gates run on Linux only. Check on a Windows host that the port still builds and passes its tests there: `tools/windows.sh <ssh host> check` and `test`.
 - Accepting removes the worktree, and the reference directory of the version which `master` had, unless it was a release. Those of releases stay; delete them if you want, `fetch` creates them again.
 - The benchmarks in README name the version they were measured with. They aren't a gate, since they take hours on an idle machine. If hot paths changed, compare at least one run per side, better three,
