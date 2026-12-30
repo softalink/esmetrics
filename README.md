@@ -265,7 +265,7 @@ program runs second.
 - All 8300 responses to the TSBS queries equal Go's byte for byte with 1 day of data: for 100 hosts with the single-node server, and for 4000 hosts with the cluster.
 - About 2700 Rust tests pass, most of them translated from Go. Every Go test of the ported programs has a port, with a few cases
   [left out](docs/DESIGN.md#partial-ports).
-- Go's own integration tests pass with the Rust programs on Linux: 51 for the single-node server and 58 for the cluster.
+- Go's own integration tests pass with the Rust programs on Linux: 52 for the single-node server and 59 for the cluster.
 
 ## Why a Rust implementation?
 
