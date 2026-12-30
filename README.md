@@ -1,28 +1,61 @@
-# esmetrics
+<p align="center">
+  <picture>
+    <source media="(prefers-color-scheme: dark)" srcset="assets/logo-dark.svg">
+    <img src="assets/logo.svg" alt="EsMetrics" width="420">
+  </picture>
+</p>
 
-An unofficial port of [VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics) v1.159.0-12-gdc941f10 to Rust: a
-time series database with the same flags, HTTP API, ingestion protocols, scraping, web interface and on-disk format. Besides the
-single-node server there are the programs of the cluster version (`vmstorage`, `vminsert`, `vmselect`), which also work together
-with the official ones, and the tools of the release, see [Programs](#programs).
-It isn't affiliated with or endorsed by the VictoriaMetrics authors.
+<p align="center">
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License"></a>
+  <a href="https://github.com/softalink/esmetrics/actions/workflows/ci.yml"><img src="https://github.com/softalink/esmetrics/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
+  <a href="https://github.com/softalink/esmetrics/actions/workflows/codeql.yml"><img src="https://github.com/softalink/esmetrics/actions/workflows/codeql.yml/badge.svg?branch=master" alt="CodeQL"></a>
+  <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-informational" alt="Platforms">
+</p>
 
-The project isn't ready for production use: see the open items in [docs/STATUS.md](docs/STATUS.md), some of which are
-security-related.
+# EsMetrics
 
-## Build, test, run
+**EsMetrics** is a fast time series database by [Softalink LLC](https://softalink.com): an unofficial port of
+[VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics) v1.159.0-12-gdc941f10 to Rust. It covers the single-node server, the
+cluster version and the tools, with the same flags, HTTP API, ingestion protocols, scraping, web interface and on-disk format. Between
+releases the version consists of the last release, the number of commits after it, and the last of these commits.
 
-Linux and Windows on x86-64 are tested; see [Windows](#windows) for the latter. A Rust toolchain with edition 2024 (1.101 is used for development) and a C compiler are needed.
+- ⚡ **Less CPU, memory and storage** than the official Go binaries in the [TSBS](https://github.com/timescale/TSBS) `cpu-only` benchmark, on Linux
+  and on Windows: 58-83% less CPU for loading and queries on a single node. This workload favours the port; with other data, loading takes about 30-45% less CPU, and the
+  storage size is about the same, see [Benchmarks](#benchmarks)
+- 🔁 **Drop-in compatible**: programs, flags and APIs have the official names, so existing agents, Grafana dashboards, configs and queries keep
+  working, except for the [differences](#differences-from-go)
+- 💾 **The same data**: Go and Rust open each other's data directories and restore each other's backups
+- 🧩 **Cluster version included**: official and ported nodes can be mixed in one cluster
+- 🪟 **Native Windows build**, tested and benchmarked on a real Windows host
+- 🔄 **Follows upstream**: `master` is the port of upstream's `master`, and tags are ports of its tags
+
+> **⚠️ Not ready for production use.** No human has reviewed the code, and crashes caused by hostile input weren't reviewed. See
+> [Security](#security) and the log of the work in [docs/STATUS.md](docs/STATUS.md).
+
+EsMetrics isn't affiliated with or endorsed by the VictoriaMetrics authors.
+
+## Quick start
+
+[Build the programs from source](#building-from-source), and start the server. It keeps the data for a year here:
 
 ```bash
-cargo build --release --locked          # the programs below, in target/release
-cargo test --workspace
-target/release/victoria-metrics -storageDataPath=victoria-metrics-data -retentionPeriod=1y
-curl -d 'foo{a="b"} 42' http://localhost:8428/api/v1/import/prometheus
-curl 'http://localhost:8428/api/v1/query?query=foo'
+export PATH="$PWD/target/release:$PATH"     # in each terminal, also for the examples below
+victoria-metrics -storageDataPath=victoria-metrics-data -retentionPeriod=1y
 ```
 
-Run with `-help` for all the flags. The [VictoriaMetrics docs](https://docs.victoriametrics.com/victoriametrics/) apply, except
-for the differences below.
+Then, in another terminal:
+
+```bash
+# Ingest with the Influx line protocol
+curl -X POST 'http://localhost:8428/write' \
+  --data-binary 'cpu,host=web01 usage_user=42.5,usage_system=7.1'
+
+# Query with the Prometheus HTTP API. New samples are visible after 30 seconds, see -search.latencyOffset
+curl 'http://localhost:8428/api/v1/query' --data-urlencode 'query=cpu_usage_user{host="web01"}'
+```
+
+The examples are for a Unix shell; see [Windows](#windows) for the differences there. The web interface is at <http://localhost:8428/vmui/>. Run a program with `-help` for all its flags. The
+[VictoriaMetrics docs](https://docs.victoriametrics.com/victoriametrics/) apply, except for the [differences from Go](#differences-from-go).
 
 ## Programs
 
@@ -39,10 +72,256 @@ for the differences below.
 
 They have the flags of the official programs. Official and ported programs can be mixed in a cluster.
 
+### Cluster
+
+Start each program in its own terminal:
+
+```bash
+vmstorage -storageDataPath=storage -retentionPeriod=1y     # listens on 8482, 8400 for vminsert and 8401 for vmselect
+vminsert -storageNode=localhost:8400                       # listens on 8480
+vmselect -storageNode=localhost:8401                       # listens on 8481
+```
+
+```bash
+curl 'http://localhost:8480/insert/0/influx/write' --data-binary 'cpu,host=web01 usage_user=42.5'
+curl 'http://localhost:8481/select/0/prometheus/api/v1/query?query=cpu_usage_user'
+```
+
+List several nodes as `-storageNode=host1:8400,host2:8400`. The `0` in the URLs is the tenant.
+
+### vmagent
+
+It scrapes targets and accepts pushed metrics, and sends everything to all the given storages, with an on-disk queue for each of them:
+
+```yaml
+# scrape.yml
+scrape_configs:
+  - job_name: victoria-metrics
+    static_configs:
+      - targets: ["localhost:8428"]
+```
+
+```bash
+vmagent -promscrape.config=scrape.yml \
+  -remoteWrite.url=http://localhost:8428/api/v1/write \
+  -remoteWrite.url=http://backup-region:8428/api/v1/write
+```
+
+### vmauth
+
+```yaml
+# auth.yml: the first token gives full access to one server. The second one only allows queries, which are balanced
+# over two servers with the same data, such as those which vmagent writes to above
+users:
+  - bearer_token: WRITE_TOKEN
+    url_prefix: http://localhost:8428
+  - bearer_token: READ_TOKEN
+    url_map:
+      - src_paths: ["/api/v1/query.*", "/api/v1/series", "/api/v1/label.*"]
+        url_prefix:
+          - http://localhost:8428
+          - http://backup-region:8428
+        load_balancing_policy: least_loaded   # or first_available
+```
+
+```bash
+vmauth -auth.config=auth.yml
+curl -H 'Authorization: Bearer READ_TOKEN' 'http://localhost:8427/api/v1/query?query=up'
+```
+
+### vmalert and vmalert-tool
+
+```yaml
+# alerts.yml
+groups:
+  - name: example
+    interval: 30s
+    rules:
+      - alert: HighLoad
+        expr: node_load1 > 4
+        for: 2m
+        labels:
+          severity: warning
+        annotations:
+          summary: "{{ $labels.instance }} load is {{ $value }}"
+      - record: job:up:avg
+        expr: avg(up) by (job)
+```
+
+```bash
+vmalert -rule=alerts.yml \
+  -datasource.url=http://localhost:8428 \
+  -remoteWrite.url=http://localhost:8428 \
+  -remoteRead.url=http://localhost:8428 \
+  -notifier.url=http://localhost:9093
+```
+
+`vmalert -rule=alerts.yml -dryRun` only validates the rules. `vmalert-tool` tests them without a server:
+
+```yaml
+# test.yml
+rule_files:
+  - alerts.yml
+evaluation_interval: 1m
+tests:
+  - name: high load fires after 2 minutes
+    interval: 1m
+    input_series:
+      - series: 'node_load1{instance="h1"}'
+        values: '5 5 5 5 5'
+    alert_rule_test:
+      - eval_time: 2m
+        groupname: example
+        alertname: HighLoad
+        exp_alerts:
+          - exp_labels: { severity: warning, instance: h1 }
+            exp_annotations: { summary: "h1 load is 5" }
+```
+
+```bash
+vmalert-tool unittest --files=test.yml
+```
+
+### Backup and restore
+
+`vmbackup` creates a snapshot, copies it, and deletes it afterwards. The destination is `fs:///abs/dir`, `s3://bucket/dir`, `gs://bucket/dir` or
+`azblob://container/dir`:
+
+```bash
+vmbackup -storageDataPath=victoria-metrics-data \
+  -snapshot.createURL=http://localhost:8428/snapshot/create \
+  -dst=fs:///backups/victoria-metrics
+```
+
+Stop the server before restoring into its data directory. **Local files which aren't in the backup are deleted there.**
+
+```bash
+vmrestore -src=fs:///backups/victoria-metrics -storageDataPath=victoria-metrics-data
+```
+
+A backup to an existing destination is incremental. See [Cloud storages](#cloud-storages) for what is supported there.
+
 ## Compatibility
 
 Data directories of Go v1.159.0-12-gdc941f10 can be opened, and Go v1.159.0-12-gdc941f10 can open directories written by this port. Make a backup first.
 The same holds for the on-disk queues of vmagent and for backups: each side continues and restores those of the other.
+
+## Benchmarks
+
+TSBS `cpu-only` with 4000 hosts and 3 days of data (1.04 billion samples), against the official v1.159.0 binaries. The values are medians of 3 alternating runs per
+side, with the server limited to 2 physical cores of an Intel i7-7700 with 32 GB of RAM and an NVMe SSD. [bench/README.md](bench/README.md) defines the comparison, which was fixed before the first Rust numbers.
+
+**This workload favours the port.** With other data, load CPU is about 0.55-0.7x of Go's, and the storage size is about the same; see
+[other workloads](bench/README.md#other-workloads).
+
+### Resource usage
+
+The cluster is one vminsert, two vmstorage and one vmselect on one machine, and its numbers are sums over the four processes.
+
+| Linux | Single-node: Go | Rust | Cluster: Go | Rust |
+|---|---|---|---|---|
+| CPU, load | 2087 s | **355 s** | 2526 s | **1438 s** |
+| CPU, queries | 887 s | **374 s** | 1026 s | **465 s** |
+| Peak RSS | 1149 MB | **888 MB** | 2920 MB | **1843 MB** |
+| Storage, settled | 427 MB | **362 MB** | 454 MB | **359 MB** |
+| Storage, merged | 378 MB | **312 MB** | 393 MB | **328 MB** |
+| Ingestion, samples/s | 1.96 M | **11.5 M** | 1.64 M | **2.51 M** |
+
+| Windows Server 2025 | Single-node: Go | Rust | Cluster: Go | Rust |
+|---|---|---|---|---|
+| CPU, load | 2093 s | **398 s** | 2829 s | **1640 s** |
+| CPU, queries | 967 s | **407 s** | 1224 s | **522 s** |
+| Peak working set | 1149 MB | **1045 MB** | 3114 MB | **2343 MB** |
+| Peak private working set | 1098 MB | **725 MB** | 1945 MB | **1458 MB** |
+| Peak commit | 1157 MB | **999 MB** | 2763 MB | **2474 MB** |
+| Storage, settled | 438 MB | **350 MB** | 432 MB | **361 MB** |
+| Storage, merged | 380 MB | **312 MB** | 389 MB | **328 MB** |
+| Ingestion, samples/s | 1.96 M | **10.4 M** | 1.46 M | **2.42 M** |
+
+### Query latency
+
+Means in ms, Go → Rust:
+
+| Query type | Linux, single-node | Linux, cluster | Windows, single-node | Windows, cluster |
+|---|---|---|---|---|
+| single-groupby-1-1-1 | 0.64 → 0.44 | 1.08 → 1.01 | 0.75 → 0.66 | 1.12 → 1.12 |
+| single-groupby-1-1-12 | 0.84 → 0.59 | 1.33 → 1.09 | 0.81 → 0.51 | 1.16 → 0.77 |
+| single-groupby-1-8-1 | 1.15 → 0.84 | 1.86 → 1.86 | 1.14 → 0.90 | 1.86 → 1.61 |
+| single-groupby-5-1-1 | 1.05 → 0.72 | 1.70 → 1.43 | 1.04 → 0.63 | 1.59 → 1.14 |
+| single-groupby-5-1-12 | 2.87 → 1.84 | 3.33 → 2.41 | 2.57 → 1.71 | 3.28 → 2.30 |
+| single-groupby-5-8-1 | 3.52 → 1.95 | 4.49 → 3.08 | 3.77 → 2.03 | 5.16 → 3.05 |
+| cpu-max-all-1 | 1.85 → 1.31 | 2.67 → 2.04 | 1.83 → 1.18 | 2.68 → 1.89 |
+| cpu-max-all-8 | 9.53 → 4.99 | 11.76 → 6.41 | 10.08 → 4.92 | 13.80 → 6.78 |
+| double-groupby-1 | 535 → 223 | 620 → 282 | 581 → 246 | 744 → 323 |
+| double-groupby-5 | 2,697 → 1,126 | 3,107 → 1,389 | 2,936 → 1,232 | 3,706 → 1,584 |
+| double-groupby-all | 5,436 → 2,269 | 6,229 → 2,777 | 5,915 → 2,483 | 7,436 → 3,129 |
+
+In the cluster two are level: `single-groupby-1-8-1` on Linux, and `single-groupby-1-1-1` on Windows, where short stalls after the load raise the mean of whichever
+program runs second.
+
+### Correctness
+
+- All 8300 responses to the TSBS queries equal Go's byte for byte with 1 day of data: for 100 hosts with the single-node server, and for 4000 hosts with the cluster.
+- About 2700 Rust tests pass, most of them translated from Go. Every Go test of the ported programs has a port, with a few cases
+  [left out](docs/DESIGN.md#partial-ports).
+- Go's own integration tests pass with the Rust programs on Linux: 51 for the single-node server and 58 for the cluster.
+
+## Why a Rust implementation?
+
+VictoriaMetrics is already one of the fastest open source time series databases. EsMetrics keeps its data structures and file formats, and changes how the work is done:
+
+- **No garbage collector.** It took about 20% of Go's CPU time while loading the benchmark data.
+- **Labels are hashed once per line.** Go looks up the series for every field of an Influx line; the port does it once for the labels which the fields share.
+- **Smaller pending rows.** They refer to their series by a number and are grouped with a counting sort instead of comparing entire rows.
+- **Compression chosen per block.** Where searching for repetitions doesn't pay off, values are only entropy-coded. This is smaller and faster for the
+  benchmark data, and Go can read it.
+
+[docs/DESIGN.md](docs/DESIGN.md) has the measurements and the design.
+
+## Building from source
+
+Linux and Windows on x86-64 are tested. A recent Rust toolchain is needed (1.101 is used for development, others weren't tried), and on Linux a C
+compiler and `make`; for Windows see [below](#windows).
+
+```bash
+git clone https://github.com/softalink/esmetrics
+cd esmetrics
+cargo build --release --locked          # all the programs, in target/release
+cargo test --workspace
+```
+
+The [releases](https://github.com/softalink/esmetrics/releases) page has prebuilt programs for each release published there. `master` must be built from source.
+
+### Windows
+
+All the programs build natively with the MSVC toolchain, and need neither WSL nor the Visual C++ redistributable: `cargo build --release --locked` in a shell
+where the C++ build tools of Visual Studio are installed. Only Windows Server 2025 with NTFS was tested. Deleting a snapshot
+needs a system which can delete links to files in use; this one can, older versions weren't tried. On Windows:
+
+- **Stopping:** Ctrl+C, Ctrl+Break and closing the console stop a program gracefully, `taskkill /f` doesn't. The programs aren't Windows services themselves, as those of Go.
+- **Reloading:** there is no SIGHUP, so configs are reloaded with `/-/reload` and the `*CheckInterval` flags.
+- **Snapshots:** creating them, and so `vmbackup`, needs the right to create symlinks, which administrators and users in the developer mode have. Without it the request fails; Go panics.
+- **Heap profiles** aren't available, since the allocator is mimalloc there. `/debug/pprof/heap` returns an error.
+- **Time zones:** `-loggerTimezone` uses the embedded database, as Go does. As in Go, the rules of this year for daylight saving time are applied to all the years of the local time zone.
+- **Durability:** files are flushed before the list of parts refers to them, but directories can't be, neither in Go. Go also flushes large files after every write, which the
+  port leaves out, since it doesn't change what survives a crash.
+- **vmrestore** works; the official one of v1.159.0 fails with "Access is denied" when it syncs a restored file.
+- **vmctl:** without a terminal it neither asks questions nor shows progress bars, as on Linux. Go does both on Windows.
+
+The examples of this file need these changes in PowerShell: put flags which contain a dot in quotes, such as `"-auth.config=auth.yml"`, use `curl.exe`
+instead of `curl`, write each command on one line, and use single quotes inside of queries, as in `"query=cpu_usage_user{host='web01'}"`. Local backups need a drive: `"-dst=fs://C:/backups/victoria-metrics"`.
+
+From Linux, `tools/windows.sh <ssh host> check`, `test` and `build <dir>` run clippy, the tests and a release build on a Windows host over SSH.
+
+## Limiting query CPU usage
+
+To leave CPU time for other programs on the same machine, limit the queries as with VictoriaMetrics:
+
+```bash
+victoria-metrics -search.maxConcurrentRequests=2 -search.maxWorkersPerQuery=3
+```
+
+By default up to 2 queries per CPU core run at the same time, at most 16 (without this maximum in `vmselect`), and each one uses up to all the cores, at most 32.
 
 ## Differences from Go
 
@@ -105,7 +384,8 @@ The same holds for the on-disk queues of vmagent and for backups: each side cont
   Go's, so a migration started with Go isn't resumed. Invalid headers aren't shown. The points of an OpenTSDB series are sorted by time. Flags don't accept hexadecimal floats.
 - **Flushing:** `/internal/force_flush` first waits up to 200 ms for data which was received, but not processed yet: blocks from `vminsert`, and data of Graphite,
   InfluxDB and OpenTSDB clients which have just closed their connection. Connections which stay open make it wait for the 200 ms.
-- **Binary:** on Linux it is linked dynamically with glibc (2.34 or newer), while the official binary is static.
+- **Binary:** on Linux it is linked dynamically with glibc (2.34 or newer), while the official binary is static. Below glibc 2.39 `vmctl`,
+  `vmbackup` and `vmrestore` print a harmless warning about a weak version at the start.
 - **Time zones:** on Linux `-loggerTimezone` needs the zoneinfo of the system (`/usr/share/zoneinfo`), which Go embeds in its binary.
 - **Switching back to Go:** the TSID cache is persisted in another format under Go's name, so Go logs an error about
   `cache/metricName_tsid` when it opens a data directory written here. It is harmless: Go starts with an empty TSID cache.
@@ -139,68 +419,39 @@ official programs on local servers which imitate these APIs, and **never tested 
 
 A listing which S3 answers with status 200 but without XML is an error; the SDK takes it for an empty one.
 
-## Windows
+## Repository layout
 
-All the programs build natively with the MSVC toolchain, and need neither WSL nor the Visual C++ redistributable: `cargo build --release --locked` in a shell
-where the C++ build tools of Visual Studio are installed. Only Windows Server 2025 with NTFS was tested. Deleting a snapshot
-needs a system which can delete links to files in use; this one can, older versions weren't tried. On Windows:
+```
+crates/
+├── victoria-metrics                       # the single-node server
+├── vmstorage, vminsert, vmselect          # the cluster programs
+├── vmagent, vmauth, vmalert-tool, vmctl,
+│   vmbackup, vmrestore                    # the tools
+├── vm-alert                               # vmalert
+├── vm-app-{insert,select,storage}         # ingestion, query API with the web interface, and storage of the single-node server
+├── metricsql, vm-promql, vm-graphite      # query languages
+├── vm-storage, vm-mergeset, vm-encoding   # storage, inverted index, compression
+├── vm-*-cluster, vm-rpc                   # the same with tenants, and the protocol between the nodes
+├── vm-protocol, vm-promscrape             # ingestion protocols, relabeling, scraping and service discovery
+├── vm-streamaggr, vm-backup, vm-auth-lib,
+│   vm-logsql, vm-gotemplate               # libraries for the tools and the server
+└── vm-http, vm-runtime, vm-fs, vm-cache,
+    vm-alloc, vm-util, vm-testutil         # HTTP, flags, metrics, files, caches, memory, helpers
+bench/                                     # benchmarks and their definitions
+docs/                                      # design, status, upgrades, list of the Go tests
+tools/                                     # following upstream, and comparing with Go
+```
 
-- **Stopping:** Ctrl+C, Ctrl+Break and closing the console stop a program gracefully, `taskkill /f` doesn't. The programs aren't Windows services themselves, as those of Go.
-- **Reloading:** there is no SIGHUP, so configs are reloaded with `/-/reload` and the `*CheckInterval` flags.
-- **Snapshots:** creating them, and so `vmbackup`, needs the right to create symlinks, which administrators and users in the developer mode have. Without it the request fails; Go panics.
-- **Heap profiles** aren't available, since the allocator is mimalloc there. `/debug/pprof/heap` returns an error.
-- **Time zones:** `-loggerTimezone` uses the embedded database, as Go does. As in Go, the rules of this year for daylight saving time are applied to all the years of the local time zone.
-- **Durability:** files are flushed before the list of parts refers to them, but directories can't be, neither in Go. Go also flushes large files after every write, which the
-  port leaves out, since it doesn't change what survives a crash.
-- **vmrestore** works; the official one of v1.159.0 fails with "Access is denied" when it syncs a restored file.
-- **vmctl:** without a terminal it neither asks questions nor shows progress bars, as on Linux. Go does both on Windows.
+## Contributing
 
-`tools/windows.sh <ssh host> build|check|test` does this on a Windows host over SSH.
+Bug reports, fixes, and benchmark results from other hardware and workloads are welcome.
 
-## Performance
+- **Before a change is ready:** `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all --check` must pass.
+- **Rules for ported code** are in [docs/DESIGN.md](docs/DESIGN.md#porting-rules): the behaviour is Go's, and its tests are ported completely.
+- **Claims about speed** need runs with the tools in `bench/`.
+- **Contact:** [info@softalink.com](mailto:info@softalink.com) or GitHub issues.
 
-On TSBS cpu-only (4000 hosts, 3 days, 1.04 billion samples), medians of 3 runs against the official v1.159.0 binaries. The cluster is one vminsert,
-two vmstorage and one vmselect on one machine, and its numbers are sums over the four processes:
-
-| | Single-node: Go | Rust | Cluster: Go | Rust |
-|---|---|---|---|---|
-| CPU, load | 2087 s | 355 s | 2526 s | 1438 s |
-| CPU, queries | 887 s | 374 s | 1026 s | 465 s |
-| Peak RSS | 1149 MB | 888 MB | 2920 MB | 1843 MB |
-| Storage, settled / merged | 427 / 378 MB | 362 / 312 MB | 454 / 393 MB | 359 / 328 MB |
-
-The same on Windows Server 2025, both natively, against the official windows-amd64 binaries. Working sets stand for the RSS:
-
-| | Single-node: Go | Rust | Cluster: Go | Rust |
-|---|---|---|---|---|
-| CPU, load | 2093 s | 398 s | 2829 s | 1640 s |
-| CPU, queries | 967 s | 407 s | 1224 s | 522 s |
-| Peak working set / private / commit | 1149 / 1098 / 1157 MB | 1045 / 725 / 999 MB | 3114 / 1945 / 2763 MB | 2343 / 1458 / 2474 MB |
-| Storage, settled / merged | 438 / 380 MB | 350 / 312 MB | 432 / 389 MB | 361 / 328 MB |
-
-The results depend on the workload. With other data, load CPU is about 0.55-0.7x of Go's and the storage size is about the same.
-[bench/README.md](bench/README.md) defines the comparison and lists other workloads.
-
-## Security
-
-The code was reviewed for access to data, credentials, injection and unsafe code by AI agents, which read the code without running it. The findings are fixed. No
-human has reviewed it, and **crashes caused by hostile input weren't reviewed**: a panic ends the whole process. Don't expose the programs to
-untrusted clients.
-
-These properties are the same as in Go, but easy to miss:
-
-- `extra_label` and `extra_filters[]`, which a proxy in front may add to enforce filters, are ignored by `/metrics/find`, `/metrics/expand`,
-  `/metrics/index.json`, `/tags`, `/tags/<tag_name>`, `/api/v1/series/count`, `/api/v1/metadata`, `/api/v1/status/active_queries`,
-  `/api/v1/status/top_queries` and `/api/v1/status/metric_names_stats`. They show data or queries of all the tenants separated this way, so the
-  proxy must block them.
-- `-vmselectAddr` has no authentication: whoever can connect to it can read all the data. Restrict the access to it. In a cluster this also
-  concerns `-vminsertAddr` and `-clusternativeListenAddr`, and the programs trust the tenant in the URL or in the headers of a request.
-- In the multitenant mode of vmselect, several `extra_filters[]` are split into their tenants and their other filters. So "tenant 1 with team a, or
-  tenant 2 with team b" also allows tenant 1 with team b. A proxy should enforce the filters of one tenant per request.
-- Tenant `0:0` sees the texts of multitenant queries in its active and top queries. The status pages without a tenant in the path, `/admin/tenants` and the proxy
-  to vmalert show the data of all the tenants, so the proxy in front must restrict them.
-
-## Development
+### Development
 
 - [docs/DESIGN.md](docs/DESIGN.md): goals, porting rules and design; [docs/STATUS.md](docs/STATUS.md): progress and open items.
 - [docs/UPGRADING.md](docs/UPGRADING.md): how this repository follows VictoriaMetrics, by hand or automatically. `master` is the port of its `master`, tags of its tags, and the file `UPSTREAM` has the exact commits.
@@ -225,7 +476,39 @@ These properties are the same as in Go, but easy to miss:
   | `tools/third_party_licenses.py` | regenerates `THIRD_PARTY_LICENSES.txt` |
   | `bench/orphan_samples.py`, `bench/crash_loss.py` | what `kill -9` loses |
 
+**Contributors**: EsMetrics is developed by **Softalink LLC**, with **Claude** (Anthropic) as an engineering contributor.
+
+## Security
+
+If you believe you've found a vulnerability, please email [info@softalink.com](mailto:info@softalink.com) rather than opening a public issue. We'll respond promptly
+and credit reporters.
+
+The code was reviewed for access to data, credentials, injection and unsafe code by AI agents, which read the code without running it. The findings are fixed. No
+human has reviewed it, and **crashes caused by hostile input weren't reviewed**: a panic ends the whole process. Don't expose the programs to
+untrusted clients.
+
+These properties are the same as in Go, but easy to miss:
+
+- `extra_label` and `extra_filters[]`, which a proxy in front may add to enforce filters, are ignored by `/metrics/find`, `/metrics/expand`,
+  `/metrics/index.json`, `/tags`, `/tags/<tag_name>`, `/api/v1/series/count`, `/api/v1/metadata`, `/api/v1/status/active_queries`,
+  `/api/v1/status/top_queries` and `/api/v1/status/metric_names_stats`. They show data or queries of all the tenants separated this way, so the
+  proxy must block them.
+- `-vmselectAddr` has no authentication: whoever can connect to it can read all the data. Restrict the access to it. In a cluster this also
+  concerns `-vminsertAddr` and `-clusternativeListenAddr`, and the programs trust the tenant in the URL or in the headers of a request.
+- In the multitenant mode of vmselect, several `extra_filters[]` are split into their tenants and their other filters. So "tenant 1 with team a, or
+  tenant 2 with team b" also allows tenant 1 with team b. A proxy should enforce the filters of one tenant per request.
+- Tenant `0:0` sees the texts of multitenant queries in its active and top queries. The status pages without a tenant in the path, `/admin/tenants` and the proxy
+  to vmalert show the data of all the tenants, so the proxy in front must restrict them.
+
+## Scope
+
+The port covers the open source programs listed in [Programs](#programs). Not ported: `vmgateway`, the other features of the enterprise version, and VictoriaLogs. The web interface is the
+prebuilt one of VictoriaMetrics, unchanged.
+
 ## License
 
-Apache License 2.0, see [LICENSE](LICENSE), [NOTICE](NOTICE) and [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt).
-Ship these files with the binaries.
+Apache License 2.0, see [LICENSE](LICENSE), [NOTICE](NOTICE) and [THIRD_PARTY_LICENSES.txt](THIRD_PARTY_LICENSES.txt). Ship these files with the binaries.
+
+EsMetrics is a derivative work of [VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics), Copyright 2019-2026 VictoriaMetrics, Inc. The
+modifications and new parts are Copyright 2026 Softalink LLC, under the same license. Other parts belong to the authors named in NOTICE and
+THIRD_PARTY_LICENSES.txt. The names and logos of VictoriaMetrics belong to their owner, and are used here to describe the origin and compatibility.

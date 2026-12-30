@@ -317,7 +317,7 @@ The QueryStorage and SeriesSet signatures are unchanged; the SeriesSet docs now 
 
 Evaluation threads: at most 1024 per process. The extra stack-size thread that exec starts for long queries is not counted, and exec returns an error if it cannot start.
 
-crates/vm-promql/src/gocompat/zoneinfo.zip (408467 bytes) is lib/time/zoneinfo.zip from the Go 1.27.5 toolchain (tzdata 2026c), byte-identical to the data in its time/tzdata package. It is embedded with include_bytes!, adds no dependency, and should be updated when the pinned Go version changes. Other crates that need Go time zone behaviour cannot use it yet, because the loader is crate-private.
+crates/vm-runtime/src/tz/zoneinfo.zip (408467 bytes) is lib/time/zoneinfo.zip from the Go 1.27.5 toolchain (tzdata 2026c), byte-identical to the data in its time/tzdata package. It is embedded with include_bytes!, adds no dependency, and should be updated when the pinned Go version changes. Other crates that need Go time zone behaviour cannot use it yet, because the loader is crate-private.
 
 ## vm-storage (index)
 OPENING

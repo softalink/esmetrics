@@ -357,3 +357,9 @@
   - The branch was reviewed in four areas in fresh contexts; 18 findings are fixed. The commit with the fixes was reviewed, too: three edge cases of paths, at the root of a network share and for drive-relative patterns, fixed after 66e0ce9. One was wrong for this version of Windows: deleting a snapshot whose files the server has mapped works, with Go and with the port. Older versions weren't tried.
   - The crate of jemalloc (0.8) fails to build for MSVC, so the allocator is mimalloc there. Other settings and versions of it weren't compared.
   - Not tested: other versions of Windows, arm64, running as a service, network shares, `crash_loss.py` and `orphan_samples.py` on Windows, vmctl and the cloud storages against Go there, Go's integration tests (they stop programs with Unix signals).
+- 2026-12-30: PREPARED FOR GITHUB. The README has the layout and logo of the former public repository, which this one replaces.
+  - `.github/workflows`: `ci.yml` (format, clippy and tests on Linux and Windows), `release.yml` (programs for a tag), `codeql.yml`. The steps were run in a container of Ubuntu 24.04 with 4 CPUs (2700 tests
+    passed) and on Windows (2686 passed), not on GitHub yet. `.gitattributes` keeps the line endings, since Git on Windows would otherwise change 1870 files, among them embedded ones.
+  - The licenses were audited: no incompatible license, and nothing from the enterprise version was found. Missing notices were added to NOTICE, `THIRD_PARTY_LICENSES.txt` (among others mimalloc, the Rust standard library, Popper,
+    vite, go-tsz, ewma, DataDog, graphite-web, icons) and to 21 translated files. Open, for a lawyer: the names and the logo of VictoriaMetrics in the programs and the web interface, and the runtime of Visual C++, which
+    is linked statically.
