@@ -1,4 +1,9 @@
 //! Reading blocks of the Prometheus TSDB.
+
+// Copyright The Prometheus Authors
+// Licensed under the Apache License, Version 2.0, see LICENSE.
+// Translated from Go to Rust and modified.
+
 mod block;
 pub mod chunkenc;
 mod chunks;

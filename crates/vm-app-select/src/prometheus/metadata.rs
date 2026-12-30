@@ -246,7 +246,7 @@ pub fn query_stats_handler(w: &mut ResponseWriter, r: &mut Request, tenant: Opti
 
 /// Decodes the name of a label starting with `U__`. Returns `None` for other and invalid names.
 ///
-/// See <https://github.com/prometheus/common/blob/adea6285c1c7447fcb7bfdeb6abfc6eff893e0a7/model/metric.go#L483>
+/// Adapted from <https://github.com/prometheus/common/blob/adea6285c1c7447fcb7bfdeb6abfc6eff893e0a7/model/metric.go#L483>
 fn unescape_prometheus_label_name(name: &str) -> Option<String> {
     /// The maximum number of hex digits of a unicode char.
     const MAX_HEX_DIGITS: usize = 6;

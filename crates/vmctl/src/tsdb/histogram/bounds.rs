@@ -1,4 +1,9 @@
 //! The bounds of exponential buckets.
+
+// Copyright The Prometheus Authors
+// Licensed under the Apache License, Version 2.0, see LICENSE.
+// Translated from Go to Rust and modified.
+
 use super::{EXPONENTIAL_SCHEMA_MAX, ldexp};
 
 /// The bound of the bucket with the given index. `schema` must be at most [`EXPONENTIAL_SCHEMA_MAX`].

@@ -1,4 +1,9 @@
 //! The ids of blocks.
+
+// Copyright 2016 The Oklog Authors
+// Licensed under the Apache License, Version 2.0, see LICENSE.
+// Translated from Go to Rust and modified.
+
 use std::fmt;
 
 use serde::{Deserialize, Deserializer, de::Error as _};

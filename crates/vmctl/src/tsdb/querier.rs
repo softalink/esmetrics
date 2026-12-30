@@ -1,4 +1,9 @@
 //! `tsdb/querier`: selects the series of a block.
+
+// Copyright The Prometheus Authors
+// Licensed under the Apache License, Version 2.0, see LICENSE.
+// Translated from Go to Rust and modified.
+
 use anyhow::{Context, Result};
 
 use super::block::Block;

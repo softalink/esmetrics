@@ -1,4 +1,9 @@
 //! `model/histogram` of Prometheus: native histograms and the bounds of their buckets.
+
+// Copyright The Prometheus Authors
+// Licensed under the Apache License, Version 2.0, see LICENSE.
+// Translated from Go to Rust and modified.
+
 mod bounds;
 
 use anyhow::{Result, bail};

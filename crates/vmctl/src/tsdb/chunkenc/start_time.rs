@@ -1,4 +1,9 @@
 //! The start timestamps which follow the samples in some encodings. Nothing uses them here, but they must be skipped.
+
+// Copyright The Prometheus Authors
+// Licensed under the Apache License, Version 2.0, see LICENSE.
+// Translated from Go to Rust and modified.
+
 use anyhow::Result;
 
 use super::{BitReader, varbit};

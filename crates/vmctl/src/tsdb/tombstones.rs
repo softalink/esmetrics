@@ -1,4 +1,9 @@
 //! `tsdb/tombstones`: deleted time ranges of series.
+
+// Copyright The Prometheus Authors
+// Licensed under the Apache License, Version 2.0, see LICENSE.
+// Translated from Go to Rust and modified.
+
 use std::collections::HashMap;
 use std::io::ErrorKind;
 use std::path::Path;

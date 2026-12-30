@@ -126,6 +126,13 @@ impl Sketch {
     }
 }
 
+// `GAMMA`, `bucket_value` and `Dogsketch::quantile` are translated from
+// https://github.com/DataDog/opentelemetry-mapping-go/blob/48d52eeea60d28da2e14c154a24557c4d290c6e2/pkg/quantile/config.go#L54 and
+// https://github.com/DataDog/opentelemetry-mapping-go/blob/48d52eeea60d28da2e14c154a24557c4d290c6e2/pkg/quantile/sparse.go#L92
+// and modified. Licensed under the Apache License Version 2.0.
+// This product includes software developed at Datadog (https://www.datadoghq.com/).
+// Copyright 2016-present Datadog, Inc.
+
 /// The relative accuracy of the sketch buckets.
 const EPS: f64 = 1.0 / 128.0;
 const GAMMA: f64 = 1.0 + 2.0 * EPS;

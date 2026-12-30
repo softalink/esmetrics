@@ -62,7 +62,9 @@ fn sanitize_prometheus_label_name(name: &str, underscore_sanitization: bool) -> 
     }
 }
 
-/// The unit suffix of Prometheus names.
+/// The unit suffix of Prometheus names. This table and the one of `per_unit_name` are from
+/// <https://github.com/open-telemetry/opentelemetry-collector-contrib/blob/b8655058501bed61a06bb660869051491f46840b/pkg/translator/prometheus/normalize_name.go>,
+/// Copyright The OpenTelemetry Authors, Apache License 2.0.
 fn unit_name(unit: &str) -> &str {
     match unit {
         "d" => "days",
