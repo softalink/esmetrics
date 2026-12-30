@@ -124,8 +124,8 @@ def ported():
     here = lambda *args: run("git", *args, cwd=ROOT).split()
     # The last commit before UPSTREAM changes is the finished port of the version before.
     changes = here("log", "--first-parent", "--format=%H", "master", "--", "UPSTREAM")
-    commits = here("rev-parse", "master", *(f"{c}^" for c in changes[:-1]))
-    commits += [t for t in here("tag") if number(t)]
+    # Tags come before older commits of `master`, since a tag can have fixes made after `master` passed its version. The first of equal ports is used.
+    commits = ["master", *(t for t in here("tag") if number(t)), *(f"{c}^" for c in changes[:-1])]
     result = []
     for commit in commits:
         version, trees = parse_pin(run("git", "show", f"{commit}:UPSTREAM", cwd=ROOT))
@@ -436,7 +436,7 @@ def work_list(old, new, home, changes, entries, tests):
     modules = changes["single"][2] | changes["cluster"][2]
     old_go, new_go = go_version(f"{BASE}/{old}"), go_version(home)
     if old_go != new_go:
-        lines.append(f"- [ ] Go {old_go} -> {new_go}: fixes in the standard library, and `crates/vm-promql/src/gocompat/zoneinfo.zip`")
+        lines.append(f"- [ ] Go {old_go} -> {new_go}: fixes in the standard library, and `crates/vm-runtime/src/tz/zoneinfo.zip`")
     direct = required_modules(f"{BASE}/{old}/VictoriaMetrics").keys() | required_modules(f"{home}/VictoriaMetrics").keys()
     lines += [f"- [ ] `{m}` {a} -> {b}" for m, (a, b) in sorted(modules.items()) if m in direct]
     indirect = [f"`{m}` {a} -> {b}" for m, (a, b) in sorted(modules.items()) if m not in direct]
