@@ -36,7 +36,8 @@ EsMetrics isn't affiliated with or endorsed by the VictoriaMetrics authors.
 
 ## Quick start
 
-[Build the programs from source](#building-from-source), and start the server. It keeps the data for a year here:
+[Build the programs from source](#building-from-source), or unpack a [release](https://github.com/softalink/esmetrics/releases) and put its
+directory in `PATH` instead. Then start the server. It keeps the data for a year here:
 
 ```bash
 export PATH="$PWD/target/release:$PATH"     # in each terminal, also for the examples below
