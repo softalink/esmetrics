@@ -10,6 +10,7 @@ ports, since the nodes are chosen by their addresses. All the servers listen on 
 import concurrent.futures, json, os, re, shutil, signal, socket, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import own_pages
 from compare_payloads import T, f_bytes, f_double, f_varint, ingestion, line_protocols, snappy
 
 BIN, RUST = map(os.path.abspath, sys.argv[1:3])
@@ -163,7 +164,7 @@ def send_all():
 
     def call(name, method, path, body=None, headers={}, listener="insert"):
         status, hdrs, body = http(method, base[listener] + path, body, headers)
-        text = re.sub(r"127\.0\.0\.1:\d+", "ADDR", body.decode(errors="backslashreplace"))
+        text = re.sub(r"127\.0\.0\.1:\d+", "ADDR", own_pages.mask(body).decode(errors="backslashreplace"))
         text = re.sub(r'"timestamp": ?\d+', '"timestamp":0', text)
         out.append((name, method, path, status, hdrs, text))
 

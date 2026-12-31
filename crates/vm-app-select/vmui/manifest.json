@@ -1,6 +1,6 @@
 {
-  "short_name": "vmui",
-  "name": "vmui",
+  "short_name": "EsMetrics UI",
+  "name": "EsMetrics UI",
   "icons": [
     {
       "src": "./assets/favicon.svg",

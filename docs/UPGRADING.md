@@ -16,7 +16,7 @@ changes on most days, so ours is a port of the commit in `UPSTREAM`, and `tools/
 |---|---|---|
 | Find | `tools/upstream.py next [target]` | the oldest release without a tag here, or else the head of upstream's `master`; and the commit to start from |
 | Fetch | `tools/upstream.py fetch` | `~/esmetrics-ref/<version>`: both Go trees, ported modules, official programs with verified checksums, or built from the sources between releases |
-| Start | `tools/upstream.py begin` | the new version in `UPSTREAM` and the programs, the new web interface, the new list of Go tests, and `docs/upgrades/<version>.md` |
+| Start | `tools/upstream.py begin` | the new version in `UPSTREAM` and the programs, the web interface built from the new sources, the new list of Go tests, and `docs/upgrades/<version>.md` |
 | Port | the skill `/upgrade-upstream` | a decision for every item of this list: ported, or a reason why there is nothing to do |
 | Check | `tools/gates.sh` | the port is complete if all the gates pass |
 | Accept | `tools/upstream.py accept` | `master` moves to the port, and a release gets its tags |
@@ -30,6 +30,10 @@ flags and their defaults, metrics and labels, HTTP APIs, protocols, files, and t
 **Order.** Releases are ported one after the other, and each port starts from the nearest finished one before it. Usually this is `master`, which then moves along. If upstream publishes a tag after `master` passed
 it, or a point release of an older version, the port starts from an older commit and gets only its tags, as upstream does it. A new tag without its release files stops the ports for up to 7 days, so
 that `master` doesn't pass it.
+
+**Web interface.** Never copy upstream's prebuilt files (`app/vmselect/vmui`): they have its names and logo. `begin` calls `tools/build_esmui.sh`, which builds ours from the new sources with
+`tools/esmui/rebrand.patch`, in a container. If the patch doesn't apply any more, `begin` leaves an open item, and [tools/esmui/README.md](../tools/esmui/README.md) tells how to adapt it. The gate `web-interface` builds
+it again and fails if the result differs from the files in the repository.
 
 ## By hand
 
@@ -45,7 +49,7 @@ It works on the branch `upgrade/<version>`. You can also do any of the steps you
 
 ## Automatically
 
-On a host with Go, Rust, Python, a login of Claude Code, about 20 GB of free space, and a clone of this repository (`cargo` and the others must be in `PATH`; cron has a short
+On a host with Go, Rust, Python, Docker, a login of Claude Code, about 20 GB of free space, and a clone of this repository (`cargo` and the others must be in `PATH`; cron has a short
 one, so set it in `~/esmetrics-ref/env.sh`, which the scripts read):
 
 ```bash

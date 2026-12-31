@@ -44,7 +44,7 @@ pub fn welcome(p: &PageContext, is_proxied: bool) -> String {
         "
     ",
     );
-    header(o, p, "vmalert");
+    header(o, p, "esmalert");
     o.text(
         "
     <p>
@@ -134,7 +134,7 @@ fn header(o: &mut Page, p: &PageContext, title: &str) {
 <!DOCTYPE html>
 <html lang="en">
 <head>
-    <title>vmalert"#,
+    <title>esmalert"#,
     );
     if !title.is_empty() {
         o.text(" - ");

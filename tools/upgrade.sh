@@ -58,7 +58,7 @@ unfinished() {
 # Uses the options of `main`.
 upgrade() {
   local tool version
-  for tool in cargo go python3 git claude; do
+  for tool in cargo go python3 git claude docker; do
     command -v "$tool" > /dev/null || { echo "$tool isn't in PATH; set it in ~/esmetrics-ref/env.sh" >&2; return 1; }
   done
   version=$(unfinished)

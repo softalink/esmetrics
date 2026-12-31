@@ -10,6 +10,8 @@ All the servers listen on 127.0.0.1 and are stopped by PID.
 import http.server, json, os, re, signal, socket, subprocess, sys, tempfile, threading, time
 import urllib.error, urllib.parse, urllib.request
 
+import own_pages
+
 BIN, RUST = map(os.path.abspath, sys.argv[1:3])
 WORK = sys.argv[3] if len(sys.argv) > 3 else tempfile.mkdtemp(prefix="vmselect-compat-")
 GO = f"{BIN}/vmselect-prod"
@@ -189,7 +191,7 @@ GLOBAL = [
 
 def normalize(path, resp):
     status, headers, body = resp
-    text = body.decode(errors="backslashreplace")
+    text = own_pages.mask(body).decode(errors="backslashreplace")
     text = re.sub(r'"(executionTimeMsec|lastRequestTimestamp|lastQueryRequestTimestamp|requestsCount)":\s*"?\d+"?', r'"\1":0', text)
     text = re.sub(r"127\.0\.0\.1:\d+", "ADDR", text)
     # Go collects the tenants from a map.

@@ -43,7 +43,7 @@ requests!(DATADOG_CHECK_RUN, "/insert/{}/datadog/api/v1/check_run", "datadog");
 requests!(DATADOG_INTAKE, "/insert/{}/datadog/intake", "datadog");
 requests!(DATADOG_METADATA, "/insert/{}/datadog/api/v1/metadata", "datadog");
 
-const INDEX: &str = "vminsert - a component of VictoriaMetrics cluster<br/>
+const INDEX: &str = "esinsert - a component of EsMetrics cluster<br/>
 \t\t\t<a href=\"https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/\">docs</a><br>
 ";
 

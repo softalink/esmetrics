@@ -1,4 +1,4 @@
-//! `vmui.go` and the serving of the prebuilt vmui files, which are copied from the Go tree.
+//! `vmui.go` and the serving of the web interface, which `tools/build_esmui.sh` builds from upstream's vmui.
 use std::io::Write as _;
 
 use anyhow::{Context, Result, bail};

@@ -7,7 +7,7 @@ Go sources: `VictoriaMetrics` (tag v1.159.0-12-gdc941f10), `VictoriaMetrics-clus
 1. **Scope:** the binary `app/victoria-metrics` and its 155-package dependency closure, plus the external
    `metricsql` parser. This part is done. The rest of the release (vmagent, vmalert, vmauth, vmctl, vmbackup/vmrestore, the
    cluster version) follows docs/PLAN-FULL-RELEASE.md. Out of scope: vmgateway, VictoriaLogs, and the vmui frontend sources
-   (its prebuilt static files are served as is).
+   (they are built with a small patch, see tools/esmui/README.md).
 2. **Unit tests:** `tools/test_manifest.py check` passes: every required Go test is ported or has a written exclusion (allowed only
    when the test checks a Go-specific mechanism with no Rust counterpart; there are none now). No `#[ignore]`. The whole
    release is done when `check --complete` passes, see "Test manifest".
