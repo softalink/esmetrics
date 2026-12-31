@@ -1,0 +1,8 @@
+# Tests have made-up passwords, tokens and keys, so they aren't scanned.
+paths-ignore:
+  - "**/tests/**"
+  - "**/cluster_tests/**"
+  - "**/tests.rs"
+  - "**/*_test.rs"
+  - "**/*_tests.rs"
+  - "**/testutil.rs"

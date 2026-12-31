@@ -486,6 +486,7 @@ Bug reports, fixes, and benchmark results from other hardware and workloads are 
 
 - **Before a change is ready:** `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all --check` must pass.
 - **Rules for ported code** are in [docs/DESIGN.md](docs/DESIGN.md#porting-rules): the behaviour is Go's, and its tests are ported completely.
+- **Code scanning:** [CodeQL](https://github.com/softalink/esmetrics/actions/workflows/codeql.yml) scans every change of `master`. Its badge above is green only if no finding is open: each one is fixed, or reviewed and dismissed with a reason.
 - **Claims about speed** need runs with the tools in `bench/`.
 - **Contact:** [info@softalink.com](mailto:info@softalink.com) or GitHub issues.
 
