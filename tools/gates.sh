@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 ROOT=$PWD
 [[ -f ~/esmetrics-ref/env.sh ]] && . ~/esmetrics-ref/env.sh
 
-GATES=(open-items version fmt clippy build unit-tests manifest licenses help
+GATES=(open-items version fmt clippy build unit-tests manifest licenses help web-interface
   mergeset-format storage-format tenant-format tenant-exchange zstd-format
   apptest-single apptest-cluster responses responses-cluster vmagent vmctl
   vmstorage vminsert vmselect mixed-cluster)
@@ -50,6 +50,7 @@ run_gate() {
     manifest) tools/test_manifest.py gen && unchanged docs/tests && tools/test_manifest.py check --complete ;;
     licenses) tools/third_party_licenses.py > "$TMPDIR/licenses" && cp "$TMPDIR/licenses" THIRD_PARTY_LICENSES.txt && unchanged THIRD_PARTY_LICENSES.txt ;;
     help) tools/compare_help.py --no-build ;;
+    web-interface) tools/build_esmui.sh && unchanged crates/vm-app-select ;;
     mergeset-format) crates/vm-mergeset/interop/run.sh ;;
     storage-format) crates/vm-storage/gocompat/run.sh check ;;
     tenant-format) tools/tenant_format/run.sh && unchanged crates ;;

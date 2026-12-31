@@ -7,7 +7,7 @@ use super::simple::{self, SimpleRoutes};
 
 /// Returns false if `path` isn't one of the static or simple requests.
 pub(super) fn handle(routes: &SimpleRoutes, w: &mut ResponseWriter, r: &mut Request, path: &str) -> bool {
-    if path == "/vmui" || path == "/graph" {
+    if matches!(path, "/esmui" | "/vmui" | "/graph") {
         // The URL lacks the trailing `/`. The redirect is relative, since the host name and the
         // path prefix may differ behind vmauth or a similar proxy.
         let _ = r.parse_form();
@@ -16,10 +16,13 @@ pub(super) fn handle(routes: &SimpleRoutes, w: &mut ResponseWriter, r: &mut Requ
         return true;
     }
     // Serves the /graph URLs of the Prometheus datasource of Grafana.
-    let graph_path;
+    let vmui_path;
     let path = if path.starts_with("/graph/") {
-        graph_path = path.replacen("/graph/", "/vmui/", 1);
-        &graph_path
+        vmui_path = path.replacen("/graph/", "/vmui/", 1);
+        &vmui_path
+    } else if path.starts_with("/esmui/") {
+        vmui_path = path.replacen("/esmui/", "/vmui/", 1);
+        &vmui_path
     } else {
         path
     };

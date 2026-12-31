@@ -43,7 +43,7 @@ pub(super) struct NavItem {
 }
 
 pub(super) const NAV_ITEMS: [NavItem; 5] = [
-    NavItem { name: "vmalert", url: "../vmalert", icon: "vm" },
+    NavItem { name: "esmalert", url: "../vmalert", icon: "esm" },
     NavItem { name: "Groups", url: "groups", icon: "" },
     NavItem { name: "Alerts", url: "alerts", icon: "" },
     NavItem { name: "Notifiers", url: "notifiers", icon: "" },

@@ -131,6 +131,8 @@ fn check_routes(addr: &str) {
 
     let (_, w) = call("GET", "/graph?b=2&a=1", &[]);
     assert_eq!((w.status(), w.headers().value("Location")), (302, "graph/?a=1&b=2"));
+    let (_, w) = call("GET", "/prometheus/esmui?b=2&a=1", &[]);
+    assert_eq!((w.status(), w.headers().value("Location")), (302, "esmui/?a=1&b=2"));
     let (_, w) = call("GET", "/prometheus/vmui/index.html?q=1", &[]);
     assert_eq!((w.status(), w.headers().value("Location")), (301, "./?q=1"));
     let (_, w) = call("GET", "/graph/", &[]);
@@ -143,6 +145,13 @@ fn check_routes(addr: &str) {
     assert_eq!(get("/vmui/missing"), (404, "404 page not found\n".to_owned()));
     assert_eq!(get("/vmui/timezone"), (200, r#"{"timezone": "UTC"}"#.to_owned()));
     assert_eq!(get("/vmui/custom-dashboards"), (200, r#"{"dashboardsSettings": []}"#.to_owned()));
+    assert!(get("/esmui/").1.contains("<title>EsMetrics UI</title>"));
+    for file in ["", "assets/", "assets/favicon.svg", "config.json", "custom-dashboards", "timezone", "missing"] {
+        let want = get(&format!("/vmui/{file}"));
+        for prefix in ["/esmui", "/prometheus/esmui", "/graph"] {
+            assert_eq!(get(&format!("{prefix}/{file}")), want, "{prefix}/{file}");
+        }
+    }
 
     // The proxy to vmalert, over a socket.
     for path in ["/api/v1/rules", "/vmalert/x"] {

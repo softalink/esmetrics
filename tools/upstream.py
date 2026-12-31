@@ -6,8 +6,8 @@
   upstream.py accept <branch>   make a finished port official: move `master` to it, and create the tags of a release
   upstream.py home              print the reference directory of the ported version
   upstream.py fetch [version]   create the reference directory of a version (default: the ported one)
-  upstream.py begin <version>   start the port of a version in this working tree: fetch it, change the version, copy the web
-                                interface, regenerate docs/tests/go_tests.tsv, and write the list of the work to docs/upgrades/<version>.md
+  upstream.py begin <version>   start the port of a version in this working tree: fetch it, build its web interface with our patch, change the
+                                version, regenerate docs/tests/go_tests.tsv, and write the list of the work to docs/upgrades/<version>.md
   upstream.py open [version]    print the open items of this list; exit with 1 if there are any
 
 The file UPSTREAM has the ported version and its two upstream commits. Between releases the version is the one of `git describe`, such as
@@ -50,8 +50,8 @@ CLUSTER_APPS = ["vminsert", "vmselect", "vmstorage"]
 UTILS = ["vmagent", "vmalert", "vmalert-tool", "vmauth", "vmbackup", "vmctl", "vmrestore"]
 CHANGELOG = "docs/victoriametrics/changelog"
 VMUI = "app/vmselect/vmui"
-# Changes of only these files need no decision. The prebuilt files of app/vmui are in VMUI.
-NO_CODE = {".github", "app/vmui", "dashboards", "deployment", "docs", "package"}
+# Changes of only these files need no decision. Those of app/vmui, the sources of the web interface, do, since we patch them.
+NO_CODE = {".github", "dashboards", "deployment", "docs", "package"}
 # Where the ported version is mentioned as such. Everything else is history, or names the version of a measurement.
 MENTIONS = {
     "NOTICE": ["derivative work of VictoriaMetrics {}"],
@@ -328,21 +328,11 @@ def bump(old, new, commits):
         f.write(f"{new}\n" + "".join(f"{tree} {commit}\n" for tree, commit in commits.items()))
 
 
-def tree_files(root):
-    return sorted(os.path.relpath(os.path.join(d, f), root) for d, _, files in os.walk(root) for f in files)
-
-
-def copy_vmui(home):
-    """Replaces the prebuilt files of the web interface, whose names contain hashes of their contents."""
-    crate = f"{ROOT}/crates/vm-app-select"
-    source, target = f"{home}/VictoriaMetrics/{VMUI}", f"{crate}/vmui"
-    shutil.rmtree(target)
-    shutil.copytree(source, target)
-    listing = f"{crate}/src/vmui/files.rs"
-    with open(listing) as f:
-        head = f.read().split("&[\n")[0]
-    with open(listing, "w") as f:
-        f.write(head + "&[\n" + "".join(f'    ("vmui/{p}", include_bytes!("../../vmui/{p}")),\n' for p in tree_files(source)) + "];\n")
+def build_web_interface(home):
+    """Returns the items for the list of the work: a failure, such as a patch which doesn't apply, is a part of the port."""
+    if subprocess.run(["tools/build_esmui.sh", f"{home}/VictoriaMetrics"], cwd=ROOT).returncode == 0:
+        return []
+    return ["- [ ] `tools/build_esmui.sh` failed, so the web interface is the old one: see `tools/esmui/README.md`"]
 
 
 def read_manifest():
@@ -390,7 +380,7 @@ def tree_changes(old, home, tree):
         # The dependencies have their own section.
         if file.startswith("vendor/") or file in ("go.mod", "go.sum"):
             continue
-        # `begin` copies the web interface. The Makefiles of the programs only build packages and images.
+        # Upstream's build of the web interface isn't used. The Makefiles of the programs only build packages and images.
         if file.startswith(f"{VMUI}/") or file.endswith("/Makefile") or not pkg:
             parts = file.split("/")
             outside["/".join(parts[:2 if parts[0] in ("app", "lib") else 1])] += 1
@@ -417,7 +407,7 @@ def go_version(home):
         return re.search(r"^go (\S+)$", f.read(), re.M)[1]
 
 
-def work_list(old, new, home, changes, entries, tests):
+def work_list(old, new, home, changes, entries, tests, interface):
     lines = [f"# Upgrade from {old} to {new}", "",
              "Written by `tools/upstream.py begin`. Every item needs a decision: `[x]` ported, or `[-]` nothing to do, with the reason after `=>` at the end of the line.",
              "`tools/gates.sh` fails while an item is open.", ""]
@@ -429,6 +419,7 @@ def work_list(old, new, home, changes, entries, tests):
             lines.append(f"- [ ] `{pkg}` (both trees): {', '.join(files['single'])}")
         else:
             lines += [f"- [ ] `{pkg}` ({tree}): {', '.join(names)}" for tree, names in files.items() if names]
+    lines += interface
     lines += ["", "## Tests", ""]
     trees = collections.defaultdict(list)
     for kind, tree, pkg, file, name, digest in tests:
@@ -473,11 +464,11 @@ def begin(new, refs):
     entries = [e for e in entries if e not in known]
     old_tests = read_manifest()
     bump(VERSION, new, commits)
-    copy_vmui(home)
+    interface = build_web_interface(home)
     # The length of the version decides where the lines with it break.
     run("cargo", "fmt", "--all", cwd=ROOT)
     print(run(sys.executable, "tools/test_manifest.py", "gen", cwd=ROOT), end="")
-    text = work_list(VERSION, new, home, changes, entries, changed_tests(old_tests, read_manifest()))
+    text = work_list(VERSION, new, home, changes, entries, changed_tests(old_tests, read_manifest()), interface)
     os.makedirs(os.path.dirname(list_path(new)), exist_ok=True)
     with open(list_path(new), "w") as f:
         f.write(text)

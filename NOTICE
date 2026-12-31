@@ -16,7 +16,10 @@ it is compatible with; the license doesn't grant the right to use them.
 
 The files of the original work were changed: its Go sources, including the tests, were translated to Rust and modified by
 Softalink LLC in 2026.
-The prebuilt web interface (crates/vm-app-select/vmui) and other static files are copied from it.
+The web interface (crates/vm-app-select/vmui), "EsMetrics UI", is built from the sources of its web interface, vmui, which were modified by
+Softalink LLC in 2026: the names, logos, icons, links to the project and names of downloaded files were replaced, the preview picture was
+removed, and the path /esmui/ was added. All the changes are in tools/esmui/rebrand.patch and tools/build_esmui.sh.
+The logo was replaced in the pages of the programs, too. Other static files are copied from it.
 
 Parts of the code are translated from the following works. Their license texts are in THIRD_PARTY_LICENSES.txt, together with
 those of the web interface's dependencies, Bootstrap, and the Rust crates and standard library linked into the programs:

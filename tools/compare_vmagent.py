@@ -12,6 +12,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 from compare_help import renamed
 import compare_payloads as payloads
 import compare_responses as base
+import own_pages
 from upstream import HOME, VERSION
 
 EXPORT = {"match[]": '{__name__!=""}', "start": 0, "end": 4000000000, "reduce_mem_usage": 1}
@@ -140,7 +141,7 @@ def mask(response, agent):
         body = re.sub(pattern, replacement, body)
     for listener, addr in agent.addr.items():
         body = body.replace(addr.encode(), listener.encode())
-    return status, headers.get("Content-Type"), headers.get("Location"), body
+    return status, headers.get("Content-Type"), headers.get("Location"), own_pages.mask(body)
 
 
 def export(storage):

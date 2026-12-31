@@ -11,7 +11,7 @@ use super::counters;
 use super::simple::{self, SimpleRoutes};
 use crate::prometheus::query_stats_handler;
 
-const INDEX: &str = "vmselect - a component of VictoriaMetrics cluster<br/>
+const INDEX: &str = "esselect - a component of EsMetrics cluster<br/>
 <a href=\"https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/\">docs</a><br>
 ";
 
@@ -28,11 +28,11 @@ fn write_html(w: &mut ResponseWriter, text: &str) {
 /// The page of a tenant.
 fn tenant_index() -> String {
     format!(
-        "<h2>VictoriaMetrics cluster - vmselect</h2></br>\
+        "<h2>EsMetrics cluster - esselect</h2></br>\
          Version {}<br>\
          See <a href='https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/#url-format'>docs</a></br>\
          Useful endpoints:</br>\
-         <a href=\"vmui\">Web UI</a><br>\
+         <a href=\"esmui\">Web UI</a><br>\
          <a href=\"metric-relabel-debug\">metric-level relabel debugging</a></br>\
          <a href=\"target-relabel-debug\">target-level relabel debugging</a></br>\
          <a href=\"expand-with-exprs\">WITH expressions' tutorial</a></br>\
@@ -76,7 +76,7 @@ fn handle_files(
         serve_static(w, r, path);
         return true;
     }
-    if path == "/vmui" || path == "/graph" {
+    if matches!(path, "/esmui" | "/vmui" | "/graph") {
         // The URL lacks the trailing `/`. The redirect is relative, since the host name and the
         // path prefix may differ behind vmauth or a similar proxy.
         let _ = r.parse_form();
@@ -88,6 +88,9 @@ fn handle_files(
     // Serves the /graph URLs of the Prometheus datasource of Grafana.
     if path.starts_with("/graph/") {
         return routes.vmui(w, r, &path.replacen("/graph/", "/vmui/", 1));
+    }
+    if path.starts_with("/esmui/") {
+        return routes.vmui(w, r, &path.replacen("/esmui/", "/vmui/", 1));
     }
     routes.vmui(w, r, path)
 }
@@ -146,4 +149,37 @@ pub(super) fn handle(routes: &SimpleRoutes, w: &mut ResponseWriter, r: &mut Requ
         return true;
     }
     routes.handle(w, r, path)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn get(target: &str) -> (u16, String, String) {
+        let mut w = ResponseWriter::recorder();
+        let mut r = Request::new("GET", target).unwrap();
+        let path = r.path().to_owned();
+        assert!(handle(&SimpleRoutes::new(), &mut w, &mut r, &path), "{target} isn't handled");
+        (w.status(), w.headers().value("Location").to_owned(), String::from_utf8_lossy(w.body()).into_owned())
+    }
+
+    #[test]
+    fn web_interface_has_two_paths() {
+        assert!(get("/select/0/esmui/").2.contains("<title>EsMetrics UI</title>"));
+        assert!(get("/select/0/").2.contains("<a href=\"esmui\">Web UI</a>"));
+        for file in ["", "assets/favicon.svg", "config.json", "custom-dashboards", "timezone", "missing"] {
+            let want = get(&format!("/select/0/vmui/{file}"));
+            for prefix in ["0/esmui", "0/prometheus/esmui", "1:2/esmui", "multitenant/esmui", "0/graph"] {
+                assert_eq!(get(&format!("/select/{prefix}/{file}")), want, "{prefix}/{file}");
+            }
+        }
+        for (target, location) in [
+            ("/select/0/esmui?b=2&a=1", "esmui/?a=1&b=2"),
+            ("/select/0/prometheus/esmui?a=1", "../prometheus/esmui/?a=1"),
+            ("/select/0/vmui?a=1", "vmui/?a=1"),
+        ] {
+            let (status, got, _) = get(target);
+            assert_eq!((status, got.as_str()), (302, location), "{target}");
+        }
+    }
 }

@@ -17,6 +17,7 @@ from urllib.parse import urlencode
 sys.dont_write_bytecode = True  # keeps the source tree clean
 sys.path.append(os.path.join(os.path.dirname(os.path.abspath(__file__)), "../bench"))
 import compare_payloads as payloads
+import own_pages
 import osproc
 from upstream import HOME
 
@@ -117,7 +118,7 @@ def mask(body):
     body = re.sub(rb"127\.0\.0\.1:\d+", b"127.0.0.1:PORT", body)
     body = re.sub(rb'("(?:lastQueryRequestTimestamp|lastRequestTimestamp|statsCollectedSince)":)\d+', rb"\1N", body)
     body = re.sub(rb"(Version )[^<]*", rb"\1V", body)
-    return re.sub(rb"\d{14}-[0-9A-F]{16}", b"SNAPSHOT", body)
+    return own_pages.mask(re.sub(rb"\d{14}-[0-9A-F]{16}", b"SNAPSHOT", body))
 
 
 def canonical(body):

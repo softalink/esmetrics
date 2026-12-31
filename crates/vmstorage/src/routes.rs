@@ -21,7 +21,7 @@ counter!(
     r#"vm_http_request_errors_total{path="/insert/{}/prometheus/", protocol="promremotewrite"}"#
 );
 
-const INDEX: &str = "vmstorage - a component of VictoriaMetrics cluster<br/>
+const INDEX: &str = "esstorage - a component of EsMetrics cluster<br/>
 \t\t\t<a href=\"https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/\">docs</a><br>
 ";
 

@@ -6,7 +6,7 @@ use vm_runtime::buildinfo;
 use vm_runtime::gofmt::Quoted;
 
 const USEFUL_ENDPOINTS: &[(&str, &str)] = &[
-    ("vmui", "Web UI"),
+    ("esmui", "Web UI"),
     ("targets", "status for discovered active targets"),
     ("service-discovery", "labels before and after relabeling for discovered targets"),
     ("metric-relabel-debug", "debug metric relabeling"),
@@ -47,7 +47,7 @@ pub fn is_auth_key_protected_path(r: &Request) -> bool {
 }
 
 fn write_index(w: &mut ResponseWriter) -> io::Result<()> {
-    write!(w, "<h2>Single-node VictoriaMetrics</h2></br>")?;
+    write!(w, "<h2>Single-node EsMetrics</h2></br>")?;
     write!(w, "Version {}<br>", buildinfo::version())?;
     write!(w, "See docs at <a href='https://docs.victoriametrics.com/'>https://docs.victoriametrics.com/</a></br>")?;
     write!(w, "Useful endpoints:</br>")?;
@@ -79,7 +79,7 @@ mod tests {
         let mut w = ResponseWriter::recorder();
         assert!(handle(&mut w, &mut Request::new("GET", "/").unwrap()));
         let body = String::from_utf8_lossy(w.body()).into_owned();
-        assert!(body.starts_with("<h2>Single-node VictoriaMetrics</h2></br>Version "), "{body}");
+        assert!(body.starts_with("<h2>Single-node EsMetrics</h2></br>Version "), "{body}");
         assert!(!handle(&mut ResponseWriter::recorder(), &mut Request::new("POST", "/").unwrap()));
     }
 
