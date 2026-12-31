@@ -196,8 +196,8 @@ impl Router {
         // These are needed for Prometheus compatibility.
         // See https://github.com/VictoriaMetrics/VictoriaMetrics/issues/1833
         let health = match path {
-            "/-/healthy" => "VictoriaMetrics is Healthy.\n",
-            "/-/ready" => "VictoriaMetrics is Ready.\n",
+            "/-/healthy" => "EsMetrics is Healthy.\n",
+            "/-/ready" => "EsMetrics is Ready.\n",
             _ => return handle_prometheus(&ns, qt, start, w, r, path),
         };
         static_routes::write(w, health);

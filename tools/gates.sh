@@ -44,7 +44,7 @@ run_gate() {
     version) # Every program has the version in its default build info.
       [[ $(git grep -hoE -e '-esmetrics-", env!\("CARGO_PKG_VERSION"\), "-tags-v[^"]+' -- crates | sed -E 's/.*-tags-//; s/-cluster$//' | sort | uniq -c | xargs) == "11 $VERSION" ]] ;;
     own-names) # The comparisons accept upstream's names and logo in these places, as the official programs have them. The logo is its SVG paths.
-      ! git grep -nE 'component of VictoriaMetrics|<h2>(vmagent|VictoriaMetrics|Single-node Victoria)|<title>vm|M24\.5475|M6\.12 10\.48|M6\.11767' -- crates &&
+      ! git grep -nE 'component of VictoriaMetrics|<h2>(vmagent|VictoriaMetrics|Single-node Victoria)|<title>vm|VictoriaMetrics is (Healthy|Ready)|M24\.5475|M6\.12 10\.48|M6\.11767' -- crates &&
         ! cmp -s crates/vm-http/src/httpserver/favicon.ico "$UPSTREAM_DIR/VictoriaMetrics/lib/httpserver/favicon.ico" ;;
     fmt) cargo fmt --all -- --check ;;
     clippy) cargo clippy --workspace --all-targets --locked -- -D warnings ;;
