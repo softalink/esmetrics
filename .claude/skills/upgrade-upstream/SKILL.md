@@ -43,6 +43,8 @@ Go through the list by package, libraries before the programs using them. For ev
 - **Tests:** remove the port of a removed test. Never weaken an expectation. An exclusion needs an entry in `docs/tests/exclusions.tsv` and is the last resort.
 - **Dependencies:** `metricsql`, `metrics`, `fastcache`, `gozstd`, `histogram`, `easyproto` and `fastjson` are ported or replaced, so their changes count like
   those of a package. For SDKs and `golang.org/x`, look only for behaviour which users see. Ask before adding a crate; when unattended, do without.
+- **Names:** texts of upstream which name our programs or this product get EsMetrics' names, see *Names* in `docs/UPGRADING.md`. A new program needs a line
+  in `PROGRAMS` of `bench/osproc.py`.
 - **Web interface:** `crates/vm-app-select/vmui` is built from upstream's `app/vmui` with our names and logo; never copy its prebuilt files. `begin` runs `tools/build_esmui.sh`. If that failed, adapt
   `tools/esmui/rebrand.patch` as in `tools/esmui/README.md` and run it again. If `app/vmui` changed, look for new places with upstream's name, logo or the path `/vmui/`.
 - **Go version:** if tzdata changed, replace `crates/vm-runtime/src/tz/zoneinfo.zip` with `lib/time/zoneinfo.zip` of the new toolchain.

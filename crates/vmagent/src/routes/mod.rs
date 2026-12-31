@@ -40,7 +40,7 @@ pub fn is_auth_key_protected_path(r: &Request) -> bool {
 }
 
 fn write_index(w: &mut ResponseWriter) -> io::Result<()> {
-    write!(w, "<h2>vmagent</h2>")?;
+    write!(w, "<h2>esmagent</h2>")?;
     write!(w, "Version {}<br>", buildinfo::version())?;
     write!(
         w,
@@ -223,7 +223,7 @@ mod tests {
         let mut w = ResponseWriter::recorder();
         assert!(handle(&mut w, &mut Request::new("GET", "/").unwrap()));
         let body = String::from_utf8_lossy(w.body()).into_owned();
-        assert!(body.starts_with("<h2>vmagent</h2>Version "), "{body}");
+        assert!(body.starts_with("<h2>esmagent</h2>Version "), "{body}");
         assert!(!handle(&mut ResponseWriter::recorder(), &mut Request::new("POST", "/").unwrap()));
     }
 
