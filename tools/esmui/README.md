@@ -19,7 +19,8 @@ Node.js and is reproducible. The same patch fits v1.159.0 and v1.159.0-12-gdc941
 - The logo: `assets/favicon.svg`, whose `fill` the setting "Favicon color" replaces, and `LogoIcon` and `LogoShortIcon`. The script
   deletes `preview.jpg`, since a text patch can't.
 - The path: `getDefaultURL` finds the API from `/esmui/`, too. `getUiPath` keeps the requests for `config.json`, `timezone` and
-  `custom-dashboards` at the path which the page has, `/esmui/` or `/vmui/`, since vmauth may let only one of them pass.
+  `custom-dashboards` at the path which the page has, `/esmui/` or `/vmui/`, since vmauth may let only one of them pass. For a server at another
+  address, set in the settings, it is `/vmui/`, as this can be an official one.
 
 Unchanged, because saved data has them: the prefix `VMUI:` in the browser's storage, and the key `vmui` in downloaded reports.
 

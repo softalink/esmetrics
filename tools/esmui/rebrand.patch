@@ -70,7 +70,7 @@ index 51ec477..dd48a80 100644
      {
        "src": "./assets/favicon.svg",
 diff --git a/src/components/ExploreAlerts/ItemHeader/index.tsx b/src/components/ExploreAlerts/ItemHeader/index.tsx
-index d7fc99f..bfd043f 100644
+index d7fc99f..6742890 100644
 --- a/src/components/ExploreAlerts/ItemHeader/index.tsx
 +++ b/src/components/ExploreAlerts/ItemHeader/index.tsx
 @@ -16,6 +16,7 @@ import {
@@ -86,7 +86,7 @@ index d7fc99f..bfd043f 100644
  
    const copyLink = async () => {
 -    let link = `${serverUrl}/vmui/#/rules?group_id=${groupId}`;
-+    let link = `${serverUrl}/${getUiPath()}/#/rules?group_id=${groupId}`;
++    let link = `${serverUrl}/${getUiPath(serverUrl)}/#/rules?group_id=${groupId}`;
      if (type) link = `${link}&${entity}_id=${id}`;
      await copyToClipboard(link, `Link to ${entity} has been copied`);
    };
@@ -174,7 +174,7 @@ index 95e285c..4ff6eb1 100644
    title: "Create an issue",
  };
 diff --git a/src/hooks/useFetchAppConfig.ts b/src/hooks/useFetchAppConfig.ts
-index 95a5a8e..f668320 100644
+index 95a5a8e..40bc4e7 100644
 --- a/src/hooks/useFetchAppConfig.ts
 +++ b/src/hooks/useFetchAppConfig.ts
 @@ -1,6 +1,7 @@
@@ -190,12 +190,12 @@ index 95a5a8e..f668320 100644
  
        try {
 -        const data = await fetch(`${serverUrl}/vmui/config.json`);
-+        const data = await fetch(`${serverUrl}/${getUiPath()}/config.json`);
++        const data = await fetch(`${serverUrl}/${getUiPath(serverUrl)}/config.json`);
          const config = await data.json();
          dispatch({ type: "SET_APP_CONFIG", payload: config || {} });
        } catch (e) {
 diff --git a/src/hooks/useFetchDefaultTimezone.ts b/src/hooks/useFetchDefaultTimezone.ts
-index a5dad7b..858c207 100644
+index a5dad7b..b9f0c89 100644
 --- a/src/hooks/useFetchDefaultTimezone.ts
 +++ b/src/hooks/useFetchDefaultTimezone.ts
 @@ -5,6 +5,7 @@ import { useTimeDispatch } from "../state/time/TimeStateContext";
@@ -211,7 +211,7 @@ index a5dad7b..858c207 100644
  
      try {
 -      const response = await fetch(`${serverUrl}/vmui/timezone`);
-+      const response = await fetch(`${serverUrl}/${getUiPath()}/timezone`);
++      const response = await fetch(`${serverUrl}/${getUiPath(serverUrl)}/timezone`);
        const resp = await response.json();
  
        if (response.ok) {
@@ -326,7 +326,7 @@ index e8fbed2..97de8f5 100644
  
      return {
 diff --git a/src/pages/PredefinedPanels/hooks/useFetchDashboards.ts b/src/pages/PredefinedPanels/hooks/useFetchDashboards.ts
-index 9735e39..a88fdee 100755
+index 9735e39..ce53b24 100755
 --- a/src/pages/PredefinedPanels/hooks/useFetchDashboards.ts
 +++ b/src/pages/PredefinedPanels/hooks/useFetchDashboards.ts
 @@ -3,6 +3,7 @@ import { DashboardSettings, ErrorTypes } from "../../../types";
@@ -342,7 +342,7 @@ index 9735e39..a88fdee 100755
  
      try {
 -      const response = await fetch(`${serverUrl}/vmui/custom-dashboards`);
-+      const response = await fetch(`${serverUrl}/${getUiPath()}/custom-dashboards`);
++      const response = await fetch(`${serverUrl}/${getUiPath(serverUrl)}/custom-dashboards`);
        const resp = await response.json();
  
        if (response.ok) {
@@ -386,7 +386,7 @@ index 712a1a5..efadd11 100644
                <b>
                  {getQueryStatsTitle("search.queryStats.lastQueriesCount")}
 diff --git a/src/utils/default-server-url.test.ts b/src/utils/default-server-url.test.ts
-index c051c8f..097510a 100644
+index c051c8f..36b530e 100644
 --- a/src/utils/default-server-url.test.ts
 +++ b/src/utils/default-server-url.test.ts
 @@ -1,5 +1,5 @@
@@ -396,7 +396,7 @@ index c051c8f..097510a 100644
  
  describe("test server urls", () => {
    describe("getDefaultURL()", () => {
-@@ -18,9 +18,21 @@ describe("test server urls", () => {
+@@ -18,9 +18,25 @@ describe("test server urls", () => {
        expect(result).toBe("https://domain.com/test/select/1:1/prometheus");
      });
  
@@ -412,17 +412,21 @@ index c051c8f..097510a 100644
    });
 +
 +  it("getUiPath()", () => {
-+    expect(getUiPath("/select/0/esmui/")).toBe("esmui");
-+    expect(getUiPath("/select/0/vmui/")).toBe("vmui");
-+    expect(getUiPath("/graph/")).toBe("vmui");
-+    expect(getUiPath("/")).toBe("vmui");
++    const origin = "http://localhost:8481";
++    const path = (pathname: string, serverUrl = `${origin}/select/0/prometheus`) => getUiPath(serverUrl, { origin, pathname });
++    expect(path("/select/0/esmui/")).toBe("esmui");
++    expect(path("/select/0/esmui/", `${origin}/select/7/prometheus`)).toBe("esmui");
++    expect(path("/select/0/esmui/", "http://other:8481/select/0/prometheus")).toBe("vmui");
++    expect(path("/select/0/vmui/")).toBe("vmui");
++    expect(path("/graph/")).toBe("vmui");
++    expect(path("/")).toBe("vmui");
 +  });
  });
 diff --git a/src/utils/default-server-url.ts b/src/utils/default-server-url.ts
-index 728a6e0..4662536 100644
+index 728a6e0..3768e08 100644
 --- a/src/utils/default-server-url.ts
 +++ b/src/utils/default-server-url.ts
-@@ -2,9 +2,12 @@ import { getAppModeParams } from "./app-mode";
+@@ -2,9 +2,14 @@ import { getAppModeParams } from "./app-mode";
  import { getFromStorage } from "./storage";
  
  export const getDefaultURL = (u: string) => {
@@ -430,8 +434,10 @@ index 728a6e0..4662536 100644
 +  return u.replace(/(\/(?:prometheus\/)?(?:graph|vmui|esmui)\/.*|\/#\/.*)/, "/prometheus");
  };
  
-+// The server has the files and settings of the UI at both paths. A proxy may let only the one in use pass.
-+export const getUiPath = (pathname = window.location.pathname) => pathname.includes("/esmui/") ? "esmui" : "vmui";
++// EsMetrics has the files and settings of the UI at both paths, and a proxy may let only the one of the page pass. A server elsewhere may be an
++// official one, which only has vmui.
++export const getUiPath = (serverUrl: string, page: Pick<Location, "origin" | "pathname"> = window.location) =>
++  page.pathname.includes("/esmui/") && new URL(serverUrl, page.origin).origin === page.origin ? "esmui" : "vmui";
 +
  export const getDefaultServer = (): string => {
    const { serverURL } = getAppModeParams();

@@ -380,7 +380,7 @@ pub(super) fn exists_at(o: &mut String, member_nums: &[i64], template: &str) {
     if member_nums.is_empty() {
         return;
     }
-    o.push_str(r#"<br/><span title="The target exists at vmagent instances with the given -promscrape.cluster.memberNum values">exists at "#);
+    o.push_str(r#"<br/><span title="The target exists at esmagent instances with the given -promscrape.cluster.memberNum values">exists at "#);
     for (i, n) in member_nums.iter().enumerate() {
         let url = template.replace("%d", &n.to_string());
         let url = crate::redact::redact_url(&url);

@@ -99,6 +99,13 @@ same names as in VictoriaMetrics, also where they contain one of the old names:
 - HTTP APIs, the texts of `/-/healthy` and `/-/ready`, protocols between the programs, config files, and all the files on disk, including backups and the state files of `esmctl`;
 - the kinds of nodes in errors, traces and logs of connections in a cluster, such as "cannot fetch labels from vmstorage nodes", since the node can be an official program, too.
 
+Check these, if you use them:
+
+- Rules on log messages: those of the start and stop have the new names, such as "started EsMetrics in ...".
+- vmauth configs with `/vmui/.*` in `src_paths`: add `/esmui/.*`, to which the index pages link.
+- A load balancer over both official and ported `vmselect` nodes: send the paths of the web interface to nodes of one kind only, since their files differ. Queries can go to all of them.
+- Clients which expect the realm of the basic authentication: it is "EsMetrics". Browsers may ask for the password again.
+
 ### Cluster
 
 Start each program in its own terminal:

@@ -75,7 +75,7 @@ class="alert alert-warning"
 ><td>
 <span class="badge bg-warning">DROPPED (
 )</span>
-<br/><span title="The target exists at vmagent instances with the given -promscrape.cluster.memberNum values">exists at
+<br/><span title="The target exists at esmagent instances with the given -promscrape.cluster.memberNum values">exists at
 shard-
 <a href="
 " target="_blank">shard-
