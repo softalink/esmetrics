@@ -374,4 +374,8 @@
   - Checked on Linux: format, clippy, `cargo test --workspace --release` (2701 passed, 0 failed), `compare_help.py` 20 of 20 equal, `compare_vmctl.py` 66 of 66, `compare_vmagent.py` 1244 equal in the second run (in the first one its server got one port
     twice and didn't start), `cluster_compat.py`, `vminsert_compat.py`, `vmselect_compat.py` and `mixed_cluster.py` without differences, Go's integration tests: 52 for the single node and 59 for the cluster pass. `compare_responses.py` and
     `compare_cluster_tsbs.py` (8300 TSBS queries equal in both) ran before the last corrections of names, which don't concern `esmetrics` and the cluster programs.
-  - Not run: the format gates, `gates.sh` as a whole, anything on Windows, and `release.yml`. All of this was before the change of the web interface was merged.
+- 2026-12-31: OWN LOGO AND WEB INTERFACE, decided by the user. "EsMetrics UI" at `/esmui/` is upstream's vmui with `tools/esmui/rebrand.patch`, built by `tools/build_esmui.sh`; `/vmui/` and `/graph/` still work. The pages, icons and
+  headings of the programs have our names and logo. An unpatched build equals upstream's prebuilt files, byte for byte.
+  - New gates: `own-names` fails if upstream's names or logo come back in the pages, as the comparisons accept both there; `web-interface` builds the interface again and fails if the files differ, for which it needs Docker and the npm registry.
+  - Reviewed in a fresh context. Fixed: requests to the address of another server use `/vmui/`, and the checks of links and of versions in `release.yml` were too weak. README has what to check in configs when coming from VictoriaMetrics.
+  - Checked: all 26 gates pass on Linux against the official programs of this version. Windows was checked with the same change on the line of the tag v1.159.0 only (clippy, 2678 tests). No benchmarks were run.
