@@ -385,3 +385,8 @@
   - `/-/healthy` and `/-/ready` say "EsMetrics is Healthy." and "EsMetrics is Ready.", decided by the user.
   - Checked: 17 gates on Linux, all but those of file formats, `web-interface`, `vmctl`, `responses-cluster` and `mixed-cluster`, which this doesn't concern; `vmagent` passed in the second run. CI and CodeQL pass on
     GitHub for the commit before the change of the two texts (tests: 2702 passed on Linux, 2688 on Windows). CodeQL reports 70 findings, mostly made-up credentials in tests; no real problem was found in them.
+- 2026-12-31: OWN NAMES FOR CRATES, MODULES AND TOOLS, decided by the user: `vm-storage` is `esm-storage`, `vmauth` is `esmauth`, see *Names* in `docs/UPGRADING.md`. Entries above have the old names. All the texts in the code are the same as before,
+  except for paths in tests, so metrics, flags, APIs, protocols and files didn't change.
+  - `tools/upgrade.sh` can run in this repository while builds and tests run on another host, see `tools/on_test_host.sh`. Rehearsed from v1.159.0 to this version with a stand-in for Claude: start, gates and accepting work.
+  - CodeQL doesn't scan tests any more, and its workflow fails while an alert is open. The workflow for SonarQube Cloud is there, but off until the project exists.
+  - Checked: all 26 gates pass on Linux, clippy and 2686 tests on Windows.

@@ -39,7 +39,7 @@ branch=$(git symbolic-ref -q --short HEAD || echo detached)
 COPY=esmetrics-test/${branch//[^A-Za-z0-9._-]/-}-$(printf '%s\n' "$HOSTNAME" "$PWD" "$branch" | sha1sum | head -c 8)
 # shellcheck disable=SC2029
 if [[ $1 == --clean ]]; then
-  ssh -n "$HOST" "rm -rf ~/$COPY ~/$COPY.new"
+  ssh -n "$HOST" "rm -rf ~/$COPY ~/$COPY.new ~/$COPY.new.patch"
   exit
 fi
 
