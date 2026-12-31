@@ -73,7 +73,7 @@ fn commands() -> Vec<Command> {
         ),
         command(
             "vm-native",
-            "Migrate time series between VictoriaMetrics installations",
+            "Migrate time series between EsMetrics installations",
             vec![state_flags(), vm_native_flags()],
             actions::vm_native,
         ),
@@ -115,7 +115,7 @@ const DEFAULT_VERSION: &str = concat!("vmctl-esmetrics-", env!("CARGO_PKG_VERSIO
 pub fn main() {
     let start = clock::monotonic_nanos();
     buildinfo::set_version(option_env!("VM_BUILD_VERSION").unwrap_or(DEFAULT_VERSION));
-    let app = App { name: "vmctl", usage: "VictoriaMetrics command-line tool", commands: commands(), before };
+    let app = App { name: "esmctl", usage: "EsMetrics command-line tool", commands: commands(), before };
     std::thread::spawn(|| {
         procutil::wait_for_interrupt();
         terminal::restore_echo();

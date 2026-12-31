@@ -104,7 +104,7 @@ pub fn log(level: Level, file: &str, line: u32, format: &str, args: Arguments<'_
 fn count_message(level: Level, location: &str, printed: bool) {
     let name = format!(
         "vm_log_messages_total{{app_version={}, level={}, location={}, is_printed=\"{printed}\"}}",
-        crate::gofmt::quote(crate::buildinfo::version()),
+        crate::gofmt::quote(crate::buildinfo::metrics_version()),
         crate::gofmt::quote(level.as_str()),
         crate::gofmt::quote(location),
     );

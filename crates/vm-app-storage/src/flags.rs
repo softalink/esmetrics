@@ -54,7 +54,7 @@ flag!(pub(crate) MAX_BACKFILL_AGE: RetentionDuration, "maxBackfillAge", Retentio
      This can be useful for limiting ingestion of historical samples, for example, when older data has been moved to another storage tier. \
      See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#retention");
 flag!(pub(crate) RPC_DISABLE_COMPRESSION: bool, "rpc.disableCompression", false,
-    "Whether to disable compression of the data sent from vmstorage to vmselect. \
+    "Whether to disable compression of the data sent from esstorage to esselect. \
      This reduces CPU usage at the cost of higher network bandwidth usage");
 flag!(pub(crate) SNAPSHOT_AUTH_KEY: Password, "snapshotAuthKey", Password::new("snapshotAuthKey"),
     "authKey, which must be passed in query string to /snapshot* pages. It overrides -httpAuth.*");
@@ -84,7 +84,7 @@ flag!(pub(crate) INMEMORY_DATA_FLUSH_INTERVAL: Duration, "inmemoryDataFlushInter
 
 flag!(pub(crate) LOG_NEW_SERIES: bool, "logNewSeries", false,
     "Whether to log new series. This option is for debug purposes only. It can lead to performance issues \
-     when big number of new series are ingested into VictoriaMetrics");
+     when big number of new series are ingested into EsMetrics");
 flag!(pub(crate) DENY_QUERIES_OUTSIDE_RETENTION: bool, "denyQueriesOutsideRetention", false,
     "Whether to deny queries outside the configured -retentionPeriod and -futureRetention. \
      When set, then /api/v1/query_range will return an error for queries with 'from' value outside -retentionPeriod or 'to' value beyond -futureRetention. \
@@ -145,7 +145,7 @@ flag!(pub(crate) CACHE_SIZE_METRIC_NAMES_STATS: Bytes, "storage.cacheSizeMetricN
      See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#cache-tuning");
 
 flag!(pub(crate) IDB_PREFILL_START: Duration, "storage.idbPrefillStart", Duration::from_secs(3600),
-    "Specifies how early VictoriaMetrics starts pre-filling indexDB records before indexDB rotation. \
+    "Specifies how early EsMetrics starts pre-filling indexDB records before indexDB rotation. \
      Starting the pre-fill process earlier can help reduce resource usage spikes during rotation. \
      In most cases, this value should not be changed. The maximum allowed value is 23h.");
 
@@ -161,7 +161,7 @@ flag!(pub(crate) PRECISION_BITS: i64, "precisionBits", 64,
      at the cost of precision loss");
 flag!(pub(crate) MAX_UNIQUE_TIMESERIES: i64, "search.maxUniqueTimeseries", 0,
     "The maximum number of unique time series, which can be scanned during every query. \
-     This allows protecting against heavy queries, which select unexpectedly high number of series. When set to zero, the limit is automatically calculated based on -search.maxConcurrentRequests (inversely proportional) and memory available to the process (proportional). See also -search.max* command-line flags at vmselect");
+     This allows protecting against heavy queries, which select unexpectedly high number of series. When set to zero, the limit is automatically calculated based on -search.maxConcurrentRequests (inversely proportional) and memory available to the process (proportional). See also -search.max* command-line flags at esselect");
 flag!(pub(crate) MAX_TAG_KEYS: i64, "search.maxTagKeys", 100_000,
     "The maximum number of tag keys returned per search. \
      See also -search.maxLabelsAPISeries and -search.maxLabelsAPIDuration");

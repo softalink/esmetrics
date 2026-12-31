@@ -21,15 +21,15 @@ flag!(MAX_TAG_VALUES: i64, "clusternative.maxTagValues", 100_000,
 flag!(MAX_TAG_VALUE_SUFFIXES_PER_SEARCH: i64, "clusternative.maxTagValueSuffixesPerSearch", 100_000,
     "The maximum number of tag value suffixes returned from /metrics/find at -clusternativeListenAddr");
 flag!(MAX_CONCURRENT_REQUESTS: i64, "clusternative.maxConcurrentRequests", 2 * cgroup::available_cpus() as i64,
-    "The maximum number of concurrent vmselect requests \
-     the server can process at -clusternativeListenAddr. Default value depends on the number of available CPU cores. It shouldn't be high, since a single request usually saturates a CPU core at the underlying vmstorage nodes, \
+    "The maximum number of concurrent esselect requests \
+     the server can process at -clusternativeListenAddr. Default value depends on the number of available CPU cores. It shouldn't be high, since a single request usually saturates a CPU core at the underlying esstorage nodes, \
      and many concurrently executed requests may require high amounts of memory. See also -clusternative.maxQueueDuration",
     hint = "2*cgroup.AvailableCPUs()");
 flag!(MAX_QUEUE_DURATION: Duration, "clusternative.maxQueueDuration", Duration::from_secs(10),
     "The maximum time the incoming query to -clusternativeListenAddr waits for execution \
      when -clusternative.maxConcurrentRequests limit is reached");
 flag!(DISABLE_RPC_COMPRESSION: bool, "clusternative.disableCompression", false,
-    "Whether to disable compression of the data sent to vmselect via -clusternativeListenAddr. \
+    "Whether to disable compression of the data sent to esselect via -clusternativeListenAddr. \
      This reduces CPU usage at the cost of higher network bandwidth usage");
 
 /// The time for resetting the usage statistics of metric names. The RPC server passes no context there, unlike Go.

@@ -228,7 +228,7 @@ impl Drop for Node {
 impl Node {
     fn start(dir: &std::path::Path, storage: SocketAddr, args: &[&str]) -> Self {
         let http = unused_addr();
-        let binary = std::env::var("VMSELECT_PATH").unwrap_or_else(|_| env!("CARGO_BIN_EXE_vmselect").to_owned());
+        let binary = std::env::var("VMSELECT_PATH").unwrap_or_else(|_| env!("CARGO_BIN_EXE_esselect").to_owned());
         let log = dir.join("log");
         let process = interruptible(&mut Command::new(binary))
             .args([format!("-storageNode={storage}"), format!("-httpListenAddr={http}")])

@@ -21,7 +21,7 @@ use crate::product::{
 use crate::router::{self, Router};
 
 const USAGE: &str = "
-vmselect processes incoming queries by fetching the requested data from vmstorage nodes configured via -storageNode.
+esselect processes incoming queries by fetching the requested data from esstorage nodes configured via -storageNode.
 
 See the docs at https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/ .
 ";
@@ -230,5 +230,5 @@ pub fn run() {
     }
     infof!("successfully stopped netstorage in {:.3} seconds", elapsed_secs(start));
 
-    infof!("the vmselect has been stopped");
+    infof!("the esselect has been stopped");
 }

@@ -4,9 +4,9 @@ use std::time::Duration;
 use crate::flags::flag_var;
 
 flag_var!(pub(super) ADDR: String, "datasource.url", String::new(),
-    "Datasource compatible with Prometheus HTTP API. It can be single node VictoriaMetrics or vmselect endpoint. Required parameter. Supports address in the form of IP address with a port (e.g., http://127.0.0.1:8428) or DNS SRV record. See also -remoteRead.disablePathAppend and -datasource.showURL");
+    "Datasource compatible with Prometheus HTTP API. It can be single node EsMetrics or esselect endpoint. Required parameter. Supports address in the form of IP address with a port (e.g., http://127.0.0.1:8428) or DNS SRV record. See also -remoteRead.disablePathAppend and -datasource.showURL");
 flag_var!(pub(super) APPEND_TYPE_PREFIX: bool, "datasource.appendTypePrefix", false,
-    "Whether to add type prefix to -datasource.url based on the query type. Set to true if sending different query types to the vmselect URL.");
+    "Whether to add type prefix to -datasource.url based on the query type. Set to true if sending different query types to the esselect URL.");
 flag_var!(pub(super) SHOW_DATASOURCE_URL: bool, "datasource.showURL", false,
     "Whether to avoid stripping sensitive information such as auth headers or passwords from URLs in log messages or UI and exported metrics. It is hidden by default, since it can contain sensitive info such as auth key");
 flag_var!(pub(super) HEADERS: String, "datasource.headers", String::new(),
@@ -56,8 +56,8 @@ flag_var!(pub(super) IDLE_CONNECTION_TIMEOUT: Duration, "datasource.idleConnTime
 flag_var!(pub(super) DISABLE_KEEP_ALIVE: bool, "datasource.disableKeepAlive", false,
     "Whether to disable long-lived connections to the datasource. If true, disables HTTP keep-alive and will only use the connection to the server for a single HTTP request.");
 flag_var!(pub(super) ROUND_DIGITS: i64, "datasource.roundDigits", 0,
-    "Adds \"round_digits\" GET param to datasource requests which limits the number of digits after the decimal point in response values. Only valid for VictoriaMetrics as the datasource.");
+    "Adds \"round_digits\" GET param to datasource requests which limits the number of digits after the decimal point in response values. Only valid for EsMetrics as the datasource.");
 flag_var!(pub(super) DISABLE_PATH_APPEND: bool, "remoteRead.disablePathAppend", false,
     "Whether to disable automatic appending of '/api/v1/query' or '/select/logsql/stats_query' path to the configured -datasource.url and -remoteRead.url");
 flag_var!(pub(super) DISABLE_STEP_PARAM: bool, "datasource.disableStepParam", false,
-    "Whether to disable adding 'step' param in instant queries to the configured -datasource.url and -remoteRead.url. Only valid for prometheus datasource. This might be useful when using vmalert with datasources that do not support 'step' param for instant queries, like Google Managed Prometheus. It is not recommended to enable this flag if you use vmalert with VictoriaMetrics.");
+    "Whether to disable adding 'step' param in instant queries to the configured -datasource.url and -remoteRead.url. Only valid for prometheus datasource. This might be useful when using esmalert with datasources that do not support 'step' param for instant queries, like Google Managed Prometheus. It is not recommended to enable this flag if you use esmalert with EsMetrics.");

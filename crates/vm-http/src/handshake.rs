@@ -16,7 +16,7 @@ flag!(
     RPC_HANDSHAKE_TIMEOUT: Duration,
     "rpc.handshakeTimeout",
     Duration::from_secs(5),
-    "Timeout for RPC handshake between vminsert/vmselect and vmstorage. Increase this value if transient handshake failures occur. See https://docs.victoriametrics.com/victoriametrics/troubleshooting/#cluster-instability section for more details."
+    "Timeout for RPC handshake between esinsert/esselect and esstorage. Increase this value if transient handshake failures occur. See https://docs.victoriametrics.com/victoriametrics/troubleshooting/#cluster-instability section for more details."
 );
 
 const VMINSERT_HELLO_LEGACY_VERSION: &str = "vminsert.02";

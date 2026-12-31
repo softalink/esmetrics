@@ -9,7 +9,7 @@ use std::time::{Duration, Instant};
 
 use vm_testutil::process;
 
-const BINARY: &str = env!("CARGO_BIN_EXE_vmauth");
+const BINARY: &str = env!("CARGO_BIN_EXE_esmauth");
 /// `user:password`
 const BASIC_AUTH: &str = "Authorization: Basic dXNlcjpwYXNzd29yZA==\r\n";
 

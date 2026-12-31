@@ -84,10 +84,10 @@ pub fn vm_flags() -> Vec<Flag> {
         Flag::new(
             VM_ADDR,
             Kind::String("http://localhost:8428".into()),
-            "VictoriaMetrics address to perform import requests. \nShould be the same as --httpListenAddr value for single-node version or vminsert component. \nWhen importing into the clustered version do not forget to set additionally --vm-account-id flag. \nPlease note, that vmctl performs initial readiness check for the given address by checking /health endpoint.",
+            "EsMetrics address to perform import requests. \nShould be the same as --httpListenAddr value for single-node version or esinsert component. \nWhen importing into the clustered version do not forget to set additionally --vm-account-id flag. \nPlease note, that esmctl performs initial readiness check for the given address by checking /health endpoint.",
         ),
-        Flag::string(VM_USER, "VictoriaMetrics username for basic auth").env("VM_USERNAME"),
-        Flag::string(VM_PASSWORD, "VictoriaMetrics password for basic auth").env("VM_PASSWORD"),
+        Flag::string(VM_USER, "EsMetrics username for basic auth").env("VM_USERNAME"),
+        Flag::string(VM_PASSWORD, "EsMetrics password for basic auth").env("VM_PASSWORD"),
         Flag::string(
             VM_HEADERS,
             "Optional HTTP headers to send with each request to the corresponding destination address. \nFor example, --vm-headers='My-Auth:foobar' would send 'My-Auth: foobar' HTTP header with every request to the corresponding destination address. \nMultiple headers must be delimited by '^^': --vm-headers='header1:value1^^header2:value2'",
@@ -95,7 +95,7 @@ pub fn vm_flags() -> Vec<Flag> {
         Flag::string(VM_BEARER_TOKEN, "Optional bearer auth token to use for the corresponding --vm-addr"),
         Flag::string(
             VM_ACCOUNT_ID,
-            "AccountID is an arbitrary 32-bit integer identifying namespace for data ingestion (aka tenant). \nAccountID is required when importing into the clustered version of VictoriaMetrics. \nIt is possible to set it as accountID:projectID, where projectID is also arbitrary 32-bit integer. \nIf projectID isn't set, then it equals to 0",
+            "AccountID is an arbitrary 32-bit integer identifying namespace for data ingestion (aka tenant). \nAccountID is required when importing into the clustered version of EsMetrics. \nIt is possible to set it as accountID:projectID, where projectID is also arbitrary 32-bit integer. \nIf projectID isn't set, then it equals to 0",
         ),
         Flag::new(VM_CONCURRENCY, Kind::Uint(2), "Number of workers concurrently performing import requests to VM"),
         Flag::new(VM_COMPRESS, Kind::Bool(true), "Whether to apply gzip compression to import requests"),

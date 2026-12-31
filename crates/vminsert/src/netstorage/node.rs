@@ -360,7 +360,7 @@ impl StorageNode {
             throttled_warnf!(
                 CANNOT_SEND_BUFS_LOGGER,
                 "cannot send {} bytes with {} rows to -storageNode={}; storageNode doesn't support RPC={}. \
-                 Perform upgrade of vmstorage to the same version as vminsert",
+                 Perform upgrade of esstorage to the same version as esinsert",
                 br.buf.len(),
                 br.rows,
                 Quoted(self.addr()),

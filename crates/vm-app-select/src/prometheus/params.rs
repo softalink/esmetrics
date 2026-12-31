@@ -21,7 +21,7 @@ flag!(MAX_STALENESS_INTERVAL: Duration, "search.maxStalenessInterval", Duration:
 flag!(SET_LOOKBACK_TO_STEP: bool, "search.setLookbackToStep", false,
     "Whether to fix lookback interval to 'step' query arg value. If set to true, the query model becomes closer to InfluxDB data model. If set to true, then -search.maxLookback and -search.maxStalenessInterval are ignored");
 flag!(IGNORE_EXTRA_FILTERS_AT_LABELS_API: bool, "search.ignoreExtraFiltersAtLabelsAPI", false,
-    "Whether to ignore match[], extra_filters and extra_label query args at /api/v1/labels and /api/v1/label/.../values . This may be useful for decreasing load on VictoriaMetrics when extra filters match too many time series. The downside is that superfluous labels or series could be returned, which do not match the extra filters. See also -search.maxLabelsAPISeries and -search.maxLabelsAPIDuration");
+    "Whether to ignore match[], extra_filters and extra_label query args at /api/v1/labels and /api/v1/label/.../values . This may be useful for decreasing load on EsMetrics when extra filters match too many time series. The downside is that superfluous labels or series could be returned, which do not match the extra filters. See also -search.maxLabelsAPISeries and -search.maxLabelsAPIDuration");
 
 /// The URL query and the form of a request.
 pub(crate) struct Args {

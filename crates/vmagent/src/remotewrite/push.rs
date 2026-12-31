@@ -53,7 +53,7 @@ pub fn stop_ingestion_rate_limiter() {
 /// The error for the client if [`try_push`] returns false.
 pub fn queue_full_http_retry_error() -> anyhow::Error {
     let err = anyhow!(
-        "remote storage systems cannot keep up with the data ingestion rate; retry the request later or remove -remoteWrite.disableOnDiskQueue from vmagent command-line flags, so it could save pending data to -remoteWrite.tmpDataPath; see https://docs.victoriametrics.com/victoriametrics/vmagent/#disabling-on-disk-persistence"
+        "remote storage systems cannot keep up with the data ingestion rate; retry the request later or remove -remoteWrite.disableOnDiskQueue from esmagent command-line flags, so it could save pending data to -remoteWrite.tmpDataPath; see https://docs.victoriametrics.com/victoriametrics/vmagent/#disabling-on-disk-persistence"
     );
     ErrorWithStatusCode { err, status_code: 429 }.into()
 }

@@ -13,11 +13,11 @@ use vm_storage::timeserieslimits;
 use vmagent::{graphite, influx, opentsdb, remotewrite, routes};
 
 flag!(HTTP_LISTEN_ADDRS: ArrayString, "httpListenAddr", ArrayString::default(),
-    "Address to listen for incoming http requests. Set this flag to empty value in order to disable listening on any port. This mode may be useful for running multiple vmagent instances on the same server. Note that /targets and /metrics pages aren't available if -httpListenAddr=''. Use unix:/path/to/socket to listen on Unix domain socket. Note that -tls and -httpListenAddr.useProxyProtocol cannot be used with Unix sockets");
+    "Address to listen for incoming http requests. Set this flag to empty value in order to disable listening on any port. This mode may be useful for running multiple esmagent instances on the same server. Note that /targets and /metrics pages aren't available if -httpListenAddr=''. Use unix:/path/to/socket to listen on Unix domain socket. Note that -tls and -httpListenAddr.useProxyProtocol cannot be used with Unix sockets");
 flag!(USE_PROXY_PROTOCOL: ArrayBool, "httpListenAddr.useProxyProtocol", ArrayBool::default(),
     "Whether to use proxy protocol for connections accepted at the corresponding -httpListenAddr . See https://www.haproxy.org/download/1.8/doc/proxy-protocol.txt . With enabled proxy protocol http server cannot serve regular /metrics endpoint. Use -pushmetrics.url for metrics pushing");
 flag!(INFLUX_LISTEN_ADDR: String, "influxListenAddr", String::new(),
-    "TCP and UDP address to listen for InfluxDB line protocol data. Usually :8089 must be set. Doesn't work if empty. This flag isn't needed when ingesting data over HTTP - just send it to http://<vmagent>:8429/write . See also -influxListenAddr.useProxyProtocol");
+    "TCP and UDP address to listen for InfluxDB line protocol data. Usually :8089 must be set. Doesn't work if empty. This flag isn't needed when ingesting data over HTTP - just send it to http://<esmagent>:8429/write . See also -influxListenAddr.useProxyProtocol");
 flag!(INFLUX_USE_PROXY_PROTOCOL: bool, "influxListenAddr.useProxyProtocol", false,
     "Whether to use proxy protocol for connections accepted at -influxListenAddr . See https://www.haproxy.org/download/1.8/doc/proxy-protocol.txt");
 flag!(GRAPHITE_LISTEN_ADDR: String, "graphiteListenAddr", String::new(),
@@ -33,7 +33,7 @@ flag!(OPENTSDB_HTTP_LISTEN_ADDR: String, "opentsdbHTTPListenAddr", String::new()
 flag!(OPENTSDB_HTTP_USE_PROXY_PROTOCOL: bool, "opentsdbHTTPListenAddr.useProxyProtocol", false,
     "Whether to use proxy protocol for connections accepted at -opentsdbHTTPListenAddr . See https://www.haproxy.org/download/1.8/doc/proxy-protocol.txt");
 flag!(DRY_RUN: bool, "dryRun", false,
-    "Whether to check config files without running vmagent. The following files are checked: -promscrape.config, -remoteWrite.relabelConfig, -remoteWrite.urlRelabelConfig, -remoteWrite.streamAggr.config . Unknown config entries aren't allowed in -promscrape.config by default. This can be changed by passing -promscrape.config.strictParse=false command-line flag");
+    "Whether to check config files without running esmagent. The following files are checked: -promscrape.config, -remoteWrite.relabelConfig, -remoteWrite.urlRelabelConfig, -remoteWrite.streamAggr.config . Unknown config entries aren't allowed in -promscrape.config by default. This can be changed by passing -promscrape.config.strictParse=false command-line flag");
 flag!(MAX_LABELS_PER_TIMESERIES: i64, "maxLabelsPerTimeseries", 0,
     "The maximum number of labels per time series to be accepted. Series with superfluous labels are ignored. In this case the vm_rows_ignored_total{reason=\"too_many_labels\"} metric at /metrics page is incremented");
 flag!(MAX_LABEL_NAME_LEN: i64, "maxLabelNameLen", 0,
@@ -42,7 +42,7 @@ flag!(MAX_LABEL_VALUE_LEN: i64, "maxLabelValueLen", 0,
     "The maximum length of label values in the accepted time series. Series with longer label value are ignored. In this case the vm_rows_ignored_total{reason=\"too_long_label_value\"} metric at /metrics page is incremented");
 
 const USAGE: &str = "
-vmagent collects metrics data via popular data ingestion protocols and routes it to VictoriaMetrics.
+esmagent collects metrics data via popular data ingestion protocols and routes it to EsMetrics.
 
 See the docs at https://docs.victoriametrics.com/victoriametrics/vmagent/ .
 ";
@@ -152,7 +152,7 @@ fn main() {
     }
     httpserver::check_health(&listen_addrs);
     let shown_addrs = quote_list(&listen_addrs);
-    infof!("starting vmagent at {}...", shown_addrs);
+    infof!("starting esmagent at {}...", shown_addrs);
     let start = clock::monotonic_nanos();
     remotewrite::start_ingestion_rate_limiter();
     remotewrite::init();
@@ -168,7 +168,7 @@ fn main() {
         httpserver::handler(routes::handle),
         httpserver::ServeOptions { use_proxy_protocol: USE_PROXY_PROTOCOL.get().clone(), ..Default::default() },
     );
-    infof!("started vmagent in {:.3} seconds", elapsed_secs(start));
+    infof!("started esmagent in {:.3} seconds", elapsed_secs(start));
 
     pushmetrics::init();
     let signal = procutil::wait_for_sigterm();
@@ -190,5 +190,5 @@ fn main() {
     }
     stop_unmarshal_workers();
     remotewrite::stop();
-    infof!("successfully stopped vmagent in {:.3} seconds", elapsed_secs(start));
+    infof!("successfully stopped esmagent in {:.3} seconds", elapsed_secs(start));
 }

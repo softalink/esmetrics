@@ -146,7 +146,7 @@ impl Storage {
         // Check whether restore process finished successfully
         let restore_lock = path.join(RESTORE_IN_PROGRESS_FILENAME);
         if fs::is_path_exist(&restore_lock) {
-            panicf!("FATAL: incomplete vmrestore run; run vmrestore again or remove lock file {restore_lock:?}");
+            panicf!("FATAL: incomplete esrestore run; run esrestore again or remove lock file {restore_lock:?}");
         }
         // Pre-create snapshots directory if it is missing.
         fs::must_mkdir_if_not_exist(path.join(SNAPSHOTS_DIRNAME));

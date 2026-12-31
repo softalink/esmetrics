@@ -25,7 +25,7 @@ flag!(pub(crate) CLUSTER_MEMBERS_COUNT: i64, "promscrape.cluster.membersCount", 
      Each member then scrapes roughly 1/N of all the targets. By default, cluster scraping is disabled, i.e. a single scraper scrapes all the targets. \
      See https://docs.victoriametrics.com/victoriametrics/vmagent/#scraping-big-number-of-targets for more info");
 flag!(pub(crate) CLUSTER_MEMBER_NUM: String, "promscrape.cluster.memberNum", "0".to_owned(),
-    "The number of vmagent instance in the cluster of scrapers. \
+    "The number of esmagent instance in the cluster of scrapers. \
      It must be a unique value in the range 0 ... promscrape.cluster.membersCount-1 across scrapers in the cluster. \
      Can be specified as pod name of Kubernetes StatefulSet - pod-name-Num, where Num is a numeric part of pod name. \
      See also -promscrape.cluster.memberLabel . See https://docs.victoriametrics.com/victoriametrics/vmagent/#scraping-big-number-of-targets for more info");
@@ -33,9 +33,9 @@ flag!(pub(crate) CLUSTER_MEMBER_LABEL: String, "promscrape.cluster.memberLabel",
     "If non-empty, then the label with this name and the -promscrape.cluster.memberNum value \
      is added to all the scraped metrics. See https://docs.victoriametrics.com/victoriametrics/vmagent/#scraping-big-number-of-targets for more info");
 flag!(pub(crate) CLUSTER_MEMBER_URL_TEMPLATE: String, "promscrape.cluster.memberURLTemplate", String::new(),
-    "An optional template for URL to access vmagent instance with the given -promscrape.cluster.memberNum value. \
-     Every %d occurrence in the template is substituted with -promscrape.cluster.memberNum at urls to vmagent instances responsible for scraping the given target \
-     at /service-discovery page. For example -promscrape.cluster.memberURLTemplate='http://vmagent-%d:8429/targets'. \
+    "An optional template for URL to access esmagent instance with the given -promscrape.cluster.memberNum value. \
+     Every %d occurrence in the template is substituted with -promscrape.cluster.memberNum at urls to esmagent instances responsible for scraping the given target \
+     at /service-discovery page. For example -promscrape.cluster.memberURLTemplate='http://esmagent-%d:8429/targets'. \
      See https://docs.victoriametrics.com/victoriametrics/vmagent/#scraping-big-number-of-targets for more details");
 flag!(pub(crate) CLUSTER_SHARD_BY_LABELS: ArrayString, "promscrape.cluster.shardByLabels", ArrayString::default(),
     "Optional list of target labels, which will be used for sharding targets among cluster members \
@@ -46,7 +46,7 @@ flag!(pub(crate) CLUSTER_REPLICATION_FACTOR: i64, "promscrape.cluster.replicatio
      If the replication factor is greater than 1, then the deduplication must be enabled at remote storage side. \
      See https://docs.victoriametrics.com/victoriametrics/vmagent/#scraping-big-number-of-targets for more info");
 flag!(pub(crate) CLUSTER_NAME: String, "promscrape.cluster.name", String::new(),
-    "Optional name of the cluster. If multiple vmagent clusters scrape the same targets, \
+    "Optional name of the cluster. If multiple esmagent clusters scrape the same targets, \
      then each cluster must have unique name in order to properly de-duplicate samples received from these clusters. \
      See https://docs.victoriametrics.com/victoriametrics/vmagent/#scraping-big-number-of-targets for more info");
 flag!(pub(crate) MAX_SCRAPE_SIZE: Bytes, "promscrape.maxScrapeSize", Bytes::new(16 * 1024 * 1024),
@@ -80,7 +80,7 @@ flag!(pub(crate) DISABLE_KEEP_ALIVE: bool, "promscrape.disableKeepAlive", false,
     "Whether to disable HTTP keep-alive connections when scraping all the targets. \
      This may be useful when targets has no support for HTTP keep-alive connection. \
      It is possible to set 'disable_keepalive: true' individually per each 'scrape_config' section in '-promscrape.config' for fine-grained control. \
-     Note that disabling HTTP keep-alive may increase load on both vmagent and scrape targets");
+     Note that disabling HTTP keep-alive may increase load on both esmagent and scrape targets");
 flag!(pub(crate) STREAM_PARSE: bool, "promscrape.streamParse", false,
     "Whether to enable stream parsing for metrics obtained from scrape targets. This may be useful \
      for reducing memory usage when millions of metrics are exposed per each scrape target. \

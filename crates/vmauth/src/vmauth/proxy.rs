@@ -187,7 +187,7 @@ impl Gateway {
             }
             if log_invalid {
                 infof!(
-                    "jwt token for user {} has no `vm_access` claim and `default_vm_access_claim` is not configured; add `vm_access` claim to the jwt token or set `default_vm_access_claim` in vmauth config; see https://docs.victoriametrics.com/victoriametrics/vmauth/#jwt-claim-based-request-templating",
+                    "jwt token for user {} has no `vm_access` claim and `default_vm_access_claim` is not configured; add `vm_access` claim to the jwt token or set `default_vm_access_claim` in esmauth config; see https://docs.victoriametrics.com/victoriametrics/vmauth/#jwt-claim-based-request-templating",
                     Quoted(&user.info.name())
                 );
             }

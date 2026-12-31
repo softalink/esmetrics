@@ -29,7 +29,7 @@ those of the web interface's dependencies, Bootstrap, and the Rust crates and st
 - fastjson, histogram and quicktemplate (https://github.com/valyala), MIT License
 - the Go standard library (https://go.dev), BSD 3-Clause License; its math functions include code of FreeBSD's msun (Sun Microsystems,
   Inc.) and of the Cephes library (Stephen L. Moshier)
-- parts of Prometheus (https://github.com/prometheus/prometheus) in vmctl, vmalert, vmalert-tool and scraping, and of prometheus/common
+- parts of Prometheus (https://github.com/prometheus/prometheus) in esmctl, esmalert, esmalert-tool and scraping, and of prometheus/common
   (https://github.com/prometheus/common), Apache License 2.0
 - the quantiles of DataDog sketches from opentelemetry-mapping-go (https://github.com/DataDog/opentelemetry-mapping-go), Copyright
   2016-present Datadog, Inc., Apache License 2.0. This product includes software developed at Datadog (https://www.datadoghq.com/).
@@ -40,7 +40,7 @@ those of the web interface's dependencies, Bootstrap, and the Rust crates and st
 - the order of keys of yaml.v2 (https://github.com/go-yaml/yaml), Copyright 2011-2016 Canonical Ltd., Apache License 2.0
 - ewma (https://github.com/VividCortex/ewma), Copyright (c) 2013 VividCortex, MIT License
 - the check of redirects of oauth2-proxy (https://github.com/oauth2-proxy/oauth2-proxy), MIT License
-- for vmctl and vmalert-tool: the InfluxDB client (https://github.com/influxdata/influxdb), urfave/cli (https://github.com/urfave/cli),
+- for esmctl and esmalert-tool: the InfluxDB client (https://github.com/influxdata/influxdb), urfave/cli (https://github.com/urfave/cli),
   MIT License; ulid (https://github.com/oklog/ulid), Apache License 2.0; go-tsz (https://github.com/dgryski/go-tsz), Copyright (c)
   2015,2016 Damian Gryski, BSD 2-Clause License; and pb (https://github.com/cheggaaa/pb), BSD 3-Clause License
 
@@ -48,12 +48,12 @@ These parts are new implementations which follow the behaviour and the messages 
 
 - the clients of object storages: AWS SDK for Go v2, smithy-go (Apache License 2.0), Azure SDK for Go (MIT License) and
   google-api-go-client (BSD 3-Clause License)
-- file name patterns of vmalert: doublestar (https://github.com/bmatcuk/doublestar), MIT License
+- file name patterns of esmalert: doublestar (https://github.com/bmatcuk/doublestar), MIT License
 
 Copied files which aren't from VictoriaMetrics itself:
 
 - icons of the web interface: Google's Material Icons (https://github.com/google/material-design-icons), Apache License 2.0, Visual
-  Studio Code Codicons, CC BY 4.0, SVG Spinners and Siemens Industrial Experience Icons, MIT License; icons of vmalert: Bootstrap Icons,
+  Studio Code Codicons, CC BY 4.0, SVG Spinners and Siemens Industrial Experience Icons, MIT License; icons of esmalert: Bootstrap Icons,
   MIT License
 - crates/vm-runtime/src/tz/zoneinfo.zip: the time zone database (https://www.iana.org/time-zones, public domain) as packed by Go
 - test data only: crates/vm-alert/config/testdata/rules/kube-good.rules has the rules of kube-prometheus

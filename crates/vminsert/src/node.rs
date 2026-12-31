@@ -14,7 +14,7 @@ use crate::servers::{self, Stopper};
 use crate::{clusternative, netstorage, relabel_reload, routes};
 
 const USAGE: &str = "
-vminsert accepts data via popular data ingestion protocols and routes it to vmstorage nodes configured via -storageNode.
+esinsert accepts data via popular data ingestion protocols and routes it to esstorage nodes configured via -storageNode.
 
 See the docs at https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/ .
 ";
@@ -145,7 +145,7 @@ pub fn run() {
     infof!("successfully shut down http service in {:.3} seconds", elapsed_secs(start));
 
     layers.stop();
-    infof!("the vminsert has been stopped");
+    infof!("the esinsert has been stopped");
 }
 
 #[cfg(test)]

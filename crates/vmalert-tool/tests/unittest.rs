@@ -7,7 +7,7 @@ use regex::Regex;
 use serde_json::Value;
 
 fn run(args: &[&str]) -> Output {
-    Command::new(env!("CARGO_BIN_EXE_vmalert-tool"))
+    Command::new(env!("CARGO_BIN_EXE_esmalert-tool"))
         .args(args)
         .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("src/unittest/testdata"))
         .output()
@@ -69,11 +69,18 @@ mod unittest {
     }
 }
 
+/// The output of the official binary with the names of this repository. Links keep theirs.
+fn renamed(s: &str) -> String {
+    s.replace("vmalert-tool", "esmalert-tool")
+        .replace("VMAlert", "EsmAlert")
+        .replace("/victoriametrics/esmalert-tool/", "/victoriametrics/vmalert-tool/")
+}
+
 /// Compares the output with that of the official binary, where versions, times and places in the source are replaced.
 #[test]
 fn output_is_that_of_the_official_binary() {
     let replacements = [
-        (r"vmalert-tool-esmetrics-\S+", "VERSION"),
+        (r"esmalert-tool-esmetrics-\S+", "VERSION"),
         (r"\d{4}/\d\d/\d\d \d\d:\d\d:\d\d", "DATE"),
         (r"Total time: \S+", "Total time: D"),
         (r"\d{4}-\d\d-\d\dT[\d:.]+Z\t(\w+)\t\S+:\d+", "TS\t$1\tFILE"),
@@ -87,8 +94,8 @@ fn output_is_that_of_the_official_binary() {
         let case: Value = serde_json::from_str(line).unwrap();
         let args: Vec<&str> = case["args"].as_array().unwrap().iter().map(|a| a.as_str().unwrap()).collect();
         let output = run(&args);
-        assert_eq!(normalize(&output.stdout), case["stdout"].as_str().unwrap(), "stdout of {args:?}");
-        assert_eq!(normalize(&output.stderr), case["stderr"].as_str().unwrap(), "stderr of {args:?}");
+        assert_eq!(normalize(&output.stdout), renamed(case["stdout"].as_str().unwrap()), "stdout of {args:?}");
+        assert_eq!(normalize(&output.stderr), renamed(case["stderr"].as_str().unwrap()), "stderr of {args:?}");
         assert_eq!(output.status.code().map(i64::from), case["rc"].as_i64(), "exit code of {args:?}");
     }
 }

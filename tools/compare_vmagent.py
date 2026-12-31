@@ -9,6 +9,7 @@ compared. Then the queues are checked: each program opens the queue left by the 
 import argparse, collections, json, os, re, shutil, signal, subprocess, sys, tempfile, time
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+from compare_help import renamed
 import compare_payloads as payloads
 import compare_responses as base
 from upstream import HOME, VERSION
@@ -64,7 +65,7 @@ PAGES = ["/", "/ready", "/config", "/api/v1/status/config", "/targets", "/servic
          "/insert/0/influx/ping", "/insert/0/newrelic", "/insert/0/newrelic/inventory/deltas", "/insert/0/datadog/api/v1/validate/",
          "/insert/multitenant/datadog/intake", "/insert/1:2/datadog/api/v1/metadata", "/insert/0/datadog/api/v1/check_run", "//config",
          "/prometheus/config", "/prometheus/targets", "/-/healthy", "/robots.txt", "/favicon.ico"]
-MASKS = [(rb"vmagent-(20\d{6}-\d+|esmetrics-[\d.]+)-tags-%s[-\w]*" % re.escape(VERSION).encode(), b"VERSION"), (rb'"timestamp": ?\d+', b"TS")]
+MASKS = [(rb"(vmagent-20\d{6}-\d+|esmagent-esmetrics-[\d.]+)-tags-%s[-\w]*" % re.escape(VERSION).encode(), b"VERSION"), (rb'"timestamp": ?\d+', b"TS")]
 
 
 class Storage(base.Server):
@@ -280,8 +281,8 @@ def main():
     a.go, a.rust, a.storage = map(os.path.realpath, (a.go, a.rust, a.storage))
     signal.signal(signal.SIGTERM, lambda *_: sys.exit(1))
     report = Report()
-    helps = [subprocess.run([b, "-help"], capture_output=True, text=True).stdout for b in (a.go, a.rust)]
-    report.check("-help", *helps)
+    go, rust = (subprocess.run([b, "-help"], capture_output=True, text=True).stdout for b in (a.go, a.rust))
+    report.check("-help", renamed(go), rust)
     for scenario in a.scenarios:
         work = tempfile.mkdtemp(prefix=f"compare-vmagent-{scenario}-", dir=a.work)
         try:

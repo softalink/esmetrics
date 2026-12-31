@@ -56,26 +56,26 @@ run_gate() {
     tenant-exchange) cargo build --release --locked -p vm-storage-cluster --example exchange &&
       tools/tenant_format/exchange.py "$GO_CLUSTER" "$BIN/examples/exchange" ;;
     zstd-format) tools/zstd_cross_check/run.sh && unchanged crates ;;
-    apptest-single) apptest "$BIN/victoria-metrics" ;;
+    apptest-single) apptest "$BIN/esmetrics" ;;
     apptest-cluster) apptest "$BIN" ;;
-    responses) tools/compare_responses.py --rust "$BIN/victoria-metrics" ;;
+    responses) tools/compare_responses.py --rust "$BIN/esmetrics" ;;
     responses-cluster) tools/compare_cluster_tsbs.py --rust "$BIN" ;;
     # Aggregates of 1s depend on the time of the start: Go against Go also differs in a part of the runs.
     vmagent) for _ in 1 2 3 4; do
-        tools/compare_vmagent.py --go "$GO_UTILS/vmagent-prod" --rust "$BIN/vmagent" && return
+        tools/compare_vmagent.py --go "$GO_UTILS/vmagent-prod" --rust "$BIN/esmagent" && return
         echo "=== compare_vmagent.py failed"
       done; return 1 ;;
-    vmctl) tools/compare_vmctl.py "$GO_UTILS/vmctl-prod" "$BIN/vmctl" ;;
-    vmstorage) avoid_midnight; tools/cluster_compat.py "$GO_CLUSTER" "$BIN/vmstorage" ;;
-    vminsert) avoid_midnight; tools/vminsert_compat.py "$GO_CLUSTER" "$BIN/vminsert" ;;
-    vmselect) avoid_midnight; tools/vmselect_compat.py "$GO_CLUSTER" "$BIN/vmselect" ;;
+    vmctl) tools/compare_vmctl.py "$GO_UTILS/vmctl-prod" "$BIN/esmctl" ;;
+    vmstorage) avoid_midnight; tools/cluster_compat.py "$GO_CLUSTER" "$BIN/esstorage" ;;
+    vminsert) avoid_midnight; tools/vminsert_compat.py "$GO_CLUSTER" "$BIN/esinsert" ;;
+    vmselect) avoid_midnight; tools/vmselect_compat.py "$GO_CLUSTER" "$BIN/esselect" ;;
     mixed-cluster) avoid_midnight; tools/mixed_cluster.py "$GO_CLUSTER" "$BIN" ;;
   esac
 }
 
 # Go's integration tests with Rust programs only.
 apptest() {
-  VMAGENT_PATH=$BIN/vmagent VMAUTH_PATH=$BIN/vmauth VMCTL_PATH=$BIN/vmctl VMBACKUP_PATH=$BIN/vmbackup VMRESTORE_PATH=$BIN/vmrestore \
+  VMAGENT_PATH=$BIN/esmagent VMAUTH_PATH=$BIN/esmauth VMCTL_PATH=$BIN/esmctl VMBACKUP_PATH=$BIN/esbackup VMRESTORE_PATH=$BIN/esrestore \
     tools/apptest.sh "$1"
 }
 

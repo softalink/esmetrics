@@ -8,7 +8,7 @@ use vm_encoding::encoding::marshal_uint32;
 use vm_runtime::flag;
 
 flag!(pub CACHE_TIMESTAMP_OFFSET: Duration, "search.cacheTimestampOffset", Duration::from_secs(5 * 60),
-    "The maximum duration since the current time for response data, which is always queried from the original raw data, without using the response cache. Increase this value if you see gaps in responses due to time synchronization issues between VictoriaMetrics and data sources");
+    "The maximum duration since the current time for response data, which is always queried from the original raw data, without using the response cache. Increase this value if you see gaps in responses due to time synchronization issues between EsMetrics and data sources");
 
 /// The part of the allowed memory for the rollup result cache.
 pub(crate) const ROLLUP_RESULT_CACHE_MEMORY_DIVISOR: usize = 8;

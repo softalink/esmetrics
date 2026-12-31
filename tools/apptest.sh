@@ -2,7 +2,7 @@
 # Runs Go's integration tests (apptest) against a single-node binary, or against the programs of a cluster.
 #
 # Usage: apptest.sh <binary> [test regexp, default ^Test(Single|Legacy[0-9]+Single)]
-#        apptest.sh <dir with vmstorage, vminsert, vmselect and victoria-metrics> [test regexp, default ^Test(Cluster|Mixed|Legacy[0-9]+Cluster)]
+#        apptest.sh <dir with esstorage, esinsert, esselect and esmetrics> [test regexp, default ^Test(Cluster|Mixed|Legacy[0-9]+Cluster)]
 #
 # For a cluster, VMSTORAGE_PATH, VMINSERT_PATH, VMSELECT_PATH and VMSINGLE_PATH (used by TestMixed*) replace single programs, e.g. with official ones.
 #
@@ -32,16 +32,16 @@ executable() {
 if [[ -d $1 ]]; then
   RUN=${2:-^Test(Cluster|Mixed|Legacy[0-9]+Cluster)}
   OLD_APP=vmstorage; SUFFIX=-cluster
-  for app in vmstorage vminsert vmselect victoria-metrics; do
-    var=${app^^}_PATH; var=${var/VICTORIA-METRICS/VMSINGLE}
-    path=$(executable "${!var:-$1/$app}"); export "$var=$path"
-    echo "$app: $path"
+  for app in vmstorage:esstorage vminsert:esinsert vmselect:esselect vmsingle:esmetrics; do
+    var=${app%:*}; var=${var^^}_PATH
+    path=$(executable "${!var:-$1/${app#*:}}"); export "$var=$path"
+    echo "${app%:*}: $path"
   done
 else
   RUN=${2:-^Test(Single|Legacy[0-9]+Single)}
   OLD_APP=vmsingle; SUFFIX=
   VMSINGLE_PATH=$(executable "$1"); export VMSINGLE_PATH
-  echo "victoria-metrics: $VMSINGLE_PATH"
+  echo "vmsingle: $VMSINGLE_PATH"
 fi
 TOOLS=$(cd "$(dirname "$0")" && pwd)
 REF=${VM_REF:-$("$TOOLS/upstream.py" home)/VictoriaMetrics$SUFFIX}

@@ -26,7 +26,7 @@ flag_var!(pub(super) BEARER_TOKEN_FILE: String, "remoteWrite.bearerTokenFile", S
 flag_var!(pub(super) IDLE_CONNECTION_TIMEOUT: Duration, "remoteWrite.idleConnTimeout", Duration::from_secs(50),
     "Defines a duration for idle (keep-alive connections) to exist. Consider settings this value less to the value of \"-http.idleConnTimeout\". It must prevent possible \"write: broken pipe\" and \"read: connection reset by peer\" errors.");
 flag_var!(pub(super) MAX_IDLE_CONNECTIONS: i64, "remoteWrite.maxIdleConnections", 100,
-    "Defines the number of idle (keep-alive connections) to -remoteWrite.url for the vmalert-tool debug writer, which sends every series in a separate request. Too low a value may result in a high number of sockets in TIME_WAIT state.");
+    "Defines the number of idle (keep-alive connections) to -remoteWrite.url for the esmalert-tool debug writer, which sends every series in a separate request. Too low a value may result in a high number of sockets in TIME_WAIT state.");
 flag_var!(pub(super) MAX_QUEUE_SIZE: i64, "remoteWrite.maxQueueSize", 100_000,
     "Defines the max number of pending datapoints to remote write endpoint");
 flag_var!(pub(super) MAX_BATCH_SIZE: i64, "remoteWrite.maxBatchSize", 10_000,

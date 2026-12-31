@@ -22,8 +22,8 @@ releases the version consists of the last release, the number of commits after i
 - ⚡ **Less CPU, memory and storage** than the official Go binaries in the [TSBS](https://github.com/timescale/TSBS) `cpu-only` benchmark, on Linux
   and on Windows: 58-83% less CPU for loading and queries on a single node. This workload favours the port; with other data, loading takes about 30-45% less CPU, and the
   storage size is about the same, see [Benchmarks](#benchmarks)
-- 🔁 **Drop-in compatible**: programs, flags and APIs have the official names, so existing agents, Grafana dashboards, configs and queries keep
-  working, except for the [differences](#differences-from-go)
+- 🔁 **Drop-in compatible**: flags, HTTP APIs, metrics and configs have the official names, so existing agents, Grafana dashboards, configs and queries keep
+  working, except for the [differences](#differences-from-go). Only the programs have [their own names](#coming-from-victoriametrics)
 - 💾 **The same data**: Go and Rust open each other's data directories and restore each other's backups
 - 🧩 **Cluster version included**: official and ported nodes can be mixed in one cluster
 - 🪟 **Native Windows build**, tested and benchmarked on a real Windows host
@@ -41,7 +41,7 @@ directory in `PATH` instead. Then start the server. It keeps the data for a year
 
 ```bash
 export PATH="$PWD/target/release:$PATH"     # in each terminal, also for the examples below
-victoria-metrics -storageDataPath=victoria-metrics-data -retentionPeriod=1y
+esmetrics -storageDataPath=victoria-metrics-data -retentionPeriod=1y
 ```
 
 Then, in another terminal:
@@ -55,32 +55,58 @@ curl -X POST 'http://localhost:8428/write' \
 curl 'http://localhost:8428/api/v1/query' --data-urlencode 'query=cpu_usage_user{host="web01"}'
 ```
 
-The examples are for a Unix shell; see [Windows](#windows) for the differences there. The web interface is at <http://localhost:8428/vmui/>. Run a program with `-help` for all its flags. The
+The examples are for a Unix shell; see [Windows](#windows) for the differences there. The web interface is at <http://localhost:8428/esmui/>. Run a program with `-help` for all its flags. The
 [VictoriaMetrics docs](https://docs.victoriametrics.com/victoriametrics/) apply, except for the [differences from Go](#differences-from-go).
 
 ## Programs
 
 | Program | Purpose |
 |---|---|
-| `victoria-metrics` | the single-node server |
-| `vmstorage`, `vminsert`, `vmselect` | the cluster version: storing the data, distributing the ingested data among the storage nodes, and querying them |
-| `vmagent` | collects metrics by scraping and all the push protocols, relabels, aggregates, and sends them to remote storages |
-| `vmauth` | an HTTP proxy which authorizes, routes and balances requests |
-| `vmalert` | evaluates alerting and recording rules |
-| `vmalert-tool` | unit tests for these rules |
-| `vmctl` | migrates data from OpenTSDB, InfluxDB, Prometheus, Thanos, Mimir, remote read and VictoriaMetrics |
-| `vmbackup`, `vmrestore` | backups of snapshots to a directory, S3, GCS or Azure Blob Storage, and restoring them |
+| `esmetrics` | the single-node server |
+| `esstorage`, `esinsert`, `esselect` | the cluster version: storing the data, distributing the ingested data among the storage nodes, and querying them |
+| `esmagent` | collects metrics by scraping and all the push protocols, relabels, aggregates, and sends them to remote storages |
+| `esmauth` | an HTTP proxy which authorizes, routes and balances requests |
+| `esmalert` | evaluates alerting and recording rules |
+| `esmalert-tool` | unit tests for these rules |
+| `esmctl` | migrates data from OpenTSDB, InfluxDB, Prometheus, Thanos, Mimir, remote read and VictoriaMetrics |
+| `esbackup`, `esrestore` | backups of snapshots to a directory, S3, GCS or Azure Blob Storage, and restoring them |
 
 They have the flags of the official programs. Official and ported programs can be mixed in a cluster.
+
+### Coming from VictoriaMetrics
+
+| VictoriaMetrics | EsMetrics |
+|---|---|
+| `victoria-metrics` | `esmetrics` |
+| `vmagent` | `esmagent` |
+| `vmalert` | `esmalert` |
+| `vmalert-tool` | `esmalert-tool` |
+| `vmauth` | `esmauth` |
+| `vmctl` | `esmctl` |
+| `vmbackup` | `esbackup` |
+| `vmrestore` | `esrestore` |
+| `vmstorage` | `esstorage` |
+| `vminsert` | `esinsert` |
+| `vmselect` | `esselect` |
+| vmui, at `/vmui/` | EsMetrics UI, at `/esmui/`; `/vmui/` still works |
+
+The programs of earlier versions of this port have the names on the left, too. Replace the name in service files and scripts, and keep the rest: these have the
+same names as in VictoriaMetrics, also where they contain one of the old names:
+
+- all the flags with their default values, so `esmetrics` finds the data in `victoria-metrics-data` and `esstorage` in `vmstorage-data`, and environment variables;
+- the metrics (`vm_*`, `vmagent_*`, ...) and their labels. `vm_app_version` still has `version="victoria-metrics-..."`, by which the official dashboards and alerts
+  select the programs, while `-version` prints the new name;
+- HTTP APIs, the texts of `/-/healthy` and `/-/ready`, protocols between the programs, config files, and all the files on disk, including backups and the state files of `esmctl`;
+- the kinds of nodes in errors, traces and logs of connections in a cluster, such as "cannot fetch labels from vmstorage nodes", since the node can be an official program, too.
 
 ### Cluster
 
 Start each program in its own terminal:
 
 ```bash
-vmstorage -storageDataPath=storage -retentionPeriod=1y     # listens on 8482, 8400 for vminsert and 8401 for vmselect
-vminsert -storageNode=localhost:8400                       # listens on 8480
-vmselect -storageNode=localhost:8401                       # listens on 8481
+esstorage -storageDataPath=storage -retentionPeriod=1y     # listens on 8482, 8400 for esinsert and 8401 for esselect
+esinsert -storageNode=localhost:8400                       # listens on 8480
+esselect -storageNode=localhost:8401                       # listens on 8481
 ```
 
 ```bash
@@ -90,7 +116,7 @@ curl 'http://localhost:8481/select/0/prometheus/api/v1/query?query=cpu_usage_use
 
 List several nodes as `-storageNode=host1:8400,host2:8400`. The `0` in the URLs is the tenant.
 
-### vmagent
+### esmagent
 
 It scrapes targets and accepts pushed metrics, and sends everything to all the given storages, with an on-disk queue for each of them:
 
@@ -103,16 +129,16 @@ scrape_configs:
 ```
 
 ```bash
-vmagent -promscrape.config=scrape.yml \
+esmagent -promscrape.config=scrape.yml \
   -remoteWrite.url=http://localhost:8428/api/v1/write \
   -remoteWrite.url=http://backup-region:8428/api/v1/write
 ```
 
-### vmauth
+### esmauth
 
 ```yaml
 # auth.yml: the first token gives full access to one server. The second one only allows queries, which are balanced
-# over two servers with the same data, such as those which vmagent writes to above
+# over two servers with the same data, such as those which esmagent writes to above
 users:
   - bearer_token: WRITE_TOKEN
     url_prefix: http://localhost:8428
@@ -126,11 +152,11 @@ users:
 ```
 
 ```bash
-vmauth -auth.config=auth.yml
+esmauth -auth.config=auth.yml
 curl -H 'Authorization: Bearer READ_TOKEN' 'http://localhost:8427/api/v1/query?query=up'
 ```
 
-### vmalert and vmalert-tool
+### esmalert and esmalert-tool
 
 ```yaml
 # alerts.yml
@@ -150,14 +176,14 @@ groups:
 ```
 
 ```bash
-vmalert -rule=alerts.yml \
+esmalert -rule=alerts.yml \
   -datasource.url=http://localhost:8428 \
   -remoteWrite.url=http://localhost:8428 \
   -remoteRead.url=http://localhost:8428 \
   -notifier.url=http://localhost:9093
 ```
 
-`vmalert -rule=alerts.yml -dryRun` only validates the rules. `vmalert-tool` tests them without a server:
+`esmalert -rule=alerts.yml -dryRun` only validates the rules. `esmalert-tool` tests them without a server:
 
 ```yaml
 # test.yml
@@ -180,16 +206,16 @@ tests:
 ```
 
 ```bash
-vmalert-tool unittest --files=test.yml
+esmalert-tool unittest --files=test.yml
 ```
 
 ### Backup and restore
 
-`vmbackup` creates a snapshot, copies it, and deletes it afterwards. The destination is `fs:///abs/dir`, `s3://bucket/dir`, `gs://bucket/dir` or
+`esbackup` creates a snapshot, copies it, and deletes it afterwards. The destination is `fs:///abs/dir`, `s3://bucket/dir`, `gs://bucket/dir` or
 `azblob://container/dir`:
 
 ```bash
-vmbackup -storageDataPath=victoria-metrics-data \
+esbackup -storageDataPath=victoria-metrics-data \
   -snapshot.createURL=http://localhost:8428/snapshot/create \
   -dst=fs:///backups/victoria-metrics
 ```
@@ -197,7 +223,7 @@ vmbackup -storageDataPath=victoria-metrics-data \
 Stop the server before restoring into its data directory. **Local files which aren't in the backup are deleted there.**
 
 ```bash
-vmrestore -src=fs:///backups/victoria-metrics -storageDataPath=victoria-metrics-data
+esrestore -src=fs:///backups/victoria-metrics -storageDataPath=victoria-metrics-data
 ```
 
 A backup to an existing destination is incremental. See [Cloud storages](#cloud-storages) for what is supported there.
@@ -205,7 +231,7 @@ A backup to an existing destination is incremental. See [Cloud storages](#cloud-
 ## Compatibility
 
 Data directories of Go v1.159.0 can be opened, and Go v1.159.0 can open directories written by this port. Make a backup first.
-The same holds for the on-disk queues of vmagent and for backups: each side continues and restores those of the other.
+The same holds for the on-disk queues of esmagent and for backups: each side continues and restores those of the other.
 
 ## Benchmarks
 
@@ -303,13 +329,13 @@ needs a system which can delete links to files in use; this one can, older versi
 
 - **Stopping:** Ctrl+C, Ctrl+Break and closing the console stop a program gracefully, `taskkill /f` doesn't. The programs aren't Windows services themselves, as those of Go.
 - **Reloading:** there is no SIGHUP, so configs are reloaded with `/-/reload` and the `*CheckInterval` flags.
-- **Snapshots:** creating them, and so `vmbackup`, needs the right to create symlinks, which administrators and users in the developer mode have. Without it the request fails; Go panics.
+- **Snapshots:** creating them, and so `esbackup`, needs the right to create symlinks, which administrators and users in the developer mode have. Without it the request fails; Go panics.
 - **Heap profiles** aren't available, since the allocator is mimalloc there. `/debug/pprof/heap` returns an error.
 - **Time zones:** `-loggerTimezone` uses the embedded database, as Go does. As in Go, the rules of this year for daylight saving time are applied to all the years of the local time zone.
 - **Durability:** files are flushed before the list of parts refers to them, but directories can't be, neither in Go. Go also flushes large files after every write, which the
   port leaves out, since it doesn't change what survives a crash.
-- **vmrestore** works; the official one of v1.159.0 fails with "Access is denied" when it syncs a restored file.
-- **vmctl:** without a terminal it neither asks questions nor shows progress bars, as on Linux. Go does both on Windows.
+- **esrestore** works; the official one of v1.159.0 fails with "Access is denied" when it syncs a restored file.
+- **esmctl:** without a terminal it neither asks questions nor shows progress bars, as on Linux. Go does both on Windows.
 
 The examples of this file need these changes in PowerShell: put flags which contain a dot in quotes, such as `"-auth.config=auth.yml"`, use `curl.exe`
 instead of `curl`, write each command on one line, and use single quotes inside of queries, as in `"query=cpu_usage_user{host='web01'}"`. Local backups need a drive: `"-dst=fs://C:/backups/victoria-metrics"`.
@@ -321,10 +347,10 @@ From Linux, `tools/windows.sh <ssh host> check`, `test` and `build <dir>` run cl
 To leave CPU time for other programs on the same machine, limit the queries as with VictoriaMetrics:
 
 ```bash
-victoria-metrics -search.maxConcurrentRequests=2 -search.maxWorkersPerQuery=3
+esmetrics -search.maxConcurrentRequests=2 -search.maxWorkersPerQuery=3
 ```
 
-By default up to 2 queries per CPU core run at the same time, at most 16 (without this maximum in `vmselect`), and each one uses up to all the cores, at most 32.
+By default up to 2 queries per CPU core run at the same time, at most 16 (without this maximum in `esselect`), and each one uses up to all the cores, at most 32.
 
 ## Differences from Go
 
@@ -355,49 +381,49 @@ By default up to 2 queries per CPU core run at the same time, at most 16 (withou
 - **Chunked requests:** lines of trailers must end with CRLF. Go accepts a bare LF. In responses it is accepted here, too.
 - **Client connections:** their number is limited to half of the open files limit (`ulimit -n`) and of the thread limits (`ulimit -u`,
   cgroup `pids.max`, `kernel.threads-max`, `kernel.pid_max`, a quarter of `vm.max_map_count`), over all the listeners.
-  A `vmselect` connection counts as 2. The connections above the limit are closed at once, so the storage doesn't run out of
+  An `esselect` connection counts as 2. The connections above the limit are closed at once, so the storage doesn't run out of
   files and threads. `vm_rejected_conns_total` counts them, also the ones for which no thread could be started. The tools
   export this metric only after the first rejected connection.
-- **Registration of metric names** (`vmselect` RPC): names with timestamps outside `1970-01-02..2262-03-31`, the range allowed for samples, are
+- **Registration of metric names** (`esselect` RPC): names with timestamps outside `1970-01-02..2262-03-31`, the range allowed for samples, are
   skipped, logged and counted in `vm_rows_ignored_total`. Go creates partitions for them, which makes it panic for extreme
   timestamps, either immediately or at the next start.
 - **Regular expressions:** functions with a regexp argument (`label_replace`, `label_match`, Graphite `grep`, ...) and relabeling reject regexps which take more
   than 10 MB when compiled, such as `\pL{1000}`, repeated or numeric group names (`(?P<n>a)|(?P<n>b)`, `(?P<1st>a)`), repeated flags
   (`(?ii)a`) and surrogates (`\x{D800}`). Label filters accept them. Go also accepts some repeated strings of more than 3 MB in total,
   which are rejected here with "expression too large".
-- **vmauth:** JWT with RSA keys below 2048 bits, or with a PSS salt which isn't as long as the hash, are rejected; RFC 7518 forbids both. Request paths
+- **esmauth:** JWT with RSA keys below 2048 bits, or with a PSS salt which isn't as long as the hash, are rejected; RFC 7518 forbids both. Request paths
   with bytes which aren't UTF-8 reach the backend with U+FFFD in their place. With `-requestBufferSize=0` and `-maxRequestBodySizeToRetry=0`,
   requests with a body are never sent to a second backend. `Connection: close` of a client isn't passed on to the backend. A client which leaves
   doesn't cancel dialing a backend, which ends after 30 s at most.
   As in Go, the `nbf` claim of a token is never checked, and `aud` only if `match_claims` names it.
-- **vmagent:** the credentials in `-remoteWrite.url` are hidden even with `-remoteWrite.showURL`. The rounding for one URL (`-remoteWrite.roundDigits`,
+- **esmagent:** the credentials in `-remoteWrite.url` are hidden even with `-remoteWrite.showURL`. The rounding for one URL (`-remoteWrite.roundDigits`,
   `-remoteWrite.significantFigures`) doesn't change the samples sent to the others. A series without samples whose labels exceed
   `-remoteWrite.maxBlockSize` is dropped. The number of connections per remote storage host has no limit of its own.
-- **vmalert:** credentials in URLs and headers stay hidden with the `-*.showURL` flags too, credentials in `-external.url` are cut off, and a duration which is too
+- **esmalert:** credentials in URLs and headers stay hidden with the `-*.showURL` flags too, credentials in `-external.url` are cut off, and a duration which is too
   long is an error. Headers and params are masked by name, as in Go: a credential in a header like `X-B` is visible in the API. Texts of YAML and
   JSON errors differ. Bytes of a response which aren't UTF-8 are replaced by U+FFFD, which changes the ID of such an alert. Unknown fields inside of `basic_auth`, `oauth2`
   and `tls_config` of `-notifier.config` are errors. Templates don't support complex numbers, `%x` of floats and custom delimiters, and
   `/vmalert/static/` has no directory listing. `-group.maxStartDelay=0` means no delay, while Go panics.
-- **vmalert-tool:** it takes about 5 seconds to stop after SIGINT or SIGTERM.
-- **vmbackup, vmrestore:** symlink loops and file names which aren't UTF-8 are errors. Wrong S3 settings, such as an endpoint without a scheme, are
+- **esmalert-tool:** it takes about 5 seconds to stop after SIGINT or SIGTERM.
+- **esbackup, esrestore:** symlink loops and file names which aren't UTF-8 are errors. Wrong S3 settings, such as an endpoint without a scheme, are
   reported at the start and not at the first request. Requests to the metadata services of the clouds never go through a proxy. See also
   [Cloud storages](#cloud-storages).
-- **vmctl:** chunks which cannot be decoded, invalid regexps, retentions which divide by zero and the end of the input at a prompt stop the import with an
+- **esmctl:** chunks which cannot be decoded, invalid regexps, retentions which divide by zero and the end of the input at a prompt stop the import with an
   error. Go panics or skips the data silently. Credentials in addresses are masked in the output and replaced by a hash in migration state files, whose names then differ from
   Go's, so a migration started with Go isn't resumed. Invalid headers aren't shown. The points of an OpenTSDB series are sorted by time. Flags don't accept hexadecimal floats.
-- **Flushing:** `/internal/force_flush` first waits up to 200 ms for data which was received, but not processed yet: blocks from `vminsert`, and data of Graphite,
+- **Flushing:** `/internal/force_flush` first waits up to 200 ms for data which was received, but not processed yet: blocks from `esinsert`, and data of Graphite,
   InfluxDB and OpenTSDB clients which have just closed their connection. Connections which stay open make it wait for the 200 ms.
-- **Binary:** on Linux it is linked dynamically with glibc (2.34 or newer), while the official binary is static. Below glibc 2.39 `vmctl`,
-  `vmbackup` and `vmrestore` print a harmless warning about a weak version at the start.
+- **Binary:** on Linux it is linked dynamically with glibc (2.34 or newer), while the official binary is static. Below glibc 2.39 `esmctl`,
+  `esbackup` and `esrestore` print a harmless warning about a weak version at the start.
 - **Time zones:** on Linux `-loggerTimezone` needs the zoneinfo of the system (`/usr/share/zoneinfo`), which Go embeds in its binary.
 - **Switching back to Go:** the TSID cache is persisted in another format under Go's name, so Go logs an error about
   `cache/metricName_tsid` when it opens a data directory written here. It is harmless: Go starts with an empty TSID cache.
-- **vminsert (cluster):**
+- **esinsert (cluster):**
   - The response to `/api/v1/import/native` is sent when the storage nodes have the rows, or after 1 s if they don't take them. Go responds earlier.
   - A series whose name is bigger than the buffer for a storage node, or which has a label longer than 65535 bytes, is dropped with a warning. Go panics.
     With `-maxConcurrentInserts=1` the buffer of a request is limited to the one of a node, where Go can panic, too.
-- **vmselect (cluster):**
-  - Results which lack the data of an unavailable `vmstorage` node are never cached. Go caches those of instant queries.
+- **esselect (cluster):**
+  - Results which lack the data of an unavailable `esstorage` node are never cached. Go caches those of instant queries.
   - If the connection to a node breaks during a search and the search is repeated, the samples received before are dropped. Go returns them twice
     unless deduplication is enabled.
   - A block with an inconsistent header received from a node is an error. Go panics on it in `/api/v1/export/native`.
@@ -407,7 +433,7 @@ By default up to 2 queries per CPU core run at the same time, at most 16 (withou
 
 ## Cloud storages
 
-vmbackup and vmrestore use the REST APIs of S3, GCS and Azure Blob Storage without the SDKs, over HTTP/1.1. They were compared with the
+esbackup and esrestore use the REST APIs of S3, GCS and Azure Blob Storage without the SDKs, over HTTP/1.1. They were compared with the
 official programs on local servers which imitate these APIs, and **never tested with real accounts**. These parts of the SDKs are missing:
 
 - **S3:** credentials from SSO and `aws login` sessions, roles which need an MFA token, access point ARNs as bucket names, dual-stack and FIPS endpoints,
@@ -426,11 +452,11 @@ A listing which S3 answers with status 200 but without XML is an error; the SDK 
 
 ```
 crates/
-├── victoria-metrics                       # the single-node server
-├── vmstorage, vminsert, vmselect          # the cluster programs
+├── victoria-metrics                       # esmetrics, the single-node server
+├── vmstorage, vminsert, vmselect          # esstorage, esinsert, esselect: the cluster programs
 ├── vmagent, vmauth, vmalert-tool, vmctl,
-│   vmbackup, vmrestore                    # the tools
-├── vm-alert                               # vmalert
+│   vmbackup, vmrestore                    # esmagent, esmauth, esmalert-tool, esmctl, esbackup, esrestore: the tools
+├── vm-alert                               # esmalert
 ├── vm-app-{insert,select,storage}         # ingestion, query API with the web interface, and storage of the single-node server
 ├── metricsql, vm-promql, vm-graphite      # query languages
 ├── vm-storage, vm-mergeset, vm-encoding   # storage, inverted index, compression
@@ -471,8 +497,8 @@ Bug reports, fixes, and benchmark results from other hardware and workloads are 
   | `tools/compare_cluster_tsbs.py` | the same for the TSBS queries to a Go and a Rust cluster |
   | `tools/compare_vmagent.py` | behaviour of the Go and Rust vmagent, including `-help` and metrics |
   | `tools/compare_vmctl.py` | output, state files and requests of the Go and Rust vmctl |
-  | `tools/compare_help.py` | all the programs build in release mode, start, and have the `-help` of the official ones |
-  | `tools/cluster_compat.py`, `tools/vminsert_compat.py`, `tools/vmselect_compat.py` | a Rust `vmstorage`, `vminsert` or `vmselect` does the same as the official one in a cluster of official nodes |
+  | `tools/compare_help.py` | all the programs build in release mode, start, and have the `-help` of the official ones, except for a list of names |
+  | `tools/cluster_compat.py`, `tools/vminsert_compat.py`, `tools/vmselect_compat.py` | `esstorage`, `esinsert` or `esselect` does the same as the official one in a cluster of official nodes |
   | `tools/mixed_cluster.py` | clusters of official and Rust programs in every combination keep all the data of several tenants and return equal results, also when a node dies |
   | `tools/zstd_cross_check/run.sh` | zstd frames are readable by both Go decoders; needs Go |
   | `tools/windows.sh` | builds, checks or tests the working tree on a Windows host |
@@ -498,15 +524,15 @@ These properties are the same as in Go, but easy to miss:
   proxy must block them.
 - `-vmselectAddr` has no authentication: whoever can connect to it can read all the data. Restrict the access to it. In a cluster this also
   concerns `-vminsertAddr` and `-clusternativeListenAddr`, and the programs trust the tenant in the URL or in the headers of a request.
-- In the multitenant mode of vmselect, several `extra_filters[]` are split into their tenants and their other filters. So "tenant 1 with team a, or
+- In the multitenant mode of esselect, several `extra_filters[]` are split into their tenants and their other filters. So "tenant 1 with team a, or
   tenant 2 with team b" also allows tenant 1 with team b. A proxy should enforce the filters of one tenant per request.
 - Tenant `0:0` sees the texts of multitenant queries in its active and top queries. The status pages without a tenant in the path, `/admin/tenants` and the proxy
-  to vmalert show the data of all the tenants, so the proxy in front must restrict them.
+  to esmalert show the data of all the tenants, so the proxy in front must restrict them.
 
 ## Scope
 
-The port covers the open source programs listed in [Programs](#programs). Not ported: `vmgateway`, the other features of the enterprise version, and VictoriaLogs. The web interface is the
-prebuilt one of VictoriaMetrics, unchanged.
+The port covers the open source programs listed in [Programs](#programs). Not ported: `vmgateway`, the other features of the enterprise version, and VictoriaLogs. The web interface is
+the one of VictoriaMetrics with the names and the logo of EsMetrics.
 
 ## License
 
@@ -514,4 +540,7 @@ Apache License 2.0, see [LICENSE](LICENSE), [NOTICE](NOTICE) and [THIRD_PARTY_LI
 
 EsMetrics is a derivative work of [VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics), Copyright 2019-2026 VictoriaMetrics, Inc. The
 modifications and new parts are Copyright 2026 Softalink LLC, under the same license. Other parts belong to the authors named in NOTICE and
-THIRD_PARTY_LICENSES.txt. The names and logos of VictoriaMetrics belong to their owner, and are used here to describe the origin and compatibility.
+THIRD_PARTY_LICENSES.txt.
+
+The programs, the web interface and the logo have EsMetrics' own names. The names and logos of VictoriaMetrics belong to their owner. The names are used here only to describe the origin and compatibility,
+and where existing setups depend on them, see [Coming from VictoriaMetrics](#coming-from-victoriametrics). The crates have the names of the upstream packages which they are ports of.

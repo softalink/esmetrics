@@ -245,7 +245,7 @@ pub fn check_basic_auth(w: &mut ResponseWriter, r: &Request) -> bool {
         }
         AUTH_BASIC_REQUEST_ERRORS.inc();
     }
-    w.set_header("WWW-Authenticate", "Basic realm=\"VictoriaMetrics\"");
+    w.set_header("WWW-Authenticate", "Basic realm=\"EsMetrics\"");
     w.error("", 401);
     false
 }

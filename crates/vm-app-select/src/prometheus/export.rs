@@ -28,7 +28,7 @@ use crate::metric::summary;
 use crate::netstorage::{NetStorage, unmarshal_metric_name};
 
 flag!(MAX_EXPORT_SERIES: i64, "search.maxExportSeries", 10_000_000,
-    "The maximum number of unique time series the storage can return for a request to the /api/v1/export* APIs. In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value `-search.maxUniqueTimeseries` on vmstorage or vmsingle side. This option allows limiting memory usage");
+    "The maximum number of unique time series the storage can return for a request to the /api/v1/export* APIs. In cluster version the limit applies to each esstorage node separately. The effective limitation will be capped by the explicitly set corresponding value `-search.maxUniqueTimeseries` on esstorage or esmetrics side. This option allows limiting memory usage");
 
 summary!(EXPORT_DURATION, r#"vm_request_duration_seconds{path="/api/v1/export"}"#);
 summary!(EXPORT_CSV_DURATION, r#"vm_request_duration_seconds{path="/api/v1/export/csv"}"#);

@@ -13,7 +13,7 @@ pub enum Error {
 }
 
 const SUBCOMMAND_HELP: &str = "NAME:
-   vmalert-tool unittest - Run unittest for alerting and recording rules.
+   esmalert-tool unittest - Run unittest for alerting and recording rules.
 
 USAGE:
    More info in https://docs.victoriametrics.com/victoriametrics/vmalert-tool/#unit-testing-for-rules
@@ -42,10 +42,10 @@ OPTIONS:
 "#;
 
 const HELP_OF_HELP: &str = "NAME:
-   vmalert-tool unittest help - Shows a list of commands or help for one command
+   esmalert-tool unittest help - Shows a list of commands or help for one command
 
 USAGE:
-   vmalert-tool unittest help [command options] [command]
+   esmalert-tool unittest help [command options] [command]
 
 OPTIONS:
    --help, -h  show help
@@ -54,7 +54,7 @@ OPTIONS:
 fn print_app_help() {
     println!(
         "NAME:
-   vmalert-tool - VMAlert command-line tool
+   esmalert-tool - EsmAlert command-line tool
 
 USAGE:
    More info in https://docs.victoriametrics.com/victoriametrics/vmalert-tool/
@@ -126,7 +126,7 @@ pub fn run(args: &[String]) -> Result<(), Error> {
         return show_help(command.as_deref());
     }
     if version {
-        println!("vmalert-tool version {}", buildinfo::version());
+        println!("esmalert-tool version {}", buildinfo::version());
         return Ok(());
     }
     match command.as_deref() {
@@ -140,7 +140,7 @@ fn show_help(topic: Option<&str>) -> Result<(), Error> {
     match topic {
         None => print_app_help(),
         Some("unittest") => print_unittest_help(),
-        Some("help" | "h") => print!("{}", HELP_OF_HELP.replace("vmalert-tool unittest help", " help")),
+        Some("help" | "h") => print!("{}", HELP_OF_HELP.replace("esmalert-tool unittest help", " help")),
         Some(topic) => return Err(Error::NoHelpTopic(topic.to_owned())),
     }
     Ok(())

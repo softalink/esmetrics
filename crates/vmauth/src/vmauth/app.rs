@@ -15,7 +15,7 @@ use super::metrics::{CONFIG_SUCCESS, CONFIG_TIMESTAMP};
 use super::proxy::{Gateway, Options};
 
 const USAGE: &str = "
-vmauth authenticates and authorizes incoming requests and proxies them to VictoriaMetrics components or any other HTTP backends.
+esmauth authenticates and authorizes incoming requests and proxies them to EsMetrics components or any other HTTP backends.
 
 See the docs at https://docs.victoriametrics.com/victoriametrics/vmauth/ .
 ";
@@ -81,7 +81,7 @@ pub fn main() {
     }
     let internal_addrs = flags::HTTP_INTERNAL_LISTEN_ADDR.get().0.clone();
     httpserver::check_health(&listen_addrs);
-    infof!("starting vmauth at {}...", quote_list(&listen_addrs));
+    infof!("starting esmauth at {}...", quote_list(&listen_addrs));
     let start = clock::monotonic_nanos();
     if flags::AUTH_CONFIG_PATH.get().is_empty() {
         fatalf!("missing required `-auth.config` command-line flag");
@@ -102,7 +102,7 @@ pub fn main() {
     let reloader = reloader.unwrap_or_else(|err| panicf!("FATAL: cannot spawn a thread: {err}"));
 
     start_servers(&gateway, &listen_addrs, &internal_addrs);
-    infof!("started vmauth in {:.3} seconds", elapsed_secs(start));
+    infof!("started esmauth in {:.3} seconds", elapsed_secs(start));
 
     pushmetrics::init();
     let signal = procutil::wait_for_sigterm();
@@ -118,7 +118,7 @@ pub fn main() {
     infof!("successfully shut down the webservice in {:.3} seconds", elapsed_secs(start));
     drop(stop);
     let _ = reloader.join();
-    infof!("successfully stopped vmauth in {:.3} seconds", elapsed_secs(start));
+    infof!("successfully stopped esmauth in {:.3} seconds", elapsed_secs(start));
 }
 
 /// Starts the listeners. With separate addresses for it, the internal API isn't served to clients.

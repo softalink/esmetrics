@@ -51,8 +51,8 @@ fn normalize(s: &str) -> String {
         if line.starts_with("   --version, -v") {
             continue;
         }
-        if line.starts_with("vmctl version ") {
-            line = "vmctl version <version>\n";
+        if line.starts_with("esmctl version ") {
+            line = "esmctl version <version>\n";
         }
         let shape: String = line.chars().take(20).map(|c| if c.is_ascii_digit() { '0' } else { c }).collect();
         if shape == "0000/00/00 00:00:00 " {
@@ -76,6 +76,21 @@ fn normalize(s: &str) -> String {
 }
 
 #[cfg(unix)]
+/// The output of Go with the names of this repository. Links, state files and the protocol keep theirs.
+fn renamed(s: &str) -> String {
+    const NAMES: [(&str, &str); 7] = [
+        ("VictoriaMetrics", "EsMetrics"),
+        ("vmctl", "esmctl"),
+        ("vminsert", "esinsert"),
+        ("vmselect", "esselect"),
+        ("EsMetrics Native", "VictoriaMetrics Native"),
+        ("/victoriametrics/esmctl/", "/victoriametrics/vmctl/"),
+        ("esmctl-vm-native-", "vmctl-vm-native-"),
+    ];
+    NAMES.iter().fold(s.to_owned(), |s, (from, to)| s.replace(from, to))
+}
+
+#[cfg(unix)]
 /// Inserts the help texts.
 fn expand(out: &str, texts: &HashMap<String, String>) -> String {
     texts.iter().fold(out.to_owned(), |out, (name, text)| {
@@ -85,7 +100,7 @@ fn expand(out: &str, texts: &HashMap<String, String>) -> String {
 }
 
 fn vmctl(args: &[String], dir: &std::path::Path) -> (i32, String, String) {
-    let mut command = Command::new(env!("CARGO_BIN_EXE_vmctl"));
+    let mut command = Command::new(env!("CARGO_BIN_EXE_esmctl"));
     command.args(args).current_dir(dir).stdin(Stdio::null());
     command.env_clear().envs([("PATH", "/usr/bin:/bin"), ("HOME", "/"), ("TMPDIR", "/tmp"), ("TZ", "UTC")]);
     // Sockets need it.
@@ -114,14 +129,14 @@ fn output_is_the_one_of_go() {
     let dir = tempfile::tempdir().unwrap();
     let mut failures = 0;
     for Case { args, code, out, err } in golden.cases {
-        let want = (code, expand(&out, &golden.texts), normalize(&err));
+        let want = (code, renamed(&expand(&out, &golden.texts)), renamed(&normalize(&err)));
         // Headers may be credentials, so they aren't shown.
         let want = (want.0, want.1, want.2.replace("in header \"foo\"", "in header number 1"));
         let got = vmctl(&args, dir.path());
         if got != want {
             failures += 1;
             eprintln!(
-                "vmctl {args:?}\n--- got {}\n{}{}\n--- want {}\n{}{}",
+                "esmctl {args:?}\n--- got {}\n{}{}\n--- want {}\n{}{}",
                 got.0, got.1, got.2, want.0, want.1, want.2
             );
         }
@@ -197,7 +212,7 @@ fn credentials_are_not_shown() {
     for case in cases {
         let dir = tempfile::tempdir().unwrap();
         let args: Vec<String> = case.split_whitespace().map(str::to_owned).collect();
-        let output = Command::new(env!("CARGO_BIN_EXE_vmctl"))
+        let output = Command::new(env!("CARGO_BIN_EXE_esmctl"))
             .args(args)
             .args(["--disable-progress-bar", "--verbose"])
             .current_dir(dir.path())
@@ -320,7 +335,7 @@ fn interrupt(path: &'static str, signals: usize) -> (i32, String, usize) {
     });
     let block = concat!(env!("CARGO_MANIFEST_DIR"), "/testdata/tsdb/block");
     let dir = tempfile::tempdir().unwrap();
-    let mut child = process::interruptible(&mut Command::new(env!("CARGO_BIN_EXE_vmctl")))
+    let mut child = process::interruptible(&mut Command::new(env!("CARGO_BIN_EXE_esmctl")))
         .args([
             "prometheus",
             "--disable-progress-bar",

@@ -8,6 +8,7 @@ The blocks come from Go's apptest directory below $VM_REF. The filter selects ca
 import collections, gzip, http.server, json, os, re, shutil, subprocess, sys, tempfile, threading, urllib.parse
 
 sys.dont_write_bytecode = True  # keeps the source tree clean
+from compare_help import renamed
 from upstream import HOME
 
 REF = os.path.expanduser(os.environ.get("VM_REF", f"{HOME}/VictoriaMetrics"))
@@ -205,8 +206,8 @@ def pushed_metrics(metrics):
                    for name, value in metrics.items() if name.startswith("vmctl_")})
 
 
-def run(binary, args, tz):
-    """The arguments may start with environment variables."""
+def run(binary, args, tz, rename=str):
+    """The arguments may start with environment variables. `rename` changes the names in the output."""
     variables = dict(a.split("=", 1) for a in args if re.match(r"[A-Z_]+=", a))
     args = [a for a in args if not re.match(r"[A-Z_]+=", a)]
     server = Server(("127.0.0.1", PORT), Handler)
@@ -229,7 +230,7 @@ def run(binary, args, tz):
                                    for m, u, h, d in server.requests)
     states = {f: [lines[0], *sorted(lines[1:])] for f, lines in files.items()}
     # The order of concurrent messages may change.
-    return {"code": p.returncode, "out": normalize(p.stdout.replace(cwd, "<tmp>")), "err": sorted(normalize(p.stderr).splitlines()),
+    return {"code": p.returncode, "out": normalize(rename(p.stdout).replace(cwd, "<tmp>")), "err": sorted(normalize(rename(p.stderr)).splitlines()),
             "lines": server.lines, "requests": requests, "states": states, "pushed": pushed_metrics(server.pushed), "files left": junk}
 
 
@@ -349,7 +350,7 @@ def main():
     for name, args in CASES.items():
         if pattern not in name:
             continue
-        a, b = (run(os.path.abspath(binary), args, "Europe/Berlin") for binary in (go, rust))
+        a, b = run(os.path.abspath(go), args, "Europe/Berlin", renamed), run(os.path.abspath(rust), args, "Europe/Berlin")
         diffs = [k for k in a if a[k] != b[k]]
         failed += bool(diffs)
         print("ok  " if not diffs else "FAIL", name, f"(exit code {a['code']}, {sum(a['lines'].values())} lines, "
