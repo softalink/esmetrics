@@ -373,3 +373,8 @@
   - Reviewed in a fresh context. Fixed: requests to the address of another server use `/vmui/`, and the checks of links and of versions in `release.yml` were too weak. README has what to check in configs when coming from VictoriaMetrics.
   - Checked for the tags v1.159.0 and v1.159.0-cluster, which were made again with these names: all 26 gates pass on Linux against the official v1.159.0 programs. On Windows clippy and 2678 tests pass, and the release build
     prints the right names and versions. No benchmarks were run. `release.yml` hasn't run on GitHub yet.
+- 2026-12-31: PUBLISHED at https://github.com/softalink/esmetrics, decided by the user. The repository is managed on the user's computer and on GitHub only: agent-2.home and windows-1.home are machines for tests, not remotes any more.
+  - Before that, two expired tokens of a real person, which upstream has in `lib/jwt/jwt_test.go`, were replaced by made-up ones in the whole history (`crates/vm-auth-lib/src/jwt/tests.rs`), since GitHub refuses them. Keep ours when
+    porting changes of that test. The hashes in this file are the new ones.
+  - `/-/healthy` and `/-/ready` say "EsMetrics is Healthy." and "EsMetrics is Ready.", decided by the user.
+  - Checked: 17 gates on Linux, all but those of file formats, `web-interface`, `vmctl`, `responses-cluster` and `mixed-cluster`, which this doesn't concern.
