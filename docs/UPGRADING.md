@@ -64,6 +64,10 @@ tools/upgrade.sh --install-cron                # port every night at 01:17; you 
 tools/upgrade.sh --install-cron --and-accept   # the same, but accept what passes the gates
 ```
 
+**With another host for builds and tests**, set `export ESMETRICS_TEST_HOST=<ssh host>` in `~/esmetrics-ref/env.sh` here. The computer with this repository then needs only Git, Python, rsync, SSH access with a key, and the
+login of Claude Code; the host needs the rest. Claude, the commits and the tags stay here. `tools/on_test_host.sh <command>` copies the working tree to `~/esmetrics-test` on the host, runs the command there, and applies what
+it changed here. The copy is no place to work in: it is replaced every time, and deleted when the port is accepted.
+
 - It works in a worktree, `~/esmetrics-ref/upgrades/<version>`, on the branch `upgrade/<version>` of this clone. Claude ports, the gates check, and Claude gets the failed gates back
   up to two times. The gates run outside of Claude's session, so its own report doesn't count. If no program changed upstream, only the gates run.
 - **It never pushes**, and Claude runs without access to Git remotes and GitHub. This prevents mistakes; it is no sandbox against hostile code.
@@ -76,6 +80,13 @@ tools/upgrade.sh --install-cron --and-accept   # the same, but accept what passe
   valid login nothing starts, and `~/esmetrics-ref/upgrades/cron.log` says so.
 - A port takes hours of Claude's time, and there is no limit by default: the first one, with a single functional commit, took over 5 hours, including benchmarks.
   `CLAUDE_ARGS="--model ... --max-budget-usd ..."` sets limits; in the crontab, put it in front of the command.
+
+## Code scanning
+
+- **CodeQL** runs for every push to `master` and once a week. Its badge in README is green only if no alert is open: the job "No open alerts" fails otherwise. Fix an alert, or dismiss it on GitHub under
+  *Security > Code scanning* with a reason, and run the workflow again. Tests aren't scanned, see `.github/codeql/config.yml`. GitHub shows the alerts only to people with write access.
+- **SonarQube Cloud** runs once the repository has the secret `SONAR_TOKEN` and the variable `SONARQUBE` with the value `on`. The automatic analysis must be off in the project there. The workflow fails if the quality
+  gate does. Everybody can see the results at `https://sonarcloud.io/summary/overall?id=softalink_esmetrics`.
 
 ## Afterwards
 

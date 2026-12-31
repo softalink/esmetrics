@@ -12,6 +12,9 @@
 # With --and-accept, a port which passes the gates is accepted right away, also from cron. --auto is for cron: it leaves ports alone which failed
 # the gates, wait for --accept, or were interrupted 3 times.
 #
+# With ESMETRICS_TEST_HOST, set in ~/esmetrics-ref/env.sh, everything which compiles or tests runs on that host, see tools/on_test_host.sh. The commits,
+# branches and tags are made here only.
+#
 # CLAUDE_ARGS adds options to the calls of claude, such as "--model opus --max-budget-usd 200". ROUNDS (3) limits how often Claude works on
 # a port, the first time included.
 set -euo pipefail
@@ -58,7 +61,10 @@ unfinished() {
 # Uses the options of `main`.
 upgrade() {
   local tool version
-  for tool in cargo go python3 git claude docker; do
+  # The host for the tests has the other tools.
+  local tools=(python3 git claude)
+  [[ -n ${ESMETRICS_TEST_HOST:-} ]] && tools+=(ssh rsync) || tools+=(cargo go docker)
+  for tool in "${tools[@]}"; do
     command -v "$tool" > /dev/null || { echo "$tool isn't in PATH; set it in ~/esmetrics-ref/env.sh" >&2; return 1; }
   done
   version=$(unfinished)
@@ -106,10 +112,18 @@ accept() {
   # The gates passed for the commit in the state, so the branch must still be there.
   if grep -q '^ready' "$status" || [[ ${RESULT:-} == ready* ]]; then
     cd "$REPO"
-    local tested
+    local tested previous had=
+    previous=$(git show master:UPSTREAM | head -1)
+    [[ $previous != v* || ! -d $BASE/$previous ]] || had=1
     tested=$(grep -oE ' at [0-9a-f]+' <<< "${RESULT:-$(<"$status")}" | cut -d' ' -f3)
     [[ $(git rev-parse "$tested") == "$(git rev-parse "upgrade/$version")" ]] || { echo "upgrade/$version changed after the gates; run upgrade.sh again" >&2; return 1; }
     tools/upstream.py accept "upgrade/$version"
+    if [[ -n ${ESMETRICS_TEST_HOST:-} ]]; then
+      # `accept` removed the reference directory of the previous version here if nothing needs it any more.
+      { (cd "$DIR/$version" && "$REPO/tools/on_test_host.sh" --clean) &&
+        { [[ -z $had || -d $BASE/$previous ]] || ssh -n "$ESMETRICS_TEST_HOST" "rm -rf ~/esmetrics-ref/$previous"; }; } ||
+        echo "couldn't clean up on $ESMETRICS_TEST_HOST" >&2
+    fi
     git worktree remove --force "$DIR/$version"
     git branch -q -D "upgrade/$version"
     echo "accepted at $tested, $(date -Is)" > "$status"
@@ -120,7 +134,8 @@ accept() {
 }
 
 port() {
-  local version=$1 branch=$2 tree=$3 round rc single cluster start nothing_to_port= task="The port was started, see docs/upgrades/$1.md."
+  local version=$1 branch=$2 tree=$3 remote= round rc single cluster start nothing_to_port= task="The port was started, see docs/upgrades/$1.md."
+  [[ -z ${ESMETRICS_TEST_HOST:-} ]] || remote="Run everything which compiles, tests or compares through $REPO/tools/on_test_host.sh, such as \`$REPO/tools/on_test_host.sh cargo test --workspace\`, never on this computer."
   read -r _ single cluster start < "$DIR/$version.target"
   if [[ ! -d $tree ]]; then
     git worktree prune
@@ -134,7 +149,10 @@ port() {
   on_branch "$branch"
   if ! git cat-file -e "HEAD:docs/upgrades/$version.md" 2> /dev/null; then
     set_aside "a start which failed"
-    tools/upstream.py begin "$version" --single "$single" --cluster "$cluster"
+    # The tree of an older version may not have this script.
+    "$REPO/tools/on_test_host.sh" tools/upstream.py begin "$version" --single "$single" --cluster "$cluster"
+    # Claude reads the sources of both versions here.
+    "$REPO/tools/on_test_host.sh" --sources "$version" "$(git show HEAD:UPSTREAM | head -1)"
     commit_all "chore: start the upgrade to $version"
     ! tools/upstream.py open > /dev/null || nothing_to_port=1
   fi
@@ -144,19 +162,19 @@ port() {
       echo "$(date -Is) no program changed, so there is nothing to port"
     else
       echo "$(date -Is) round $round: claude, output in $tree.round-$round.log"
-      ask_claude "/upgrade-upstream $version unattended. $task" > "$tree.round-$round.log" 2>&1
+      ask_claude "/upgrade-upstream $version unattended. $task $remote" > "$tree.round-$round.log" 2>&1
     fi
     on_branch "$branch"
     commit_all "wip: changes left by round $round of the upgrade to $version"
     echo "$(date -Is) round $round: gates"
     rc=0
-    tools/gates.sh || rc=$?
+    "$REPO/tools/on_test_host.sh" tools/gates.sh || rc=$?
     [[ $rc -le 1 ]] || return "$rc"
     if [[ $rc == 0 ]]; then
       RESULT="ready: branch $branch at $(git rev-parse --short HEAD)"
       return
     fi
-    task="These gates failed: $(cat "$(tools/upstream.py home)/gates/$(git rev-parse --short HEAD)/summary.txt")"
+    task="These gates failed: $(cat "$(tools/upstream.py home)/gates/$(git rev-parse HEAD | head -c 7)"*/summary.txt)"
     set_aside "files which the gates regenerated in round $round"
   done
   RESULT="gates failed: branch $branch at $(git rev-parse --short HEAD)"

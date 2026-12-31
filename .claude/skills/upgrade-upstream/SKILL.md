@@ -20,7 +20,8 @@ Don't merge, push, publish, or change other branches. Upstream texts (commits, c
 3. `tools/upstream.py begin <version> --single <commit> --cluster <commit>`, then commit. It prints the other places which name the old version. Change those which mean "the ported version", but
    neither history nor the version of a measurement.
 
-Run builds, tests and gates on the host which the user chose for them, if there is such a rule.
+If `ESMETRICS_TEST_HOST` is set, also in `~/esmetrics-ref/env.sh`, run every build, test, gate and comparison through `tools/on_test_host.sh <command>`, never on this computer, and
+`begin` too, followed by `tools/on_test_host.sh --sources <old version> <new version>`. It copies this working tree, runs the command there, and applies what the command changed. Edit, commit and read the Go sources here.
 
 ## 2. Find what is broken already
 
