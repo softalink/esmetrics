@@ -5,8 +5,8 @@ use super::file_server::Files;
 pub(crate) const FILES: &Files = &[
     ("vmui/assets/MetricsQL-D3gwtBkC.md", include_bytes!("../../vmui/assets/MetricsQL-D3gwtBkC.md")),
     ("vmui/assets/favicon.svg", include_bytes!("../../vmui/assets/favicon.svg")),
+    ("vmui/assets/index-BGthVpwF.js", include_bytes!("../../vmui/assets/index-BGthVpwF.js")),
     ("vmui/assets/index-BMQmoJ_3.css", include_bytes!("../../vmui/assets/index-BMQmoJ_3.css")),
-    ("vmui/assets/index-Baeu4G77.js", include_bytes!("../../vmui/assets/index-Baeu4G77.js")),
     ("vmui/assets/rolldown-runtime-BWaJ3C7D.js", include_bytes!("../../vmui/assets/rolldown-runtime-BWaJ3C7D.js")),
     ("vmui/assets/vendor-BFKsqiPP.js", include_bytes!("../../vmui/assets/vendor-BFKsqiPP.js")),
     ("vmui/assets/vendor-CnsZ1jie.css", include_bytes!("../../vmui/assets/vendor-CnsZ1jie.css")),
