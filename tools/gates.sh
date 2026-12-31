@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 ROOT=$PWD
 [[ -f ~/esmetrics-ref/env.sh ]] && . ~/esmetrics-ref/env.sh
 
-GATES=(open-items version fmt clippy build unit-tests manifest licenses help web-interface
+GATES=(open-items version own-names fmt clippy build unit-tests manifest licenses help web-interface
   mergeset-format storage-format tenant-format tenant-exchange zstd-format
   apptest-single apptest-cluster responses responses-cluster vmagent vmctl
   vmstorage vminsert vmselect mixed-cluster)
@@ -43,6 +43,9 @@ run_gate() {
     open-items) tools/upstream.py open ;;
     version) # Every program has the version in its default build info.
       [[ $(git grep -hoE -e '-esmetrics-", env!\("CARGO_PKG_VERSION"\), "-tags-v[^"]+' -- crates | sed -E 's/.*-tags-//; s/-cluster$//' | sort | uniq -c | xargs) == "11 $VERSION" ]] ;;
+    own-names) # The comparisons accept upstream's names and logo in these places, as the official programs have them. The logo is its SVG paths.
+      ! git grep -nE 'component of VictoriaMetrics|<h2>(vmagent|VictoriaMetrics|Single-node Victoria)|<title>vm|M24\.5475|M6\.12 10\.48|M6\.11767' -- crates &&
+        ! cmp -s crates/vm-http/src/httpserver/favicon.ico "$UPSTREAM_DIR/VictoriaMetrics/lib/httpserver/favicon.ico" ;;
     fmt) cargo fmt --all -- --check ;;
     clippy) cargo clippy --workspace --all-targets --locked -- -D warnings ;;
     build) cargo build --release --locked --workspace ;;

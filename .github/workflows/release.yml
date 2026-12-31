@@ -51,7 +51,7 @@ jobs:
             [[ $RUNNER_OS == Windows ]] && p+=.exe
             cp "target/release/$p" "dist/$name/"
             version=$("dist/$name/$p" --version 2>&1)
-            [[ $version == *"$program-"*"$TAG"* ]] || { echo "$p isn't $TAG: $version"; exit 1; }
+            [[ $version == "$program-"*"$TAG"* ]] || { echo "$p isn't $TAG: $version"; exit 1; }
           done
           cp LICENSE NOTICE THIRD_PARTY_LICENSES.txt README.md "dist/$name/"
           cd dist

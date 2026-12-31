@@ -27,7 +27,7 @@ fail() { echo "$1" >&2; exit 1; }
 BUILD=$WORK/build
 grep -q "<title>EsMetrics UI</title>" "$BUILD/index.html" || fail "the title isn't EsMetrics UI"
 grep -qF "graph|vmui|esmui" "$BUILD"/assets/index-*.js || fail "the interface doesn't find the API from /esmui/"
-! grep -rnoE ".{40}(//|www\.)victoriametrics\.com" "$BUILD" --include=*.html --include=*.js --include=*.json || fail "links to upstream's site"
+! grep -rnoE ".{0,40}(//|www\.)victoriametrics\.com" "$BUILD" --include=*.html --include=*.js --include=*.json || fail "links to upstream's site"
 echo "Texts which name VictoriaMetrics; only the copyright and names in the code should be left:"
 grep -rn VictoriaMetrics "$WORK/src" --include=*.ts --include=*.tsx | grep -v "github.com/VictoriaMetrics" | sed "s|^$WORK/||"
 

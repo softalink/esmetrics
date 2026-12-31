@@ -23,7 +23,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        # The only JavaScript here is the prebuilt web interface of VictoriaMetrics.
+        # The only JavaScript here is the built web interface.
         language: [rust, python, actions]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
