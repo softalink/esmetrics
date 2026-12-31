@@ -379,3 +379,9 @@
   - New gates: `own-names` fails if upstream's names or logo come back in the pages, as the comparisons accept both there; `web-interface` builds the interface again and fails if the files differ, for which it needs Docker and the npm registry.
   - Reviewed in a fresh context. Fixed: requests to the address of another server use `/vmui/`, and the checks of links and of versions in `release.yml` were too weak. README has what to check in configs when coming from VictoriaMetrics.
   - Checked: all 26 gates pass on Linux against the official programs of this version. Windows was checked with the same change on the line of the tag v1.159.0 only (clippy, 2678 tests). No benchmarks were run.
+- 2026-12-31: PUBLISHED at https://github.com/softalink/esmetrics, decided by the user. The repository is managed on the user's computer and on GitHub only: agent-2.home and windows-1.home are machines for tests, not remotes any more.
+  - Before that, two expired tokens of a real person, which upstream has in `lib/jwt/jwt_test.go`, were replaced by made-up ones in the whole history (`crates/vm-auth-lib/src/jwt/tests.rs`), since GitHub refuses them. Keep ours when
+    porting changes of that test. The hashes in this file are the new ones.
+  - `/-/healthy` and `/-/ready` say "EsMetrics is Healthy." and "EsMetrics is Ready.", decided by the user.
+  - Checked: 17 gates on Linux, all but those of file formats, `web-interface`, `vmctl`, `responses-cluster` and `mixed-cluster`, which this doesn't concern; `vmagent` passed in the second run. CI and CodeQL pass on
+    GitHub for the commit before the change of the two texts (tests: 2702 passed on Linux, 2688 on Windows). CodeQL reports 70 findings, mostly made-up credentials in tests; no real problem was found in them.
