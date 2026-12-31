@@ -16,7 +16,7 @@ it is compatible with; the license doesn't grant the right to use them.
 
 The files of the original work were changed: its Go sources, including the tests, were translated to Rust and modified by
 Softalink LLC in 2026.
-The web interface (crates/vm-app-select/vmui), "EsMetrics UI", is built from the sources of its web interface, vmui, which were modified by
+The web interface (crates/esm-app-select/esmui), "EsMetrics UI", is built from the sources of its web interface, vmui, which were modified by
 Softalink LLC in 2026: the names, logos, icons, links to the project and names of downloaded files were replaced, the preview picture was
 removed, and the path /esmui/ was added. All the changes are in tools/esmui/rebrand.patch and tools/build_esmui.sh.
 The logo was replaced in the pages of the programs, too. Other static files are copied from it.
@@ -58,6 +58,6 @@ Copied files which aren't from VictoriaMetrics itself:
 - icons of the web interface: Google's Material Icons (https://github.com/google/material-design-icons), Apache License 2.0, Visual
   Studio Code Codicons, CC BY 4.0, SVG Spinners and Siemens Industrial Experience Icons, MIT License; icons of esmalert: Bootstrap Icons,
   MIT License
-- crates/vm-runtime/src/tz/zoneinfo.zip: the time zone database (https://www.iana.org/time-zones, public domain) as packed by Go
-- test data only: crates/vm-alert/config/testdata/rules/kube-good.rules has the rules of kube-prometheus
+- crates/esm-runtime/src/tz/zoneinfo.zip: the time zone database (https://www.iana.org/time-zones, public domain) as packed by Go
+- test data only: crates/esm-alert/config/testdata/rules/kube-good.rules has the rules of kube-prometheus
   (https://github.com/prometheus-operator/kube-prometheus), Apache License 2.0

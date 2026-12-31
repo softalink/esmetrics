@@ -154,6 +154,717 @@ dependencies = [
 ]
 
 [[package]]
+name = "esbackup"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "esm-alloc",
+ "esm-backup",
+ "esm-http",
+ "esm-runtime",
+ "esm-util",
+]
+
+[[package]]
+name = "esinsert"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-alloc",
+ "esm-encoding",
+ "esm-http",
+ "esm-protocol",
+ "esm-rpc",
+ "esm-runtime",
+ "esm-storage-cluster",
+ "esm-util",
+ "metricsql",
+ "parking_lot",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "esm-alert"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-alloc",
+ "esm-encoding",
+ "esm-gotemplate",
+ "esm-graphite",
+ "esm-http",
+ "esm-logsql",
+ "esm-promscrape",
+ "esm-protocol",
+ "esm-runtime",
+ "esm-testutil",
+ "esm-util",
+ "metricsql",
+ "parking_lot",
+ "regex",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "xxhash-rust",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "esm-alloc"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "flate2",
+ "libc",
+ "mimalloc",
+ "tikv-jemalloc-sys",
+ "tikv-jemallocator",
+]
+
+[[package]]
+name = "esm-app-insert"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-app-storage",
+ "esm-encoding",
+ "esm-fs",
+ "esm-http",
+ "esm-protocol",
+ "esm-runtime",
+ "esm-storage",
+ "esm-streamaggr",
+ "esm-util",
+ "parking_lot",
+ "tempfile",
+]
+
+[[package]]
+name = "esm-app-select"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-app-storage",
+ "esm-encoding",
+ "esm-fs",
+ "esm-graphite",
+ "esm-http",
+ "esm-promql",
+ "esm-promscrape",
+ "esm-protocol",
+ "esm-runtime",
+ "esm-storage",
+ "esm-util",
+ "libc",
+ "metricsql",
+ "parking_lot",
+ "serde_json",
+ "tempfile",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "esm-app-storage"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-encoding",
+ "esm-fs",
+ "esm-http",
+ "esm-mergeset",
+ "esm-protocol",
+ "esm-runtime",
+ "esm-storage",
+ "esm-util",
+ "parking_lot",
+ "tempfile",
+]
+
+[[package]]
+name = "esm-auth-lib"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crossbeam-channel",
+ "esm-http",
+ "esm-runtime",
+ "esm-util",
+ "rustls",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "esm-backup"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crossbeam-channel",
+ "esm-fs",
+ "esm-http",
+ "esm-runtime",
+ "esm-testutil",
+ "esm-util",
+ "hmac",
+ "libc",
+ "md-5",
+ "parking_lot",
+ "rand",
+ "rustls",
+ "rustls-pemfile",
+ "serde_json",
+ "sha1",
+ "sha2",
+ "tempfile",
+]
+
+[[package]]
+name = "esm-cache"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-runtime",
+ "esm-util",
+ "parking_lot",
+ "snap",
+ "tempfile",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "esm-encoding"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "esm-runtime",
+ "snap",
+ "zstd-safe",
+ "zstd-sys",
+]
+
+[[package]]
+name = "esm-fs"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "esm-runtime",
+ "inventory",
+ "libc",
+ "memmap2",
+ "parking_lot",
+ "tempfile",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "esm-gotemplate"
+version = "0.1.0"
+dependencies = [
+ "esm-runtime",
+ "esm-util",
+ "serde_json",
+]
+
+[[package]]
+name = "esm-graphite"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-http",
+ "esm-promql",
+ "esm-protocol",
+ "esm-runtime",
+ "esm-util",
+ "inventory",
+ "metricsql",
+ "parking_lot",
+ "rand",
+ "regex",
+ "serde_json",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "esm-graphite-cluster"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-http",
+ "esm-promql-cluster",
+ "esm-protocol",
+ "esm-runtime",
+ "esm-util",
+ "inventory",
+ "libc",
+ "metricsql",
+ "parking_lot",
+ "rand",
+ "regex",
+ "serde_json",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "esm-http"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crossbeam-channel",
+ "esm-encoding",
+ "esm-protocol",
+ "esm-runtime",
+ "esm-testutil",
+ "esm-util",
+ "flate2",
+ "hmac",
+ "httparse",
+ "libc",
+ "parking_lot",
+ "rand",
+ "rustls",
+ "rustls-native-certs",
+ "rustls-pemfile",
+ "serde_json",
+ "sha2",
+ "socket2",
+ "tempfile",
+ "xxhash-rust",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "esm-logsql"
+version = "0.1.0"
+dependencies = [
+ "esm-runtime",
+ "esm-util",
+ "serde_json",
+]
+
+[[package]]
+name = "esm-mergeset"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "esm-cache",
+ "esm-encoding",
+ "esm-fs",
+ "esm-runtime",
+ "esm-testutil",
+ "esm-util",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+]
+
+[[package]]
+name = "esm-promql"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "esm-cache",
+ "esm-encoding",
+ "esm-fs",
+ "esm-runtime",
+ "esm-testutil",
+ "esm-util",
+ "metricsql",
+ "parking_lot",
+ "serde_json",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "esm-promql-cluster"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "esm-cache",
+ "esm-encoding",
+ "esm-fs",
+ "esm-runtime",
+ "esm-testutil",
+ "esm-util",
+ "metricsql",
+ "parking_lot",
+ "serde_json",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "esm-promscrape"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crossbeam-channel",
+ "esm-encoding",
+ "esm-http",
+ "esm-protocol",
+ "esm-runtime",
+ "esm-testutil",
+ "esm-util",
+ "flate2",
+ "inventory",
+ "libc",
+ "parking_lot",
+ "rustls",
+ "rustls-pemfile",
+ "serde",
+ "serde_json",
+ "sha1",
+ "tempfile",
+ "xxhash-rust",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "esm-protocol"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crossbeam-channel",
+ "esm-encoding",
+ "esm-http",
+ "esm-runtime",
+ "esm-testutil",
+ "esm-util",
+ "flate2",
+ "inventory",
+ "libc",
+ "metricsql",
+ "parking_lot",
+ "regex",
+ "serde_json",
+ "snap",
+ "xxhash-rust",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "esm-rpc"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-encoding",
+ "esm-http",
+ "esm-protocol",
+ "esm-runtime",
+ "esm-storage-cluster",
+ "esm-util",
+ "libc",
+ "parking_lot",
+]
+
+[[package]]
+name = "esm-runtime"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "inventory",
+ "libc",
+ "parking_lot",
+ "regex",
+ "serde_json",
+ "tempfile",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "esm-storage"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-cache",
+ "esm-encoding",
+ "esm-fs",
+ "esm-mergeset",
+ "esm-runtime",
+ "esm-testutil",
+ "esm-util",
+ "flate2",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "esm-storage-cluster"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-cache",
+ "esm-encoding",
+ "esm-fs",
+ "esm-mergeset",
+ "esm-runtime",
+ "esm-testutil",
+ "esm-util",
+ "flate2",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "tempfile",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "esm-streamaggr"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "esm-encoding",
+ "esm-http",
+ "esm-protocol",
+ "esm-runtime",
+ "esm-util",
+ "parking_lot",
+ "serde_json",
+ "xxhash-rust",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "esm-testutil"
+version = "0.1.0"
+dependencies = [
+ "libc",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "esm-util"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-runtime",
+ "esm-testutil",
+ "libc",
+ "memchr",
+ "parking_lot",
+ "rand",
+ "regex",
+ "regex-syntax",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "esmagent"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-alloc",
+ "esm-encoding",
+ "esm-fs",
+ "esm-http",
+ "esm-promscrape",
+ "esm-protocol",
+ "esm-runtime",
+ "esm-storage",
+ "esm-streamaggr",
+ "esm-testutil",
+ "esm-util",
+ "metricsql",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "esmalert-tool"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-alert",
+ "esm-alloc",
+ "esm-app-insert",
+ "esm-app-select",
+ "esm-app-storage",
+ "esm-encoding",
+ "esm-fs",
+ "esm-gotemplate",
+ "esm-http",
+ "esm-promql",
+ "esm-protocol",
+ "esm-runtime",
+ "esm-util",
+ "metricsql",
+ "regex",
+ "serde_json",
+ "tempfile",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "esmauth"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crossbeam-channel",
+ "esm-alloc",
+ "esm-auth-lib",
+ "esm-fs",
+ "esm-http",
+ "esm-runtime",
+ "esm-testutil",
+ "esm-util",
+ "hmac",
+ "metricsql",
+ "parking_lot",
+ "rand",
+ "rustls",
+ "rustls-pemfile",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "xxhash-rust",
+ "yaml-rust2",
+]
+
+[[package]]
+name = "esmctl"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "base64",
+ "crossbeam-channel",
+ "esm-backup",
+ "esm-encoding",
+ "esm-http",
+ "esm-promql",
+ "esm-protocol",
+ "esm-runtime",
+ "esm-storage",
+ "esm-testutil",
+ "esm-util",
+ "flate2",
+ "inventory",
+ "libc",
+ "memmap2",
+ "parking_lot",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "windows-sys 0.61.2",
+]
+
+[[package]]
+name = "esmetrics"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-alloc",
+ "esm-app-insert",
+ "esm-app-select",
+ "esm-app-storage",
+ "esm-encoding",
+ "esm-http",
+ "esm-promql",
+ "esm-promscrape",
+ "esm-protocol",
+ "esm-runtime",
+ "esm-storage",
+ "esm-testutil",
+ "esm-util",
+ "metricsql",
+ "regex",
+ "tempfile",
+]
+
+[[package]]
+name = "esrestore"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "esm-alloc",
+ "esm-backup",
+ "esm-http",
+ "esm-runtime",
+ "esm-util",
+]
+
+[[package]]
+name = "esselect"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-alloc",
+ "esm-encoding",
+ "esm-fs",
+ "esm-graphite-cluster",
+ "esm-http",
+ "esm-promql-cluster",
+ "esm-promscrape",
+ "esm-protocol",
+ "esm-rpc",
+ "esm-runtime",
+ "esm-storage-cluster",
+ "esm-testutil",
+ "esm-util",
+ "libc",
+ "metricsql",
+ "parking_lot",
+ "rand",
+ "serde_json",
+ "tempfile",
+ "xxhash-rust",
+]
+
+[[package]]
+name = "esstorage"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "crossbeam-channel",
+ "esm-alloc",
+ "esm-encoding",
+ "esm-fs",
+ "esm-http",
+ "esm-mergeset",
+ "esm-protocol",
+ "esm-rpc",
+ "esm-runtime",
+ "esm-storage-cluster",
+ "esm-testutil",
+ "esm-util",
+ "libc",
+ "metricsql",
+ "parking_lot",
+ "tempfile",
+]
+
+[[package]]
 name = "fastrand"
 version = "2.5.0"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -342,10 +1053,10 @@ name = "metricsql"
 version = "0.1.0"
 dependencies = [
  "anyhow",
+ "esm-runtime",
+ "esm-util",
  "parking_lot",
  "regex",
- "vm-runtime",
- "vm-util",
 ]
 
 [[package]]
@@ -816,717 +1527,6 @@ name = "version_check"
 version = "0.9.5"
 source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "0b928f33d975fc6ad9f86c8f283853ad26bdd5b10b7f1542aa2fa15e2289105a"
-
-[[package]]
-name = "victoria-metrics"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "metricsql",
- "regex",
- "tempfile",
- "vm-alloc",
- "vm-app-insert",
- "vm-app-select",
- "vm-app-storage",
- "vm-encoding",
- "vm-http",
- "vm-promql",
- "vm-promscrape",
- "vm-protocol",
- "vm-runtime",
- "vm-storage",
- "vm-testutil",
- "vm-util",
-]
-
-[[package]]
-name = "vm-alert"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "metricsql",
- "parking_lot",
- "regex",
- "serde",
- "serde_json",
- "tempfile",
- "vm-alloc",
- "vm-encoding",
- "vm-gotemplate",
- "vm-graphite",
- "vm-http",
- "vm-logsql",
- "vm-promscrape",
- "vm-protocol",
- "vm-runtime",
- "vm-testutil",
- "vm-util",
- "xxhash-rust",
- "yaml-rust2",
-]
-
-[[package]]
-name = "vm-alloc"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "flate2",
- "libc",
- "mimalloc",
- "tikv-jemalloc-sys",
- "tikv-jemallocator",
-]
-
-[[package]]
-name = "vm-app-insert"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "parking_lot",
- "tempfile",
- "vm-app-storage",
- "vm-encoding",
- "vm-fs",
- "vm-http",
- "vm-protocol",
- "vm-runtime",
- "vm-storage",
- "vm-streamaggr",
- "vm-util",
-]
-
-[[package]]
-name = "vm-app-select"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "libc",
- "metricsql",
- "parking_lot",
- "serde_json",
- "tempfile",
- "vm-app-storage",
- "vm-encoding",
- "vm-fs",
- "vm-graphite",
- "vm-http",
- "vm-promql",
- "vm-promscrape",
- "vm-protocol",
- "vm-runtime",
- "vm-storage",
- "vm-util",
- "xxhash-rust",
-]
-
-[[package]]
-name = "vm-app-storage"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "parking_lot",
- "tempfile",
- "vm-encoding",
- "vm-fs",
- "vm-http",
- "vm-mergeset",
- "vm-protocol",
- "vm-runtime",
- "vm-storage",
- "vm-util",
-]
-
-[[package]]
-name = "vm-auth-lib"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "crossbeam-channel",
- "rustls",
- "serde_json",
- "sha2",
- "tempfile",
- "vm-http",
- "vm-runtime",
- "vm-util",
- "xxhash-rust",
-]
-
-[[package]]
-name = "vm-backup"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "crossbeam-channel",
- "hmac",
- "libc",
- "md-5",
- "parking_lot",
- "rand",
- "rustls",
- "rustls-pemfile",
- "serde_json",
- "sha1",
- "sha2",
- "tempfile",
- "vm-fs",
- "vm-http",
- "vm-runtime",
- "vm-testutil",
- "vm-util",
-]
-
-[[package]]
-name = "vm-cache"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "parking_lot",
- "snap",
- "tempfile",
- "vm-runtime",
- "vm-util",
- "xxhash-rust",
-]
-
-[[package]]
-name = "vm-encoding"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "snap",
- "vm-runtime",
- "zstd-safe",
- "zstd-sys",
-]
-
-[[package]]
-name = "vm-fs"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "inventory",
- "libc",
- "memmap2",
- "parking_lot",
- "tempfile",
- "vm-runtime",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "vm-gotemplate"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "vm-runtime",
- "vm-util",
-]
-
-[[package]]
-name = "vm-graphite"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "inventory",
- "metricsql",
- "parking_lot",
- "rand",
- "regex",
- "serde_json",
- "vm-http",
- "vm-promql",
- "vm-protocol",
- "vm-runtime",
- "vm-util",
- "xxhash-rust",
-]
-
-[[package]]
-name = "vm-graphite-cluster"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "inventory",
- "libc",
- "metricsql",
- "parking_lot",
- "rand",
- "regex",
- "serde_json",
- "vm-http",
- "vm-promql-cluster",
- "vm-protocol",
- "vm-runtime",
- "vm-util",
- "xxhash-rust",
-]
-
-[[package]]
-name = "vm-http"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "crossbeam-channel",
- "flate2",
- "hmac",
- "httparse",
- "libc",
- "parking_lot",
- "rand",
- "rustls",
- "rustls-native-certs",
- "rustls-pemfile",
- "serde_json",
- "sha2",
- "socket2",
- "tempfile",
- "vm-encoding",
- "vm-protocol",
- "vm-runtime",
- "vm-testutil",
- "vm-util",
- "xxhash-rust",
- "yaml-rust2",
-]
-
-[[package]]
-name = "vm-logsql"
-version = "0.1.0"
-dependencies = [
- "serde_json",
- "vm-runtime",
- "vm-util",
-]
-
-[[package]]
-name = "vm-mergeset"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "parking_lot",
- "serde",
- "serde_json",
- "tempfile",
- "vm-cache",
- "vm-encoding",
- "vm-fs",
- "vm-runtime",
- "vm-testutil",
- "vm-util",
-]
-
-[[package]]
-name = "vm-promql"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "metricsql",
- "parking_lot",
- "serde_json",
- "vm-cache",
- "vm-encoding",
- "vm-fs",
- "vm-runtime",
- "vm-testutil",
- "vm-util",
- "xxhash-rust",
-]
-
-[[package]]
-name = "vm-promql-cluster"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "metricsql",
- "parking_lot",
- "serde_json",
- "vm-cache",
- "vm-encoding",
- "vm-fs",
- "vm-runtime",
- "vm-testutil",
- "vm-util",
- "xxhash-rust",
-]
-
-[[package]]
-name = "vm-promscrape"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "crossbeam-channel",
- "flate2",
- "inventory",
- "libc",
- "parking_lot",
- "rustls",
- "rustls-pemfile",
- "serde",
- "serde_json",
- "sha1",
- "tempfile",
- "vm-encoding",
- "vm-http",
- "vm-protocol",
- "vm-runtime",
- "vm-testutil",
- "vm-util",
- "xxhash-rust",
- "yaml-rust2",
-]
-
-[[package]]
-name = "vm-protocol"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "crossbeam-channel",
- "flate2",
- "inventory",
- "libc",
- "metricsql",
- "parking_lot",
- "regex",
- "serde_json",
- "snap",
- "vm-encoding",
- "vm-http",
- "vm-runtime",
- "vm-testutil",
- "vm-util",
- "xxhash-rust",
- "yaml-rust2",
-]
-
-[[package]]
-name = "vm-rpc"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "libc",
- "parking_lot",
- "vm-encoding",
- "vm-http",
- "vm-protocol",
- "vm-runtime",
- "vm-storage-cluster",
- "vm-util",
-]
-
-[[package]]
-name = "vm-runtime"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "inventory",
- "libc",
- "parking_lot",
- "regex",
- "serde_json",
- "tempfile",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "vm-storage"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "flate2",
- "parking_lot",
- "serde",
- "serde_json",
- "tempfile",
- "vm-cache",
- "vm-encoding",
- "vm-fs",
- "vm-mergeset",
- "vm-runtime",
- "vm-testutil",
- "vm-util",
- "xxhash-rust",
-]
-
-[[package]]
-name = "vm-storage-cluster"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "flate2",
- "parking_lot",
- "serde",
- "serde_json",
- "tempfile",
- "vm-cache",
- "vm-encoding",
- "vm-fs",
- "vm-mergeset",
- "vm-runtime",
- "vm-testutil",
- "vm-util",
- "xxhash-rust",
-]
-
-[[package]]
-name = "vm-streamaggr"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "parking_lot",
- "serde_json",
- "vm-encoding",
- "vm-http",
- "vm-protocol",
- "vm-runtime",
- "vm-util",
- "xxhash-rust",
- "yaml-rust2",
-]
-
-[[package]]
-name = "vm-testutil"
-version = "0.1.0"
-dependencies = [
- "libc",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "vm-util"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "libc",
- "memchr",
- "parking_lot",
- "rand",
- "regex",
- "regex-syntax",
- "vm-runtime",
- "vm-testutil",
- "xxhash-rust",
-]
-
-[[package]]
-name = "vmagent"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "metricsql",
- "parking_lot",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "vm-alloc",
- "vm-encoding",
- "vm-fs",
- "vm-http",
- "vm-promscrape",
- "vm-protocol",
- "vm-runtime",
- "vm-storage",
- "vm-streamaggr",
- "vm-testutil",
- "vm-util",
- "xxhash-rust",
-]
-
-[[package]]
-name = "vmalert-tool"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "metricsql",
- "regex",
- "serde_json",
- "tempfile",
- "vm-alert",
- "vm-alloc",
- "vm-app-insert",
- "vm-app-select",
- "vm-app-storage",
- "vm-encoding",
- "vm-fs",
- "vm-gotemplate",
- "vm-http",
- "vm-promql",
- "vm-protocol",
- "vm-runtime",
- "vm-util",
- "yaml-rust2",
-]
-
-[[package]]
-name = "vmauth"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "crossbeam-channel",
- "hmac",
- "metricsql",
- "parking_lot",
- "rand",
- "rustls",
- "rustls-pemfile",
- "serde_json",
- "sha2",
- "tempfile",
- "vm-alloc",
- "vm-auth-lib",
- "vm-fs",
- "vm-http",
- "vm-runtime",
- "vm-testutil",
- "vm-util",
- "xxhash-rust",
- "yaml-rust2",
-]
-
-[[package]]
-name = "vmbackup"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "vm-alloc",
- "vm-backup",
- "vm-http",
- "vm-runtime",
- "vm-util",
-]
-
-[[package]]
-name = "vmctl"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "base64",
- "crossbeam-channel",
- "flate2",
- "inventory",
- "libc",
- "memmap2",
- "parking_lot",
- "serde",
- "serde_json",
- "sha2",
- "tempfile",
- "vm-backup",
- "vm-encoding",
- "vm-http",
- "vm-promql",
- "vm-protocol",
- "vm-runtime",
- "vm-storage",
- "vm-testutil",
- "vm-util",
- "windows-sys 0.61.2",
-]
-
-[[package]]
-name = "vminsert"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "metricsql",
- "parking_lot",
- "vm-alloc",
- "vm-encoding",
- "vm-http",
- "vm-protocol",
- "vm-rpc",
- "vm-runtime",
- "vm-storage-cluster",
- "vm-util",
- "xxhash-rust",
-]
-
-[[package]]
-name = "vmrestore"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "vm-alloc",
- "vm-backup",
- "vm-http",
- "vm-runtime",
- "vm-util",
-]
-
-[[package]]
-name = "vmselect"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "libc",
- "metricsql",
- "parking_lot",
- "rand",
- "serde_json",
- "tempfile",
- "vm-alloc",
- "vm-encoding",
- "vm-fs",
- "vm-graphite-cluster",
- "vm-http",
- "vm-promql-cluster",
- "vm-promscrape",
- "vm-protocol",
- "vm-rpc",
- "vm-runtime",
- "vm-storage-cluster",
- "vm-testutil",
- "vm-util",
- "xxhash-rust",
-]
-
-[[package]]
-name = "vmstorage"
-version = "0.1.0"
-dependencies = [
- "anyhow",
- "crossbeam-channel",
- "libc",
- "metricsql",
- "parking_lot",
- "tempfile",
- "vm-alloc",
- "vm-encoding",
- "vm-fs",
- "vm-http",
- "vm-mergeset",
- "vm-protocol",
- "vm-rpc",
- "vm-runtime",
- "vm-storage-cluster",
- "vm-testutil",
- "vm-util",
-]
 
 [[package]]
 name = "wasi"

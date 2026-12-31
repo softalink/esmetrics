@@ -1,0 +1,26 @@
+[package]
+name = "esm-graphite"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+crossbeam-channel = { workspace = true }
+inventory = { workspace = true }
+metricsql = { workspace = true }
+parking_lot = { workspace = true }
+rand = { workspace = true }
+regex = { workspace = true }
+esm-http = { workspace = true }
+esm-promql = { workspace = true }
+esm-protocol = { workspace = true }
+esm-runtime = { workspace = true }
+esm-util = { workspace = true }
+
+[dev-dependencies]
+serde_json = { workspace = true }
+xxhash-rust = { workspace = true }

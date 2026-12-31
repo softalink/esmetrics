@@ -18,14 +18,14 @@ Go sources: `VictoriaMetrics` (tag v1.159.0-12-gdc941f10), `VictoriaMetrics-clus
 
 ## Porting rules
 - Port behaviour, not syntax. Keep Go package paths as module paths (`lib/promscrape/discovery/ec2` ->
-  `vm_promscrape::discovery::ec2`), so the manifest tool can match tests. The last path component must match.
+  `esm_promscrape::discovery::ec2`), so the manifest tool can match tests. The last path component must match.
 - Port every `Test*` function under the snake_case form of its name (`TestFooBar_Success` -> `foo_bar_success`),
   keeping EVERY table row and assertion. Extract big tables from the Go file with a script; never retype, sample
   or weaken them. If a ported test fails, the port is wrong: fix the port, never the expectation.
 - Keep flag names, defaults, descriptions, metric names, log messages, HTTP paths, status codes, JSON shapes and
   error texts: integration tests and users depend on them.
 - Blocking std threads, no async runtime. goroutine -> thread or a bounded worker pool; `sync.Pool` -> thread-local or
-  `vm_util::pool`; channel -> `crossbeam-channel`; Go `defer` -> RAII.
+  `esm_util::pool`; channel -> `crossbeam-channel`; Go `defer` -> RAII.
 - Errors: `anyhow::Result` with `.context()`. `logger.Panicf` -> `panicf!`, for broken invariants only.
 - Secrets (passwords, tokens, authKey, TLS keys, URL userinfo, credential headers) never reach logs, error texts, HTTP responses or
   marshaled configs, even where Go leaks them. This is the one allowed deviation from Go's texts.
@@ -37,10 +37,10 @@ Go sources: `VictoriaMetrics` (tag v1.159.0-12-gdc941f10), `VictoriaMetrics-clus
 - Gate before reporting: `cargo test -p <crate>`, `cargo clippy -p <crate> --all-targets -- -D warnings`, `cargo fmt`.
 
 ## Time in tests
-Production code reads time only through `vm_runtime::clock`. Go `synctest` tests go into their own integration test
+Production code reads time only through `esm_runtime::clock`. Go `synctest` tests go into their own integration test
 binary (`tests/<name>.rs`) and use `clock::FakeClock`, which is process-wide.
 
-Time limits of concurrent Go tests are ported with `vm_testutil::with_go_timeout`, with Go's own values. It aborts the test binary,
+Time limits of concurrent Go tests are ported with `esm_testutil::with_go_timeout`, with Go's own values. It aborts the test binary,
 since a deadlocked scoped thread can't be abandoned. There is no factor for slow machines. Where Go starts the
 limit again for every result, a port with one limit for all the results is stricter, and may fail on a busy machine.
 
@@ -91,7 +91,7 @@ observable behaviour (index contents, counters, limits, log messages, per-day in
    only when out of order. Keep Go's shard sizing, 2 s pending flush and 5 s data flush semantics.
 3. **Buffers.** Parse request bodies in place in bounded chunks. No parsed-row arrays bigger than one chunk; pooled buffers
    have a size cap, so one large request does not raise RSS for good.
-4. **Blocks.** First-level in-memory parts and merges use `vm-encoding`'s per-block choice of literal-only or matched frames.
+4. **Blocks.** First-level in-memory parts and merges use `esm-encoding`'s per-block choice of literal-only or matched frames.
    A merge that would only concatenate unchanged full blocks copies the bytes, as Go does.
 5. **On-disk layout must stay readable by Go.** Before changing where a block's data lives (for example, sharing
    timestamps blocks that are not adjacent), check the offset validation in Go's `blockStreamReader`.
@@ -99,13 +99,13 @@ observable behaviour (index contents, counters, limits, log messages, per-day in
    timestamps when consecutive blocks point to the same timestamps block, and bound the number of unpacked series in memory.
 
 ## Tenants in the storage
-`vm-storage-cluster` compiles the files of `vm-storage` with its own `tenant.rs`, so a change of the storage always applies to both.
-- `Tenant` takes no space in `vm-storage`; a compile-time check guards this. The single-node code writes it as `Tenant {}`.
+`esm-storage-cluster` compiles the files of `esm-storage` with its own `tenant.rs`, so a change of the storage always applies to both.
+- `Tenant` takes no space in `esm-storage`; a compile-time check guards this. The single-node code writes it as `Tenant {}`.
 - The tenant is an argument of every search. There is no default. Keys of index entries and of caches contain it, except for keys by metric
   id, since these ids are unique among all the tenants. The set of ids for the next day has only such ids, as in Go's file.
 - When an item is compared with a prefix, the prefix must contain the tenant. The first byte alone also matches the entries of the next tenant.
 - Shared tests get the tenant from `testutil::tenant()`, so they run with the tenant 12:34 in the cluster package. Tests which need several
-  tenants are in `vm-storage-cluster/src/cluster_tests`. `HAS_TENANTS` marks the checks which Go has only in its cluster version.
+  tenants are in `esm-storage-cluster/src/cluster_tests`. `HAS_TENANTS` marks the checks which Go has only in its cluster version.
 - `tools/tenant_format/run.sh` compares the encodings with Go, `tools/tenant_format/exchange.py` passes data dirs between the official
   binaries and the port.
 - Arguments with different tenants, such as filters of another tenant, are errors of the storage. Go uses the first tenant.
@@ -114,10 +114,10 @@ observable behaviour (index contents, counters, limits, log messages, per-day in
 - `get_stats_for_tenant` of the metric name stats returns the records of the tenant, but its totals (`total_records`, `current_size_bytes`,
   `max_size_bytes`) are over all the tenants, as in Go.
 
-- App crates which serve both versions follow the same rule: `vmstorage` compiles files of `vm-app-storage`, `vm-rpc` those of `vmselectapi`, `vminsert` those of `vm-app-insert`. The storage is a
-  renamed dependency there, so these files name it `vm_storage` in both versions. They take the tenant from the query or as an argument.
+- App crates which serve both versions follow the same rule: `esstorage` compiles files of `esm-app-storage`, `esm-rpc` those of `esselectapi`, `esinsert` those of `esm-app-insert`. The storage is a
+  renamed dependency there, so these files name it `esm_storage` in both versions. They take the tenant from the query or as an argument.
 - Go tests which the cluster version skips are run there too if the code is shared (`TestGetSearchMaxMetrics`).
-- `vm-promql`, `vm-graphite` and `vm-app-select` have a `product.rs` each with what differs between the versions, and `vm-promql-cluster`, `vm-graphite-cluster` and
+- `esm-promql`, `esm-graphite` and `esm-app-select` have a `product.rs` each with what differs between the versions, and `esm-promql-cluster`, `esm-graphite-cluster` and
   `vmselect` have their own one. In the single-node packages its types take no space. Shared files don't ask which version they are in; they use the items of `product.rs`.
 - The key of the rollup result cache contains the tenant. The key of a multi-tenant query has another type byte, so it can't be equal to the one of a single
   tenant. It doesn't contain the tenants, but the query and the extra filters which select them.
@@ -125,15 +125,15 @@ observable behaviour (index contents, counters, limits, log messages, per-day in
   methods of the single-node `NetStorage`, so the handlers are shared.
 
 ## Operating systems
-Linux and Windows are supported, and what differs is in few places: `vm_runtime::os` (sockets, time, the host), `vm_runtime::procutil` (signals, limits), `vm_runtime::metrics::process`,
-`vm_runtime::tz`, `vm_fs::fs::sys` (files), `vm_http::netutil::unix`, `vm_alloc` and `vmctl::terminal`. Each has a file per system with the same functions. Other code uses these, and `cfg!(windows)` only
+Linux and Windows are supported, and what differs is in few places: `esm_runtime::os` (sockets, time, the host), `esm_runtime::procutil` (signals, limits), `esm_runtime::metrics::process`,
+`esm_runtime::tz`, `esm_fs::fs::sys` (files), `esm_http::netutil::unix`, `esm_alloc` and `esmctl::terminal`. Each has a file per system with the same functions. Other code uses these, and `cfg!(windows)` only
 for single decisions.
 - Follow `*_windows.go` and the files without `linux` in their build tags, not only `*_linux.go`.
 - A thread blocked on a socket is woken with `os::shutdown_fd`, and one which accepts connections with `os::shutdown_listener`. The methods of `TcpStream` don't suffice on Windows. A poll which starts after the
   shutdown isn't woken there at all, so its caller must learn of it otherwise.
 - Starting a thread takes 55-77 us on Windows and 31 us on Linux, so nothing on the path of a small request may start one.
-- Paths from the user may have backslashes, drives and shares. `vm_backup::filepath` and `vm_util::pathutil` handle them.
-- Tests use `vm_testutil::process` and `vm_testutil::symlink` instead of `kill`, `/proc` and `std::os::unix`.
+- Paths from the user may have backslashes, drives and shares. `esm_backup::filepath` and `esm_util::pathutil` handle them.
+- Tests use `esm_testutil::process` and `esm_testutil::symlink` instead of `kill`, `/proc` and `std::os::unix`.
 
 ## Partial ports
 These checks of ported Go tests have no Rust counterpart. Everything else of these tests is ported.

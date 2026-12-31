@@ -1,0 +1,24 @@
+[package]
+name = "esm-app-storage"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+crossbeam-channel = { workspace = true }
+parking_lot = { workspace = true }
+esm-encoding = { workspace = true }
+esm-fs = { workspace = true }
+esm-mergeset = { workspace = true }
+esm-http = { workspace = true }
+esm-protocol = { workspace = true }
+esm-runtime = { workspace = true }
+esm-storage = { workspace = true }
+esm-util = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

@@ -28,7 +28,7 @@ type tenantFormatSeries struct {
 }
 
 // The ids contain the bytes 0, 1 and 2, which are special characters in the index.
-// crates/vm-storage-cluster/tests/go_format.rs has the same list.
+// crates/esm-storage-cluster/tests/go_format.rs has the same list.
 func tenantFormatInput() []tenantFormatSeries {
 	tenants := [][2]uint32{{0, 0}, {1, 2}, {0x01020001, 0xfffe0102}, {2, 0}, {0, 7}}
 	names := [][]prompb.Label{

@@ -429,7 +429,7 @@ def work_list(old, new, home, changes, entries, tests, interface):
     modules = changes["single"][2] | changes["cluster"][2]
     old_go, new_go = go_version(f"{BASE}/{old}"), go_version(home)
     if old_go != new_go:
-        lines.append(f"- [ ] Go {old_go} -> {new_go}: fixes in the standard library, and `crates/vm-runtime/src/tz/zoneinfo.zip`")
+        lines.append(f"- [ ] Go {old_go} -> {new_go}: fixes in the standard library, and `crates/esm-runtime/src/tz/zoneinfo.zip`")
     direct = required_modules(f"{BASE}/{old}/VictoriaMetrics").keys() | required_modules(f"{home}/VictoriaMetrics").keys()
     lines += [f"- [ ] `{m}` {a} -> {b}" for m, (a, b) in sorted(modules.items()) if m in direct]
     indirect = [f"`{m}` {a} -> {b}" for m, (a, b) in sorted(modules.items()) if m not in direct]
@@ -474,7 +474,7 @@ def begin(new, refs):
         f.write(text)
     print(f"{text.count('- [ ]')} items in {os.path.relpath(list_path(new), ROOT)}")
     print("other places with the old version, which may need a change:")
-    subprocess.run(["git", "grep", "-nIF", VERSION, "--", ":!docs/STATUS.md", ":!docs/upgrades", ":!*/vmui/*"], cwd=ROOT)
+    subprocess.run(["git", "grep", "-nIF", VERSION, "--", ":!docs/STATUS.md", ":!docs/upgrades", ":!*/esmui/*"], cwd=ROOT)
 
 
 def open_items(version):

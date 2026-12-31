@@ -1,0 +1,23 @@
+[package]
+name = "esm-mergeset"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+parking_lot = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+esm-cache = { workspace = true }
+esm-encoding = { workspace = true }
+esm-fs = { workspace = true }
+esm-runtime = { workspace = true }
+esm-util = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+esm-testutil = { workspace = true }

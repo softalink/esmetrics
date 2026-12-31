@@ -8,7 +8,7 @@ import (
 )
 
 // TestTenantLegacy writes a storage with legacy indexes of two tenants and checks it after changes by the port, see run.sh.
-// crates/vm-storage-cluster/examples/legacy.rs is the other side.
+// crates/esm-storage-cluster/examples/legacy.rs is the other side.
 func TestTenantLegacy(t *testing.T) {
 	const day = 1749513600000 // 2025-06-10
 	tr := TimeRange{MinTimestamp: day, MaxTimestamp: day + msecPerDay - 1}

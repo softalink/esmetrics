@@ -458,20 +458,23 @@ A listing which S3 answers with status 200 but without XML is an error; the SDK 
 
 ```
 crates/
-├── victoria-metrics                       # esmetrics, the single-node server
-├── vmstorage, vminsert, vmselect          # esstorage, esinsert, esselect: the cluster programs
-├── vmagent, vmauth, vmalert-tool, vmctl,
-│   vmbackup, vmrestore                    # esmagent, esmauth, esmalert-tool, esmctl, esbackup, esrestore: the tools
-├── vm-alert                               # esmalert
-├── vm-app-{insert,select,storage}         # ingestion, query API with the web interface, and storage of the single-node server
-├── metricsql, vm-promql, vm-graphite      # query languages
-├── vm-storage, vm-mergeset, vm-encoding   # storage, inverted index, compression
-├── vm-*-cluster, vm-rpc                   # the same with tenants, and the protocol between the nodes
-├── vm-protocol, vm-promscrape             # ingestion protocols, relabeling, scraping and service discovery
-├── vm-streamaggr, vm-backup, vm-auth-lib,
-│   vm-logsql, vm-gotemplate               # libraries for the tools and the server
-└── vm-http, vm-runtime, vm-fs, vm-cache,
-    vm-alloc, vm-util, vm-testutil         # HTTP, flags, metrics, files, caches, memory, helpers
+├── esmetrics                              # the single-node server
+├── esstorage, esinsert, esselect          # the cluster programs
+├── esmagent, esmauth, esmalert-tool,
+│   esmctl, esbackup, esrestore            # the tools
+├── esm-alert                              # esmalert
+├── esm-app-{insert,select,storage}        # ingestion, query API with the web interface, and storage of the single-node server
+├── metricsql, esm-promql, esm-graphite    # query languages
+├── esm-storage, esm-mergeset,
+│   esm-encoding                           # storage, inverted index, compression
+├── esm-*-cluster, esm-rpc                 # the same with tenants, and the protocol between the nodes
+├── esm-protocol, esm-promscrape           # ingestion protocols, relabeling, scraping and service discovery
+├── esm-streamaggr, esm-backup,
+│   esm-auth-lib, esm-logsql,
+│   esm-gotemplate                         # libraries for the tools and the server
+└── esm-http, esm-runtime, esm-fs,
+    esm-cache, esm-alloc, esm-util,
+    esm-testutil                           # HTTP, flags, metrics, files, caches, memory, helpers
 bench/                                     # benchmarks and their definitions
 docs/                                      # design, status, upgrades, list of the Go tests
 tools/                                     # following upstream, and comparing with Go
@@ -501,10 +504,10 @@ Bug reports, fixes, and benchmark results from other hardware and workloads are 
   | `tools/apptest.sh <binary or directory>` | Go's integration tests against the single-node binary or the cluster programs; needs Go |
   | `tools/compare_responses.py` | responses of the Go and Rust binaries to the same requests |
   | `tools/compare_cluster_tsbs.py` | the same for the TSBS queries to a Go and a Rust cluster |
-  | `tools/compare_vmagent.py` | behaviour of the Go and Rust vmagent, including `-help` and metrics |
-  | `tools/compare_vmctl.py` | output, state files and requests of the Go and Rust vmctl |
+  | `tools/compare_esmagent.py` | behaviour of the Go and Rust vmagent, including `-help` and metrics |
+  | `tools/compare_esmctl.py` | output, state files and requests of the Go and Rust vmctl |
   | `tools/compare_help.py` | all the programs build in release mode, start, and have the `-help` of the official ones, except for a list of names |
-  | `tools/cluster_compat.py`, `tools/vminsert_compat.py`, `tools/vmselect_compat.py` | `esstorage`, `esinsert` or `esselect` does the same as the official one in a cluster of official nodes |
+  | `tools/cluster_compat.py`, `tools/esinsert_compat.py`, `tools/esselect_compat.py` | `esstorage`, `esinsert` or `esselect` does the same as the official one in a cluster of official nodes |
   | `tools/mixed_cluster.py` | clusters of official and Rust programs in every combination keep all the data of several tenants and return equal results, also when a node dies |
   | `tools/zstd_cross_check/run.sh` | zstd frames are readable by both Go decoders; needs Go |
   | `tools/windows.sh` | builds, checks or tests the working tree on a Windows host |
@@ -549,4 +552,4 @@ modifications and new parts are Copyright 2026 Softalink LLC, under the same lic
 THIRD_PARTY_LICENSES.txt.
 
 The programs, the web interface and the logo have EsMetrics' own names. The names and logos of VictoriaMetrics belong to their owner. The names are used here only to describe the origin and compatibility,
-and where existing setups depend on them, see [Coming from VictoriaMetrics](#coming-from-victoriametrics). The crates have the names of the upstream packages which they are ports of.
+and where existing setups depend on them, see [Coming from VictoriaMetrics](#coming-from-victoriametrics). So do modules which are named after formats and commands of VictoriaMetrics, such as `vmimport` and `vm_native`.

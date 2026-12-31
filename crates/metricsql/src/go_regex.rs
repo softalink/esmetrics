@@ -1,6 +1,6 @@
 //! Go (RE2) regexp syntax on top of the `regex` crate.
 use anyhow::{Result, anyhow};
-use vm_util::regexutil::syntax::unicode_class;
+use esm_util::regexutil::syntax::unicode_class;
 
 /// A compiled regexp written in the Go syntax.
 #[derive(Clone, Debug)]

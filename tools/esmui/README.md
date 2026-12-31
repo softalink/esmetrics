@@ -1,6 +1,6 @@
 # EsMetrics UI
 
-The web interface is upstream's vmui with our names and logo. `crates/vm-app-select/vmui` has the built files, which the programs embed, so
+The web interface is upstream's vmui with our names and logo. `crates/esm-app-select/esmui` has the built files, which the programs embed, so
 building the programs needs none of this. Run this after a change of the patch or for a new upstream version:
 
 ```bash
@@ -9,7 +9,7 @@ tools/build_esmui.sh path/to/VictoriaMetrics # from other sources
 ```
 
 It copies `app/vmui/packages/vmui`, applies `rebrand.patch`, runs upstream's linter, type check and tests, builds, checks the result, and
-replaces the built files and their list, `crates/vm-app-select/src/vmui/files.rs`. The build runs in a container with a pinned version of
+replaces the built files and their list, `crates/esm-app-select/src/esmui/files.rs`. The build runs in a container with a pinned version of
 Node.js and is reproducible. The same patch fits v1.159.0 and v1.159.0-12-gdc941f10, single-node and cluster, whose sources are the same.
 
 ## What the patch changes

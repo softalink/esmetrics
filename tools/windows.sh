@@ -35,6 +35,9 @@ Set-Location $src
 if (Test-Path "$ref\files.last") {
     $new = [Collections.Generic.HashSet[string]][string[]](Get-Content "$ref\files.txt")
     Get-Content "$ref\files.last" | Where-Object { $_ -and -not $new.Contains($_) } | ForEach-Object { Remove-Item $_ -ErrorAction SilentlyContinue }
+    # Cargo takes every directory in crates for a package, also an empty one.
+    Get-ChildItem crates -Recurse -Directory | Sort-Object { $_.FullName.Length } -Descending |
+        Where-Object { -not (Get-ChildItem $_.FullName -Force) } | Remove-Item
 }
 tar -xf "$ref\src.tgz"
 Move-Item -Force "$ref\files.txt" "$ref\files.last"

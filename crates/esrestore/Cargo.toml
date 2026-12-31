@@ -1,0 +1,20 @@
+[package]
+name = "esrestore"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "esrestore"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+esm-alloc = { workspace = true }
+esm-backup = { workspace = true }
+esm-http = { workspace = true }
+esm-runtime = { workspace = true }
+esm-util = { workspace = true }

@@ -1,0 +1,37 @@
+[package]
+name = "esmauth"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "esmauth"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+base64 = { workspace = true }
+crossbeam-channel = { workspace = true }
+hmac = { workspace = true }
+metricsql = { workspace = true }
+parking_lot = { workspace = true }
+rand = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+esm-alloc = { workspace = true }
+esm-auth-lib = { workspace = true }
+esm-fs = { workspace = true }
+esm-http = { workspace = true }
+esm-runtime = { workspace = true }
+esm-util = { workspace = true }
+xxhash-rust = { workspace = true }
+yaml-rust2 = { workspace = true }
+
+[dev-dependencies]
+esm-testutil = { workspace = true }
+rustls = { workspace = true }
+rustls-pemfile = { workspace = true }
+tempfile = { workspace = true }

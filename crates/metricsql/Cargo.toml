@@ -10,6 +10,6 @@ workspace = true
 [dependencies]
 anyhow = { workspace = true }
 regex = { workspace = true }
-vm-runtime = { workspace = true }
-vm-util = { workspace = true }
+esm-runtime = { workspace = true }
+esm-util = { workspace = true }
 parking_lot = { workspace = true }

@@ -33,7 +33,7 @@ Go through the list by package, libraries before the programs using them. For ev
 
 1. Read the whole diff with the command at the top of the list, for both trees. `git log` of upstream isn't there; the changelog explains most reasons.
 2. Port the tests first and see them fail, with every table row. A changed test which passes without a change of the port needs a look: why?
-3. Port the change. Go package paths are module paths here. Code for both trees is often shared: `vm-storage-cluster` and others compile the files of
+3. Port the change. Go package paths are module paths here. Code for both trees is often shared: `esm-storage-cluster` and others compile the files of
    the single-node crates, see "Tenants in the storage" in DESIGN.md. A change in only one tree must not leak into the other.
 4. If the port already does it, or solves it differently by design, verify that with a test, and record why.
 5. Run the tests and clippy for the crate and mark the items. Commit per package or topic, with the items in the same commit.
@@ -45,9 +45,9 @@ Go through the list by package, libraries before the programs using them. For ev
   those of a package. For SDKs and `golang.org/x`, look only for behaviour which users see. Ask before adding a crate; when unattended, do without.
 - **Names:** texts of upstream which name our programs or this product get EsMetrics' names, see *Names* in `docs/UPGRADING.md`. A new program needs a line
   in `PROGRAMS` of `bench/osproc.py`.
-- **Web interface:** `crates/vm-app-select/vmui` is built from upstream's `app/vmui` with our names and logo; never copy its prebuilt files. `begin` runs `tools/build_esmui.sh`. If that failed, adapt
+- **Web interface:** `crates/esm-app-select/esmui` is built from upstream's `app/vmui` with our names and logo; never copy its prebuilt files. `begin` runs `tools/build_esmui.sh`. If that failed, adapt
   `tools/esmui/rebrand.patch` as in `tools/esmui/README.md` and run it again. If `app/vmui` changed, look for new places with upstream's name, logo or the path `/vmui/`.
-- **Go version:** if tzdata changed, replace `crates/vm-runtime/src/tz/zoneinfo.zip` with `lib/time/zoneinfo.zip` of the new toolchain.
+- **Go version:** if tzdata changed, replace `crates/esm-runtime/src/tz/zoneinfo.zip` with `lib/time/zoneinfo.zip` of the new toolchain.
 - **New program or package in the scope:** add it to `SCOPE`, `FINISHED` and `CRATES` in `tools/test_manifest.py`, and to `compare_help.py`.
 - **New behaviour without a Go test:** write a test, and extend the comparison tool of the program (`tools/compare_*.py`, `tools/*_compat.py`) if it can see it.
 

@@ -27,6 +27,10 @@ The tools take the Go side from the reference directory of the version in `UPSTR
 and so on. `PROGRAMS` in `bench/osproc.py` and `NAMES` and `KEPT` in `tools/compare_help.py` have the full list, and the gate `help` fails if the description of a flag deviates from it. Names on which existing setups depend stay:
 flags and their defaults, metrics and labels, HTTP APIs, protocols, files, and the version constant of each program, from which `buildinfo.rs` makes the shown one. README lists them under "Coming from VictoriaMetrics".
 
+Crates and modules have our names, too. Those of a program or its API are named like the program: `app/vmauth` is the crate and module `esmauth`, `lib/vmselectapi` is `esselectapi`, and the web interface is `esmui`. Libraries have the
+prefix `esm-`: `lib/storage` is `esm-storage`. `CRATES` and `MODULES` in `tools/test_manifest.py` have the full mapping. Modules named after a format or command of VictoriaMetrics (`vmimport`, `vm_native`, `vm_access`) keep its name.
+In the entries of `docs/STATUS.md` before 2026-12-31 and in `docs/PLAN-FULL-RELEASE.md` the crates have the old names, such as `vm-storage` and `vmauth`.
+
 **Order.** Releases are ported one after the other, and each port starts from the nearest finished one before it. Usually this is `master`, which then moves along. If upstream publishes a tag after `master` passed
 it, or a point release of an older version, the port starts from an older commit and gets only its tags, as upstream does it. A new tag without its release files stops the ports for up to 7 days, so
 that `master` doesn't pass it.

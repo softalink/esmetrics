@@ -22,7 +22,7 @@ func randomBytes(n int, limit int32) []byte {
 	return b
 }
 
-// inputs must be the same as cross_inputs in crates/vm-encoding/src/zstd/tests.rs.
+// inputs must be the same as cross_inputs in crates/esm-encoding/src/zstd/tests.rs.
 func inputs() map[string][]byte {
 	return map[string][]byte{
 		"a":         []byte("a"),

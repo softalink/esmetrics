@@ -8,30 +8,30 @@ edition = "2024"
 license = "Apache-2.0"
 
 [workspace.dependencies]
-vm-runtime = { path = "crates/vm-runtime" }
-vm-util = { path = "crates/vm-util" }
-vm-encoding = { path = "crates/vm-encoding" }
-vm-fs = { path = "crates/vm-fs" }
-vm-cache = { path = "crates/vm-cache" }
+esm-runtime = { path = "crates/esm-runtime" }
+esm-util = { path = "crates/esm-util" }
+esm-encoding = { path = "crates/esm-encoding" }
+esm-fs = { path = "crates/esm-fs" }
+esm-cache = { path = "crates/esm-cache" }
 metricsql = { path = "crates/metricsql" }
-vm-mergeset = { path = "crates/vm-mergeset" }
-vm-storage = { path = "crates/vm-storage" }
-vm-http = { path = "crates/vm-http" }
-vm-protocol = { path = "crates/vm-protocol" }
-vm-promql = { path = "crates/vm-promql" }
-vm-streamaggr = { path = "crates/vm-streamaggr" }
-vm-promscrape = { path = "crates/vm-promscrape" }
-vm-graphite = { path = "crates/vm-graphite" }
-vm-app-storage = { path = "crates/vm-app-storage" }
-vm-app-select = { path = "crates/vm-app-select" }
-vm-app-insert = { path = "crates/vm-app-insert" }
-vm-backup = { path = "crates/vm-backup" }
-vm-auth-lib = { path = "crates/vm-auth-lib" }
-vm-alloc = { path = "crates/vm-alloc" }
-vm-testutil = { path = "crates/vm-testutil" }
-vm-logsql = { path = "crates/vm-logsql" }
-vm-gotemplate = { path = "crates/vm-gotemplate" }
-vm-alert = { path = "crates/vm-alert" }
+esm-mergeset = { path = "crates/esm-mergeset" }
+esm-storage = { path = "crates/esm-storage" }
+esm-http = { path = "crates/esm-http" }
+esm-protocol = { path = "crates/esm-protocol" }
+esm-promql = { path = "crates/esm-promql" }
+esm-streamaggr = { path = "crates/esm-streamaggr" }
+esm-promscrape = { path = "crates/esm-promscrape" }
+esm-graphite = { path = "crates/esm-graphite" }
+esm-app-storage = { path = "crates/esm-app-storage" }
+esm-app-select = { path = "crates/esm-app-select" }
+esm-app-insert = { path = "crates/esm-app-insert" }
+esm-backup = { path = "crates/esm-backup" }
+esm-auth-lib = { path = "crates/esm-auth-lib" }
+esm-alloc = { path = "crates/esm-alloc" }
+esm-testutil = { path = "crates/esm-testutil" }
+esm-logsql = { path = "crates/esm-logsql" }
+esm-gotemplate = { path = "crates/esm-gotemplate" }
+esm-alert = { path = "crates/esm-alert" }
 anyhow = "1"
 base64 = "0.22"
 flate2 = { version = "1", default-features = false, features = ["zlib-rs"] }

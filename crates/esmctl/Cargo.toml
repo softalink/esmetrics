@@ -1,0 +1,41 @@
+[package]
+name = "esmctl"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "esmctl"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+base64 = { workspace = true }
+crossbeam-channel = { workspace = true }
+flate2 = { workspace = true }
+inventory = { workspace = true }
+libc = { workspace = true }
+memmap2 = { workspace = true }
+parking_lot = { workspace = true }
+serde = { workspace = true }
+# The values of samples must be parsed exactly.
+serde_json = { workspace = true, features = ["float_roundtrip"] }
+sha2 = { workspace = true }
+tempfile = { workspace = true }
+esm-backup = { workspace = true }
+esm-encoding = { workspace = true }
+esm-http = { workspace = true }
+esm-promql = { workspace = true }
+esm-protocol = { workspace = true }
+esm-runtime = { workspace = true }
+esm-storage = { workspace = true }
+esm-util = { workspace = true }
+
+[target.'cfg(windows)'.dependencies]
+windows-sys = { workspace = true }
+
+[dev-dependencies]
+esm-testutil = { workspace = true }

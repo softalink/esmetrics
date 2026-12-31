@@ -1,4 +1,4 @@
-// Command tenantformat writes encodings of the cluster version for the tests of crates/vm-storage-cluster,
+// Command tenantformat writes encodings of the cluster version for the tests of crates/esm-storage-cluster,
 // or checks an index and a data dir written by them. See run.sh.
 package main
 

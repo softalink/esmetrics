@@ -1,0 +1,295 @@
+package promql
+
+// Writes the golden data of crates/esm-promql/src/promql/eval/golden_tests.rs: queries over series
+// selectors, evaluated by Go over a real storage.
+//
+// Run from the VictoriaMetrics source tree, which is only read, with the overlay mapping
+// app/vmselect/promql/zz_eval_dump_test.go to this file:
+//
+//	EVAL_DUMP=<out.jsonl> go test -count=1 -overlay <overlay.json> -run '^TestZZEvalDump$' ./app/vmselect/promql
+//	zstd -19 <out.jsonl> -o eval_golden.jsonl.zst
+
+import (
+	"context"
+	"encoding/json"
+	"flag"
+	"fmt"
+	"math"
+	"math/rand"
+	"os"
+	"strconv"
+	"sync"
+	"testing"
+	"time"
+
+	"github.com/VictoriaMetrics/VictoriaMetrics/app/vmselect/netstorage"
+	"github.com/VictoriaMetrics/VictoriaMetrics/app/vmselect/searchutil"
+	"github.com/VictoriaMetrics/VictoriaMetrics/app/vmstorage"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/decimal"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/prompb"
+	"github.com/VictoriaMetrics/VictoriaMetrics/lib/storage"
+)
+
+const (
+	minute = 60_000
+	hour   = 60 * minute
+)
+
+type dumpQuery struct {
+	q              string
+	start, end     int64
+	step           int64
+	mayCache       bool
+	enforcedFilter string
+}
+
+func dumpBits(vs []float64) []string {
+	out := []string{}
+	for _, v := range vs {
+		out = append(out, strconv.FormatUint(math.Float64bits(v), 16))
+	}
+	return out
+}
+
+func dumpName(mn *storage.MetricName) (string, [][2]string) {
+	tags := [][2]string{}
+	for _, t := range mn.Tags {
+		tags = append(tags, [2]string{string(t.Key), string(t.Value)})
+	}
+	return string(mn.MetricGroup), tags
+}
+
+func dumpRows(base int64) []storage.MetricRow {
+	r := rand.New(rand.NewSource(1))
+	var mrs []storage.MetricRow
+	add := func(name, job, instance string, ts int64, v float64) {
+		labels := []prompb.Label{{Name: "__name__", Value: name}, {Name: "job", Value: job}, {Name: "instance", Value: instance}}
+		mrs = append(mrs, storage.MetricRow{MetricNameRaw: storage.MarshalMetricNameRaw(nil, labels), Timestamp: ts, Value: v})
+	}
+	for _, job := range []string{"api", "db", "web.1"} {
+		for i := range 4 {
+			instance := fmt.Sprintf("host-%d", i)
+			counter := float64(r.Intn(1000))
+			gauge := float64(r.Intn(100))
+			for ts := base; ts < base+8*hour; ts += 30_000 {
+				jitter := int64(r.Intn(2000))
+				counter += float64(r.Intn(50))
+				if r.Intn(150) == 0 {
+					counter = float64(r.Intn(10))
+				}
+				gauge += float64(r.Intn(21)-10) / 4
+				// A gap in one of the series.
+				if i == 1 && ts > base+3*hour && ts < base+4*hour {
+					continue
+				}
+				add("requests_total", job, instance, ts+jitter, counter)
+				v := gauge
+				if i == 2 && r.Intn(40) == 0 {
+					v = decimal.StaleNaN
+				}
+				add("temperature", job, instance, ts+jitter, v)
+				// A series which ends early.
+				if i < 2 || ts < base+5*hour {
+					add("up", job, instance, ts+jitter, float64(r.Intn(2)))
+				}
+			}
+		}
+	}
+	return mrs
+}
+
+func TestZZEvalDump(t *testing.T) {
+	dir := t.TempDir()
+	for name, value := range map[string]string{
+		"storageDataPath": dir + "/data", "search.disableAutoCacheReset": "true", "loggerLevel": "ERROR",
+	} {
+		if err := flag.Set(name, value); err != nil {
+			t.Fatal(err)
+		}
+	}
+	vmstorage.Init(16, time.Second, ResetRollupResultCacheIfNeeded)
+	netstorage.InitTmpBlocksDir(dir + "/tmp")
+	InitRollupResultCache("")
+
+	base := (time.Now().UnixMilli() - 48*hour) / hour * hour
+	if err := vmstorage.VMInsertAPI.WriteRows(dumpRows(base)); err != nil {
+		t.Fatal(err)
+	}
+	vmstorage.DebugFlush()
+
+	out, err := os.Create(os.Getenv("EVAL_DUMP"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	enc := json.NewEncoder(out)
+	enc.SetEscapeHTML(false)
+	write := func(v any) {
+		if err := enc.Encode(v); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	// The samples as the storage returns them.
+	filters, err := searchutil.ParseMetricSelector(`{__name__!=""}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := context.Background()
+	rss, err := netstorage.ProcessSearchQuery(ctx, nil, storage.NewSearchQuery(base-hour, base+9*hour, filters, 10000))
+	if err != nil {
+		t.Fatal(err)
+	}
+	var mu sync.Mutex
+	err = rss.RunParallel(ctx, nil, func(rs *netstorage.Result, _ uint) error {
+		mu.Lock()
+		defer mu.Unlock()
+		group, tags := dumpName(&rs.MetricName)
+		write(map[string]any{"kind": "series", "group": group, "tags": tags, "values": dumpBits(rs.Values), "timestamps": rs.Timestamps})
+		return nil
+	})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	run := func(session []dumpQuery) {
+		ResetRollupResultCache()
+		for i, dq := range session {
+			var etfs [][]storage.TagFilter
+			if dq.enforcedFilter != "" {
+				etfs, err = searchutil.ParseMetricSelector(dq.enforcedFilter)
+				if err != nil {
+					t.Fatal(err)
+				}
+			}
+			qs := &QueryStats{}
+			ec := &EvalConfig{
+				Context: ctx, Start: dq.start, End: dq.end, Step: dq.step, MaxPointsPerSeries: 1e4, MaxSeries: 1000,
+				RoundDigits: 100, MayCache: dq.mayCache, OptimizeRepeatedBinaryOpSubexprs: true,
+				EnforcedTagFilterss: etfs, CacheTagFilters: etfs, QueryStats: qs,
+			}
+			rv, err := Exec(nil, ec, dq.q, false)
+			results := []map[string]any{}
+			for _, r := range rv {
+				group, tags := dumpName(&r.MetricName)
+				results = append(results, map[string]any{"group": group, "tags": tags, "values": dumpBits(r.Values), "timestamps": r.Timestamps})
+			}
+			write(map[string]any{
+				"kind": "query", "first": i == 0, "q": dq.q, "start": dq.start, "end": dq.end, "step": dq.step,
+				"may_cache": dq.mayCache, "enforced": dq.enforcedFilter, "results": results, "failed": err != nil,
+				"series_fetched": qs.SeriesFetched.Load(),
+			})
+		}
+	}
+
+	start, end, step := base+hour, base+7*hour, int64(5*minute)
+	ranged := func(q string) {
+		run([]dumpQuery{{q: q, start: start, end: end, step: step}})
+		// A cache miss, a partial hit and a full hit.
+		run([]dumpQuery{
+			{q: q, start: start, end: end - 2*hour, step: step, mayCache: true},
+			{q: q, start: start + hour, end: end, step: step, mayCache: true},
+			{q: q, start: start + hour, end: end, step: step, mayCache: true},
+		})
+	}
+	for _, q := range []string{
+		`requests_total`,
+		`temperature{job="api"}`,
+		`temperature{job=~"a.*|web.1", instance!="host-0"}`,
+		`requests_total{job="db" or instance="host-3"}`,
+		`temperature offset 17m`,
+		`temperature offset -17m`,
+		`temperature @ end()`,
+		`rate(requests_total[5m]) @ start()`,
+		`rate(requests_total[5m])`,
+		`rate(requests_total)`,
+		`increase(requests_total[1h] offset 10m) keep_metric_names`,
+		`avg_over_time(temperature[1h])`,
+		`default_rollup(temperature)`,
+		`count_over_time(temperature[10m])`,
+		`stale_samples_over_time(temperature[1h])`,
+		`rollup(temperature[30m])`,
+		`rollup_rate(requests_total[30m], "max")`,
+		`rollup_candlestick(temperature[5m])`,
+		`aggr_over_time(("min_over_time", "max_over_time"), temperature[30m])`,
+		`quantiles_over_time("q", 0.1, 0.9, temperature[30m])`,
+		`histogram_over_time(temperature[1h])`,
+		`count_values_over_time("v", up[10m])`,
+		`absent_over_time(up{instance="host-3"}[5m])`,
+		`absent_over_time(nothing{job="x"}[5m])`,
+		`absent(nothing{job="x"})`,
+		`sum(rate(requests_total[5m]))`,
+		`sum(rate(requests_total[5m])) by (job)`,
+		`sum(rate(requests_total[5m]) keep_metric_names) by (__name__)`,
+		`avg(avg_over_time(temperature[1h])) by (__name__, instance)`,
+		`max(temperature) without (instance)`,
+		`min(max_over_time(temperature[20m])) by (job)`,
+		`count(up) by (job)`,
+		`group(up) by (instance)`,
+		`sum2(temperature) by (job)`,
+		`geomean(count_over_time(temperature[20m])) by (job)`,
+		`sum(histogram_over_time(temperature[1h])) by (vmrange)`,
+		`topk(3, temperature)`,
+		`quantile(0.5, rate(requests_total[10m])) by (job)`,
+		`sum(rate(requests_total{job="api"}[5m])) by (instance) / sum(rate(requests_total[5m])) by (instance)`,
+		`sum(rate(requests_total[5m])) by (job) / sum(rate(requests_total[5m])) by (job)`,
+		`temperature{job="api"} + on(instance, job) group_left() up`,
+		`up{instance="host-1"} * on(job) group_right() temperature{instance="host-2"}`,
+		`temperature{job="web.1"} - up`,
+		`up and temperature{job="api"}`,
+		`temperature{job="api"} or up`,
+		`temperature unless up{job="api"}`,
+		`(temperature{job="api"}, up{job="db"})`,
+		`temperature > 50 default 0`,
+		`max_over_time(rate(requests_total[5m])[1h:1m])`,
+		`min_over_time(temperature[1h:7m] offset 11m)`,
+		`rate(sum(requests_total) by (job)[30m:1m])`,
+		`sum_over_time(sum(up) by (job)[1h:])`,
+		`quantiles_over_time("q", 0.5, sum(temperature) by (job)[1h:5m])`,
+		`label_replace(temperature, "x", "$1", "instance", "host-(.*)")`,
+		`{__name__=~"up|temperature", instance="host-0"}`,
+	} {
+		ranged(q)
+	}
+	run([]dumpQuery{{q: `temperature`, start: start, end: end, step: step, enforcedFilter: `{job="db"}`}})
+	run([]dumpQuery{{q: `sum(up)`, start: start, end: end, step: step, mayCache: true, enforcedFilter: `{instance="host-0"}`}})
+	run([]dumpQuery{{q: `{__name__=~"up|temperature"} * 1`, start: start, end: end, step: step}})
+
+	// Instant queries, which are accelerated with the cache for big windows.
+	at := base + 6*hour + 7*minute
+	for _, q := range []string{
+		`temperature`,
+		`rate(requests_total[5m])`,
+		`avg_over_time(temperature[4h])`,
+		`rate(requests_total[4h])`,
+		`rate(requests_total[4h] offset 5m)`,
+		`sum(rate(requests_total[4h])) by (job)`,
+		`avg(rate(requests_total[4h])) by (job)`,
+		`max_over_time(temperature[4h])`,
+		`min_over_time(temperature[4h])`,
+		`max(max_over_time(temperature[4h])) by (job)`,
+		`min(min_over_time(temperature[4h])) by (job)`,
+		`count_over_time(temperature[4h])`,
+		`sum_over_time(temperature[4h])`,
+		`count_gt_over_time(temperature[4h], 50)`,
+		`increase(requests_total[4h])`,
+		`increase_pure(requests_total[4h])`,
+		`sum(increase(requests_total[4h])) by (instance)`,
+		`sum(count_over_time(temperature[4h]))`,
+		`quantile_over_time(0.5, temperature[4h])`,
+		`sum(rate(requests_total[5m])[1h:1m])`,
+	} {
+		for _, mayCache := range []bool{false, true} {
+			var session []dumpQuery
+			for _, t := range []int64{at, at + 10*minute, at + 20*minute, at + 19*minute, at + 70*minute, at - hour} {
+				session = append(session, dumpQuery{q: q, start: t, end: t, step: 5 * minute, mayCache: mayCache})
+			}
+			run(session)
+		}
+	}
+
+	if err := out.Close(); err != nil {
+		t.Fatal(err)
+	}
+	StopRollupResultCache()
+	vmstorage.Stop()
+}

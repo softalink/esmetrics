@@ -1,0 +1,40 @@
+[package]
+name = "esmagent"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[lib]
+name = "esmagent"
+
+[[bin]]
+name = "esmagent"
+path = "src/main.rs"
+doc = false
+
+[dependencies]
+anyhow = { workspace = true }
+crossbeam-channel = { workspace = true }
+metricsql = { workspace = true }
+parking_lot = { workspace = true }
+serde = { workspace = true }
+serde_json = { workspace = true }
+sha2 = { workspace = true }
+esm-alloc = { workspace = true }
+esm-encoding = { workspace = true }
+esm-fs = { workspace = true }
+esm-http = { workspace = true }
+esm-promscrape = { workspace = true }
+esm-protocol = { workspace = true }
+esm-runtime = { workspace = true }
+esm-storage = { workspace = true }
+esm-streamaggr = { workspace = true }
+esm-util = { workspace = true }
+xxhash-rust = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }
+esm-testutil = { workspace = true }

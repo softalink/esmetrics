@@ -1,0 +1,40 @@
+# The querying node of the cluster version. It compiles files of esm-app-select with the storage nodes as the source of data, see src/lib.rs.
+[package]
+name = "esselect"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "esselect"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+crossbeam-channel = { workspace = true }
+libc = { workspace = true }
+metricsql = { workspace = true }
+parking_lot = { workspace = true }
+serde_json = { workspace = true }
+esm-encoding = { workspace = true }
+esm-fs = { workspace = true }
+# The shared files name these packages in the same way in both versions.
+esm-graphite = { package = "esm-graphite-cluster", path = "../esm-graphite-cluster" }
+esm-alloc = { workspace = true }
+esm-http = { workspace = true }
+esm-promql = { package = "esm-promql-cluster", path = "../esm-promql-cluster" }
+esm-promscrape = { workspace = true }
+esm-protocol = { workspace = true }
+esm-rpc = { path = "../esm-rpc" }
+esm-runtime = { workspace = true }
+esm-storage = { package = "esm-storage-cluster", path = "../esm-storage-cluster" }
+esm-util = { workspace = true }
+xxhash-rust = { workspace = true }
+
+[dev-dependencies]
+esm-testutil = { workspace = true }
+rand = { workspace = true }
+tempfile = { workspace = true }

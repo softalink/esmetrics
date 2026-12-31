@@ -165,9 +165,9 @@ def main():
     add("yaml.v2 (Apache-2.0, parts MIT)", [read(f"{REF}/vendor/gopkg.in/yaml.v2/{file}") for file in ("NOTICE", "LICENSE", "LICENSE.libyaml")])
     add("google-api-go-client (BSD-3-Clause)", [read(f"{REF}/vendor/google.golang.org/api/LICENSE")])
     # These notices are in the translated files.
-    xor = read(f"{ROOT}/crates/vmctl/src/tsdb/chunkenc/xor.rs")
+    xor = read(f"{ROOT}/crates/esmctl/src/tsdb/chunkenc/xor.rs")
     add("go-tsz (BSD-2-Clause), in Prometheus", [uncomment(xor, "// Copyright (c) 2015,2016 Damian Gryski", "SUCH DAMAGE.")])
-    math = read(f"{ROOT}/crates/vm-promql/src/gocompat/math.rs")
+    math = read(f"{ROOT}/crates/esm-promql/src/gocompat/math.rs")
     add("FreeBSD msun, in the Go standard library", [uncomment(math, "// Copyright (C) 1993 by Sun", "is preserved.")])
     add("Cephes Math Library, in the Go standard library", [uncomment(math, "// Cephes Math Library Release", "moshier@na-net.ornl.gov")])
     github = "https://raw.githubusercontent.com"
@@ -180,7 +180,7 @@ def main():
     add("Go standard library (BSD-3-Clause)", [read(f"{REF}/vendor/golang.org/x/sys/LICENSE")])
     mit = read(f"{EXT}/metrics/LICENSE")
     terms = mit[mit.index("Permission is hereby granted"):]
-    for path in ("vm-http/static/css/bootstrap.min.css", "vm-alert/static/js/bootstrap.bundle.min.js"):
+    for path in ("esm-http/static/css/bootstrap.min.css", "esm-alert/static/js/bootstrap.bundle.min.js"):
         head = read(f"{ROOT}/crates/{path}")[:1000]
         version = re.search(r"Bootstrap (v[0-9.]+)", head)[1]
         copyright = "\n".join(re.findall(r"^ +\* (Copyright .*)$", head, re.M))

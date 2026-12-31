@@ -1,0 +1,31 @@
+# The ingestion node of the cluster version. It compiles files of esm-app-insert with the storage with tenants, see src/lib.rs.
+[package]
+name = "esinsert"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[[bin]]
+name = "esinsert"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = { workspace = true }
+crossbeam-channel = { workspace = true }
+metricsql = { workspace = true }
+parking_lot = { workspace = true }
+esm-alloc = { workspace = true }
+esm-http = { workspace = true }
+esm-protocol = { workspace = true }
+esm-rpc = { path = "../esm-rpc" }
+esm-runtime = { workspace = true }
+# The shared files name the storage `esm_storage` in both versions.
+esm-storage = { package = "esm-storage-cluster", path = "../esm-storage-cluster" }
+esm-util = { workspace = true }
+xxhash-rust = { workspace = true }
+
+[dev-dependencies]
+esm-encoding = { workspace = true }

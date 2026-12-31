@@ -1,0 +1,22 @@
+# The RPC between the nodes of the cluster version. It uses the storage with tenants, see src/lib.rs.
+[package]
+name = "esm-rpc"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+crossbeam-channel = { workspace = true }
+libc = { workspace = true }
+parking_lot = { workspace = true }
+esm-encoding = { workspace = true }
+esm-http = { workspace = true }
+esm-protocol = { workspace = true }
+esm-runtime = { workspace = true }
+# The shared files name the storage `esm_storage` in both versions.
+esm-storage = { package = "esm-storage-cluster", path = "../esm-storage-cluster" }
+esm-util = { workspace = true }

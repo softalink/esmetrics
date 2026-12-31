@@ -1,6 +1,6 @@
 #!/bin/bash
 # Builds the embedded web interface, EsMetrics UI, from upstream's vmui: copies the sources, applies tools/esmui/rebrand.patch, builds and
-# checks the result, and replaces crates/vm-app-select/vmui and the list of its files. Nothing changes here if a step before fails.
+# checks the result, and replaces crates/esm-app-select/esmui and the list of its files. Nothing changes here if a step before fails.
 # See tools/esmui/README.md.
 #
 # Usage: build_esmui.sh [VictoriaMetrics]   the directory of upstream's single-node sources; by default those of the ported version
@@ -11,7 +11,7 @@ cd "$(dirname "$0")/.."
 SOURCE=${1:-$(tools/upstream.py home)/VictoriaMetrics}
 # As in upstream's app/vmui/Dockerfile-build, with the full version. An unpatched build equals upstream's prebuilt files.
 NODE=node:22.24.0-alpine3.24
-CRATE=crates/vm-app-select
+CRATE=crates/esm-app-select
 
 WORK=$(mktemp -d)
 trap 'rm -rf "$WORK"' EXIT
@@ -31,12 +31,12 @@ grep -qF "graph|vmui|esmui" "$BUILD"/assets/index-*.js || fail "the interface do
 echo "Texts which name VictoriaMetrics; only the copyright and names in the code should be left:"
 grep -rn VictoriaMetrics "$WORK/src" --include=*.ts --include=*.tsx | grep -v "github.com/VictoriaMetrics" | sed "s|^$WORK/||"
 
-rm -r "$CRATE/vmui"
-cp -r "$BUILD" "$CRATE/vmui"
-LIST=$CRATE/src/vmui/files.rs
+rm -r "$CRATE/esmui"
+cp -r "$BUILD" "$CRATE/esmui"
+LIST=$CRATE/src/esmui/files.rs
 {
   sed '/&\[$/q' "$LIST"
-  (cd "$CRATE" && find vmui -type f | LC_ALL=C sort) | sed 's|.*|    ("&", include_bytes!("../../&")),|'
+  (cd "$CRATE" && find esmui -type f | LC_ALL=C sort) | sed 's|^es\(.*\)|    ("v\1", include_bytes!("../../es\1")),|'
   echo "];"
 } > "$WORK/files.rs"
 rustfmt --edition 2024 --config-path rustfmt.toml "$WORK/files.rs"

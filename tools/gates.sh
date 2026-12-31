@@ -13,8 +13,8 @@ ROOT=$PWD
 
 GATES=(open-items version own-names fmt clippy build unit-tests manifest licenses help web-interface
   mergeset-format storage-format tenant-format tenant-exchange zstd-format
-  apptest-single apptest-cluster responses responses-cluster vmagent vmctl
-  vmstorage vminsert vmselect mixed-cluster)
+  apptest-single apptest-cluster responses responses-cluster esmagent esmctl
+  esstorage esinsert esselect mixed-cluster)
 [[ ${1:-} == -l ]] && { printf '%s\n' "${GATES[@]}"; exit; }
 for gate in "$@"; do
   [[ " ${GATES[*]} " == *" $gate "* ]] || { echo "unknown gate: $gate" >&2; exit 2; }
@@ -45,7 +45,7 @@ run_gate() {
       [[ $(git grep -hoE -e '-esmetrics-", env!\("CARGO_PKG_VERSION"\), "-tags-v[^"]+' -- crates | sed -E 's/.*-tags-//; s/-cluster$//' | sort | uniq -c | xargs) == "11 $VERSION" ]] ;;
     own-names) # The comparisons accept upstream's names and logo in these places, as the official programs have them. The logo is its SVG paths.
       ! git grep -nE 'component of VictoriaMetrics|<h2>(vmagent|VictoriaMetrics|Single-node Victoria)|<title>vm|VictoriaMetrics is (Healthy|Ready)|M24\.5475|M6\.12 10\.48|M6\.11767' -- crates &&
-        ! cmp -s crates/vm-http/src/httpserver/favicon.ico "$UPSTREAM_DIR/VictoriaMetrics/lib/httpserver/favicon.ico" ;;
+        ! cmp -s crates/esm-http/src/httpserver/favicon.ico "$UPSTREAM_DIR/VictoriaMetrics/lib/httpserver/favicon.ico" ;;
     fmt) cargo fmt --all -- --check ;;
     clippy) cargo clippy --workspace --all-targets --locked -- -D warnings ;;
     build) cargo build --release --locked --workspace ;;
@@ -53,11 +53,11 @@ run_gate() {
     manifest) tools/test_manifest.py gen && unchanged docs/tests && tools/test_manifest.py check --complete ;;
     licenses) tools/third_party_licenses.py > "$TMPDIR/licenses" && cp "$TMPDIR/licenses" THIRD_PARTY_LICENSES.txt && unchanged THIRD_PARTY_LICENSES.txt ;;
     help) tools/compare_help.py --no-build ;;
-    web-interface) tools/build_esmui.sh && unchanged crates/vm-app-select ;;
-    mergeset-format) crates/vm-mergeset/interop/run.sh ;;
-    storage-format) crates/vm-storage/gocompat/run.sh check ;;
+    web-interface) tools/build_esmui.sh && unchanged crates/esm-app-select ;;
+    mergeset-format) crates/esm-mergeset/interop/run.sh ;;
+    storage-format) crates/esm-storage/gocompat/run.sh check ;;
     tenant-format) tools/tenant_format/run.sh && unchanged crates ;;
-    tenant-exchange) cargo build --release --locked -p vm-storage-cluster --example exchange &&
+    tenant-exchange) cargo build --release --locked -p esm-storage-cluster --example exchange &&
       tools/tenant_format/exchange.py "$GO_CLUSTER" "$BIN/examples/exchange" ;;
     zstd-format) tools/zstd_cross_check/run.sh && unchanged crates ;;
     apptest-single) apptest "$BIN/esmetrics" ;;
@@ -65,14 +65,14 @@ run_gate() {
     responses) tools/compare_responses.py --rust "$BIN/esmetrics" ;;
     responses-cluster) tools/compare_cluster_tsbs.py --rust "$BIN" ;;
     # Aggregates of 1s depend on the time of the start: Go against Go also differs in a part of the runs.
-    vmagent) for _ in 1 2 3 4; do
-        tools/compare_vmagent.py --go "$GO_UTILS/vmagent-prod" --rust "$BIN/esmagent" && return
-        echo "=== compare_vmagent.py failed"
+    esmagent) for _ in 1 2 3 4; do
+        tools/compare_esmagent.py --go "$GO_UTILS/vmagent-prod" --rust "$BIN/esmagent" && return
+        echo "=== compare_esmagent.py failed"
       done; return 1 ;;
-    vmctl) tools/compare_vmctl.py "$GO_UTILS/vmctl-prod" "$BIN/esmctl" ;;
-    vmstorage) avoid_midnight; tools/cluster_compat.py "$GO_CLUSTER" "$BIN/esstorage" ;;
-    vminsert) avoid_midnight; tools/vminsert_compat.py "$GO_CLUSTER" "$BIN/esinsert" ;;
-    vmselect) avoid_midnight; tools/vmselect_compat.py "$GO_CLUSTER" "$BIN/esselect" ;;
+    esmctl) tools/compare_esmctl.py "$GO_UTILS/vmctl-prod" "$BIN/esmctl" ;;
+    esstorage) avoid_midnight; tools/cluster_compat.py "$GO_CLUSTER" "$BIN/esstorage" ;;
+    esinsert) avoid_midnight; tools/esinsert_compat.py "$GO_CLUSTER" "$BIN/esinsert" ;;
+    esselect) avoid_midnight; tools/esselect_compat.py "$GO_CLUSTER" "$BIN/esselect" ;;
     mixed-cluster) avoid_midnight; tools/mixed_cluster.py "$GO_CLUSTER" "$BIN" ;;
   esac
 }

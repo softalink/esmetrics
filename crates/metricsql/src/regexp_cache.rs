@@ -4,8 +4,8 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, LazyLock, OnceLock};
 
 use anyhow::{Result, anyhow};
+use esm_util::regexutil::syntax;
 use parking_lot::RwLock;
-use vm_util::regexutil::syntax;
 
 use crate::go_regex::Regexp;
 
@@ -43,7 +43,7 @@ static REGEXP_CACHE: LazyLock<Arc<RegexpCache>> = LazyLock::new(|| {
     let gauge = |name: &str, f: fn(&RegexpCache) -> f64| {
         let rc = Arc::clone(&rc);
         let name = format!("{name}{{type=\"promql/regexp\"}}");
-        vm_runtime::metrics::register_gauge(&name, move || f(&rc));
+        esm_runtime::metrics::register_gauge(&name, move || f(&rc));
     };
     gauge("vm_cache_requests_total", |rc| rc.requests() as f64);
     gauge("vm_cache_misses_total", |rc| rc.misses() as f64);

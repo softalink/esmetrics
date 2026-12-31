@@ -35,7 +35,7 @@ pub(crate) fn default_with_arg_exprs() -> &'static Templates {
                 let mut p = Parser::new(s);
                 match p.lex.next().and_then(|()| p.parse_with_arg_expr()) {
                     Ok(wa) => Arc::new(wa),
-                    Err(err) => vm_runtime::panicf!("BUG: cannot parse {s:?}: {err}"),
+                    Err(err) => esm_runtime::panicf!("BUG: cannot parse {s:?}: {err}"),
                 }
             })
             .collect()

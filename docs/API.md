@@ -1,23 +1,23 @@
 # Crate API notes for porting agents (written by the crate authors)
 
-## vm-runtime, vm-fs
+## esm-runtime, esm-fs
 The existing API (flag!, counter!, infof! and the other log macros, clock, metrics::get_or_create_counter, register_gauge, write_prometheus) keeps its signatures. Behaviour changes: repeated flags now follow Go (last value wins, arrays append), and counter! metrics are now exported at 0 before first use.
 
 STARTUP ORDER: envflag::parse() -> buildinfo::init() -> logger::init(). Do not read any flag before parse(), because Flag::get freezes the value and a later set fails. memory::allowed() and filestream buffers read memory flags on first use.
 
-FLAGS: flag!(X: T, name, default, description [, hint = "2x CPU cores"]). Pass Go's raw description; array, Bytes, duration and Password types append Go's suffix text themselves. Value types in vm_runtime::flagutil: ArrayString, ArrayBool, ArrayInt::new(def), ArrayDuration::new(def), ArrayBytes::new(def), Bytes::new(def) (field .n), DictInt::new(def), RetentionDuration::new("1M"), ExtendedDuration::new("0"), Password::new("flagName") (read with .get_password()). Int array and dict values are i64. Also flagutil::{usage, print_defaults, write_flags (for /flags), register_secret_flag, is_secret_flag, parse_bytes, parse_json_map}.
+FLAGS: flag!(X: T, name, default, description [, hint = "2x CPU cores"]). Pass Go's raw description; array, Bytes, duration and Password types append Go's suffix text themselves. Value types in esm_runtime::flagutil: ArrayString, ArrayBool, ArrayInt::new(def), ArrayDuration::new(def), ArrayBytes::new(def), Bytes::new(def) (field .n), DictInt::new(def), RetentionDuration::new("1M"), ExtendedDuration::new("0"), Password::new("flagName") (read with .get_password()). Int array and dict values are i64. Also flagutil::{usage, print_defaults, write_flags (for /flags), register_secret_flag, is_secret_flag, parse_bytes, parse_json_map}.
 
 LOGGING: logger::with_throttler(name, dur).warnf(format_args!(..)) / .errorf(..). Logger settings apply only after logger::init.
 
 QUERY TRACER: Tracer::new(enabled, format_args!(..)), then new_child, printf, donef (all take format_args!), done, add_json(&[u8]), to_json(), to_string(). Methods take &self; Tracer is Clone and Send.
 
-METRICS: vm_runtime::metrics::{Set, register_set, unregister_set, new_/get_or_create_ counter, float_counter, gauge, histogram, summary(_ext), Fast (valyala histogram), write_process_metrics, expose_metadata, validate_metric}. Histogram/Summary::update_duration takes a start from clock::now_nanos(). float_counter! is new. For package-level metrics that must show at 0, use inventory::submit!{ metrics::Init(|| ..) }. appmetrics::write_prometheus_metrics(&mut String) is the /metrics page.
+METRICS: esm_runtime::metrics::{Set, register_set, unregister_set, new_/get_or_create_ counter, float_counter, gauge, histogram, summary(_ext), Fast (valyala histogram), write_process_metrics, expose_metadata, validate_metric}. Histogram/Summary::update_duration takes a start from clock::now_nanos(). float_counter! is new. For package-level metrics that must show at 0, use inventory::submit!{ metrics::Init(|| ..) }. appmetrics::write_prometheus_metrics(&mut String) is the /metrics page.
 
 OTHER: cgroup::available_cpus() stands in for GOMAXPROCS. memory::{allowed, remaining}() return usize. ratelimiter::RateLimiter::new(limit, Arc<Counter>, crossbeam Receiver<()>). procutil::{wait_for_sigterm, new_sighup_chan, self_sighup}. syncwg::WaitGroup::{add, done, wait, wait_and_block}. envtemplate::{replace_string, lookup_env}. gofmt has Go's %g, %.3e, %q, Unquote and Duration.String. metricsql's PositiveDurationValue is duplicated privately in flagutil/duration.rs.
 
-VM-FS: vm_fs::fs::{must_sync_path, must_sync_path_and_parent_dir, must_write_sync, must_write_atomic, is_temporary_file_name, must_mkdir_*, must_read_dir, must_remove_dir, must_stop_dir_remover, is_partially_removed_dir, must_hard_link_files, must_symlink_relative, must_copy_*, must_create_flock_file (keep the File alive), must_get_free_space, register_path_fs_metrics, must_read_data, must_write_data, ReaderAt::open(path), MustReadAtCloser::must_read_at(&mut buf, off: u64), ParallelReaderAtOpener, must_close_parallel}. vm_fs::fs::fscore re-exports vm_runtime::fscore.
+VM-FS: esm_fs::fs::{must_sync_path, must_sync_path_and_parent_dir, must_write_sync, must_write_atomic, is_temporary_file_name, must_mkdir_*, must_read_dir, must_remove_dir, must_stop_dir_remover, is_partially_removed_dir, must_hard_link_files, must_symlink_relative, must_copy_*, must_create_flock_file (keep the File alive), must_get_free_space, register_path_fs_metrics, must_read_data, must_write_data, ReaderAt::open(path), MustReadAtCloser::must_read_at(&mut buf, off: u64), ParallelReaderAtOpener, must_close_parallel}. esm_fs::fs::fscore re-exports esm_runtime::fscore.
 
-vm_fs::filestream::{Reader::must_open/open_at, Writer::must_create/open_at, traits ReadCloser and WriteCloser, ParallelFileCreator, ParallelFileOpener, ParallelStreamWriter}. Close is RAII: dropping a Writer flushes and fsyncs, and must_close(self) is an explicit drop. In-memory parts (Go's ByteBuffer or chunkedbuffer) still need impls of ReadCloser, WriteCloser and MustReadAtCloser, added by whoever owns those types or in vm-fs.
+esm_fs::filestream::{Reader::must_open/open_at, Writer::must_create/open_at, traits ReadCloser and WriteCloser, ParallelFileCreator, ParallelFileOpener, ParallelStreamWriter}. Close is RAII: dropping a Writer flushes and fsyncs, and must_close(self) is an explicit drop. In-memory parts (Go's ByteBuffer or chunkedbuffer) still need impls of ReadCloser, WriteCloser and MustReadAtCloser, added by whoever owns those types or in esm-fs.
 
 After review:
 - logger::log(level, file, line, format, args): new `format: &str` parameter. The infof!/warnf!/errorf!/fatalf!/panicf! syntax is unchanged; the first argument must be a format string literal (or concat!).
@@ -27,13 +27,13 @@ After review:
 - vm_fs filestream::Writer fails permanently after its first write error, and must_close/drop then panics, as in Go.
 - envtemplate::replace_bytes now preserves non-UTF-8 bytes; public signatures there are unchanged.
 
-## vm-util, vm-cache
+## esm-util, esm-cache
 regexutil
 - The task suggested regex-syntax for simplification, but the Go tables assert Go's regexp/syntax parse tree and string forms, which regex-syntax cannot produce. So Go's parser, printer and simplifier are ported in regexutil::syntax (parse, Regexp, Op, flags). regex-syntax supplies the Unicode tables; matching runs on the regex crate.
 - API: Regex::new / PromRegex::new -> Result, match_string(&str), Display; Regex::get_literals; compile(expr) -> CompiledRegex::is_match (use it instead of Regex::new from the regex crate wherever Go semantics matter); simplify_regex / simplify_prom_regex -> (String, String); get_or_values_regex / get_or_values_prom_regex -> Vec<String> (empty = Go nil); remove_start_end_anchors.
 - Matching takes &str only; callers holding non-UTF-8 label bytes must convert first.
 
-vm-util
+esm-util
 - bytesutil: intern_string, intern_bytes (lossy UTF-8), itoa and FastStringTransformer::transform return Arc<str>. FastStringMatcher::matches. ByteBuffer { b: Vec<u8> }, read_from, write_to, new_reader; ByteBufferPool. resize_* take &mut Vec<u8> and zero new bytes.
 - pool::Pool<T> (bounded; get, get_or, put). slicesutil::{extend_capacity, set_length, Buffer, BufferPool}. leveledbytebufferpool::{get, put}. chunkedbuffer::{get, put, Buffer}; Buffer::write_to returns (bytes_written, io::Result<()>).
 - uint64set::Set: add, add_multi, has, del, len, union, union_may_own(a: Set) (consumes its argument), intersect, subtract, for_each, append_to(&self, &mut Vec<u64>), marshal, unmarshal, size_bytes, Clone, PartialEq. Go's nil set is Set::default().
@@ -41,13 +41,13 @@ vm-util
 - atomicutil::{CachePadded, Uint64, Slice<T>}. Slice::get returns an Arc and takes a read lock, so keep the handle per worker. bloomfilter::Limiter::add also takes a read lock.
 - stringsutil: json_string, append_json_string, less_natural, limit_string_len, append_lowercase(&mut Vec<u8>, &str). Also bufferedwriter::get(w), ioutil::{get_first_byte_reader, get_limited_reader}, timerpool::{get, put}, fasttime::{unix_timestamp, unix_date, unix_hour}.
 
-vm-cache
+esm-cache
 - fastcache::Cache: new, set, get(&mut Vec<u8>, k) (appends), has_get, has, del, set_big, get_big, reset, update_stats(&mut Stats), save_to_file[_concurrent], load_from_file[_max_bytes|_or_new]. Big-value stats are in Stats::big.
 - workingsetcache::Cache: new, load, get, has, set, get_big, set_big, must_save, stop(&self) (also on drop), reset, mode() -> u32, update_stats. run_due_tasks and generations are #[doc(hidden)] test hooks standing in for synctest.Wait.
 - lrucache::Cache<E: Entry> and blockcache::Cache<B: Block> store and return Arc values. blockcache::Key { part: u64, offset: u64 }: part must be a unique id per part (for example its address).
 
 Local copies for the owning crates to reconcile
-- metricsql.DurationValue (vm_util::timeutil), the netutil trivial-network-error check (bufferedwriter), the cgroup CPU count (vm_cache::available_cpus via std::thread::available_parallelism, which may round a fractional quota differently from Go), and fs exists/remove-dir via std::fs instead of vm-fs.
+- metricsql.DurationValue (esm_util::timeutil), the netutil trivial-network-error check (bufferedwriter), the cgroup CPU count (esm_cache::available_cpus via std::thread::available_parallelism, which may round a fractional quota differently from Go), and fs exists/remove-dir via std::fs instead of esm-fs.
 
 Flags registered with Go names: internStringMaxLen, internStringDisableCache, internStringCacheExpireDuration, blockcache.missesBeforeCaching, prevCacheRemovalPercent, cacheExpireDuration.
 
@@ -60,7 +60,7 @@ Changes that affect later crates:
 - Regex::new and PromRegex::new validate by parsing only. A pattern the Go parser accepts is no longer rejected for compiled size.
 - Literal substring search uses libc::memmem through one unsafe block with a SAFETY comment. No new dependencies.
 
-## vm-encoding
+## esm-encoding
 GENERAL
 - Append-style functions take `dst: &mut Vec<_>` and append. Most decoders leave dst unchanged on error; snappy::decode replaces dst and clears it. Errors are anyhow, so print them with {:#} to get the whole chain as in Go.
 - There are no Get/Put pools (Int64s, Uint64s, Uint32s, Float64s, zstd Reader/Writer) and no Extend*Capacity: keep your own Vec and reuse it.
@@ -88,7 +88,7 @@ snappy
 - decode(dst, src, max_size) and encode(dst, src) replace dst; encode is an addition. A limit of 0 means unlimited.
 
 OTHER
-- vm-encoding no longer lists vm-util as a dependency, so Cargo.lock changed by one line.
+- esm-encoding no longer lists esm-util as a dependency, so Cargo.lock changed by one line.
 - src/go_rand.rs with testdata/go_rand.bin is a test-only port of Go's math/rand (seeded source, NormFloat64, Int63n, Float64), checked against Go 1.27.5. Other crates that port tests using rand.NewSource may want to share it.
 
 ## metricsql
@@ -119,7 +119,7 @@ For the server and promql ports:
 - Call register_regexp_cache_metrics() at startup; Go registers these gauges at init.
 - Regexp derefs to regex::Regex, and as_str() returns the Go source. Go and Rust replacement-template syntax differ ($1x, for example), so label_replace needs care.
 - parse takes &str, so the HTTP layer must handle non-UTF-8 input.
-- New crate dependencies: vm-runtime (metrics) and parking_lot.
+- New crate dependencies: esm-runtime (metrics) and parking_lot.
 
 After review:
 Breaking changes, with no other crate depending on metricsql yet:
@@ -129,7 +129,7 @@ Breaking changes, with no other crate depending on metricsql yet:
 
 For consumers: label names and values may be invalid UTF-8. To match such input the way Go's regexp does, convert each invalid byte to one U+FFFD first. `String::from_utf8_lossy` is not the same, because it can merge several bytes into one replacement character.
 
-## vm-mergeset
+## esm-mergeset
 Exports of vm_mergeset: Table, TableSearch, TableMetrics, Item, PrepareBlockCallback, FlushCallback, set_index_blocks_cache_size, set_data_blocks_cache_size, set_data_blocks_sparse_cache_size (all take usize; 0 = default).
 
 TYPES
@@ -155,7 +155,7 @@ TABLESEARCH (Default, reusable; owns references to parts, so it doesn't borrow t
 - item(&self) -> &[u8], valid until the next call that moves the cursor.
 - must_close(&mut self); also done on drop.
 
-DEPENDENCIES: vm-mergeset now uses serde and serde_json, with tempfile for tests (all workspace dependencies), and no longer lists crossbeam-channel.
+DEPENDENCIES: esm-mergeset now uses serde and serde_json, with tempfile for tests (all workspace dependencies), and no longer lists crossbeam-channel.
 
 After review:
 No signature changes. There are two deliberate differences from Go v1.159.0:
@@ -163,10 +163,10 @@ No signature changes. There are two deliberate differences from Go v1.159.0:
 (2) Data blocks with items_block_size == 0 (all items identical) bypass the indexdb/dataBlocks and dataBlocksSparse caches, so they do not count in those caches' request and miss metrics.
 The on-disk format is unchanged. Go v1.159.0 still returns wrong items for tables containing such blocks, whichever program wrote them; that is a bug in Go's reader.
 
-## vm-storage-data
+## esm-storage-data
 MODULES
-- vm_storage::storage::{tsid, time, block, block_header, block_ref, block_stream_reader, block_stream_writer, merge, dedup, inmemory_part, part, part_header, metaindex_row, raw_row, partition, partition_search, metric_name, tag_filters, index_key, filenames, metricnamestats, metricsmetadata}
-- vm_storage::{snapshotutil, timeserieslimits, backupnames}
+- esm_storage::storage::{tsid, time, block, block_header, block_ref, block_stream_reader, block_stream_writer, merge, dedup, inmemory_part, part, part_header, metaindex_row, raw_row, partition, partition_search, metric_name, tag_filters, index_key, filenames, metricnamestats, metricsmetadata}
+- esm_storage::{snapshotutil, timeserieslimits, backupnames}
 - New dependencies, all from the workspace: flate2, serde, serde_json, xxhash-rust; tempfile for tests.
 
 PARTITION
@@ -195,7 +195,7 @@ INDEX HELPERS (from index_db.go, needed by tag_filters; extend rather than dupli
 METRICS TO EXPORT IN STORAGE
 - dedup::DEDUPS_DURING_MERGE; block_stream_writer::{TIMESTAMPS_BLOCKS_MERGED, TIMESTAMPS_BYTES_SAVED}; tag_filters::{COMPOSITE_FILTER_SUCCESS_CONVERSIONS, COMPOSITE_FILTER_MISSING_CONVERSIONS, regexp_cache_*, regexp_prefixes_cache_*}.
 
-SIDE PACKAGES (no dependency on vm-protocol)
+SIDE PACKAGES (no dependency on esm-protocol)
 - timeserieslimits::is_exceeding takes a cloneable ExactSizeIterator of (name, value) byte slices. is_metric_metadata_exceeding(name, help, unit) and is_prometheus_metadata_exceeding(metric, help) take byte slices.
 - metricnamestats::Tracker: Go's nil tracker is Option<Tracker> at the caller. `le` is Option<u64> (Go's negative value is None). must_close(self) saves the state.
 - metricsmetadata::Row.metric_type is u32 (prompb.MetricType). Storage::get returns Vec<Arc<Row>>, and limit 0 means unlimited. clean_by_timeout is a hidden hook for fake-clock tests.
@@ -205,17 +205,17 @@ SIDE PACKAGES (no dependency on vm-protocol)
 After review:
 No public API change. The new find() is private to storage::tag_filters. From the review, for the next agent (not changed or verified here): timeserieslimits::is_exceeding has no limits before init(), while Go's package defaults are 40 labels, 256-byte names and 4096-byte values, so init() must run before the self-scraper.
 
-## vm-http
-## vm-http
+## esm-http
+## esm-http
 
-SERVER (`vm_http::httpserver`)
+SERVER (`esm_http::httpserver`)
 - `serve(&addrs, handler(|w: &mut ResponseWriter, r: &mut Request| -> bool {..}), ServeOptions{use_proxy_protocol, disable_builtin_routes})` binds synchronously (fatal on error), logs "started server at http://<addr>/" and returns. `local_addr(addr)` gives the bound port for ":0". `stop(&addrs)` does the graceful shutdown. The app declares -httpListenAddr itself and calls `check_health(&addrs)` for -healthcheck.
 - Request: public fields `method, url (url.path is decoded and has pathPrefix removed), request_uri, headers, host, remote_addr, content_length, body`. `body: Body` implements `Read`, streams from the socket and can be moved to another thread. Methods: `path(), header(name), query(), form_value(key) (&mut self), form(), post_form(), parse_form(), basic_auth(), is_canceled(), cancel_channel()`. Tests: `Request::new(method, target)?.with_header(..).with_body(..)` and `ResponseWriter::recorder()` with `status()/headers()/body()`.
 - ResponseWriter implements `io::Write`; `set_header, headers_mut, write_header(status), error(msg, status) (http.Error), flush, abort, started()`. gzip, chunking, Content-Length and Content-Type sniffing are automatic. `write!` on it needs `use std::io::Write`.
 - Errors: `errorf(w, r, &anyhow::Error)`, `send_error`, `with_status_code(err, code)`, `invalid_param_error`, `send_prometheus_error(w, r, &err)`, `UserReadableError{err}`, `redirect`, `get_quoted_remote_addr`, `get_request_uri(&mut r)`, `log_error`, `write_api_help`.
 - Also `check_auth_flag(w, r, &Password)`, `check_basic_auth`, `check_csrf`, `enable_cors`, `get_path_prefix`, `register_auth_key_protected_paths(f)` (once, before serve), `parse_path(_and_headers)`, `is_tls(idx)`. The built-in routes include /metrics (appmetrics) and /flags.
 
-CLIENT (`vm_http::client`)
+CLIENT (`esm_http::client`)
 - `Request::new(method, url)?.with_body(bytes)`, fields `headers, host, deadline`. `Client{transport: Arc<dyn RoundTripper>, timeout, follow_redirects}`, `Client::default().send(req)`. Non-2xx is not an error. `Response{status, headers, content_length, body: Box<dyn Read + Send>}`, `.bytes()`. `Response::new(status, body)` for fake round trippers.
 - `Transport::default()` then assign fields (`dial, tls, proxy: Proxy::{Environment,None,Url}, proxy_auth, disable_keep_alives, max_idle_conns_per_host, response_header_timeout, disable_compression`). It can't be built with struct update syntax. gzip is requested and decoded transparently.
 - `read_file_or_http` / `read_password_from_file_or_http` (with https), `fetch_url`.
@@ -231,7 +231,7 @@ OTHER
 - `pushmetrics::{init_secret_flags (before logger init), init, init_with, stop, stop_and_push}`.
 - `awsapi::{Config::new(ConfigOptions), get_ec2_api_response, sign_request(&mut Request, payload_hash), hash_hex, Filter, get_filters_query_string, xml::parse}` (the XML reader is reusable for EC2 responses).
 - `htmlcomponents::{common_header, navbar, error_notification}(&mut String, ..)`.
-- `handshake::{Conn, SocketConn, pipe, BufferedConn, vminsert_*/vmselect_* , is_tcp_healthcheck, is_client_network_error}`; deadlines are `vm_runtime::clock::monotonic_nanos` values.
+- `handshake::{Conn, SocketConn, pipe, BufferedConn, vminsert_*/vmselect_* , is_tcp_healthcheck, is_client_network_error}`; deadlines are `esm_runtime::clock::monotonic_nanos` values.
 
 STARTUP: nothing extra is needed besides `pushmetrics::init_secret_flags()` and `pushmetrics::init()`.
 
@@ -245,7 +245,7 @@ After review:
 - Chunked parsing is now as strict as Go's on the client as well as the server.
 - Client TLS handshakes now happen at connect time, limited to 10 s or the request deadline if sooner. The server limits its handshake to 5 s.
 
-## vm-protocol
+## esm-protocol
 STARTUP
 - Call protoparser::protoparserutil::start_unmarshal_workers() and stop_unmarshal_workers(). Without workers, stream parsers run inline on the calling thread.
 - Call protoparser::opentelemetry::stream::init_decode_options() after flag parsing.
@@ -260,7 +260,7 @@ OTHER PARSERS
 - graphite, opentsdb, opentsdbhttp and csvimport share protoparser::rows::Rows: Row { metric, tags: &[prompb::Label], value, timestamp }.
 - vmimport and zabbixconnector give &[Row] with owned bytes. datadog* and newrelic give owned structs.
 - promremotewrite::stream::parse and opentelemetry::stream::parse_stream give &prompb::WriteRequest: timeseries() yields { labels, samples }, plus metadata. The OpenTelemetry callback can run several times per request.
-- native::stream::parse gives Block { metric_name, data, time_range } undecoded. The callback must decode them with vm-storage, filter by time range, and return the row count or BlockError::{Parse, Process}.
+- native::stream::parse gives Block { metric_name, data, time_range } undecoded. The callback must decode them with esm-storage, filter by time range, and return the row count or BlockError::{Parse, Process}.
 
 HTTP LAYER
 - Parsers take impl Read plus plain strings (encoding, content type, CSV format arg), not a request object.
@@ -275,18 +275,18 @@ LABELS AND RELABELING
 - IfExpression::{parse, from_metric_expr, matches}.
 
 SHARED HELPERS
-- vm_protocol::fastfloat is a port of valyala fastfloat. Other crates should use it instead of str::parse where Go does.
+- esm_protocol::fastfloat is a port of valyala fastfloat. Other crates should use it instead of str::parse where Go does.
 
 After review:
-Public breaks. No other crate in this worktree uses vm-protocol, but branches that add users need these.
+Public breaks. No other crate in this worktree uses esm-protocol, but branches that add users need these.
 - ingestserver::opentsdbhttp: HttpRequest is now HttpRequest<'a> { uri, content_encoding, body: &'a mut dyn Read }, and HttpHandler takes &mut HttpRequest<'_>. The handler must read the body and enforce size limits, which protoparser::opentsdbhttp::stream::parse(req.body, ..) does.
 - ingestserver::ConnsMap::add takes &Arc<TcpStream>.
 - protoparser::vmimport: unmarshal_rows is removed. Use Rows::unmarshal(&block), iter() yielding Row { tags, values, timestamps }, and recycle(). Tag has Cow fields, and the stream callback takes &Rows.
 - protoparser::zabbixconnector: unmarshal_rows is removed. Use Rows::unmarshal(&block, &mut scratch, &options). Row and Tag are borrowed, and the stream callback takes &Rows.
 - promrelabel::ParsedConfigs::apply and apply_debug now borrow the configs for the labels' lifetime (&'a self), so the configs must outlive the label vector.
 
-## vm-promql
-All in vm_promql::promql.
+## esm-promql
+All in esm_promql::promql.
 
 Running a query: `exec(&Tracer, &EvalConfig, q, is_first_point_only) -> Result<Vec<Timeseries>>`. It returns Timeseries { metric_name, values, timestamps: Arc<[i64]> } in place of netstorage.Result, with tags sorted. EvalConfig::storage (Option<Arc<dyn QueryStorage>>) must be set on every config, even for queries without a selector, because subqueries take the worker count from it. `adjust_start_end(start, end, step)` and `validate_max_points_per_series` are for the Prometheus handlers.
 
@@ -306,20 +306,20 @@ Startup: call parse_cache::register_metrics() and metricsql::register_regexp_cac
 
 Flags registered here now (registering them again panics): search.disableCache, search.maxPointsSubqueryPerTimeseries, search.maxMemoryPerQuery, search.logQueryMemoryUsage, search.noStaleMarkers, search.minWindowForInstantRollupOptimization, search.maxBinaryOpPushdownLabelValues, search.maxResponseSeries, search.disableImplicitConversion, search.logImplicitConversion, search.cacheTimestampOffset, search.disableAutoCacheReset, search.resetRollupResultCacheOnStartup, in addition to the ones from the function library.
 
-Workspace: Cargo.lock changed because vm-promql now depends on vm-fs and has a serde_json dev-dependency.
+Workspace: Cargo.lock changed because esm-promql now depends on esm-fs and has a serde_json dev-dependency.
 
 After review:
-vm_promql::searchutil::Deadline has new methods: cancel() (no effect once the deadline has passed), is_done() (canceled or timed out) and err() -> Option<anyhow::Error>. exceeded() still means timeout only, so callers that must stop should use is_done() or err().
+esm_promql::searchutil::Deadline has new methods: cancel() (no effect once the deadline has passed), is_done() (canceled or timed out) and err() -> Option<anyhow::Error>. exceeded() still means timeout only, so callers that must stop should use is_done() or err().
 
-New vm_promql::promql::CanceledError ("context canceled"): the HTTP layer should detect it with err.downcast_ref::<CanceledError>() and neither count nor log the request.
+New esm_promql::promql::CanceledError ("context canceled"): the HTTP layer should detect it with err.downcast_ref::<CanceledError>() and neither count nor log the request.
 
 The QueryStorage and SeriesSet signatures are unchanged; the SeriesSet docs now require returning Deadline::err when stopping early.
 
 Evaluation threads: at most 1024 per process. The extra stack-size thread that exec starts for long queries is not counted, and exec returns an error if it cannot start.
 
-crates/vm-runtime/src/tz/zoneinfo.zip (408467 bytes) is lib/time/zoneinfo.zip from the Go 1.27.5 toolchain (tzdata 2026c), byte-identical to the data in its time/tzdata package. It is embedded with include_bytes!, adds no dependency, and should be updated when the pinned Go version changes. Other crates that need Go time zone behaviour cannot use it yet, because the loader is crate-private.
+crates/esm-runtime/src/tz/zoneinfo.zip (408467 bytes) is lib/time/zoneinfo.zip from the Go 1.27.5 toolchain (tzdata 2026c), byte-identical to the data in its time/tzdata package. It is embedded with include_bytes!, adds no dependency, and should be updated when the pinned Go version changes. Other crates that need Go time zone behaviour cannot use it yet, because the loader is crate-private.
 
-## vm-storage (index)
+## esm-storage (index)
 OPENING
 - IndexDbEnv::new(disable_per_day_index, min_timestamp_for_composite_index, is_read_only: Arc<AtomicBool>, metric_id_cache, metric_name_cache) holds everything the index needs from the storage. The storage creates or loads both workingsetcache::Cache values, and must save and stop them itself via the public fields env.metric_id_cache (MetricID->TSID) and env.metric_name_cache. Entries use Go's in-memory layout.
 - Pass the same Arc<AtomicBool> to PartitionEnv.is_read_only and to IndexDbEnv.
@@ -354,8 +354,8 @@ TESTS
 - With FakeClock, call run_due_rotations() on the metric id caches after advancing the time.
 - Tests that call set_dedup_interval need their own test binary, because the interval is process-wide.
 
-## vm-storage (storage, table, search, ingestion)
-All names below are in vm_storage::storage. ctx is partition::CancelCheck = &(dyn Fn() -> Result<()> + Sync). qt is &Tracer. Names and values are bytes.
+## esm-storage (storage, table, search, ingestion)
+All names below are in esm_storage::storage. ctx is partition::CancelCheck = &(dyn Fn() -> Result<()> + Sync). qt is &Tracer. Names and values are bytes.
 
 OPENING
 - Storage::must_open(path, OpenOptions { .. }) -> Arc<Storage>. Zero Duration or usize fields mean defaults (max retention, 2 days of future retention, 1h prefill, no limits).
@@ -385,13 +385,13 @@ METRICS
 - s.update_metrics(&mut Metrics). Fields have Go's names in snake_case, except: tsid_cache, metric_id_cache and metric_name_cache are CacheMetrics structs. table_metrics.total is Go's embedded partitionMetrics, table_metrics.last_partition is LastPartition, and the index metrics are in .index_db_metrics.
 
 TESTS
-- crates/vm-storage/tests/testutil/mod.rs has the shared helpers (generate_metric_rows, check_search_result, convert_to_legacy, tag_filters, date and others). Unit tests use it as crate::testutil.
+- crates/esm-storage/tests/testutil/mod.rs has the shared helpers (generate_metric_rows, check_search_result, convert_to_legacy, tag_filters, date and others). Unit tests use it as crate::testutil.
 - With FakeClock: advance the clock in steps and call s.run_due_tasks() after each step; see Clock::sleep in tests/storage_synctest.rs. Flushing of parts to files is not covered by it, so poll for that.
 - Hidden hooks (#[doc(hidden)]): curr_hour_metric_ids, next_day_metric_ids, pending_next_day_metric_ids_len, update_curr_hour_metric_ids, reset_and_save_tsid_cache, legacy_index_dbs, legacy_must_rotate_index_db, search_index_dbs. s.table() is a regular public method.
-- Compatibility and benchmarks: crates/vm-storage/gocompat/run.sh check | bench | bench-index | bench-ingest (GOCOMPAT_STEPS sets the samples per series, 1000 by default).
+- Compatibility and benchmarks: crates/esm-storage/gocompat/run.sh check | bench | bench-index | bench-ingest (GOCOMPAT_STEPS sets the samples per series, 1000 by default).
 
 ## impl:streamaggr
-vm-streamaggr (items are re-exported at the crate root from `vm_streamaggr::streamaggr`):
+esm-streamaggr (items are re-exported at the crate root from `esm_streamaggr::streamaggr`):
 - `PushFunc = Arc<dyn Fn(&[prompb::TimeSeries]) + Send + Sync>`. It may be called concurrently.
 - `load_from_file(path, push_func, Option<Options>, alias)` and `load_from_data(data, ..)` return `Result<Aggregators>`.
 - `Aggregators::push(&self, &[TimeSeries], &mut Vec<u32>)` sets match_idxs[i] to 1 for series that were used.
@@ -402,12 +402,12 @@ vm-streamaggr (items are re-exported at the crate root from `vm_streamaggr::stre
 - The app layer must pass an `alias` free of secrets, because it becomes the `url` metric label.
 - The crate registers the flag `streamAggr.labelsCleanupWindow`, so do not register it again. All other streamAggr.* flags belong to the app.
 
-Requests for vm-protocol: a public YAML node-level API for `IfExpression` and `RelabelConfig`. Today this crate re-emits sub-nodes as flow YAML and passes them to the byte parsers.
+Requests for esm-protocol: a public YAML node-level API for `IfExpression` and `RelabelConfig`. Today this crate re-emits sub-nodes as flow YAML and passes them to the byte parsers.
 
 ## impl:graphite
-vm_graphite::graphite
+esm_graphite::graphite
 
-Storage: netstorage implements `GraphiteStorage: vm_promql::promql::QueryStorage` with label_values, graphite_tags, graphite_tag_values, tag_value_suffixes, search_metric_names, delete_series and register_metric_names(&[MetricNameRow { labels, timestamp }]). Each keeps the sorting, regexp filtering (GraphiteTags/GraphiteTagValues, applyGraphiteRegexpFilter), error texts and tracing of the Go netstorage function of the same name. Render queries pass the path as a TagFilter with key `__graphite__`.
+Storage: netstorage implements `GraphiteStorage: esm_promql::promql::QueryStorage` with label_values, graphite_tags, graphite_tag_values, tag_value_suffixes, search_metric_names, delete_series and register_metric_names(&[MetricNameRow { labels, timestamp }]). Each keeps the sorting, regexp filtering (GraphiteTags/GraphiteTagValues, applyGraphiteRegexpFilter), error texts and tracing of the Go netstorage function of the same name. Render queries pass the path as a TagFilter with key `__graphite__`.
 
 IMPORTANT for netstorage: graphite pulls series lazily. It calls search() and then run_parallel() on a thread of its own, and the SeriesFn callback BLOCKS until the consumer takes the series. run_parallel must therefore run callbacks on per-call threads, not on a shared bounded pool, or queries can deadlock. It must return the callback's error and stop (that is how unused searches are cancelled).
 
@@ -417,32 +417,32 @@ App router (vmselect main.go, not part of this crate): path routing and the /gra
 
 Flags registered here: search.maxGraphiteSeries, search.maxGraphitePathExpressionLen, search.graphiteStorageStep, search.graphiteMaxPointsPerSeries, search.maxGraphiteTagKeys, search.maxGraphiteTagValues.
 
-Small local helpers that may duplicate other crates: a RequestArgs adapter for vm_http::Request (graphite/request.rs), go_int, time.Parse layouts and calendar math (graphite/time.rs, uses libc::localtime_r in one unsafe block), QuoteMeta, and Regexp replacement expansion.
+Small local helpers that may duplicate other crates: a RequestArgs adapter for esm_http::Request (graphite/request.rs), go_int, time.Parse layouts and calendar math (graphite/time.rs, uses libc::localtime_r in one unsafe block), QuoteMeta, and Regexp replacement expansion.
 
-Workspace: vm-graphite now also depends on crossbeam-channel, inventory, libc, metricsql, rand, vm-protocol, plus dev-deps serde_json and xxhash-rust (the latter is unused and can be removed), all from [workspace.dependencies]; Cargo.lock changed.
+Workspace: esm-graphite now also depends on crossbeam-channel, inventory, libc, metricsql, rand, esm-protocol, plus dev-deps serde_json and xxhash-rust (the latter is unused and can be removed), all from [workspace.dependencies]; Cargo.lock changed.
 
 ## impl:hardening
-- `vm_util::httperror::ErrorWithStatusCode { err: anyhow::Error, status_code }` is the one status error. vm-http and vm-protocol re-export it; vm-protocol's `err` was a String before.
-- `vm_util::writeconcurrencylimiter` is the one limiter, re-exported as `vm_http::writeconcurrencylimiter` and `vm_protocol::writeconcurrencylimiter`.
+- `esm_util::httperror::ErrorWithStatusCode { err: anyhow::Error, status_code }` is the one status error. esm-http and esm-protocol re-export it; esm-protocol's `err` was a String before.
+- `esm_util::writeconcurrencylimiter` is the one limiter, re-exported as `esm_http::writeconcurrencylimiter` and `esm_protocol::writeconcurrencylimiter`.
 - `Histogram::update_duration` and `Summary::update_duration` now expect a `clock::monotonic_nanos()` start. Update docs/API.md, which says now_nanos.
-- New in vm-runtime: `redact::{url, query_values, is_secret_name, is_secret_header}`, `clock::coarse_secs`, `fscore::{HttpsFetcher, FetchFn}` (registered with `inventory::submit!`), `logger::{warnf_skipframes, errorf_skipframes, std_error_logger}`. `HttpServer`-style callers that warn on the caller's behalf should be `#[track_caller]`.
-- New: `vm_util::bytesutil::index(haystack, needle)`.
-- For the vm-promscrape owner: marshaled configs now mask secrets (inline TLS key, secret headers and params, URL credentials), so detect config changes by comparing parsed structs or raw file data, never masked YAML. `ProxyUrl`'s `Display` is redacted too.
+- New in esm-runtime: `redact::{url, query_values, is_secret_name, is_secret_header}`, `clock::coarse_secs`, `fscore::{HttpsFetcher, FetchFn}` (registered with `inventory::submit!`), `logger::{warnf_skipframes, errorf_skipframes, std_error_logger}`. `HttpServer`-style callers that warn on the caller's behalf should be `#[track_caller]`.
+- New: `esm_util::bytesutil::index(haystack, needle)`.
+- For the esm-promscrape owner: marshaled configs now mask secrets (inline TLS key, secret headers and params, URL credentials), so detect config changes by comparing parsed structs or raw file data, never masked YAML. `ProxyUrl`'s `Display` is redacted too.
 - `Url::redacted()` also masks a username without a password and secret query parameters. promauth `Config`'s Display string holds `sha256:` digests in place of secrets.
 - `promauth::yaml::mapping` and `fill` expand merge keys; `fill` may set a field more than once, and nested structs must be filled in place.
-- vm-http has a new dev-dependency on vm-protocol (Cargo.lock changed).
+- esm-http has a new dev-dependency on esm-protocol (Cargo.lock changed).
 
 ## fix:streamaggr
-New hidden public helper vm_streamaggr::testutil::cleanup_labels(). Every cleanup of the shared compressor in this crate must go through cleanup::cleanup_labels (not LC.cleanup()), otherwise cached label indexes become stale. Aggregators, Deduplicator, load_from_data and load_from_file keep their signatures.
+New hidden public helper esm_streamaggr::testutil::cleanup_labels(). Every cleanup of the shared compressor in this crate must go through cleanup::cleanup_labels (not LC.cleanup()), otherwise cached label indexes become stale. Aggregators, Deduplicator, load_from_data and load_from_file keep their signatures.
 
 ## fix:graphite
-No public API change: parse() is unchanged, and parse_nested and EvalConfig.depth are crate-internal. For the netstorage implementer: GraphiteStorage search() and SeriesSet::run_parallel() may now be called on the HTTP request thread (2 MiB stack) below up to 500 evaluation levels. 256 KiB of stack use in each is tested and fits, so keep them within that. Suggestion for vm-promql: if SeriesSet were Send, a search could run on the request thread and get its streaming thread only at first pull, which would make the hold-everything path much rarer.
+No public API change: parse() is unchanged, and parse_nested and EvalConfig.depth are crate-internal. For the netstorage implementer: GraphiteStorage search() and SeriesSet::run_parallel() may now be called on the HTTP request thread (2 MiB stack) below up to 500 evaluation levels. 256 KiB of stack use in each is tested and fits, so keep them within that. Suggestion for esm-promql: if SeriesSet were Send, a search could run on the request thread and get its streaming thread only at first pull, which would make the hold-everything path much rarer.
 
 ## fix:hardening
 New public items:
-- vm_runtime::flagutil::redact_args(&[String]) -> Vec<String>; it was moved from vm-http pprof.
-- vm_runtime::flagutil::shown_flag_value(name, value) -> Cow<str>; use it wherever a flag value is printed.
-- vm_util::bytesutil::FastStringTransformer::transform_with(s, |&S| -> R): reads the cached result without an Arc clone. The closure runs under a shard lock and must not use the same transformer.
+- esm_runtime::flagutil::redact_args(&[String]) -> Vec<String>; it was moved from esm-http pprof.
+- esm_runtime::flagutil::shown_flag_value(name, value) -> Cow<str>; use it wherever a flag value is printed.
+- esm_util::bytesutil::FastStringTransformer::transform_with(s, |&S| -> R): reads the cached result without an Arc clone. The closure runs under a shard lock and must not use the same transformer.
 
 Behaviour changes:
 - is_secret_flag is now always true for pushmetrics.url and pushmetrics.header.
@@ -457,9 +457,9 @@ Changed texts:
 
 docs/API.md was not edited, as it is outside my crates.
 
-## vm-promscrape
+## esm-promscrape
 APP LAYER (crate vm_promscrape)
-- Startup: parse flags, then start_unmarshal_workers() from vm_protocol, then init(push_data). push_data is Arc<dyn Fn(Option<&vm_http::auth::Token>, &prompb::WriteRequest) + Send + Sync> and may be called concurrently.
+- Startup: parse flags, then start_unmarshal_workers() from vm_protocol, then init(push_data). push_data is Arc<dyn Fn(Option<&esm_http::auth::Token>, &prompb::WriteRequest) + Send + Sync> and may be called concurrently.
 - stop() on shutdown sends no stale markers. SIGHUP reload and -promscrape.configCheckInterval are handled inside.
 - Also exported: check_config(), is_dry_run(), pending_scrape_configs(), write_config_data(&mut impl Write) for /config (secrets masked).
 - HTTP handlers: write_human_readable_targets_status (/targets), write_service_discovery, write_api_v1_targets(w, state, scrape_pool), write_target_response (returns Result), write_target_relabel_debug, write_metric_relabel_debug(w, r, rw_global, rw_url_list).
@@ -478,8 +478,8 @@ DELIBERATE DEVIATIONS FROM GO (secrets)
 - Target ids come from a counter instead of the pointer address.
 
 WORKSPACE
-- Cargo.lock changed: vm-promscrape now uses inventory, libc, serde_json and xxhash-rust, with dev-dependencies base64, flate2, rustls, rustls-pemfile and tempfile, all from the workspace list.
-- testdata/tls holds a copy of vm-http's test certificate and key for the TLS proxy tests.
+- Cargo.lock changed: esm-promscrape now uses inventory, libc, serde_json and xxhash-rust, with dev-dependencies base64, flate2, rustls, rustls-pemfile and tempfile, all from the workspace list.
+- testdata/tls holds a copy of esm-http's test certificate and key for the TLS proxy tests.
 No changes to the app-layer API of vm_promscrape.
 
 Crate-internal changes:
@@ -491,15 +491,15 @@ Crate-internal changes:
 
 New modules in discovery/: common, lazy (blanket SdConfig impl with one client map per mechanism), watch (Consul and Nomad service watchers), raw (stoppable HTTP client), filter.
 
-Dependencies: Cargo.toml and Cargo.lock now add base64, sha1 and serde to vm-promscrape, and move rustls and rustls-pemfile from dev-dependencies to dependencies (GCE JWT signing). All come from [workspace.dependencies].
+Dependencies: Cargo.toml and Cargo.lock now add base64, sha1 and serde to esm-promscrape, and move rustls and rustls-pemfile from dev-dependencies to dependencies (GCE JWT signing). All come from [workspace.dependencies].
 
-Test data: kubeconfig fixtures are copied to crates/vm-promscrape/testdata/kubeconfig.
-Changed in vm-promscrape: ConfigMap::get and ConfigMap::delete now take &ConfigKey (new type) instead of a usize address, and discovery::common::address is removed. New: Client::cancel(&Context), which cancels a context and interrupts its requests; Lazy::key(); discoveryutil/sockets.rs (dial_func and Sockets moved there); relabel_debug/html.rs; testdata/relabel_debug/*.html. write_metric_relabel_debug and write_target_relabel_debug keep their signatures and now serve HTML unless format=json.
+Test data: kubeconfig fixtures are copied to crates/esm-promscrape/testdata/kubeconfig.
+Changed in esm-promscrape: ConfigMap::get and ConfigMap::delete now take &ConfigKey (new type) instead of a usize address, and discovery::common::address is removed. New: Client::cancel(&Context), which cancels a context and interrupts its requests; Lazy::key(); discoveryutil/sockets.rs (dial_func and Sockets moved there); relabel_debug/html.rs; testdata/relabel_debug/*.html. write_metric_relabel_debug and write_target_relabel_debug keep their signatures and now serve HTML unless format=json.
 
 Requests to other crates:
-- vm-http: a configurable response-header size limit on Transport.
-- vm-http: redact token_url and proxy_url in OAuth2 errors at the source.
-- vm-protocol: quote highlighted label values as Go's quicktemplate %q does. The HTML renderer could also move there next to the JSON one.
+- esm-http: a configurable response-header size limit on Transport.
+- esm-http: redact token_url and proxy_url in OAuth2 errors at the source.
+- esm-protocol: quote highlighted label values as Go's quicktemplate %q does. The HTML renderer could also move there next to the JSON one.
 
 ## app layer
 Crate vm_app_storage.
@@ -510,7 +510,7 @@ LIFECYCLE
 - Call stop() after the HTTP servers have stopped. Storage calls made after stop() block forever.
 - InitOptions has no max queue duration, so the server starter builds its own limits from -search.maxQueueDuration.
 - The starter receives VmselectServerOptions { addr, api: VMStorageWithTenantID, disable_response_compression } and returns a stop closure, which stop() runs before closing the storage.
-- vm-app-select can define the lib/vmselectapi API trait and implement it for VMStorageWithTenantID.
+- esm-app-select can define the lib/vmselectapi API trait and implement it for VMStorageWithTenantID.
 
 HTTP
 - request_handler(&mut ResponseWriter, &mut Request) -> bool handles the storage paths.
@@ -518,7 +518,7 @@ HTTP
 
 INGESTION (insert layer)
 - let mut ins = storage().rows_inserter()?; ins.add(labels, &[Sample { metric_group, timestamp, value }]).
-- labels = vm_storage::storage::metric_name::marshal_metric_name_raw output without the metric group. Sample is re-exported by vm_app_storage.
+- labels = esm_storage::storage::metric_name::marshal_metric_name_raw output without the metric group. Sample is re-exported by vm_app_storage.
 - Use one inserter per request or chunk, and limit concurrent inserters to the CPU count.
 - Also write_rows(&[MetricRow]), write_metadata(&[metricsmetadata::Row]) and is_read_only().
 - Writes return ReadOnlyError, a std Error whose text matches Go's.
@@ -537,18 +537,18 @@ SEARCH (select layer)
 - A limit of 0 means unset.
 
 CARGO
-- Cargo.lock changed: vm-app-storage gained libc, vm-mergeset and a tempfile dev-dependency, and dropped vm-protocol.
+- Cargo.lock changed: esm-app-storage gained libc, esm-mergeset and a tempfile dev-dependency, and dropped esm-protocol.
 
 ## app layer
 Crate vm_app_select
 
 STARTUP / SHUTDOWN
-- After vm_app_storage::init(): empty <data_path>/tmp as Go does, call netstorage::init_tmp_blocks_dir("<data_path>/tmp"), then vm_promql's init_rollup_result_cache("<data_path>/cache/rollupResult").
-- let ns = Arc::new(netstorage::NetStorage::new(vm_app_storage::storage())). It is Send + Sync and can be shared by all requests. Drop it and all results before or while stopping the HTTP servers, then call vm_app_storage::stop().
-- ns.clone() coerces to Arc<dyn QueryStorage> and Arc<dyn GraphiteStorage> (for the vm-graphite handlers).
+- After esm_app_storage::init(): empty <data_path>/tmp as Go does, call netstorage::init_tmp_blocks_dir("<data_path>/tmp"), then vm_promql's init_rollup_result_cache("<data_path>/cache/rollupResult").
+- let ns = Arc::new(netstorage::NetStorage::new(esm_app_storage::storage())). It is Send + Sync and can be shared by all requests. Drop it and all results before or while stopping the HTTP servers, then call esm_app_storage::stop().
+- ns.clone() coerces to Arc<dyn QueryStorage> and Arc<dyn GraphiteStorage> (for the esm-graphite handlers).
 
-HANDLERS (vm_app_select::prometheus)
-- let start = StartTime::now() per request. start.nanos is unix time (also usable for vm-graphite's query_deadline); start.monotonic_nanos is for durations.
+HANDLERS (esm_app_select::prometheus)
+- let start = StartTime::now() per request. start.nanos is unix time (also usable for esm-graphite's query_deadline); start.monotonic_nanos is for durations.
 - (&Arc<NetStorage>, &Tracer, StartTime, &mut ResponseWriter, &mut Request) -> anyhow::Result<()>: query_handler, query_range_handler.
 - Same arguments, but &NetStorage: labels_handler, series_handler, tsdb_status_handler, metadata_handler. label_values_handler(ns, qt, start, label_name, w, r).
 - (&NetStorage, StartTime, w, r): export_handler, export_csv_handler, export_native_handler, federate_handler, series_count_handler.
@@ -562,23 +562,23 @@ ERRORS
 - prometheus::with_cancel(&mut r, &deadline, || ..) runs a closure and cancels the deadline if the client disconnects. The Request is lent to a watcher thread meanwhile, so the closure can't use it.
 
 NETSTORAGE
-- new_search_query(start, end, &[Vec<vm_promql::storage::TagFilter>], max_metrics) -> vm_storage SearchQuery.
+- new_search_query(start, end, &[Vec<esm_promql::storage::TagFilter>], max_metrics) -> vm_storage SearchQuery.
 - NetStorage: process_search_query -> Results (use Box::new(rss).run_parallel(&qt, &f) from vm_promql's SeriesSet), export_blocks(qt, sq, deadline, f(metric_name, &mut Block, worker_id)), label_names, label_values, search_metric_names (sorted, marshaled), tag_value_suffixes, tsdb_status, series_count, delete_series, metrics_metadata, metric_names_stats(limit, le: Option<u64>, pattern), reset_metric_names_stats. Label names and values are bytes. A limit of 0 means unset.
 - Per-worker state for export_blocks needs NetStorage::max_export_workers() items; run_parallel uses worker ids below netstorage::max_workers().
 
 FLAGS registered here: search.maxSamplesPerSeries, search.maxSamplesPerQuery, search.maxWorkersPerQuery, search.inmemoryBufSizeBytes, search.latencyOffset, search.maxLookback, search.maxStalenessInterval, search.setLookbackToStep, search.maxStepForPointsAdjustment, search.maxFederateSeries, search.maxExportSeries, search.maxTSDBStatusSeries, search.maxSeries, search.maxDeleteSeries, search.maxTSDBStatusTopNSeries, search.maxLabelsAPISeries, search.maxPointsPerTimeseries, search.ignoreExtraFiltersAtLabelsAPI.
 
-CARGO: vm-app-select gained libc, xxhash-rust and dev-dependencies serde_json and tempfile. It dropped crossbeam-channel and vm-cache; add them back if the router needs them. Cargo.lock is up to date (checked with --locked).
+CARGO: esm-app-select gained libc, xxhash-rust and dev-dependencies serde_json and tempfile. It dropped crossbeam-channel and esm-cache; add them back if the router needs them. Cargo.lock is up to date (checked with --locked).
 
 ## app layer
 Crate vm_app_select. New public surface: init_secret_flags(), init(max_concurrent_requests: usize, max_queue_duration: Duration), request_handler(&mut ResponseWriter, &mut Request) -> bool, stop(), vmselectapi::{Api, BlockIterator, Context, ContextError, Limits, Server, start_vmselect_server}, stats::{metric_names_stats_handler, reset_metric_names_stats_handler}.
 
 STARTUP ORDER
-1. vm_app_select::init_secret_flags() before the flags are logged.
-2. vm_app_storage::init(InitOptions { start_vmselect_server: Some(vm_app_select::vmselectapi::start_vmselect_server(max_concurrent, max_queue)), .. }).
-3. vm_app_select::init(max_concurrent, max_queue). It empties <data>/tmp, initializes the tmp blocks dir, the rollup result cache, NetStorage, vmui config and the vmalert proxy. This replaces the previous agent's manual startup steps.
+1. esm_app_select::init_secret_flags() before the flags are logged.
+2. esm_app_storage::init(InitOptions { start_vmselect_server: Some(esm_app_select::vmselectapi::start_vmselect_server(max_concurrent, max_queue)), .. }).
+3. esm_app_select::init(max_concurrent, max_queue). It empties <data>/tmp, initializes the tmp blocks dir, the rollup result cache, NetStorage, vmui config and the vmalert proxy. This replaces the previous agent's manual startup steps.
 
-SHUTDOWN: stop the HTTP servers, then vm_app_select::stop(), then vm_app_storage::stop().
+SHUTDOWN: stop the HTTP servers, then esm_app_select::stop(), then esm_app_storage::stop().
 
 THE BINARY MUST
 - declare -search.maxConcurrentRequests (default: 2x CPU cores, capped at 16) and -search.maxQueueDuration (10s); this crate does not declare them.
@@ -589,16 +589,16 @@ New flags here: deleteAuthKey, metricNamesStatsResetAuthKey, search.resetCacheAu
 
 Changed: NetStorage::metric_names_stats now takes le: i64 (negative means no filtering) instead of Option<u64>.
 
-CARGO: vm-app-select gained crossbeam-channel, and serde_json moved from dev-dependencies to dependencies. Cargo.lock changed by one line and builds with --locked. The vmui files are copied to crates/vm-app-select/vmui (15 files, identical to the Go tree).
+CARGO: esm-app-select gained crossbeam-channel, and serde_json moved from dev-dependencies to dependencies. Cargo.lock changed by one line and builds with --locked. The vmui files are copied to crates/esm-app-select/esmui (15 files, identical to the Go tree).
 
 docs/API.md was not edited.
 
 ## app layer
-Crate `vm_app_insert`.
+Crate `esm_app_insert`.
 
 **Startup and shutdown**
-- Order: `vm_app_storage::init`, then `common::start_ingestion_rate_limiter(-maxIngestionRate)`, then `vm_app_insert::init(InitOptions { start_promscrape })`.
-- Shutdown: stop the HTTP server, then `common::stop_ingestion_rate_limiter()`, then `vm_app_insert::stop()`, then `vm_app_storage::stop()`.
+- Order: `esm_app_storage::init`, then `common::start_ingestion_rate_limiter(-maxIngestionRate)`, then `esm_app_insert::init(InitOptions { start_promscrape })`.
+- Shutdown: stop the HTTP server, then `common::stop_ingestion_rate_limiter()`, then `esm_app_insert::stop()`, then `esm_app_storage::stop()`.
 - `-maxIngestionRate` is not registered here; the binary owns it.
 - `init` starts the protoparser unmarshal workers, decode options, relabeling, stream aggregation, ingest servers and label limits.
 
@@ -612,7 +612,7 @@ Crate `vm_app_insert`.
 **Promscrape**
 - `StartPromscrape = Box<dyn FnOnce() -> Arc<dyn Promscrape>>`.
 - The `Promscrape` trait provides the pending config count, the targets, service discovery, API targets, target response and config pages, and `stop()`.
-- The scraper must push to `vm_app_insert::prompush::push(&prompb::WriteRequest)`.
+- The scraper must push to `esm_app_insert::prompush::push(&prompb::WriteRequest)`.
 - With no scraper wired, `/targets`, `/service-discovery`, `/api/v1/targets` and `/target_response` return false (unsupported path). `/ready`, `/config` and `/-/reload` still work.
 
 **Deliberate differences from Go**
@@ -621,41 +621,41 @@ Crate `vm_app_insert`.
 - `-relabelConfig` and `-streamAggr.config` URLs are redacted in messages.
 
 **Cargo**
-- `vm-app-insert` gained a `tempfile` dev-dependency.
-- Commit 107d4db's Cargo.lock also carried vm-app-select's then-uncommitted dependency changes; that crate has since been committed in 23d069d.
+- `esm-app-insert` gained a `tempfile` dev-dependency.
+- Commit 107d4db's Cargo.lock also carried esm-app-select's then-uncommitted dependency changes; that crate has since been committed in 23d069d.
 - `docs/API.md` was not edited.
 
 ## app layer
-BINARY (crates/victoria-metrics)
-- Startup order: envflag::parse(USAGE), init_secret_flags of pushmetrics and vm_app_select, buildinfo::init, logger::init, vm_app_storage::init, unclean-shutdown marker, vm_app_select::init, rate limiter, vm_app_insert::init, self-scraper, httpserver::serve, pushmetrics::init.
+BINARY (crates/esmetrics)
+- Startup order: envflag::parse(USAGE), init_secret_flags of pushmetrics and vm_app_select, buildinfo::init, logger::init, esm_app_storage::init, unclean-shutdown marker, esm_app_select::init, rate limiter, esm_app_insert::init, self-scraper, httpserver::serve, pushmetrics::init.
 - Shutdown: pushmetrics, self-scraper, HTTP, rate limiter, vm_app_insert, vm_app_select, vm_app_storage, marker. Select stops before storage (Go does the reverse), because it holds references to the storage.
 - The version is 'victoria-metrics-esmetrics-0.1.0-tags-v1.159.0' unless VM_BUILD_VERSION is set at build time.
 
 PLUGGING IN PROMSCRAPE
-- Edit only src/promscrape.rs: is_dry_run(), check_config() and starter() -> Option<StartPromscrape>. Add vm-promscrape to the crate's Cargo.toml. It must register the -promscrape.* flags itself.
+- Edit only src/promscrape.rs: is_dry_run(), check_config() and starter() -> Option<StartPromscrape>. Add esm-promscrape to the crate's Cargo.toml. It must register the -promscrape.* flags itself.
 
-CHANGES OUTSIDE crates/victoria-metrics
-- vm-runtime:
+CHANGES OUTSIDE crates/esmetrics
+- esm-runtime:
   - envflag::parse now takes the usage text. Help and flag errors go to stdout with Go's exit codes and texts.
   - flagutil::usage returns a String.
   - -version prints to stdout.
   - usize flags show as 'int' in -help, and the two logger limits are usize now.
-- vm-http: new public netutil::{listen_udp, shutdown_fd, shutdown_write}, TcpListener::shutdown and Accepted::peer_addr.
-- vm-protocol:
-  - It now depends on vm-http. vm-http still dev-depends on vm-protocol, for an integration test only.
+- esm-http: new public netutil::{listen_udp, shutdown_fd, shutdown_write}, TcpListener::shutdown and Accepted::peer_addr.
+- esm-protocol:
+  - It now depends on esm-http. esm-http still dev-depends on esm-protocol, for an integration test only.
   - ingestserver uses netutil listeners, which was blocking: apptest waits for Go's 'started TCP ...' log lines. This also adds the proxy protocol, -enableTCP6 and the vm_tcplistener_* metrics.
   - The OpenTSDB HTTP server now checks -httpAuth.*, which it skipped before, and waits up to 5 s for active requests on stop.
   - New signatures: {graphite,influx}::must_start(addr, use_proxy_protocol, handler), opentsdb::must_start(addr, use_proxy_protocol, &telnet, http), opentsdbhttp::must_start(addr, use_proxy_protocol, handler). local_addr() returns SocketAddr, and udp_local_addr() is new.
   - ConnsMap::new returns an Arc. add(fd, peer) returns an Option<ConnGuard>, which must be dropped before the socket closes; delete() is gone.
-- vm-app-insert: the four *.useProxyProtocol flags work instead of failing at startup.
-- vm-app-select:
+- esm-app-insert: the four *.useProxyProtocol flags work instead of failing at startup.
+- esm-app-select:
   - vmselectapi uses the new ConnsMap.
   - A lone query thread processes the last worker's queue first, to match Go's usual first series. I updated the Rust-only test that pinned the old order.
   - Small query responses are sent with Content-Length instead of chunked.
   - The -search.maxWorkersPerQuery default is computed, so -help and /metrics match Go.
 
 CARGO
-- Cargo.lock changed for vm-protocol and victoria-metrics only. No new external crates.
+- Cargo.lock changed for esm-protocol and victoria-metrics only. No new external crates.
 
 TOOLS
 - tools/apptest.sh <binary> [regexp]: creates the Go copy and builds the helper apps on first use, prints one line per test, and keeps logs in `apptest-copy.out` in the directory which `tools/upstream.py home` prints. VMAGENT_PATH, VMAUTH_PATH, VMCTL_PATH, VMBACKUP_PATH and VMRESTORE_PATH replace the Go builds of these apps. TestLegacy* needs the releases v1.132.0 and v1.157.0 in ~/esmetrics-ref/release.
@@ -663,51 +663,51 @@ TOOLS
 
 docs/API.md and docs/STATUS.md were not edited.
 
-## vmauth, vm-auth-lib
+## vmauth, esm-auth-lib
 CRATES
-- `vm_auth_lib::jwt`: `Token::parse(src, enforce_auth_prefix)`, `pool.verify(&token)` with `VerifierPool::new(&[PublicKey])` or `parse_jwks(&[u8])`, `parse_key(pem)`, `Claim::new(key, regex)`, `token.match_claims(&[Claim])`. ES512 is implemented here (`curve.rs`), the other algorithms by the crypto provider of TLS.
-- `vm_auth_lib::certwatcher::{SslConfig::new(ca, cert, key), run(&sc, &stop, on_update)}`. As in Go, no app uses it yet.
+- `esm_auth_lib::jwt`: `Token::parse(src, enforce_auth_prefix)`, `pool.verify(&token)` with `VerifierPool::new(&[PublicKey])` or `parse_jwks(&[u8])`, `parse_key(pem)`, `Claim::new(key, regex)`, `token.match_claims(&[Claim])`. ES512 is implemented here (`curve.rs`), the other algorithms by the crypto provider of TLS.
+- `esm_auth_lib::certwatcher::{SslConfig::new(ca, cert, key), run(&sc, &stop, on_update)}`. As in Go, no app uses it yet.
 - `vmauth::vmauth`: `main()`. The `Gateway` takes `Options` instead of reading flags, so tests can run several with different settings.
 
 CHANGES IN SHARED CRATES
-- vm-util: `fastjson`, `fastfloat`, `stringsutil::quote_bytes` and `slicesutil::recycle_vec` moved here from vm-protocol, which re-exports them. `timeutil::parse_go_duration` (Go's `time.ParseDuration`) moved here from vm-streamaggr. New: `timeutil::wait_or_stop(d, &stop)`, which follows the fake clock.
-- vm-http client: `Request::{body_stream: Option<BodyStream>, cancel: Option<Canceler>}`, `Client::check_redirect`, `Transport::max_idle_conns`. A response which arrives before the whole body is sent ends the upload.
-- vm-http server: `Request::{canceler(), limit_body_reads(deadline)}`, `cookie::{get, SetCookie}`, `Headers::iter_bytes`. `ResponseWriter` keeps a `Content-Length` set by the handler and closes the connection if the body is shorter. `redacted_url(&url)` and `is_secret_param` mask URLs in messages like `get_request_uri` does, and `mask_request_uri(&str)` does it for the text of a URL. Requests with an invalid `Host` get status 400. As in Go, a flushed response of unknown length is compressed even if it is small so far.
+- esm-util: `fastjson`, `fastfloat`, `stringsutil::quote_bytes` and `slicesutil::recycle_vec` moved here from esm-protocol, which re-exports them. `timeutil::parse_go_duration` (Go's `time.ParseDuration`) moved here from esm-streamaggr. New: `timeutil::wait_or_stop(d, &stop)`, which follows the fake clock.
+- esm-http client: `Request::{body_stream: Option<BodyStream>, cancel: Option<Canceler>}`, `Client::check_redirect`, `Transport::max_idle_conns`. A response which arrives before the whole body is sent ends the upload.
+- esm-http server: `Request::{canceler(), limit_body_reads(deadline)}`, `cookie::{get, SetCookie}`, `Headers::iter_bytes`. `ResponseWriter` keeps a `Content-Length` set by the handler and closes the connection if the body is shorter. `redacted_url(&url)` and `is_secret_param` mask URLs in messages like `get_request_uri` does, and `mask_request_uri(&str)` does it for the text of a URL. Requests with an invalid `Host` get status 400. As in Go, a flushed response of unknown length is compressed even if it is small so far.
 
 ## vmagent
 CRATE
-- `vmagent` is a library plus a thin `main.rs`. It doesn't link vm-app-insert, which registers the same flags with other texts and defaults; it shares the parsers and ingest servers of vm-protocol, vm-promscrape, vm-streamaggr and relabeling.
+- `vmagent` is a library plus a thin `main.rs`. It doesn't link esm-app-insert, which registers the same flags with other texts and defaults; it shares the parsers and ingest servers of esm-protocol, esm-promscrape, esm-streamaggr and relabeling.
 - `persistentqueue` and `mdx` are modules of this crate, since their flags and metrics must not appear in other programs.
 
 CHANGES IN SHARED CRATES
-- vm-http: `Transport::tls_handshake_timeout` (zero means no limit), for the proxy as well as for the destination. An early end of a response is an `io::Error` of the kind `UnexpectedEof`, and a passed deadline one of the kind `TimedOut`. `httpserver::{error_logger, serve_static}`. `tenantmetrics::CounterMap`: counters per tenant.
-- vm-protocol: `prompb::marshal_write_request`, `goyaml::Value` (prints like yaml.v2), `gotime::parse_millis`, `firehose::write_success_response`, `promrelabel::fix_prom_compatible_naming`, and `HttpRequest::headers` of the OpenTSDB HTTP server.
-- vm-storage: `storage::native_block::NativeBlock::decode`, moved from vm-app-insert.
-- vm-util: `consistenthash::ConsistentHash::new(&nodes, seed).get_node_idx(hash, &excluded)`.
+- esm-http: `Transport::tls_handshake_timeout` (zero means no limit), for the proxy as well as for the destination. An early end of a response is an `io::Error` of the kind `UnexpectedEof`, and a passed deadline one of the kind `TimedOut`. `httpserver::{error_logger, serve_static}`. `tenantmetrics::CounterMap`: counters per tenant.
+- esm-protocol: `prompb::marshal_write_request`, `goyaml::Value` (prints like yaml.v2), `gotime::parse_millis`, `firehose::write_success_response`, `promrelabel::fix_prom_compatible_naming`, and `HttpRequest::headers` of the OpenTSDB HTTP server.
+- esm-storage: `storage::native_block::NativeBlock::decode`, moved from esm-app-insert.
+- esm-util: `consistenthash::ConsistentHash::new(&nodes, seed).get_node_idx(hash, &excluded)`.
 
-## vm-backup, vmbackup, vmrestore
+## esm-backup, vmbackup, vmrestore
 CRATES
-- `vm_backup::actions::{Backup, Restore, RemoteBackupCopy}` with `run`, and `new_remote_fs(..)` for `fs://`, `s3://`, `gs://` and `azblob://` URLs. `common::{OriginFs, RemoteFs, Part}`; the implementations are `fsremote`, `s3remote`, `gcsremote`, `azremote` and `fsnil`. `fslocal::Fs` is the data directory.
-- `vm_backup::Context`: cancellation like Go's `context.Context`. It shuts down the sockets of running requests.
-- `vm_backup::snapshot::{create, delete}` call the snapshot API of the server.
+- `esm_backup::actions::{Backup, Restore, RemoteBackupCopy}` with `run`, and `new_remote_fs(..)` for `fs://`, `s3://`, `gs://` and `azblob://` URLs. `common::{OriginFs, RemoteFs, Part}`; the implementations are `fsremote`, `s3remote`, `gcsremote`, `azremote` and `fsnil`. `fslocal::Fs` is the data directory.
+- `esm_backup::Context`: cancellation like Go's `context.Context`. It shuts down the sockets of running requests.
+- `esm_backup::snapshot::{create, delete}` call the snapshot API of the server.
 
 CHANGES IN SHARED CRATES
-- vm-util: `snapshotutil`, `backupnames` and the calendar helpers of `timeutil` moved here from vm-storage, which re-exports the first two.
-- vm-http: `awsapi::{SigningCredentials, sign_all_headers}`, a general signer for AWS signature v4.
+- esm-util: `snapshotutil`, `backupnames` and the calendar helpers of `timeutil` moved here from esm-storage, which re-exports the first two.
+- esm-http: `awsapi::{SigningCredentials, sign_all_headers}`, a general signer for AWS signature v4.
 
-## vm-alert, vmalert-tool, vm-gotemplate, vm-logsql
+## esm-alert, vmalert-tool, esm-gotemplate, esm-logsql
 CRATES
-- `vm-alert`: the library and the binary `vmalert`. `config`, `datasource`, `notifier`, `remoteread`, `remotewrite`, `rule`, `templates` follow the Go packages, `vmalert` is the application. `datasource::faker::FakeQuerier` is for tests.
+- `esm-alert`: the library and the binary `vmalert`. `config`, `datasource`, `notifier`, `remoteread`, `remotewrite`, `rule`, `templates` follow the Go packages, `vmalert` is the application. `datasource::faker::FakeQuerier` is for tests.
 - `vmalert-tool`: `unittest` runs the rules against a storage in the same process.
-- `vm-gotemplate`: the part of `text/template` and `html/template` which vmalert uses, with Go's `time.Time` and `time.Duration`.
-- `vm-logsql`: the LogsQL parser for rules of the type `vlogs`.
+- `esm-gotemplate`: the part of `text/template` and `html/template` which vmalert uses, with Go's `time.Time` and `time.Duration`.
+- `esm-logsql`: the LogsQL parser for rules of the type `vlogs`.
 
 CHANGES IN SHARED CRATES
-- vm-util: `contextutil::Context`, cancellation like Go's with children and `after_cancel` hooks. `formatutil::humanize_bytes`.
-- vm-http client: `Request::context` interrupts dialing, the handshake and the exchange at once. `Request::cancel` is for proxies: it watches the connection of a client, and doesn't interrupt dialing. vm-backup has its own `Context` with sockets.
-- vm-http: `promauth::yaml::{parse_documents, lenient_mapping}` read YAML like `yaml.Unmarshal`, `parse` like `UnmarshalStrict`.
-- vm-runtime: `gofmt::format_float` is `strconv.FormatFloat`.
-- vm-promscrape: `relabel_configs`, `discovery::{parse_config, check_interval}` for `-notifier.config`. vm-protocol: `promrelabel::expand`.
+- esm-util: `contextutil::Context`, cancellation like Go's with children and `after_cancel` hooks. `formatutil::humanize_bytes`.
+- esm-http client: `Request::context` interrupts dialing, the handshake and the exchange at once. `Request::cancel` is for proxies: it watches the connection of a client, and doesn't interrupt dialing. esm-backup has its own `Context` with sockets.
+- esm-http: `promauth::yaml::{parse_documents, lenient_mapping}` read YAML like `yaml.Unmarshal`, `parse` like `UnmarshalStrict`.
+- esm-runtime: `gofmt::format_float` is `strconv.FormatFloat`.
+- esm-promscrape: `relabel_configs`, `discovery::{parse_config, check_interval}` for `-notifier.config`. esm-protocol: `promrelabel::expand`.
 
 ## vmctl
 CRATE
@@ -715,40 +715,40 @@ CRATE
 - `testdata/generate` has the programs which wrote the test data: `main.go` runs in the Go tree, `cli_golden.py` calls the official binary.
 
 CHANGES IN SHARED CRATES
-- vm-backup: `crc32c(data)`. vm-runtime: `procutil::wait_for_interrupt()`, which leaves SIGHUP alone and ignores further signals.
+- esm-backup: `crc32c(data)`. esm-runtime: `procutil::wait_for_interrupt()`, which leaves SIGHUP alone and ignores further signals.
 
 TOOLS
-- tools/compare_vmctl.py <Go binary> <Rust binary> [filter]: runs both against fake servers, and compares output, exit codes, state files and requests.
+- tools/compare_esmctl.py <Go binary> <Rust binary> [filter]: runs both against fake servers, and compares output, exit codes, state files and requests.
 
-## vm-alloc
+## esm-alloc
 - The global allocator (jemalloc) and its options, for every program: linking the crate is enough. It must not be linked into libraries, since some tests have their own allocator.
-- `heap_profile(wait)`: starts the sampling if it isn't active yet, calls `wait`, and returns a gzipped profile for pprof with the names from the symbol table of the program. Programs pass it to `vm_http::httpserver::set_heap_profiler`; without it `/debug/pprof/heap` returns 404.
+- `heap_profile(wait)`: starts the sampling if it isn't active yet, calls `wait`, and returns a gzipped profile for pprof with the names from the symbol table of the program. Programs pass it to `esm_http::httpserver::set_heap_profiler`; without it `/debug/pprof/heap` returns 404.
 
 ## Programs which link more than they use
 The crates are bigger than the Go packages. So that a program shows only the flags and metrics of its Go original:
 - `flagutil::exclude_flags(|name| ..)` before `envflag::parse` removes flags, and `metrics::exclude_metrics(|series| ..)` hides metrics by their name with the labels. There is one call of each per program.
-- Some metrics are registered only by programs which call `metricsql::register_regexp_cache_metrics()` or `vm_http::netutil::register_rejected_conns_metrics()`. The latter don't exist in Go; other programs show them after the first rejected connection.
+- Some metrics are registered only by programs which call `metricsql::register_regexp_cache_metrics()` or `esm_http::netutil::register_rejected_conns_metrics()`. The latter don't exist in Go; other programs show them after the first rejected connection.
 
-## vm-rpc, vmstorage (cluster)
+## esm-rpc, vmstorage (cluster)
 PACKAGES
-- vm-rpc and vmstorage depend on vm-storage-cluster under the name `vm_storage` (`vm-storage = { package = "vm-storage-cluster", .. }`), so shared files compile unchanged. Never add vm-storage, vm-app-storage, vm-app-select or vm-app-insert to a cluster program: they link the other storage. Check with `cargo tree -e all -p <program>`.
-- vm-rpc: consts, protoparser::clusternative::stream, vminsertapi, vmselectapi. The latter are the files of vm-app-select/src/vmselectapi.
-- vmstorage compiles flags.rs, metrics.rs, open.rs, request_handler.rs, time_format.rs and vmstorage/ of vm-app-storage. Its own product_flags.rs, write.rs and routes.rs stand in for the single-node ones.
+- esm-rpc and vmstorage depend on esm-storage-cluster under the name `esm_storage` (`esm-storage = { package = "esm-storage-cluster", .. }`), so shared files compile unchanged. Never add esm-storage, esm-app-storage, esm-app-select or esm-app-insert to a cluster program: they link the other storage. Check with `cargo tree -e all -p <program>`.
+- esm-rpc: consts, protoparser::clusternative::stream, vminsertapi, vmselectapi. The latter are the files of esm-app-select/src/vmselectapi.
+- vmstorage compiles flags.rs, metrics.rs, open.rs, request_handler.rs, time_format.rs and vmstorage/ of esm-app-storage. Its own product_flags.rs, write.rs and routes.rs stand in for the single-node ones.
 - A file loaded through #[path] looks for its submodules next to itself, so shared modules with submodules must be `<name>/mod.rs`.
 
 VMINSERTAPI
 - Server::new(addr, connection_timeout, listener_name, Arc<dyn Api>)?, local_addr(), must_stop(). There is no TLS argument, since the open-source programs never pass one. Stop the unmarshal workers after must_stop() and before closing the storage: blocks are acknowledged before they are processed.
-- Api: write_rows(&[MetricRowRef]), write_metadata(&[Row]), is_read_only(). Return vm_storage::storage::ReadOnlyError for a read-only storage.
+- Api: write_rows(&[MetricRowRef]), write_metadata(&[Row]), is_read_only(). Return esm_storage::storage::ReadOnlyError for a read-only storage.
 - Client: send_rpc_request_to_conn(&bc, METRIC_ROWS_RPC_CALL.versioned_name, buf, level) and send_to_conn(&bc, buf) if bc.is_legacy. Look for ReadOnlyError and RpcNotSupportedError with err.is::<..>(). The rows are written with marshal_metric_row and Row::marshal_to.
 
 CHANGED
 - vm_storage: MetricRowRef borrows its name; Storage::add_row_refs. unmarshal_metric_rows and metricsmetadata::unmarshal_rows take src: &mut &[u8] and leave the rest there, also on error.
-- vm_app_storage::VMStorage: tag_value_suffixes and series_count take a Tenant, metric_names_usage_stats and metadata_records an Option<Tenant> (None = all the tenants). VMStorageWithTenantID::init_search returns TenantBlockIterator. start_vmselect_server moved from vm_app_select::vmselectapi to vm_app_select.
-- vm_http::handshake::Conn has separate set_read_deadline and set_write_deadline; &BufferedConn implements Read and Write; read_full, is_eof and Func are public. SocketConn can be read and written by two threads at once, as needed for the cancel marker of vmselect.
+- esm_app_storage::VMStorage: tag_value_suffixes and series_count take a Tenant, metric_names_usage_stats and metadata_records an Option<Tenant> (None = all the tenants). VMStorageWithTenantID::init_search returns TenantBlockIterator. start_vmselect_server moved from esm_app_select::vmselectapi to vm_app_select.
+- esm_http::handshake::Conn has separate set_read_deadline and set_write_deadline; &BufferedConn implements Read and Write; read_full, is_eof and Func are public. SocketConn can be read and written by two threads at once, as needed for the cancel marker of vmselect.
 
 NEW
-- vm_http::netutil::{ConnPool, TcpDialer, init_concurrent_dial_limit, parse_group_addr}. ConnPool::get and dial take a cancel check instead of a context. put() a connection only if it is healthy, else close() it.
-- vm_runtime::memory::Limiter. vm_http::tenantmetrics::CounterMap.
+- esm_http::netutil::{ConnPool, TcpDialer, init_concurrent_dial_limit, parse_group_addr}. ConnPool::get and dial take a cancel check instead of a context. put() a connection only if it is healthy, else close() it.
+- esm_runtime::memory::Limiter. esm_http::tenantmetrics::CounterMap.
 
 TOOLS
 - tools/cluster_compat.py <dir of the official cluster binaries> <Rust vmstorage> compares the responses of the official vminsert and vmselect with both kinds of vmstorage.
@@ -757,8 +757,8 @@ TOOLS
 
 ## vminsert (cluster)
 PACKAGES
-- vminsert compiles the handlers, relabel.rs, request.rs, responses.rs, servers.rs and common/{insert_rows,sort_labels}.rs of vm-app-insert, and common/tenant_labels.rs of vmstorage. Its own common/{insert_ctx,metrics,metadata}.rs, opentsdbhttp.rs, relabel_reload.rs, routes.rs, node.rs and flags.rs have the same names and interfaces as, or stand in for, the single-node ones. netstorage/ and clusternative.rs exist only there.
-- A handler takes `at: At`, the tenant of the request: a type without a size in vm-app-insert, `Option<Token>` in vminsert, where None means that the labels give the tenant. It writes to `Target::current()` with `InsertCtx::new(&target, &relabel, at)` and ends with `ctx.finish(&METRICS, rows)`, which counts the rows, too. A new handler works in both programs.
+- vminsert compiles the handlers, relabel.rs, request.rs, responses.rs, servers.rs and common/{insert_rows,sort_labels}.rs of esm-app-insert, and common/tenant_labels.rs of vmstorage. Its own common/{insert_ctx,metrics,metadata}.rs, opentsdbhttp.rs, relabel_reload.rs, routes.rs, node.rs and flags.rs have the same names and interfaces as, or stand in for, the single-node ones. netstorage/ and clusternative.rs exist only there.
+- A handler takes `at: At`, the tenant of the request: a type without a size in esm-app-insert, `Option<Token>` in vminsert, where None means that the labels give the tenant. It writes to `Target::current()` with `InsertCtx::new(&target, &relabel, at)` and ends with `ctx.finish(&METRICS, rows)`, which counts the rows, too. A new handler works in both programs.
 
 CHOICE OF THE NODE
 - All the vminsert nodes, Go or Rust, must send a series to the same vmstorage. Go hashes the tenant and the labels in the order of the request, and the order of its calls matters: remote write and OpenTelemetry hash the name `__name__`, all the other protocols hash an empty name. Use `write_series_with_original_names` for the first ones only.
@@ -771,22 +771,22 @@ DIFFERENCES FROM GO
 CHANGED
 - vm_app_insert: check_relabel_config is at the root; relabel is private.
 - vm_storage: the text of ReadOnlyError is in tenant.rs. In the cluster version it is a part of the protocol.
-- NEW: writeconcurrencylimiter::get_max_concurrent_inserts, vm_http::httpserver::parse_tenant_path (ParsePath with the texts of the cluster version).
+- NEW: writeconcurrencylimiter::get_max_concurrent_inserts, esm_http::httpserver::parse_tenant_path (ParsePath with the texts of the cluster version).
 
 TOOLS
-- tools/vminsert_compat.py <dir of the official cluster binaries> <Rust vminsert> [dir with a legacy vmstorage-prod] sends the same requests through both vminsert programs to three official vmstorage nodes, and compares the responses, the metrics and the contents of every node. ONLY=<scenario> runs one scenario.
+- tools/esinsert_compat.py <dir of the official cluster binaries> <Rust vminsert> [dir with a legacy vmstorage-prod] sends the same requests through both vminsert programs to three official vmstorage nodes, and compares the responses, the metrics and the contents of every node. ONLY=<scenario> runs one scenario.
 
 ## vmselect (cluster)
 PACKAGES
-- vm-promql-cluster and vm-graphite-cluster compile the files of vm-promql and vm-graphite over vm-storage-cluster. vmselect names them vm_promql and vm_graphite, so shared files compile unchanged.
-- vmselect compiles from vm-app-select: metric.rs, prometheus/, stats.rs, vmalertproxy.rs, vmui/, router/{dynamic,graphite,limiter,simple}.rs, netstorage/{decode_timestamps,found_series,graphite,max_workers,results,sort_blocks,tmp_blocks_file}.rs. Its own product.rs, router/{mod,static_routes,counters}.rs and the rest of netstorage/ stand in for the single-node ones.
-- product.rs of vm-promql: Tenant, QueryTenants (Single or Multi in the cluster), QueryOwner, PartialResponse, CACHE_TIMESTAMP_OFFSET, the shares of memory for caches. All of them are empty types or constants in the single-node version.
+- esm-promql-cluster and esm-graphite-cluster compile the files of esm-promql and esm-graphite over esm-storage-cluster. vmselect names them vm_promql and vm_graphite, so shared files compile unchanged.
+- vmselect compiles from esm-app-select: metric.rs, prometheus/, stats.rs, vmalertproxy.rs, vmui/, router/{dynamic,graphite,limiter,simple}.rs, netstorage/{decode_timestamps,found_series,graphite,max_workers,results,sort_blocks,tmp_blocks_file}.rs. Its own product.rs, router/{mod,static_routes,counters}.rs and the rest of netstorage/ stand in for the single-node ones.
+- product.rs of esm-promql: Tenant, QueryTenants (Single or Multi in the cluster), QueryOwner, PartialResponse, CACHE_TIMESTAMP_OFFSET, the shares of memory for caches. All of them are empty types or constants in the single-node version.
 
 CHANGED
 - vm_promql: EvalConfig::new(tenants) instead of Default; it has the fields tenants and partial. SearchQuery::new(tenants, ..). QueryStorage::search(qt, sq, deadline, &PartialResponse). An implementation must call set() if data is missing, and the engine doesn't cache the results then.
 - vm_graphite: GraphiteStorage has tenants() and partial().
 - vm_http: Token::new and new_possible_multitenant report the token in their errors, like the cluster version; parse and parse_possible_multitenant don't, like the single-node version, which vmagent and the scraper follow. ConnPool returns Go's texts of dial errors. parse_tenant_path and parse_path_and_headers return Path.
-- vm_util::timeutil::{start_of_day, end_of_day}. vm_rpc::vmselectapi::Context::time_left is public.
+- esm_util::timeutil::{start_of_day, end_of_day}. esm_rpc::vmselectapi::Context::time_left is public.
 
 NETSTORAGE
 - StorageNodes: the nodes, one per process. NetStorage::new(nodes, at, deny_partial_response): the handle of a request; at = None stands for all the tenants.
@@ -796,5 +796,5 @@ NETSTORAGE
 - clusternative::new_vmselect_server(addr, nodes) serves other vmselect nodes. Partial responses are always denied there, as the protocol can't mark them.
 
 TOOLS
-- tools/vmselect_compat.py <dir of the official cluster binaries> <Rust vmselect> [new work dir] compares about 5300 responses of the official and the Rust vmselect.
-- crates/vmselect/tests/node.rs runs the binary with a fake vmstorage which sends broken responses. VMSELECT_PATH=<release binary> checks that nothing aborts there.
+- tools/esselect_compat.py <dir of the official cluster binaries> <Rust vmselect> [new work dir] compares about 5300 responses of the official and the Rust vmselect.
+- crates/esselect/tests/node.rs runs the binary with a fake vmstorage which sends broken responses. VMSELECT_PATH=<release binary> checks that nothing aborts there.

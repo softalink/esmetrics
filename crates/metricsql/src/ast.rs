@@ -181,7 +181,7 @@ impl DurationExpr {
         assert!(!self.needs_parsing, "BUG: duration {:?} must be already parsed", self.s);
         match duration_value(&self.s, step) {
             Ok(d) => d,
-            Err(err) => vm_runtime::panicf!("BUG: cannot parse duration {:?}: {err}", self.s),
+            Err(err) => esm_runtime::panicf!("BUG: cannot parse duration {:?}: {err}", self.s),
         }
     }
 }

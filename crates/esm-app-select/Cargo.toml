@@ -1,0 +1,31 @@
+[package]
+name = "esm-app-select"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+[lints]
+workspace = true
+
+[dependencies]
+anyhow = { workspace = true }
+crossbeam-channel = { workspace = true }
+libc = { workspace = true }
+metricsql = { workspace = true }
+parking_lot = { workspace = true }
+serde_json = { workspace = true }
+esm-app-storage = { workspace = true }
+esm-encoding = { workspace = true }
+esm-fs = { workspace = true }
+esm-graphite = { workspace = true }
+esm-http = { workspace = true }
+esm-promql = { workspace = true }
+esm-promscrape = { workspace = true }
+esm-protocol = { workspace = true }
+esm-runtime = { workspace = true }
+esm-storage = { workspace = true }
+esm-util = { workspace = true }
+xxhash-rust = { workspace = true }
+
+[dev-dependencies]
+tempfile = { workspace = true }

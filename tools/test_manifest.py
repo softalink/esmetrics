@@ -55,40 +55,44 @@ FINISHED = {
 # Go packages with crates of their own. An entry holds for the packages below it, too, unless they have one.
 CRATES = {
     "single": {
-        "lib/mdx": ["vmagent"],
-        "lib/persistentqueue": ["vmagent"],
-        "lib/storage": ["vm-storage"],
-        "lib/vmselectapi": ["vm-app-select"],
-        "app/vminsert": ["vm-app-insert"],
-        "app/vmselect": ["vm-app-select"],
-        "app/vmselect/graphite": ["vm-graphite"],
-        "app/vmselect/graphiteql": ["vm-graphite"],
-        "app/vmselect/promql": ["vm-promql"],
-        "app/vmselect/searchutil": ["vm-promql"],
-        "app/vmstorage": ["vm-app-storage"],
-        "app/victoria-metrics": ["victoria-metrics"],
-        "app/vmagent": ["vmagent"],
-        "app/vmalert": ["vm-alert"],
-        "app/vmalert-tool": ["vmalert-tool"],
-        "app/vmauth": ["vmauth"],
-        "app/vmbackup": ["vmbackup"],
-        "app/vmrestore": ["vmrestore"],
-        "app/vmctl": ["vmctl"],
+        "lib/mdx": ["esmagent"],
+        "lib/persistentqueue": ["esmagent"],
+        "lib/storage": ["esm-storage"],
+        "lib/vmselectapi": ["esm-app-select"],
+        "app/vminsert": ["esm-app-insert"],
+        "app/vmselect": ["esm-app-select"],
+        "app/vmselect/graphite": ["esm-graphite"],
+        "app/vmselect/graphiteql": ["esm-graphite"],
+        "app/vmselect/promql": ["esm-promql"],
+        "app/vmselect/searchutil": ["esm-promql"],
+        "app/vmstorage": ["esm-app-storage"],
+        "app/victoria-metrics": ["esmetrics"],
+        "app/vmagent": ["esmagent"],
+        "app/vmalert": ["esm-alert"],
+        "app/vmalert-tool": ["esmalert-tool"],
+        "app/vmauth": ["esmauth"],
+        "app/vmbackup": ["esbackup"],
+        "app/vmrestore": ["esrestore"],
+        "app/vmctl": ["esmctl"],
     },
     "cluster": {
-        "lib/storage": ["vm-storage-cluster"],
-        "lib/vminsertapi": ["vm-rpc"],
-        "lib/vmselectapi": ["vm-rpc"],
-        "lib/protoparser/clusternative": ["vm-rpc"],
-        "app/vminsert": ["vminsert"],
-        "app/vmselect": ["vmselect"],
-        "app/vmselect/graphite": ["vm-graphite-cluster"],
-        "app/vmselect/graphiteql": ["vm-graphite-cluster"],
-        "app/vmselect/promql": ["vm-promql-cluster"],
-        "app/vmselect/searchutil": ["vm-promql-cluster"],
-        "app/vmstorage": ["vmstorage"],
+        "lib/storage": ["esm-storage-cluster"],
+        "lib/vminsertapi": ["esm-rpc"],
+        "lib/vmselectapi": ["esm-rpc"],
+        "lib/protoparser/clusternative": ["esm-rpc"],
+        "app/vminsert": ["esinsert"],
+        "app/vmselect": ["esselect"],
+        "app/vmselect/graphite": ["esm-graphite-cluster"],
+        "app/vmselect/graphiteql": ["esm-graphite-cluster"],
+        "app/vmselect/promql": ["esm-promql-cluster"],
+        "app/vmselect/searchutil": ["esm-promql-cluster"],
+        "app/vmstorage": ["esstorage"],
     },
 }
+# Packages whose modules have our names here.
+MODULES = {"vmagent": "esmagent", "vmalert": "esmalert", "vmalert-tool": "esmalert_tool", "vmauth": "esmauth", "vmbackup": "esbackup", "vmctl": "esmctl", "vmctlutil": "esmctlutil", "vmalertutil": "esmalertutil",
+           "vminsert": "esinsert", "vmrestore": "esrestore", "vmselect": "esselect", "vmstorage": "esstorage",
+           "vminsertapi": "esinsertapi", "vmselectapi": "esselectapi"}
 
 Test = collections.namedtuple("Test", "tree pkg file name state hash")
 
@@ -224,7 +228,8 @@ def match(tests, rust):
 
     def fits(t, crate, modules):
         crates = crates_for(t.tree, t.pkg)
-        if norm(os.path.basename(t.pkg)) not in modules or (crate in owned if crates is None else crate not in crates):
+        package = os.path.basename(t.pkg)
+        if norm(MODULES.get(package, package)) not in modules or (crate in owned if crates is None else crate not in crates):
             return False
         if t.tree == "single":
             return "clustertree" not in modules
