@@ -5,13 +5,13 @@ use vm_runtime::flag;
 use vm_runtime::flagutil::{ArrayBool, ArrayString};
 
 flag!(pub(crate) CLUSTERNATIVE_LISTEN_ADDR: String, "clusternativeListenAddr", String::new(),
-    "TCP address to listen for data from other vminsert nodes in multi-level cluster setup. \
-     See https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/#multi-level-cluster-setup . Usually :8400 should be set to match default vmstorage port for vminsert. Disabled work if empty");
+    "TCP address to listen for data from other esinsert nodes in multi-level cluster setup. \
+     See https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/#multi-level-cluster-setup . Usually :8400 should be set to match default esstorage port for esinsert. Disabled work if empty");
 flag!(pub(crate) VMINSERT_CONNS_SHUTDOWN_DURATION: Duration, "clusternative.vminsertConnsShutdownDuration",
     Duration::from_secs(25),
     "The time needed for gradual closing of upstream \
-     vminsert connections during graceful shutdown. Bigger duration reduces spikes in CPU, RAM and disk IO load on the remaining lower-level clusters \
-     during rolling restart. Smaller duration reduces the time needed to close all the upstream vminsert connections, thus reducing the time for graceful shutdown. \
+     esinsert connections during graceful shutdown. Bigger duration reduces spikes in CPU, RAM and disk IO load on the remaining lower-level clusters \
+     during rolling restart. Smaller duration reduces the time needed to close all the upstream esinsert connections, thus reducing the time for graceful shutdown. \
      See https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/#improving-re-routing-performance-during-restart");
 flag!(pub(crate) HTTP_LISTEN_ADDRS: ArrayString, "httpListenAddr", ArrayString::default(),
     "Address to listen for incoming http requests. \
@@ -22,8 +22,8 @@ flag!(pub(crate) USE_PROXY_PROTOCOL: ArrayBool, "httpListenAddr.useProxyProtocol
      See https://www.haproxy.org/download/1.8/doc/proxy-protocol.txt . \
      With enabled proxy protocol http server cannot serve regular /metrics endpoint. Use -pushmetrics.url for metrics pushing");
 flag!(pub(crate) STORAGE_NODES: ArrayString, "storageNode", ArrayString::default(),
-    "Comma-separated addresses of vmstorage nodes; usage: -storageNode=vmstorage-host1,...,vmstorage-hostN . \
-     Enterprise version of VictoriaMetrics supports automatic discovery of vmstorage addresses via DNS SRV records. For example, -storageNode=srv+vmstorage.addrs . \
+    "Comma-separated addresses of esstorage nodes; usage: -storageNode=esstorage-host1,...,esstorage-hostN . \
+     Enterprise version of VictoriaMetrics supports automatic discovery of esstorage addresses via DNS SRV records. For example, -storageNode=srv+esstorage.addrs . \
      See https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/#automatic-vmstorage-discovery");
 flag!(pub(crate) MAX_LABELS_PER_TIMESERIES: i64, "maxLabelsPerTimeseries", 40,
     "The maximum number of labels per time series to be accepted. Series with superfluous labels are ignored. In this case the vm_rows_ignored_total{reason=\"too_many_labels\"} metric at /metrics page is incremented");

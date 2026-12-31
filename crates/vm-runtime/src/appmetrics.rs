@@ -58,7 +58,7 @@ fn write_all_metrics(out: &mut String) {
 
     let version = format!(
         "vm_app_version{{version={}, short_version={}}}",
-        quote(buildinfo::version()),
+        quote(buildinfo::metrics_version()),
         quote(buildinfo::short_version())
     );
     metrics::write_gauge_u64(out, &version, 1);

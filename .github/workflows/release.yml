@@ -18,7 +18,7 @@ env:
   CARGO_TERM_COLOR: always
   RUST_VERSION: 1.101.0
   TAG: ${{ inputs.tag || github.ref_name }}
-  PROGRAMS: victoria-metrics vmstorage vminsert vmselect vmagent vmauth vmalert vmalert-tool vmctl vmbackup vmrestore
+  PROGRAMS: esmetrics esstorage esinsert esselect esmagent esmauth esmalert esmalert-tool esmctl esbackup esrestore
 
 jobs:
   build:
@@ -47,10 +47,11 @@ jobs:
           name=esmetrics-${{ matrix.platform }}-$TAG
           mkdir -p "dist/$name"
           for p in $PROGRAMS; do
+            program=$p
             [[ $RUNNER_OS == Windows ]] && p+=.exe
             cp "target/release/$p" "dist/$name/"
             version=$("dist/$name/$p" --version 2>&1)
-            [[ $version == *"$TAG"* ]] || { echo "$p isn't $TAG: $version"; exit 1; }
+            [[ $version == *"$program-"*"$TAG"* ]] || { echo "$p isn't $TAG: $version"; exit 1; }
           done
           cp LICENSE NOTICE THIRD_PARTY_LICENSES.txt README.md "dist/$name/"
           cd dist
@@ -58,7 +59,7 @@ jobs:
             /c/Windows/System32/tar.exe -a -cf "$name.zip" "$name"  # the tar of Git can't write zip files
           else
             # README promises glibc 2.34. Weak symbols (w) may be newer, as the programs run without them.
-            newest=$(objdump -T "$name"/v* | grep -v '^[0-9a-f]*  w ' | grep -o 'GLIBC_2[0-9.]*' | sort -Vu | tail -1)
+            newest=$(objdump -T "$name"/es* | grep -v '^[0-9a-f]*  w ' | grep -o 'GLIBC_2[0-9.]*' | sort -Vu | tail -1)
             [[ $(printf '%s\n' "$newest" GLIBC_2.34 | sort -V | tail -1) == GLIBC_2.34 ]] || { echo "needs $newest"; exit 1; }
             tar -czf "$name.tar.gz" "$name"
           fi

@@ -35,7 +35,7 @@ impl fmt::Display for Stats {
         let per_second = |n: u64| if total.is_zero() { 0.0 } else { n as f64 / total.as_secs_f64() };
         write!(
             f,
-            "VictoriaMetrics importer stats:\n  \
+            "EsMetrics importer stats:\n  \
              idle duration: {};\n  \
              time spent while importing: {};\n  \
              total samples: {};\n  \

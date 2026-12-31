@@ -12,7 +12,7 @@ flag_var!(pub(super) RESEND_DELAY: Duration, "rule.resendDelay", Duration::ZERO,
 flag_var!(pub(super) MAX_RESOLVE_DURATION: Duration, "rule.maxResolveDuration", Duration::ZERO,
     "Limits the maximum duration for automatic alert expiration, which by default is 4 times evaluationInterval of the parent group");
 flag_var!(pub(super) EVAL_DELAY: Duration, "rule.evalDelay", Duration::from_secs(30),
-    "Adjustment of the 'time' parameter for rule evaluation requests to compensate intentional data delay from the datasource. Normally, should be equal to '-search.latencyOffset' (cmd-line flag configured for VictoriaMetrics single-node or vmselect). This doesn't apply to groups with eval_offset specified.");
+    "Adjustment of the 'time' parameter for rule evaluation requests to compensate intentional data delay from the datasource. Normally, should be equal to '-search.latencyOffset' (cmd-line flag configured for EsMetrics single-node or esselect). This doesn't apply to groups with eval_offset specified.");
 flag_var!(pub(super) DISABLE_ALERT_GROUP_LABEL: bool, "disableAlertgroupLabel", false,
     "Whether to disable adding group's Name as label to generated alerts and time series.");
 flag_var!(pub(super) REMOTE_READ_LOOK_BACK: Duration, "remoteRead.lookback", Duration::from_secs(3600),

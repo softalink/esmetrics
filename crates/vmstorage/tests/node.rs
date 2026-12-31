@@ -39,7 +39,7 @@ impl Node {
     fn start(dir: &Path) -> Self {
         let (http, vminsert, vmselect) = (free_addr(), free_addr(), free_addr());
         let log = dir.with_extension("log");
-        let binary = std::env::var("VMSTORAGE_PATH").unwrap_or_else(|_| env!("CARGO_BIN_EXE_vmstorage").to_owned());
+        let binary = std::env::var("VMSTORAGE_PATH").unwrap_or_else(|_| env!("CARGO_BIN_EXE_esstorage").to_owned());
         let process = interruptible(&mut Command::new(binary))
             .arg(format!("-storageDataPath={}", dir.display()))
             .args([format!("-httpListenAddr={http}"), format!("-vminsertAddr={vminsert}")])

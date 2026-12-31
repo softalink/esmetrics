@@ -12,7 +12,7 @@ use crate::product::CACHE_TIMESTAMP_OFFSET;
 use crate::promql::rollup_result_cache::reset_rollup_result_cache;
 
 flag!(pub DISABLE_AUTO_CACHE_RESET: bool, "search.disableAutoCacheReset", false,
-    "Whether to disable automatic response cache reset if a sample with timestamp outside -search.cacheTimestampOffset is inserted into VictoriaMetrics");
+    "Whether to disable automatic response cache reset if a sample with timestamp outside -search.cacheTimestampOffset is inserted into EsMetrics");
 
 /// An ingested row, as far as the cache reset is concerned (`storage.MetricRow`).
 pub trait IngestedRow {

@@ -80,7 +80,7 @@ impl fmt::Display for Stats {
         let bytes_per_s = if total.is_zero() { 0.0 } else { self.bytes as f64 / total.as_secs_f64() };
         write!(
             f,
-            "VictoriaMetrics importer stats:\n  \
+            "EsMetrics importer stats:\n  \
              time spent while importing: {};\n  \
              total bytes: {};\n  \
              bytes/s: {};\n  \

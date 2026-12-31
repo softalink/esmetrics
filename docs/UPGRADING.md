@@ -23,6 +23,10 @@ changes on most days, so ours is a port of the commit in `UPSTREAM`, and `tools/
 
 The tools take the Go side from the reference directory of the version in `UPSTREAM`, so `master`, tags and the branch of a port can be checked side by side.
 
+**Names.** The programs, and texts about them or the product, have the names of EsMetrics, so new or changed texts from upstream need the renames: `vmagent` -> `esmagent`, "VictoriaMetrics" -> "EsMetrics",
+and so on. `PROGRAMS` in `bench/osproc.py` and `NAMES` and `KEPT` in `tools/compare_help.py` have the full list, and the gate `help` fails if the description of a flag deviates from it. Names on which existing setups depend stay:
+flags and their defaults, metrics and labels, HTTP APIs, protocols, files, and the version constant of each program, from which `buildinfo.rs` makes the shown one. README lists them under "Coming from VictoriaMetrics".
+
 **Order.** Releases are ported one after the other, and each port starts from the nearest finished one before it. Usually this is `master`, which then moves along. If upstream publishes a tag after `master` passed
 it, or a point release of an older version, the port starts from an older commit and gets only its tags, as upstream does it. A new tag without its release files stops the ports for up to 7 days, so
 that `master` doesn't pass it.
@@ -78,7 +82,7 @@ tools/upgrade.sh --install-cron --and-accept   # the same, but accept what passe
 
   ```bash
   bench/run.py --name go-1 --binary "$(tools/upstream.py home)/release/victoria-metrics-prod"
-  bench/run.py --name rust-1 --binary target/release/victoria-metrics
+  bench/run.py --name rust-1 --binary target/release/esmetrics
   bench/compare.py go-1 rust-1
   ```
 

@@ -16,7 +16,7 @@ flag_var!(pub(super) ADDRS: ArrayString, "notifier.url", ArrayString::default(),
 flag_var!(pub(super) SHOW_NOTIFIER_URL: bool, "notifier.showURL", false,
     "Whether to avoid stripping sensitive information such as passwords from URL in log messages or UI for -notifier.url. It is hidden by default, since it can contain sensitive info such as auth key");
 flag_var!(pub(super) BLACK_HOLE: bool, "notifier.blackhole", false,
-    "Whether to blackhole alerting notifications. Enable this flag if you want vmalert to evaluate alerting rules without sending any notifications to external receivers (eg. alertmanager). -notifier.url, -notifier.config and -notifier.blackhole are mutually exclusive.");
+    "Whether to blackhole alerting notifications. Enable this flag if you want esmalert to evaluate alerting rules without sending any notifications to external receivers (eg. alertmanager). -notifier.url, -notifier.config and -notifier.blackhole are mutually exclusive.");
 flag_var!(pub(super) HEADERS: ArrayString, "notifier.headers", ArrayString::default(),
     "Optional HTTP headers to send with each request to the corresponding -notifier.url. For example, -remoteWrite.headers='My-Auth:foobar' would send 'My-Auth: foobar' HTTP header with every request to the corresponding -notifier.url. Multiple headers must be delimited by '^^': -notifier.headers='header1:value1^^header2:value2,header3:value3'");
 flag_var!(pub(super) BASIC_AUTH_USERNAME: ArrayString, "notifier.basicAuth.username", ArrayString::default(),

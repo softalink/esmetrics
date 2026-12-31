@@ -14,9 +14,9 @@ use vm_runtime::{counter, errorf, fatalf, flag, warnf};
 use crate::product::RESET_CACHE_AUTH_KEY;
 
 flag!(SELECT_NODES: ArrayString, "selectNode", ArrayString::default(),
-    "A list of vmselect node addresses to propagate the '/internal/resetRollupResultCache?propagate=1' call. \
-     If either this flag or the 'propagate=1' query parameter is missing, the cache must be purged on each vmselect instance individually.\
-     Comma-separated addresses of vmselect nodes; usage: -selectNode=vmselect-host1,...,vmselect-hostN");
+    "A list of esselect node addresses to propagate the '/internal/resetRollupResultCache?propagate=1' call. \
+     If either this flag or the 'propagate=1' query parameter is missing, the cache must be purged on each esselect instance individually.\
+     Comma-separated addresses of esselect nodes; usage: -selectNode=esselect-host1,...,esselect-hostN");
 
 counter!(RESET_ERRORS, "vm_reset_rollup_result_cache_errors_total");
 counter!(RESET_CALLS, "vm_reset_rollup_result_cache_calls_total");
@@ -50,8 +50,8 @@ fn reset_and_propagate() {
     let nodes = SELECT_NODES.get();
     if nodes.is_empty() {
         warnf!(
-            "missing -selectNode flag, cache reset request wont be propagated to the other vmselect nodes.\
-             This can be fixed by enumerating all the vmselect node addresses in `-selectNode` command line flag.  \
+            "missing -selectNode flag, cache reset request wont be propagated to the other esselect nodes.\
+             This can be fixed by enumerating all the esselect node addresses in `-selectNode` command line flag.  \
              For example: -selectNode=select-addr-1:8481,select-addr-2:8481"
         );
         return;

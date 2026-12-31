@@ -25,15 +25,15 @@ use crate::netstorage::NetStorage;
 use crate::product::reset_caches_after_delete;
 
 flag!(MAX_TSDB_STATUS_SERIES: i64, "search.maxTSDBStatusSeries", 10_000_000,
-    "The maximum number of unique time series the storage can process when applying filters to a request to the /api/v1/status/tsdb API. In cluster version the limit applies to each vmstorage node separately. This option allows limiting memory usage");
+    "The maximum number of unique time series the storage can process when applying filters to a request to the /api/v1/status/tsdb API. In cluster version the limit applies to each esstorage node separately. This option allows limiting memory usage");
 flag!(MAX_SERIES_LIMIT: i64, "search.maxSeries", 30_000,
-    "The maximum number of unique time series the storage can return for a request to the /api/v1/series API. In cluster version the limit applies to each vmstorage node separately. This option allows limiting memory usage");
+    "The maximum number of unique time series the storage can return for a request to the /api/v1/series API. In cluster version the limit applies to each esstorage node separately. This option allows limiting memory usage");
 flag!(MAX_DELETE_SERIES: i64, "search.maxDeleteSeries", 1_000_000,
-    "The maximum number of unique time series the storage can delete for a request to the /api/v1/admin/tsdb/delete_series API. In cluster version the limit applies to each vmstorage node separately. This option allows limiting memory usage");
+    "The maximum number of unique time series the storage can delete for a request to the /api/v1/admin/tsdb/delete_series API. In cluster version the limit applies to each esstorage node separately. This option allows limiting memory usage");
 flag!(MAX_TSDB_STATUS_TOP_N_SERIES: i64, "search.maxTSDBStatusTopNSeries", 1000,
     "The maximum value of 'topN' argument that can be passed to /api/v1/status/tsdb API. This option allows limiting memory usage. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#tsdb-stats");
 flag!(MAX_LABELS_API_SERIES: i64, "search.maxLabelsAPISeries", 1_000_000,
-    "The maximum number of unique time series the storage can scan when a request to the /api/v1/labels or /api/v1/label/<labelName>/values API requires a series lookup. In cluster version the limit applies to each vmstorage node separately. This option allows limiting memory usage and CPU usage. See also -search.maxLabelsAPIDuration, -search.maxTagKeys, -search.maxTagValues and -search.ignoreExtraFiltersAtLabelsAPI");
+    "The maximum number of unique time series the storage can scan when a request to the /api/v1/labels or /api/v1/label/<labelName>/values API requires a series lookup. In cluster version the limit applies to each esstorage node separately. This option allows limiting memory usage and CPU usage. See also -search.maxLabelsAPIDuration, -search.maxTagKeys, -search.maxTagValues and -search.ignoreExtraFiltersAtLabelsAPI");
 
 summary!(DELETE_DURATION, r#"vm_request_duration_seconds{path="/api/v1/admin/tsdb/delete_series"}"#);
 summary!(LABEL_VALUES_DURATION, r#"vm_request_duration_seconds{path="/api/v1/label/{}/values"}"#);

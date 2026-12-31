@@ -126,7 +126,15 @@ def stop(proc):
         proc.wait(300)
 
 
+# The programs of upstream, and their names here.
+PROGRAMS = {
+    "victoria-metrics": "esmetrics", "vmagent": "esmagent", "vmalert": "esmalert", "vmalert-tool": "esmalert-tool", "vmauth": "esmauth",
+    "vmbackup": "esbackup", "vmctl": "esmctl", "vminsert": "esinsert", "vmrestore": "esrestore", "vmselect": "esselect",
+    "vmstorage": "esstorage",
+}
+
+
 def binary(directory, app):
-    """The path of a program: a build of cargo or a program of a release."""
-    names = (app, f"{app}-prod", f"{app}.exe", f"{app}-windows-amd64-prod.exe")
+    """The path of a program, which has the name of upstream's: a build of cargo, also one from before the renaming, or a program of a release."""
+    names = (PROGRAMS[app], f"{PROGRAMS[app]}.exe", app, f"{app}-prod", f"{app}.exe", f"{app}-windows-amd64-prod.exe")
     return next(p for p in (f"{directory}/{name}" for name in names) if os.path.exists(p))

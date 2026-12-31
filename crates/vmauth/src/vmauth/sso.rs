@@ -157,7 +157,7 @@ impl SsoOidcConfig {
                 bail!("oidc.auth_params must not contain empty keys");
             }
             if RESERVED_AUTH_PARAMS.contains(&name.as_str()) {
-                bail!("oidc.auth_params must not override {}; it is set by vmauth", Quoted(name));
+                bail!("oidc.auth_params must not override {}; it is set by esmauth", Quoted(name));
             }
         }
         Ok(())

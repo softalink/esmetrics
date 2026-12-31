@@ -13,7 +13,7 @@ use vm_runtime::procutil;
 use vm_testutil::process;
 
 fn command(args: &[&str]) -> Command {
-    let mut c = Command::new(env!("CARGO_BIN_EXE_victoria-metrics"));
+    let mut c = Command::new(env!("CARGO_BIN_EXE_esmetrics"));
     c.args(args);
     c
 }
@@ -104,13 +104,16 @@ impl Server {
 fn informational_flags() {
     let (code, stdout, stderr) = run(&["-version"]);
     assert!(
-        code == 0 && stdout.contains(include_str!("../../../UPSTREAM").lines().next().unwrap()) && stderr.is_empty(),
+        code == 0
+            && stdout.starts_with("esmetrics-")
+            && stdout.contains(include_str!("../../../UPSTREAM").lines().next().unwrap())
+            && stderr.is_empty(),
         "{code} {stdout} {stderr}"
     );
 
     let (code, stdout, stderr) = run(&["-help"]);
     assert!(code == 0 && stderr.is_empty(), "{code} {stderr}");
-    assert!(stdout.starts_with("\nvictoria-metrics is a time series database and monitoring solution.\n"), "{stdout}");
+    assert!(stdout.starts_with("\nesmetrics is a time series database and monitoring solution.\n"), "{stdout}");
     assert!(stdout.contains("\n  -httpListenAddr array\n"), "{stdout}");
 
     let (code, stdout, _) = run(&["-nosuch=1"]);
@@ -146,7 +149,7 @@ fn data_survives_restart() {
         assert!(response.contains(line), "{response}");
         let (code, log) = s.stop(signal);
         assert_eq!(code, Some(0), "{log}");
-        assert!(log.contains("the VictoriaMetrics has been stopped in "), "{log}");
+        assert!(log.contains("the EsMetrics has been stopped in "), "{log}");
         assert!(!marker.exists());
     }
 }
@@ -166,6 +169,9 @@ fn stores_own_metrics() {
     }
     let series = r#"{"__name__":"vm_app_uptime_seconds","job":"me","instance":"self"}"#;
     assert!(response.contains(series), "{response}");
+    // The official dashboards select the servers by this name.
+    let metrics = s.request("GET", "/metrics", "");
+    assert!(metrics.contains("vm_app_version{version=\"victoria-metrics-"), "{metrics}");
     let (code, log) = s.stop("-INT");
     assert!(code == Some(0) && log.contains("stopped self-scraping `/metrics` page"), "{log}");
 }
@@ -220,7 +226,7 @@ fn shutdown_breaks_unfinished_exports() {
 fn raises_open_files_limit() {
     let dir = tempfile::tempdir().unwrap();
     let mut c = Command::new("sh");
-    c.args(["-c", "ulimit -Sn 1024 && exec \"$0\" \"$@\"", env!("CARGO_BIN_EXE_victoria-metrics")]);
+    c.args(["-c", "ulimit -Sn 1024 && exec \"$0\" \"$@\"", env!("CARGO_BIN_EXE_esmetrics")]);
     let s = Server::spawn(c, dir.path());
     let limits = std::fs::read_to_string(format!("/proc/{}/limits", s.process.id())).unwrap();
     let line = limits.lines().find_map(|l| l.strip_prefix("Max open files")).unwrap();
@@ -251,7 +257,7 @@ fn many_connections_leave_descriptors_for_the_storage() {
     let dir = tempfile::tempdir().unwrap();
     let mut command = Command::new("sh");
     command.args(["-c", &format!("ulimit -n {OPEN_FILES_LIMIT} && exec \"$0\" \"$@\"")]);
-    command.arg(env!("CARGO_BIN_EXE_victoria-metrics")).args(flags);
+    command.arg(env!("CARGO_BIN_EXE_esmetrics")).args(flags);
     let s = Server::spawn(command, dir.path());
     for addr in addrs.iter().chain([&s.addr]) {
         // Connections aren't accepted while there are too many of them, so this one is used for all the requests.
@@ -322,7 +328,7 @@ fn many_connections_leave_threads_for_the_storage() {
     // The option is `-p` in dash and `-u` in the other shells.
     let set_limit = format!("(ulimit -u 1) 2>/dev/null && ulimit -u {threads_limit} || ulimit -p {threads_limit}");
     command.args(["-c", &format!("{set_limit}; exec \"$0\" \"$@\"")]);
-    command.arg(env!("CARGO_BIN_EXE_victoria-metrics"));
+    command.arg(env!("CARGO_BIN_EXE_esmetrics"));
     let s = Server::spawn(command, dir.path());
     let conns: Vec<_> = (0..max_conns + 100).map(|_| TcpStream::connect(&s.addr).unwrap()).collect();
     thread::sleep(Duration::from_secs(1));

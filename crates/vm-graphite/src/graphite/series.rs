@@ -15,7 +15,7 @@ use crate::graphiteql::Expr;
 
 flag!(pub(crate) MAX_GRAPHITE_SERIES: i64, "search.maxGraphiteSeries", 300_000,
     "The maximum number of unique time series the storage can return for a request to the Graphite /render or /tags/findSeries API. \
-     In cluster version the limit applies to each vmstorage node separately. The effective limitation will be capped by the explicitly set corresponding value -search.maxUniqueTimeseries on vmstorage or vmsingle side for the Graphite /render API. \
+     In cluster version the limit applies to each esstorage node separately. The effective limitation will be capped by the explicitly set corresponding value -search.maxUniqueTimeseries on esstorage or esmetrics side for the Graphite /render API. \
      See https://docs.victoriametrics.com/victoriametrics/integrations/graphite/#render-api");
 
 flag!(pub(crate) MAX_GRAPHITE_PATH_EXPRESSION_LEN: i64, "search.maxGraphitePathExpressionLen", 1024,

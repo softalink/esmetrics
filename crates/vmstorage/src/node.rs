@@ -19,7 +19,7 @@ use crate::routes;
 use crate::vmstorage::VMStorage;
 
 const USAGE: &str = "
-vmstorage stores time series data obtained from vminsert and returns the requested data to vmselect.
+esstorage stores time series data obtained from esinsert and returns the requested data to esselect.
 
 See the docs at https://docs.victoriametrics.com/victoriametrics/cluster-victoriametrics/ .
 ";
@@ -189,5 +189,5 @@ pub fn run() {
 
     fs::must_stop_dir_remover();
     appmetrics::must_remove_unclean_shutdown_marker(Path::new(data_path()));
-    infof!("the vmstorage has been stopped");
+    infof!("the esstorage has been stopped");
 }

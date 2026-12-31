@@ -25,7 +25,7 @@ use flags::*;
 use manager::Manager;
 
 const USAGE: &str = "
-vmalert processes alerts and recording rules.
+esmalert processes alerts and recording rules.
 
 See the docs at https://docs.victoriametrics.com/victoriametrics/vmalert/ .
 ";

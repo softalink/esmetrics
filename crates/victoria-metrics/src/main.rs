@@ -20,9 +20,9 @@ flag!(HTTP_LISTEN_ADDRS: ArrayString, "httpListenAddr", ArrayString::default(),
 flag!(USE_PROXY_PROTOCOL: ArrayBool, "httpListenAddr.useProxyProtocol", ArrayBool::default(),
     "Whether to use proxy protocol for connections accepted at the corresponding -httpListenAddr . See https://www.haproxy.org/download/1.8/doc/proxy-protocol.txt . With enabled proxy protocol http server cannot serve regular /metrics endpoint. Use -pushmetrics.url for metrics pushing");
 flag!(DRY_RUN: bool, "dryRun", false,
-    "Whether to check config files without running VictoriaMetrics. The following config files are checked: -promscrape.config, -relabelConfig and -streamAggr.config. Unknown config entries aren't allowed in -promscrape.config by default. This can be changed with -promscrape.config.strictParse=false command-line flag");
+    "Whether to check config files without running EsMetrics. The following config files are checked: -promscrape.config, -relabelConfig and -streamAggr.config. Unknown config entries aren't allowed in -promscrape.config by default. This can be changed with -promscrape.config.strictParse=false command-line flag");
 flag!(MAX_INGESTION_RATE: i64, "maxIngestionRate", 0,
-    "The maximum number of samples vmsingle can receive per second. Data ingestion is paused when the limit is exceeded. By default there are no limits on samples ingestion rate.");
+    "The maximum number of samples esmetrics can receive per second. Data ingestion is paused when the limit is exceeded. By default there are no limits on samples ingestion rate.");
 flag!(MAX_CONCURRENT_REQUESTS: i64, "search.maxConcurrentRequests", default_max_concurrent_requests(),
     "The maximum number of concurrent search requests. It shouldn't be high, since a single request can saturate all the CPU cores, while many concurrently executed requests may require high amounts of memory. See also -search.maxQueueDuration and -search.maxMemoryPerQuery",
     hint = "2x CPU cores, capped at 16");
@@ -30,7 +30,7 @@ flag!(MAX_QUEUE_DURATION: Duration, "search.maxQueueDuration", Duration::from_se
     "The maximum time the request waits for execution when -search.maxConcurrentRequests limit is reached; see also -search.maxQueryDuration");
 
 const USAGE: &str = "
-victoria-metrics is a time series database and monitoring solution.
+esmetrics is a time series database and monitoring solution.
 
 See the docs at https://docs.victoriametrics.com/victoriametrics/
 ";
@@ -127,7 +127,7 @@ fn main() {
     }
     let shown_addrs = handler::quote_list(&listen_addrs);
     httpserver::check_health(&listen_addrs);
-    infof!("starting VictoriaMetrics at {}...", shown_addrs);
+    infof!("starting EsMetrics at {}...", shown_addrs);
     let start = clock::monotonic_nanos();
     start_layers();
     let self_scraper = self_scraper::SelfScraper::start();
@@ -140,7 +140,7 @@ fn main() {
         httpserver::handler(handler::handle),
         httpserver::ServeOptions { use_proxy_protocol: USE_PROXY_PROTOCOL.get().clone(), ..Default::default() },
     );
-    infof!("started VictoriaMetrics in {:.3} seconds", elapsed_secs(start));
+    infof!("started EsMetrics in {:.3} seconds", elapsed_secs(start));
 
     pushmetrics::init();
     let signal = procutil::wait_for_sigterm();
@@ -165,7 +165,7 @@ fn main() {
     vm_app_storage::stop();
     appmetrics::must_remove_unclean_shutdown_marker(Path::new(vm_app_storage::data_path()));
 
-    infof!("the VictoriaMetrics has been stopped in {:.3} seconds", elapsed_secs(start));
+    infof!("the EsMetrics has been stopped in {:.3} seconds", elapsed_secs(start));
 }
 
 /// `os.Signal.String` of the signals which stop the program.

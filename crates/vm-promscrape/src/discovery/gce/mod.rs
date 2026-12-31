@@ -175,13 +175,13 @@ impl SdConfig {
         };
         if api.project.is_empty() {
             api.project = endpoints.metadata_value(&api.client, "project/project-id").map_err(|e| {
-                anyhow!("cannot determine the current project; make sure `vmagent` runs inside GCE; error: {e:#}")
+                anyhow!("cannot determine the current project; make sure `esmagent` runs inside GCE; error: {e:#}")
             })?;
             infof!("autodetected the current GCE project: {:?}", api.project);
         }
         if api.zones.is_empty() {
             let zone = endpoints.current_zone(&api.client).map_err(|e| {
-                anyhow!("cannot determine the current zone; make sure `vmagent` runs inside GCE; error: {e:#}")
+                anyhow!("cannot determine the current zone; make sure `esmagent` runs inside GCE; error: {e:#}")
             })?;
             infof!("autodetected the current GCE zone: {:?}", zone);
             api.zones = vec![zone];

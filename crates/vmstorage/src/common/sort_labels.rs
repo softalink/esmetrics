@@ -3,7 +3,7 @@ use vm_protocol::prompb::Label;
 use vm_runtime::flag;
 
 flag!(SORT_LABELS: bool, "sortLabels", false,
-    "Whether to sort labels for samples ingested via vmstorage ingestion APIs when -enableIngestionAPI is enabled. \
+    "Whether to sort labels for samples ingested via esstorage ingestion APIs when -enableIngestionAPI is enabled. \
      This may be needed for reducing memory usage at storage when the order of labels in incoming samples is random. \
      For example, if m{k1=\"v1\",k2=\"v2\"} may be sent as m{k2=\"v2\",k1=\"v1\"}. \
      Enabled sorting for labels can slow down ingestion performance a bit");

@@ -13,7 +13,7 @@ flag!(HTTP_LISTEN_ADDR: String, "httpListenAddr", ":8421".into(),
 flag!(SRC: String, "src", String::new(),
     "Source path with backup on the remote storage. Example: gs://bucket/path/to/backup, s3://bucket/path/to/backup, azblob://container/path/to/backup or fs:///path/to/local/backup\nNote: If custom S3 endpoint is used, URL should contain only name of the bucket, while hostname of S3 server must be specified via the -customS3Endpoint command-line flag.");
 flag!(STORAGE_DATA_PATH: String, "storageDataPath", "victoria-metrics-data".into(),
-    "Destination path where backup must be restored. VictoriaMetrics must be stopped when restoring from backup. -storageDataPath dir can be non-empty. In this case the contents of -storageDataPath dir is synchronized with -src contents, i.e. it works like 'rsync --delete'");
+    "Destination path where backup must be restored. EsMetrics must be stopped when restoring from backup. -storageDataPath dir can be non-empty. In this case the contents of -storageDataPath dir is synchronized with -src contents, i.e. it works like 'rsync --delete'");
 flag!(CONCURRENCY: i64, "concurrency", 10,
     "The number of concurrent workers. Higher concurrency may reduce restore duration");
 flag!(MAX_BYTES_PER_SECOND: Bytes, "maxBytesPerSecond", Bytes::new(0),
@@ -30,7 +30,7 @@ flag!(ALLOW_PARTIAL_RESTORE_WITHOUT_LEGACY_INDEX: bool, "allowPartialRestoreWith
     "Whether to allow a partial restore (-restoreSince or -restorePartitions) of a backup containing the legacy non-partitioned IndexDB created before v1.133.0. The legacy IndexDB is never restored in a partial restore, so data written before the upgrade to v1.133.0 isn't searchable after it. Without this flag, such a partial restore fails");
 
 const USAGE: &str = "
-vmrestore restores VictoriaMetrics data from backups made by vmbackup.
+esrestore restores EsMetrics data from backups made by esbackup.
 
 See the docs at https://docs.victoriametrics.com/victoriametrics/vmrestore/ .
 ";

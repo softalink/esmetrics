@@ -525,7 +525,7 @@ sso:
       {NAME}: foo
 "#
             .replace("{NAME}", name),
-            &format!("sso.0: oidc.auth_params must not override {name:?}; it is set by vmauth"),
+            &format!("sso.0: oidc.auth_params must not override {name:?}; it is set by esmauth"),
         );
     }
 }

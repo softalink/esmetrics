@@ -13,7 +13,7 @@ use crate::flags::flag_var;
 use crate::vmalertutil::client_flags;
 
 flag_var!(ADDR: String, "remoteRead.url", String::new(),
-    "Optional URL to datasource compatible with Prometheus querying API. It can be single node VictoriaMetrics, vmselect or Prometheus. Remote read is used to restore alerts state. This configuration makes sense only if vmalert was configured with '-remoteWrite.url' before and has been successfully persisted its state. Supports address in the form of IP address with a port (e.g., http://127.0.0.1:8428) or DNS SRV record. See also '-remoteRead.disablePathAppend', '-remoteRead.showURL'.");
+    "Optional URL to datasource compatible with Prometheus querying API. It can be single node EsMetrics, esselect or Prometheus. Remote read is used to restore alerts state. This configuration makes sense only if esmalert was configured with '-remoteWrite.url' before and has been successfully persisted its state. Supports address in the form of IP address with a port (e.g., http://127.0.0.1:8428) or DNS SRV record. See also '-remoteRead.disablePathAppend', '-remoteRead.showURL'.");
 flag_var!(SHOW_REMOTE_READ_URL: bool, "remoteRead.showURL", false,
     "Whether to show -remoteRead.url in the exported metrics. It is hidden by default, since it can contain sensitive info such as auth key");
 flag_var!(HEADERS: String, "remoteRead.headers", String::new(),

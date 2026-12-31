@@ -301,8 +301,8 @@ fn send_series(ec: &EvalConfig, tx: &Sender<Message>, s: Series, expr: &Expr) ->
         if ec.deadline.exceeded() && !logged {
             logged = true;
             errorf!(
-                "reached timeout when processing the {} (full query: {}), it can be due to the amount of storageNodes configured in vmselect is more than vmselect\u{2019}s available CPU count \
-                 or vmselect is heavy loaded. Consider adding resources or increasing `-search.maxQueryDuration` or `timeout` parameter in the query.",
+                "reached timeout when processing the {} (full query: {}), it can be due to the amount of storageNodes configured in esselect is more than esselect\u{2019}s available CPU count \
+                 or esselect is heavy loaded. Consider adding resources or increasing `-search.maxQueryDuration` or `timeout` parameter in the query.",
                 expr,
                 ec.original_query
             );

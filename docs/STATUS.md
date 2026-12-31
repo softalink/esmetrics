@@ -365,3 +365,13 @@
     is linked statically.
 - 2026-12-30: the tags v1.159.0 and v1.159.0-cluster were made again, decided by the user, with Windows support, the workflows and the corrected license files. They are a line beside `master`, which starts at the old
   tag (0949315) and lacks the port of the 12 later upstream commits. `docs/STATUS.md` of the tag has its checks. `upstream.py` starts point releases from such a tag.
+- 2026-12-31: OWN NAMES FOR THE PROGRAMS, decided by the user, who also wants an own logo and web interface (a separate change). The programs are `esmetrics`, `esmagent`, `esmalert`, `esmalert-tool`, `esmauth`, `esbackup`, `esmctl`,
+  `esinsert`, `esrestore`, `esselect` and `esstorage`, and their help, descriptions of flags, version, the logs of their start and stop, and the realm of the basic authentication say so.
+  - Unchanged, since existing setups depend on it: flags with their defaults (also `victoria-metrics-data`), environment variables, metrics and labels, HTTP APIs, protocols, files, crates. The label `version` of `vm_app_version` and `app_version` of
+    `vm_log_messages_total` still start with upstream's name: `buildinfo::metrics_version`, while `buildinfo::version` has ours. Also kept: "VictoriaMetrics is Healthy." and "... Ready.", which upstream documents for checks, "accepting vminsert conns at",
+    which Go's integration tests parse, `User-Agent`, cookies and paths of the single sign-on, and the kinds of nodes in errors and traces of a cluster ("... from vmstorage nodes"), since these can be official programs.
+  - The comparisons with Go are as strict as before: `compare_help.py` applies one table of names to the help of Go, and everything else must be equal. `compare_vmagent.py` and `compare_vmctl.py` use the same table.
+  - Checked on Linux: format, clippy, `cargo test --workspace --release` (2701 passed, 0 failed), `compare_help.py` 20 of 20 equal, `compare_vmctl.py` 66 of 66, `compare_vmagent.py` 1244 equal in the second run (in the first one its server got one port
+    twice and didn't start), `cluster_compat.py`, `vminsert_compat.py`, `vmselect_compat.py` and `mixed_cluster.py` without differences, Go's integration tests: 52 for the single node and 59 for the cluster pass. `compare_responses.py` and
+    `compare_cluster_tsbs.py` (8300 TSBS queries equal in both) ran before the last corrections of names, which don't concern `esmetrics` and the cluster programs.
+  - Not run: the format gates, `gates.sh` as a whole, anything on Windows, and `release.yml`. All of this was before the change of the web interface was merged.

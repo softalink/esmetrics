@@ -12,7 +12,7 @@ flag!(pub(crate) DELETE_AUTH_KEY: flagutil::Password, "deleteAuthKey", flagutil:
 flag!(pub(crate) RESET_CACHE_AUTH_KEY: flagutil::Password, "search.resetCacheAuthKey", flagutil::Password::new("search.resetCacheAuthKey"),
     "Optional authKey for resetting rollup cache via /internal/resetRollupResultCache call. It could be passed via authKey query arg. It overrides -httpAuth.*");
 flag!(pub(crate) VMALERT_PROXY_URL: String, "vmalert.proxyURL", String::new(),
-    "Optional URL for proxying requests to vmalert. For example, if -vmalert.proxyURL=http://vmalert:8880 , then alerting API requests such as /api/v1/rules from Grafana will be proxied to http://vmalert:8880/api/v1/rules . See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#vmalert");
+    "Optional URL for proxying requests to esmalert. For example, if -vmalert.proxyURL=http://esmalert:8880 , then alerting API requests such as /api/v1/rules from Grafana will be proxied to http://esmalert:8880/api/v1/rules . See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#vmalert");
 
 /// The response to requests for vmalert if `-vmalert.proxyURL` isn't set.
 pub(crate) const NO_VMALERT_RESPONSE: &str = r#"{"status":"error","msg":"the '-vmalert.proxyURL' command-line must be configured; see https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#vmalert"}"#;

@@ -12,13 +12,13 @@ use vm_util::snapshotutil;
 flag!(HTTP_LISTEN_ADDR: String, "httpListenAddr", ":8420".into(),
     "Address for exporting metrics at /metrics page. Use unix:/path/to/socket to listen on Unix domain socket");
 flag!(STORAGE_DATA_PATH: String, "storageDataPath", "victoria-metrics-data".into(),
-    "Path to VictoriaMetrics data. Must match -storageDataPath from VictoriaMetrics or vmstorage");
+    "Path to EsMetrics data. Must match -storageDataPath from EsMetrics or esstorage");
 flag!(SNAPSHOT_NAME: String, "snapshotName", String::new(),
     "Name for the snapshot to backup. See https://docs.victoriametrics.com/victoriametrics/single-server-victoriametrics/#how-to-work-with-snapshots. There is no need in setting -snapshotName if -snapshot.createURL is set");
 flag!(SNAPSHOT_CREATE_URL: String, "snapshot.createURL", String::new(),
-    "VictoriaMetrics create snapshot url. When this is given a snapshot will automatically be created during backup. Example: http://victoriametrics:8428/snapshot/create . There is no need in setting -snapshotName if -snapshot.createURL is set");
+    "EsMetrics create snapshot url. When this is given a snapshot will automatically be created during backup. Example: http://victoriametrics:8428/snapshot/create . There is no need in setting -snapshotName if -snapshot.createURL is set");
 flag!(SNAPSHOT_DELETE_URL: String, "snapshot.deleteURL", String::new(),
-    "VictoriaMetrics delete snapshot url. Optional. Will be generated from -snapshot.createURL if not provided. All created snapshots will be automatically deleted. Example: http://victoriametrics:8428/snapshot/delete");
+    "EsMetrics delete snapshot url. Optional. Will be generated from -snapshot.createURL if not provided. All created snapshots will be automatically deleted. Example: http://victoriametrics:8428/snapshot/delete");
 flag!(DST: String, "dst", String::new(),
     "Where to put the backup on the remote storage. Example: gs://bucket/path/to/backup, s3://bucket/path/to/backup, azblob://container/path/to/backup or fs:///path/to/local/backup/dir\n-dst can point to the previous backup. In this case incremental backup is performed, i.e. only changed data is uploaded\nNote: If custom S3 endpoint is used, URL should contain only name of the bucket, while hostname of S3 server must be specified via the -customS3Endpoint command-line flag.");
 flag!(ORIGIN: String, "origin", String::new(),
@@ -29,8 +29,8 @@ flag!(MAX_BYTES_PER_SECOND: Bytes, "maxBytesPerSecond", Bytes::new(0),
     "The maximum upload speed. There is no limit if it is set to 0");
 
 const USAGE: &str = "
-vmbackup performs backups for VictoriaMetrics data from instant snapshots to gcs, s3, azblob
-or local filesystem. Backed up data can be restored with vmrestore.
+esbackup performs backups for EsMetrics data from instant snapshots to gcs, s3, azblob
+or local filesystem. Backed up data can be restored with esrestore.
 
 See the docs at https://docs.victoriametrics.com/victoriametrics/vmbackup/ .
 ";
@@ -175,9 +175,7 @@ fn new_dst_fs(ctx: &Context) -> Result<Box<dyn RemoteFs>> {
     let (dst, data_path) = (DST.get(), STORAGE_DATA_PATH.get());
     let fs = new_remote_fs(ctx, dst).with_context(|| format!("cannot parse `-dst`={dst:?}"))?;
     if has_filepath_prefix(dst, data_path) {
-        bail!(
-            "-dst={dst:?} can not point to the directory with VictoriaMetrics data (aka -storageDataPath={data_path:?})"
-        );
+        bail!("-dst={dst:?} can not point to the directory with EsMetrics data (aka -storageDataPath={data_path:?})");
     }
     Ok(fs)
 }
