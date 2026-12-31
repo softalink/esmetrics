@@ -167,11 +167,11 @@ pub(super) fn builtin_routes_handler(
         }
         // For compatibility with Prometheus.
         "/-/healthy" => {
-            let _ = w.write_all(b"VictoriaMetrics is Healthy.\n");
+            let _ = w.write_all(b"EsMetrics is Healthy.\n");
             true
         }
         "/-/ready" => {
-            let _ = w.write_all(b"VictoriaMetrics is Ready.\n");
+            let _ = w.write_all(b"EsMetrics is Ready.\n");
             true
         }
         "/robots.txt" => {
