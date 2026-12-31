@@ -4,7 +4,7 @@ import re
 PATTERNS = [
     (rb'<a href="\." class="navbar-brand.*?</a>', b"BRAND"),
     (rb"<h2>Single-node (Victoria|Es)Metrics</h2>", b"<h2>Single-node NAME</h2>"),
-    (rb"<h2>(vm|es)agent</h2>", b"<h2>AGENT</h2>"),
+    (rb"<h2>(vm|esm)agent</h2>", b"<h2>AGENT</h2>"),
     (rb"<h2>(VictoriaMetrics cluster - vm|EsMetrics cluster - es)select</h2>", b"<h2>SELECT</h2>"),
     (rb"^(vm|es)(insert|select|storage) - a component of (Victoria|Es)Metrics cluster<br/>", rb"\2<br/>"),
     (rb'<a href="(vmui|esmui)">(\1</a>)?', b"<a UI>"),
