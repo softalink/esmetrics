@@ -22,6 +22,7 @@ fn best_duration(mut f: impl FnMut()) -> Duration {
 /// the literal at every position of the value.
 #[cfg(target_arch = "x86_64")]
 #[test]
+#[cfg_attr(debug_assertions, ignore = "the speed matters in optimized builds only")]
 fn substring_match_is_faster_than_naive_search() {
     let value = b"instance-00123.eu-west-1.compute.internal.example.com:9100\x01";
     for expr in [".*foo.*", ".+foo.*", ".*foo.*bar.*[0-9]"] {
