@@ -7,7 +7,7 @@ PATTERNS = [
     (rb"<h2>(vm|es)agent</h2>", b"<h2>AGENT</h2>"),
     (rb"<h2>(VictoriaMetrics cluster - vm|EsMetrics cluster - es)select</h2>", b"<h2>SELECT</h2>"),
     (rb"^(vm|es)(insert|select|storage) - a component of (Victoria|Es)Metrics cluster<br/>", rb"\2<br/>"),
-    (rb'<a href="(vm|es)ui">((vm|es)ui</a>)?', b"<a UI>"),
+    (rb'<a href="(vmui|esmui)">(\1</a>)?', b"<a UI>"),
 ]
 
 

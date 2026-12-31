@@ -10,6 +10,8 @@ Don't run it in the last hour before midnight UTC: vmstorage creates the index e
 """
 import json, os, re, signal, socket, struct, subprocess, sys, tempfile, time, urllib.error, urllib.parse, urllib.request
 
+import own_pages
+
 BIN, RUST = map(os.path.abspath, sys.argv[1:3])
 WORK = sys.argv[3] if len(sys.argv) > 3 else tempfile.mkdtemp(prefix="cluster-compat-")
 TENANTS = ["0:0", "1:0", "1:2", "4294967295:7"]
@@ -169,7 +171,7 @@ QUERIES = [
 
 
 def normalize(path, body):
-    text = body.decode(errors="backslashreplace")
+    text = own_pages.mask(body).decode(errors="backslashreplace")
     # The last request depends on when the query was made.
     text = re.sub(r'"(lastRequestTimestamp|lastQueryRequestTimestamp|executionTimeMsec|statsCollectedSince)":\s*"?\d+"?', r'"\1":0', text)
     text = re.sub(r"127\.0\.0\.1:\d+", "ADDR", text)
