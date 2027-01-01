@@ -15,12 +15,10 @@
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-informational" alt="Platforms">
 </p>
 
-# EsMetrics
-
 **EsMetrics** is a fast time series database by [Softalink LLC](https://softalink.com): an unofficial port of
-[VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics) v1.159.0-12-gdc941f10 to Rust. It covers the single-node server, the
-cluster version and the tools, with the same flags, HTTP API, ingestion protocols, scraping, web interface and on-disk format. Between
-releases the version consists of the last release, the number of commits after it, and the last of these commits.
+[VictoriaMetrics](https://github.com/VictoriaMetrics/VictoriaMetrics) to Rust. It covers the single-node server, the
+cluster version and the tools, with the same flags, HTTP API, ingestion protocols, scraping, web interface and on-disk format. The file
+[UPSTREAM](UPSTREAM) names the ported version.
 
 - ⚡ **Less CPU, memory and storage** than the official Go binaries in the [TSBS](https://github.com/timescale/TSBS) `cpu-only` benchmark, on Linux
   and on Windows: 58-83% less CPU for loading and queries on a single node. This workload favours the port; with other data, loading takes about 30-45% less CPU, and the
@@ -241,13 +239,13 @@ A backup to an existing destination is incremental. See [Cloud storages](#cloud-
 
 ## Compatibility
 
-Data directories of Go v1.159.0-12-gdc941f10 can be opened, and Go v1.159.0-12-gdc941f10 can open directories written by this port. Make a backup first.
+This port can open the data directories of the Go version which it is a port of (see [UPSTREAM](UPSTREAM)), and that version can open directories written by this port. Make a backup first.
 The same holds for the on-disk queues of esmagent and for backups: each side continues and restores those of the other.
 
 ## Benchmarks
 
-TSBS `cpu-only` with 4000 hosts and 3 days of data (1.04 billion samples), against the official v1.159.0 binaries. The values are medians of 3 alternating runs per
-side, with the server limited to 2 physical cores of an Intel i7-7700 with 32 GB of RAM and an NVMe SSD. [bench/README.md](bench/README.md) defines the comparison, which was fixed before the first Rust numbers.
+TSBS `cpu-only` with 4000 hosts and 3 days of data (1.04 billion samples), against the official binaries. The values are medians of 3 alternating runs per
+side, with the server limited to 2 physical cores of an Intel i7-7700 with 32 GB of RAM and an NVMe SSD. [bench/README.md](bench/README.md) names the measured version and defines the comparison, which was fixed before the first Rust numbers.
 
 **This workload favours the port.** With other data, load CPU is about 0.55-0.7x of Go's, and the storage size is about the same; see
 [other workloads](bench/README.md#other-workloads).
@@ -343,7 +341,7 @@ needs a system which can delete links to files in use; this one can, older versi
 - **Time zones:** `-loggerTimezone` uses the embedded database, as Go does. As in Go, the rules of this year for daylight saving time are applied to all the years of the local time zone.
 - **Durability:** files are flushed before the list of parts refers to them, but directories can't be, neither in Go. Go also flushes large files after every write, which the
   port leaves out, since it doesn't change what survives a crash.
-- **esrestore** works; the official one of v1.159.0 fails with "Access is denied" when it syncs a restored file.
+- **esrestore** works; the official one failed in our test with "Access is denied" when it synced a restored file.
 - **esmctl:** without a terminal it neither asks questions nor shows progress bars, as on Linux. Go does both on Windows.
 
 The examples of this file need these changes in PowerShell: put flags which contain a dot in quotes, such as `"-auth.config=auth.yml"`, use `curl.exe`

@@ -97,7 +97,7 @@ it changed here. The copy is no place to work in: it is replaced every time, and
   its version isn't an ancestor of `master`, so check that a clone has the current tags before a port: `git fetch --tags --force`. The gates don't run on GitHub, where only the format, clippy and the Rust tests are checked, since they need the Go programs.
 - The gates run on Linux only. Check on a Windows host that the port still builds and passes its tests there: `tools/windows.sh <ssh host> check` and `test`.
 - Accepting removes the worktree, and the reference directory of the version which `master` had, unless it was a release. Those of releases stay; delete them if you want, `fetch` creates them again.
-- The benchmarks in README name the version they were measured with. They aren't a gate, since they take hours on an idle machine. If hot paths changed, compare at least one run per side, better three,
+- README names no version, so that it stays valid: `UPSTREAM` has the ported one, and `bench/README.md` the one which the benchmarks were measured with. The benchmarks aren't a gate, since they take hours on an idle machine. If hot paths changed, compare at least one run per side, better three,
   alternating, and see `bench/README.md` for the rules:
 
   ```bash

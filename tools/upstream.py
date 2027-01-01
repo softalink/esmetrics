@@ -55,7 +55,6 @@ NO_CODE = {".github", "dashboards", "deployment", "docs", "package"}
 # Where the ported version is mentioned as such. Everything else is history, or names the version of a measurement.
 MENTIONS = {
     "NOTICE": ["derivative work of VictoriaMetrics {}"],
-    "README.md": ["VictoriaMetrics) {} to Rust", "directories of Go {} can", "and Go {} can"],
     "docs/DESIGN.md": ["VictoriaMetrics {} single-node, ported", "(tag {})", "and Go {} opens"],
     "THIRD_PARTY_LICENSES.txt": ["VictoriaMetrics {} (Apache-2.0)"],
 }
