@@ -378,3 +378,6 @@
     porting changes of that test. The hashes in this file are the new ones.
   - `/-/healthy` and `/-/ready` say "EsMetrics is Healthy." and "EsMetrics is Ready.", decided by the user.
   - Checked: 17 gates on Linux, all but those of file formats, `web-interface`, `vmctl`, `responses-cluster` and `mixed-cluster`, which this doesn't concern.
+- 2027-01-01: V1.159.0 REBUILT, decided by the user: other users of the host could open the temporary files of big queries (`tmp_blocks_file.rs`) for a moment. Now only the owner can, as in Go. The tags were at 3ad20b64 before.
+  - Checked: 14 gates on Linux (`open-items`, `version`, `own-names`, `fmt`, `clippy`, `build`, `unit-tests`, `manifest`, `licenses`, `responses`, `responses-cluster`, `vmselect`, `apptest-single`, `apptest-cluster`), and on Windows clippy
+    and the tests of `vm-app-select`. The others don't concern this.
