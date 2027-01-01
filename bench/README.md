@@ -52,6 +52,19 @@ and guard rails are those above, single-node and cluster, 1 day and finally 3 da
   Go also flushes after every write to a file which should stay out of the page cache. That is a side effect of a stub for `fadvise` and
   doesn't change what survives a crash, so the port doesn't have to do it.
 
+## The check of every port (defined on 2027-01-01, before its first numbers)
+
+`rounds.py` decides without supervision whether a new port still beats the Go version it is a port of. `tools/upgrade.sh` runs it on the Linux and the Windows host.
+
+- 1 day of data, single-node and cluster, 3 alternating runs per side, everything else as above. The runs start when the host is idle.
+- **Opponent:** the programs in the reference directory of the version on Linux. On Windows, Go programs built from the same commits with upstream's build flags (`go_windows.sh`), also for releases.
+- **Fails** if the median of Rust isn't lower in any primary metric, if runs don't settle or store different numbers of samples, or if a guard rail is broken: the ingest rate or the
+  mean latency of a query type is worse in every run of Rust than in every run of Go.
+- If the numbers fail, 2 more runs per side follow, and the verdict over all 5 counts. A run of Rust which crashes, hangs or doesn't settle fails at once. Such a run of Go is repeated once; after the
+  second one there is no verdict.
+
+It doesn't replace the final results for 3 days, and doesn't change the numbers in the main README.
+
 ## Notes on the results
 
 The definitions above are fixed. This section only explains what the results do and don't show.

@@ -180,6 +180,9 @@ def accept(branch):
         print(f"master is at {version}")
     if number(version):
         for _, suffix in TREES.values():
+            # After an interruption one can be there already.
+            if here("tag", "-l", version + suffix) and here("rev-parse", f"{version}{suffix}^{{commit}}") == commit:
+                continue
             here("tag", "-a", "-m", f"Rust port of VictoriaMetrics {version}{suffix}", f"{version}{suffix}", commit)
         print(f"created the tags {version} and {version}-cluster")
     # The version which `master` left isn't needed any more if it was between releases. `fetch` can create the directory again.

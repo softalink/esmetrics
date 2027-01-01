@@ -60,22 +60,41 @@ one, so set it in `~/esmetrics-ref/env.sh`, which the scripts read):
 tools/upgrade.sh                  # port what is next now, without questions; also continues an unfinished port
 tools/upgrade.sh --accept         # move master to the finished port, and create the tags
 tools/upgrade.sh --status
-tools/upgrade.sh --install-cron                # port every night at 01:17; you accept
-tools/upgrade.sh --install-cron --and-accept   # the same, but accept what passes the gates
+tools/upgrade.sh --install-cron                 # port every night at 01:17; you accept
+tools/upgrade.sh --install-cron --and-accept    # the same, but accept what passes the checks
+tools/upgrade.sh --install-cron --and-publish   # the same, and publish it on GitHub: nobody is needed
 ```
 
 **With another host for builds and tests**, set `export ESMETRICS_TEST_HOST=<ssh host>` in `~/esmetrics-ref/env.sh` here. The computer with this repository then needs only Git, Python, rsync, SSH access with a key, and the
 login of Claude Code; the host needs the rest. Claude, the commits and the tags stay here. `tools/on_test_host.sh <command>` copies the working tree to `~/esmetrics-test` on the host, runs the command there, and applies what
 it changed here. The copy is no place to work in: it is replaced every time, and deleted when the port is accepted.
 
-- It works in a worktree, `~/esmetrics-ref/upgrades/<version>`, on the branch `upgrade/<version>` of this clone. Claude ports, the gates check, and Claude gets the failed gates back
-  up to two times. The gates run outside of Claude's session, so its own report doesn't count. If no program changed upstream, only the gates run.
-- **It never pushes**, and Claude runs without access to Git remotes and GitHub. This prevents mistakes; it is no sandbox against hostile code.
-- There is one port at a time, since the next one starts from it. While a port is `ready` and not accepted, or `gates failed`, nothing new starts. To give a port up, delete its `.status` file in
-  `~/esmetrics-ref/upgrades`, the worktree and the branch.
-- `ready` means that the gates pass, not that nothing was missed. Before you accept, review the `[-]` items of the list, the entry in `docs/STATUS.md`, and what changed in the checks themselves:
-  `git diff master...upgrade/<version> -- tools docs/tests/exclusions.tsv`. With `--and-accept` nobody does this before `master` moves and the tags are created.
-- If something else stopped a port, such as the network or a usage limit, cron continues it in the next nights, with at most 3 tries. Run `tools/upgrade.sh` to continue at any time.
+**With a Windows host**, set `export ESMETRICS_WINDOWS_HOST=<ssh host>` there, too. Without it, nothing is checked on Windows.
+
+It works in a worktree, `~/esmetrics-ref/upgrades/<version>`, on the branch `upgrade/<version>` of this clone. Claude ports, these checks judge the commit, and Claude gets the failed ones back up to two times.
+They run outside of Claude's session, so its own report doesn't count, and GitHub gets the branch only after all the others passed:
+
+| Check | Passes if |
+|---|---|
+| `protected` | the port doesn't change what judges and publishes it: `.github`, `.claude`, `CLAUDE.md`, `upgrade.sh`, `on_test_host.sh`, `windows.sh` and the verdict of the benchmarks |
+| `gates` | all of `tools/gates.sh` pass on the Linux host |
+| `windows` | clippy and all the tests pass on the Windows host; the tests may fail once |
+| `benchmark-linux`, `benchmark-windows` | the port still beats Go, see "The check of every port" in [bench/README.md](../bench/README.md) |
+| `review` | another session of Claude, which didn't write the port, compares it with the changes of Go, looks for weakened checks and security problems, and approves |
+| `github` | with `--and-publish`: CI, CodeQL and SonarQube pass for a pull request, without any open finding |
+
+A release which appeared after `master` passed it has no pull request, and lines older than `bench/rounds.py` have no benchmarks.
+
+- **Only `--and-publish` pushes.** When all the checks pass, `master` moves here and on GitHub, a release gets its two tags, and the script waits for the files of the release and verifies them. The next run
+  repeats what failed. Claude itself runs without access to Git remotes and GitHub. This prevents mistakes; it is no sandbox against hostile code.
+- **Commits of `master` which aren't on GitHub stop it**, since it would publish them: push them first. If `master` gets new commits on GitHub during a port, they are merged into the port, and the checks run again.
+- There is one port at a time, since the next one starts from it. `tools/upgrade.sh --status` shows its state, and the logs are in `~/esmetrics-ref/upgrades/<version>.logs`. To give a port up, delete its `.status`, `.task`, `.passed` and
+  `.tries` files in `~/esmetrics-ref/upgrades`, the worktree and the branch.
+- `checks failed`: cron tries again in the next nights, and after 3 tries once a week. `paused`: a usage limit, the login, the network or a host ended the run. This is no try, and the next night continues at the same place.
+  The script waits up to 5 hours for the end of a usage limit first.
+- Nobody but the `review` looks for what the other checks can't see. Afterwards, the `[-]` items of `docs/upgrades/<version>.md` and the entry in `docs/STATUS.md` say what was left out. Without `--and-accept`, read them before
+  you accept, and what changed in the checks: `git diff master...upgrade/<version> -- tools docs/tests/exclusions.tsv`.
+- A false alarm of CodeQL stops a port until the code is written differently, or somebody dismisses it on GitHub: the script never dismisses one.
 - The login must last: use `claude setup-token` for unattended jobs, and store the token as `CLAUDE_CODE_OAUTH_TOKEN` in `env.sh` (`export`, and `chmod 600` the file). Without a
   valid login nothing starts, and `~/esmetrics-ref/upgrades/cron.log` says so.
 - A port takes hours of Claude's time, and there is no limit by default: the first one, with a single functional commit, took over 5 hours, including benchmarks.
@@ -91,13 +110,15 @@ it changed here. The copy is no place to work in: it is replaced every time, and
 
 ## Afterwards
 
+`--and-publish` does all of this for a port; by hand:
+
 - **Publish** by pushing `master` and the new tags `vX.Y.Z` and `vX.Y.Z-cluster`. The tag without `-cluster` starts `.github/workflows/release.yml`, which builds the programs for Linux and
   Windows and creates the release on GitHub. Push the two tags of one release at a time: GitHub starts nothing if more than three tags are pushed at once, and
   `gh workflow run release.yml -f tag=vX.Y.Z` starts it by hand. A tag made after `master` passed
   its version isn't an ancestor of `master`, so check that a clone has the current tags before a port: `git fetch --tags --force`. The gates don't run on GitHub, where only the format, clippy and the Rust tests are checked, since they need the Go programs.
-- The gates run on Linux only. Check on a Windows host that the port still builds and passes its tests there: `tools/windows.sh <ssh host> check` and `test`.
+- After a port by hand, check on a Windows host that it still builds and passes its tests there: `tools/windows.sh <ssh host> check` and `test`. The gates run on Linux only.
 - Accepting removes the worktree, and the reference directory of the version which `master` had, unless it was a release. Those of releases stay; delete them if you want, `fetch` creates them again.
-- README names no version, so that it stays valid: `UPSTREAM` has the ported one, and `bench/README.md` the one which the benchmarks were measured with. The benchmarks aren't a gate, since they take hours on an idle machine. If hot paths changed, compare at least one run per side, better three,
+- README names no version, so that it stays valid: `UPSTREAM` has the ported one, and `bench/README.md` the one which the benchmarks were measured with. The benchmarks aren't a gate, since they take hours on an idle machine. After a port by hand which changed hot paths, run `bench/rounds.py`, or compare at least one run per side, better three,
   alternating, and see `bench/README.md` for the rules:
 
   ```bash

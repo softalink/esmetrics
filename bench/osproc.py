@@ -123,7 +123,12 @@ def stop(proc):
     """Stops a server gracefully, so that it writes everything to disk."""
     if proc.poll() is None:
         interrupt(proc)
-        proc.wait(300)
+        try:
+            proc.wait(300)
+        except subprocess.TimeoutExpired:
+            # It must not disturb the next run. The caller still fails.
+            proc.kill()
+            raise
 
 
 # The programs of upstream, and their names here.

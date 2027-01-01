@@ -45,15 +45,33 @@ def mixed_binaries(side):
         yield f"different binaries for one side: {[r['name'] for r in side]}"
 
 
-results = [[json.load(open(f"{WORK}/result-{n}.json")) for n in names.split(",")] for names in sys.argv[1:3]]
-if found := list(problems([r for side in results for r in side])) + [p for side in results for p in mixed_binaries(side)]:
-    sys.exit("cannot compare:\n" + "\n".join(found))
-if missing := [r["name"] for side in results for r in side if "flags" not in r]:
-    print(f"warning: recorded without flags and hashes, so these can't be checked: {missing}", file=sys.stderr)
-sides = [[rows(r) for r in side] for side in results]
-for key in sides[0][0]:
-    go, rust = ([r[key] for r in s if key in r] for s in sides)
+def load(names):
+    return [json.load(open(f"{WORK}/result-{n}.json")) for n in names]
+
+
+def side_problems(sides):
+    return list(problems([r for side in sides for r in side])) + [p for side in sides for p in mixed_binaries(side)]
+
+
+def table(sides):
+    """Yields (metric, values of Go, values of Rust, whether the median of Rust is better)."""
+    sides = [[rows(r) for r in side] for side in sides]
+    for key in sides[0][0]:
+        go, rust = ([r[key] for r in s if key in r] for s in sides)
+        yield key, go, rust, st.median(rust) > st.median(go) if "higher" in key else st.median(rust) < st.median(go)
+
+
+def show(key, go, rust, text):
     g, r = st.median(go), st.median(rust)
-    better = r > g if "higher" in key else r < g
     span = lambda v: f"[{min(v):.4g}..{max(v):.4g}]" if len(v) > 1 else ""
-    print(f"{key:42} {g:10.4g} {span(go):20} {r:10.4g} {span(rust):20} {r / g:6.2f}x  {'ok' if better else 'WORSE'}")
+    print(f"{key:42} {g:10.4g} {span(go):20} {r:10.4g} {span(rust):20} {r / g:6.2f}x  {text}")
+
+
+if __name__ == "__main__":
+    results = [load(names.split(",")) for names in sys.argv[1:3]]
+    if found := side_problems(results):
+        sys.exit("cannot compare:\n" + "\n".join(found))
+    if missing := [r["name"] for side in results for r in side if "flags" not in r]:
+        print(f"warning: recorded without flags and hashes, so these can't be checked: {missing}", file=sys.stderr)
+    for key, go, rust, better in table(results):
+        show(key, go, rust, "ok" if better else "WORSE")

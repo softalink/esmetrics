@@ -7,7 +7,7 @@
 #
 # The host gets a copy of the tree with the uncommitted changes in ~/esmetrics-test, which is no place to work in: every call replaces it, but keeps
 # target/. What the command changes in the tree is applied here, too, and so are the logs of the gates. The host runs one command at a time. If this
-# script is stopped, its command goes on there, and the next one waits for its end.
+# script is stopped, its command goes on there, and the next one waits for its end. A command is stopped after 12 hours, with the exit code 124.
 #
 # The exit code is the one of the command, or 120 or more if the copy, the connection or applying the changes failed. The host needs bash, SSH access
 # with a key, rsync, git, and what the command needs, such as the toolchains in its ~/esmetrics-ref/env.sh.
@@ -58,7 +58,7 @@ rc=0
 # shellcheck disable=SC2029
 ssh -n "$HOST" "bash -c $(printf '%q' "$(cat <<REMOTE
 set -uo pipefail
-exec 9> ~/esmetrics-test/lock; flock 9
+exec 9> ~/esmetrics-test/lock; flock -w 50000 9 || exit 120
 cd ~/$COPY && git update-ref refs/heads/copy $commit && git symbolic-ref HEAD refs/heads/copy || exit 120
 # Changed files get the time of this host, not the one of the edit: Cargo would take a file for old which was edited during the previous build.
 rsync -rlp --checksum --delete --exclude=/.git --exclude=/target '--filter=:- .gitignore' ../$(basename "$COPY").new/ ./ && git reset -q || exit 120
@@ -68,7 +68,7 @@ export GH_CONFIG_DIR=/nonexistent GIT_SSH_COMMAND=false GIT_TERMINAL_PROMPT=0
 # A tree with all the files, without touching the index.
 snapshot() { cp .git/index .git/snapshot && GIT_INDEX_FILE=.git/snapshot git add -A && GIT_INDEX_FILE=.git/snapshot git write-tree; }
 before=\$(snapshot) || exit 120
-$(printf '%q ' "$@") 9>&-
+timeout -k 1m 12h $(printf '%q ' "$@") 9>&-
 rc=\$?
 after=\$(snapshot) && git diff --binary "\$before" "\$after" > ~/$COPY.new.patch || exit 120
 exit \$rc

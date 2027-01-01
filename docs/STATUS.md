@@ -394,3 +394,9 @@
   scanned, and `tools/on_test_host.sh` uses SHA-256.
   - The review found a problem which SonarQube didn't: other users of the host could open the temporary files of big queries (`tmp_blocks_file.rs`) for a moment. Now only the owner can, as in Go. v1.159.0 was rebuilt with this on the same day, decided by the user: its tags moved from 3ad20b64 to 64343281.
   - Checked: 12 gates on Linux (`open-items`, `version`, `own-names`, `fmt`, `clippy`, `build`, `unit-tests`, `manifest`, `licenses`, `responses-cluster`, `esselect`, `apptest-cluster`) and clippy on Windows. The others don't concern this.
+- 2027-01-01: UPGRADES WITHOUT SUPERVISION, decided by the user: cron runs `tools/upgrade.sh --auto --and-publish` every night. New checks besides the gates: clippy and tests on windows-1.home, `bench/rounds.py` on both hosts, a review by another
+  session of Claude, and CI, CodeQL and SonarQube for a pull request. What passes is published without anybody looking at it, see *Automatically* in `docs/UPGRADING.md`.
+  - Rehearsed with stand-ins for Claude, the hosts and GitHub: failed checks, a usage limit, lost connections, a crash while accepting, commits to `master` during a port, and a release. The parts were tried for real: the checks of a pull request,
+    the Windows tests (2686 passed), and the benchmarks. No real port has run through all of it yet, since upstream had nothing new.
+  - The first runs of `bench/rounds.py` (1 day, 3 runs per side, Go built from the same commits): Rust wins in every primary metric, single-node and cluster, and in every mean latency.
+  - Reviewed in a fresh context: 14 findings, 13 are fixed. Left: a review which always needs more than 6 hours is repeated every night instead of once a week.

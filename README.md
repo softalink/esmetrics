@@ -494,7 +494,7 @@ Bug reports, fixes, and benchmark results from other hardware and workloads are 
 ### Development
 
 - [docs/DESIGN.md](docs/DESIGN.md): goals, porting rules and design; [docs/STATUS.md](docs/STATUS.md): progress and open items.
-- [docs/UPGRADING.md](docs/UPGRADING.md): how this repository follows VictoriaMetrics, by hand or automatically. `master` is the port of its `master`, tags of its tags, and the file `UPSTREAM` has the exact commits.
+- [docs/UPGRADING.md](docs/UPGRADING.md): how this repository follows VictoriaMetrics, by hand or automatically. Every port is tested, benchmarked against Go on Linux and Windows, and scanned before it gets to `master`, which is the port of its `master`. Tags are ports of its tags, and the file `UPSTREAM` has the exact commits.
 - Some tools compare with the original. `tools/upstream.py fetch` downloads the Go sources and the official programs of the ported version to
   `~/esmetrics-ref/<version>`. It needs Go, Git and about 1.2 GB. `VM_REF` selects another Go tree for some of the tools.
 
