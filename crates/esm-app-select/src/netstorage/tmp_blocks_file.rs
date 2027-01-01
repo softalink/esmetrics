@@ -8,7 +8,7 @@ use anyhow::{Context, Result};
 use esm_fs::fs::{self, MustReadAtCloser, ReaderAt};
 use esm_runtime::flagutil::Bytes;
 use esm_runtime::metrics::{self, Init};
-use esm_runtime::{counter, flag, inventory, memory, panicf};
+use esm_runtime::{counter, flag, inventory, memory, os, panicf};
 use esm_util::bytesutil::resize_no_copy_may_overallocate;
 use parking_lot::RwLock;
 
@@ -52,7 +52,7 @@ fn create_unlinked_file(dir: &Path) -> Result<(PathBuf, File)> {
     static NEXT_ID: AtomicU64 = AtomicU64::new(0);
     let path = dir.join(format!("{}-{}", std::process::id(), NEXT_ID.fetch_add(1, Ordering::Relaxed)));
     let create = || {
-        let file = OpenOptions::new().read(true).write(true).create_new(true).open(&path)?;
+        let file = os::set_mode(OpenOptions::new().read(true).write(true).create_new(true), 0o600).open(&path)?;
         std::fs::remove_file(&path)?;
         std::io::Result::Ok(file)
     };
@@ -186,5 +186,15 @@ mod tests {
         // Every write is flushed.
         check(1, false);
         assert_eq!(std::fs::read_dir(stale.parent().unwrap()).unwrap().count(), 0);
+    }
+
+    /// As `os.CreateTemp` does, since the directory is one which every user can read by default.
+    #[cfg(unix)]
+    #[test]
+    fn only_the_owner_can_open_the_file() {
+        use std::os::unix::fs::PermissionsExt;
+        let dir = tempfile::tempdir().unwrap();
+        let (_, file) = create_unlinked_file(dir.path()).unwrap();
+        assert_eq!(file.metadata().unwrap().permissions().mode() & 0o777, 0o600);
     }
 }
