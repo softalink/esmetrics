@@ -390,3 +390,7 @@
   - `tools/upgrade.sh` can run in this repository while builds and tests run on another host, see `tools/on_test_host.sh`. Rehearsed from v1.159.0 to this version with a stand-in for Claude: start, gates and accepting work.
   - CodeQL doesn't scan tests any more, and its workflow fails while an alert is open. The workflow for SonarQube Cloud is there, but off until the project exists.
   - Checked: all 26 gates pass on Linux, clippy and 2686 tests on Windows.
+- 2027-01-01: SONARQUBE CLOUD scans every push to `master`, decided by the user. Of 41 findings in the first scan, 39 were no problem and are listed with the reasons in `sonar-project.properties`; the test key of upstream moved to `testdata`, which isn't
+  scanned, and `tools/on_test_host.sh` uses SHA-256.
+  - The review found a problem which SonarQube didn't: other users of the host could open the temporary files of big queries (`tmp_blocks_file.rs`) for a moment. Now only the owner can, as in Go. v1.159.0 has the old behaviour.
+  - Checked: 12 gates on Linux (`open-items`, `version`, `own-names`, `fmt`, `clippy`, `build`, `unit-tests`, `manifest`, `licenses`, `responses-cluster`, `esselect`, `apptest-cluster`) and clippy on Windows. The others don't concern this.

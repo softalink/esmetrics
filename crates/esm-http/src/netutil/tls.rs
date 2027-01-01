@@ -249,8 +249,8 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let crt = dir.path().join("test.crt").display().to_string();
         let key = dir.path().join("test.key").display().to_string();
-        std::fs::write(&crt, include_str!("testdata_test.crt")).unwrap();
-        std::fs::write(&key, include_str!("testdata_test.key")).unwrap();
+        std::fs::write(&crt, include_str!("../../testdata/tls/test.crt")).unwrap();
+        std::fs::write(&key, include_str!("../../testdata/tls/test.key")).unwrap();
         let f = |cert_file: &str, key_file: &str, expect_err: bool| {
             let result = super::get_server_tls_config(cert_file, key_file, "", &[]);
             assert_eq!(result.is_err(), expect_err, "{:?}", result.err());

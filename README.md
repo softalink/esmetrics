@@ -9,6 +9,9 @@
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-Apache--2.0-blue" alt="License"></a>
   <a href="https://github.com/softalink/esmetrics/actions/workflows/ci.yml"><img src="https://github.com/softalink/esmetrics/actions/workflows/ci.yml/badge.svg?branch=master" alt="CI"></a>
   <a href="https://github.com/softalink/esmetrics/actions/workflows/codeql.yml"><img src="https://github.com/softalink/esmetrics/actions/workflows/codeql.yml/badge.svg?branch=master" alt="CodeQL"></a>
+  <a href="https://sonarcloud.io/summary/overall?id=softalink_esmetrics"><img src="https://sonarcloud.io/api/project_badges/measure?project=softalink_esmetrics&metric=alert_status" alt="SonarQube quality gate"></a>
+  <a href="https://sonarcloud.io/summary/overall?id=softalink_esmetrics"><img src="https://sonarcloud.io/api/project_badges/measure?project=softalink_esmetrics&metric=vulnerabilities" alt="SonarQube vulnerabilities"></a>
+  <a href="https://sonarcloud.io/summary/overall?id=softalink_esmetrics"><img src="https://sonarcloud.io/api/project_badges/measure?project=softalink_esmetrics&metric=bugs" alt="SonarQube bugs"></a>
   <img src="https://img.shields.io/badge/platforms-Linux%20%7C%20Windows-informational" alt="Platforms">
 </p>
 
@@ -486,7 +489,7 @@ Bug reports, fixes, and benchmark results from other hardware and workloads are 
 
 - **Before a change is ready:** `cargo test --workspace`, `cargo clippy --workspace --all-targets -- -D warnings` and `cargo fmt --all --check` must pass.
 - **Rules for ported code** are in [docs/DESIGN.md](docs/DESIGN.md#porting-rules): the behaviour is Go's, and its tests are ported completely.
-- **Code scanning:** [CodeQL](https://github.com/softalink/esmetrics/actions/workflows/codeql.yml) scans every change of `master`. Its badge above is green only if no finding is open: each one is fixed, or reviewed and dismissed with a reason.
+- **Code scanning:** [CodeQL](https://github.com/softalink/esmetrics/actions/workflows/codeql.yml) scans every change of `master`. Its badge above is green only if no finding is open: each one is fixed, or reviewed and dismissed with a reason. [SonarQube Cloud](https://sonarcloud.io/summary/overall?id=softalink_esmetrics) scans them too, and shows its findings to everybody. Those which were reviewed and are no problem are listed with the reasons in [sonar-project.properties](sonar-project.properties).
 - **Claims about speed** need runs with the tools in `bench/`.
 - **Contact:** [info@softalink.com](mailto:info@softalink.com) or GitHub issues.
 

@@ -36,7 +36,7 @@ fi
 
 branch=$(git symbolic-ref -q --short HEAD || echo detached)
 # The hash tells branches of the same name in other clones apart.
-COPY=esmetrics-test/${branch//[^A-Za-z0-9._-]/-}-$(printf '%s\n' "$HOSTNAME" "$PWD" "$branch" | sha1sum | head -c 8)
+COPY=esmetrics-test/${branch//[^A-Za-z0-9._-]/-}-$(printf '%s\n' "$HOSTNAME" "$PWD" "$branch" | sha256sum | head -c 8)
 # shellcheck disable=SC2029
 if [[ $1 == --clean ]]; then
   ssh -n "$HOST" "rm -rf ~/$COPY ~/$COPY.new ~/$COPY.new.patch"

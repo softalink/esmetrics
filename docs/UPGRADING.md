@@ -85,8 +85,9 @@ it changed here. The copy is no place to work in: it is replaced every time, and
 
 - **CodeQL** runs for every push to `master` and once a week. Its badge in README is green only if no alert is open: the job "No open alerts" fails otherwise. Fix an alert, or dismiss it on GitHub under
   *Security > Code scanning* with a reason, and run the workflow again. Tests aren't scanned, see `.github/codeql/config.yml`. GitHub shows the alerts only to people with write access.
-- **SonarQube Cloud** runs once the repository has the secret `SONAR_TOKEN` and the variable `SONARQUBE` with the value `on`. The automatic analysis must be off in the project there. The workflow fails if the quality
-  gate does. Everybody can see the results at `https://sonarcloud.io/summary/overall?id=softalink_esmetrics`.
+- **SonarQube Cloud** runs for every push to `master` too. It needs the secret `SONAR_TOKEN` and the variable `SONARQUBE` with the value `on`, and the automatic analysis must be off in the project there. The workflow fails
+  if the quality gate does, which judges new code only; the badges for vulnerabilities and bugs count everything. Everybody can see the results at `https://sonarcloud.io/summary/overall?id=softalink_esmetrics`. Fix a finding, or, if it
+  is no problem, add its rule and file with the reason to `sonar-project.properties`. Tests and test data aren't scanned.
 
 ## Afterwards
 
